@@ -31,6 +31,13 @@ One acquisition of household assets, with a date, vendor, receipts and lines. A 
 quantity creates that many household assets; the assets themselves carry no quantity.
 Distinct from a stock purchase, which is a booking. Not implemented.
 
+### Battery installation
+
+Proposed in [ADR-0062](adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+A tracked battery, which is one pack or one matched set, installed in a household asset for
+a period, optionally in a declared compartment. A battery has at most one active
+installation. Distinct from the charge journal, which records charge cycles. Not implemented.
+
 ### Booking
 
 A recorded stock operation, such as a purchase, consumption, transfer, inventory

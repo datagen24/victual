@@ -73,7 +73,7 @@ A loan is one asset in the custody of one holder for one period.
 
 | Field | Meaning |
 |---|---|
-| asset | The household asset lent. Required. |
+| asset or battery | The household asset or tracked battery lent. Exactly one of the two. Batteries are lendable per the Proposed [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md) decision 8. |
 | holder | A user or a contact. Exactly one of the two. |
 | issued by | The signed-in user who recorded the check-out. |
 | lent at | Timestamp of check-out. |
@@ -86,8 +86,9 @@ A loan is one asset in the custody of one holder for one period.
 
 Rules:
 
-- An asset has at most one open loan. A partial unique index on the asset where
-  `returned_at IS NULL` enforces this.
+- An asset or battery has at most one open loan. Two partial unique indexes, one on the
+  asset reference and one on the battery reference, where `returned_at IS NULL`, enforce
+  this.
 - Returned loans are kept as history. Correcting a wrong entry is an update with its own
   permission, not a delete and re-create.
 - The asset's "loaned" state is derived from the existence of an open loan. Storing it as a

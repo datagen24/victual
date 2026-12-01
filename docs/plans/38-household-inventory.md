@@ -263,6 +263,13 @@ Removing or retiring an asset preserves installation history and charge cycles. 
 `used_in` text remains available during migration; no automatic name match establishes
 a relationship. Battery labels continue to resolve the same battery.
 
+A battery record is one pack or one matched set, following question 4's answer and the
+Proposed [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+A transfer between assets is refused unless the request says it is a transfer, and the
+client confirms it in one step. Compartments are optional: a declared compartment enforces
+cell count and form factor and warns on chemistry. An uninstalled battery has a placement,
+and batteries can be lent under [plan 45](45-lending-and-custody.md).
+
 Record required size, chemistry and count separately from installed battery identities.
 That supports a smoke detector needing two disposable cells without pretending that
 each cell belongs in the rechargeable-battery journal. Replacing disposable cells can
@@ -512,6 +519,17 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 4. Does a tracked battery identify one cell, one pack, or sometimes a set? Should transferring
    an installed battery require explicit confirmation, and should compartment occupancy be
    enforced? Maintainer decision; blocks installation constraints.
+
+   > **Response:** The maintainer answered on 2026-12-01. A battery record is a pack or a
+   > matched set, and a set split between devices becomes separate records. A transfer
+   > needs confirmation. A hot-swappable cell in a tool set may move frequently, back and
+   > forth to a charger in one day, and for those batteries the charge count is important.
+   > Compartments are optional; count and form factor are enforced and chemistry is a
+   > warning. An uninstalled battery has a placement, and batteries are lendable. Recorded
+   > in the Proposed
+   > [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md), whose
+   > open questions ask whether a charger records a charge and whether a battery records a
+   > rated cycle count.
 5. Should grouped belongings carry a quantity, or should each independently movable object
    have its own record? How are fixtures and replaceable components represented?
    Maintainer decision; blocks identity, containment and migration choices.
