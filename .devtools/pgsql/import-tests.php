@@ -489,6 +489,11 @@ foreach ([$min, $max] as $version)
 	$withoutOpenRead = (int)Scalar($target, "SELECT COUNT(*) FROM users u WHERE NOT EXISTS (SELECT 1 FROM user_permissions_resolved r
 		WHERE r.user_id = u.id AND r.permission_name = 'USERFIELDS_READ')");
 	Check('every imported user resolves USERFIELDS_READ', $withoutOpenRead === 0, '0 users without it', (string)$withoutOpenRead);
+	// ADR-0057 piece 2: the same direct grant UsersService::CreateUser() writes for a new user.
+	$withoutDirectRead = (int)Scalar($target, "SELECT COUNT(*) FROM users u CROSS JOIN permission_hierarchy p
+		WHERE p.name IN ('USERFIELDS_READ', 'USERENTITIES_READ')
+		AND NOT EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = u.id AND up.permission_id = p.id)");
+	Check('every imported user is granted both definition reads directly', $withoutDirectRead === 0, '0 missing grants', (string)$withoutDirectRead);
 	$adminTaskDelete = (int)Scalar($target, "SELECT COUNT(*) FROM user_permissions_resolved WHERE user_id = (SELECT id FROM users WHERE username = 'admin') AND permission_name = 'TASKS_DELETE'");
 	Check('ADMIN resolves TASKS_DELETE after an import', $adminTaskDelete === 1, '1', (string)$adminTaskDelete);
 

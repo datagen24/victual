@@ -1,0 +1,15 @@
+// Fixture for tests/Pgsql/BundleCheckTest.php. userHasPermission("STOCK") in a comment checks nothing.
+function canConsume(recipe)
+{
+	if (recipe.id > 0) { return userHasPermission("STOCK_CONSUME") && userHasPermission("RECIPES_READ"); }
+	return false;
+}
+
+var Fixture = {
+	canEdit: function ()
+	{
+		return HasPermission('MASTER_DATA_EDIT') || "a { brace" === "}";
+	}
+};
+
+$('.permission-CHORES').addClass('disabled');

@@ -2,6 +2,7 @@
 
 namespace Victual\Services;
 
+use Victual\Controllers\Users\User;
 use Victual\Services\Time\Instant;
 
 use LessQL\Result;
@@ -33,6 +34,63 @@ class UsersService extends BaseService
 		}
 
 		return $ids;
+	}
+
+	/**
+	 * The permissions every account holds by being an account: plan 42's self-service reads
+	 * (answer 4). Today's code checks nothing on reading a userfield or custom entity
+	 * definition, and from ADR-0057 piece 3 it checks these leaves, so an account without them
+	 * would lose a read it has always had.
+	 *
+	 * Migration 0320 granted them to every user that existed then, and permission_catalog_seed()
+	 * grants them again after a legacy import. CreateUser() grants them to every user created
+	 * since. All three write the same thing, a direct user_permissions row, so a user created
+	 * today is indistinguishable from one the migration found, and an administrator can revoke
+	 * either the same way.
+	 */
+	const SELF_SERVICE_PERMISSIONS = [
+		User::PERMISSION_USERFIELDS_READ,
+		User::PERMISSION_USERENTITIES_READ,
+	];
+
+	/**
+	 * The permission ids SELF_SERVICE_PERMISSIONS names. A name the tree does not hold
+	 * contributes nothing, as in GetDefaultPermissionIds().
+	 *
+	 * @return int[]
+	 */
+	public function GetSelfServicePermissionIds(): array
+	{
+		$ids = [];
+
+		foreach ($this->DB->permission_hierarchy()->where('name', self::SELF_SERVICE_PERMISSIONS)->fetchAll() as $perm)
+		{
+			$ids[] = (int)$perm->id;
+		}
+
+		return $ids;
+	}
+
+	/**
+	 * Grants SELF_SERVICE_PERMISSIONS to the given user, skipping any the user already holds
+	 * directly. For a user created outside CreateUser() - the demo data generator writes its
+	 * users in SQL.
+	 */
+	public function GrantSelfServicePermissions(int $userId): void
+	{
+		$held = [];
+		foreach ($this->DB->user_permissions()->where('user_id', $userId)->fetchAll() as $row)
+		{
+			$held[(int)$row->permission_id] = true;
+		}
+
+		foreach ($this->GetSelfServicePermissionIds() as $permissionId)
+		{
+			if (!isset($held[$permissionId]))
+			{
+				$this->DB->user_permissions()->insert(['user_id' => $userId, 'permission_id' => $permissionId]);
+			}
+		}
 	}
 
 	/**
@@ -92,13 +150,19 @@ class UsersService extends BaseService
 
 	/**
 	 * Creates a user (password hashed with Argon2id) and grants the permission set
-	 * configured as VICTUAL_DEFAULT_PERMISSIONS.
+	 * configured as VICTUAL_DEFAULT_PERMISSIONS, plus SELF_SERVICE_PERMISSIONS.
 	 *
-	 * That set is empty by default. It used to be ['ADMIN'], which made every user this
-	 * method creates an administrator - including the ones the reverse proxy backend
-	 * creates on first sight of a username, where there is no creator to bound the grant
-	 * against at all. Sweep finding S5. Callers who do have a creator check the grant
+	 * VICTUAL_DEFAULT_PERMISSIONS is empty by default. It used to be ['ADMIN'], which made
+	 * every user this method creates an administrator - including the ones the reverse proxy
+	 * backend creates on first sight of a username, where there is no creator to bound the
+	 * grant against at all. Sweep finding S5. Callers who do have a creator check the grant
 	 * against them first (User::CheckMayGrant).
+	 *
+	 * Every path that creates an account in the application reaches this method: POST
+	 * /api/users and the reverse proxy backend's creation on first sight of a username.
+	 * SELF_SERVICE_PERMISSIONS is not bounded by the creator the way VICTUAL_DEFAULT_PERMISSIONS
+	 * is (User::CheckMayGrant() in UsersApiController::CreateUser()): the creator does not choose
+	 * it, every account receives it, and it confers reads every account has always had.
 	 *
 	 * @return \LessQL\Row The new users row
 	 */
@@ -116,7 +180,7 @@ class UsersService extends BaseService
 			$newUserRow = $newUserRow->save();
 			$permList = [];
 
-			foreach ($this->GetDefaultPermissionIds() as $permissionId)
+			foreach (array_unique(array_merge($this->GetDefaultPermissionIds(), $this->GetSelfServicePermissionIds())) as $permissionId)
 			{
 				$permList[] = [
 					'user_id' => $newUserRow->id,
