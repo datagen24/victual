@@ -1,8 +1,9 @@
 # ADR-0059: Domain logic lives in PostgreSQL, and the application host is a thin layer over it
 
-- **Status:** **Proposed.** Amended 2026-12-01 after a decision-by-decision review with the
-  maintainer. All eight decisions were agreed one at a time, and this text reconciles them
-  into one record. Acceptance is a separate pull request that changes only the status.
+- **Status:** **Accepted 2026-12-01.** Accepted as merged at `4e27049`, with all three
+  acceptance prerequisites met; the accepting pull request records the evidence. The
+  decision 3a inventory was audited at `3592fea`, with no code change before `4e27049`.
+  Implementation stays gated per unit by decision 7.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `6a0c588`. This record changes no code and
