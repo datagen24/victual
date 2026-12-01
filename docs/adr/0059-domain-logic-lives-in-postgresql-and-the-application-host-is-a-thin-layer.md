@@ -114,10 +114,12 @@ describe the starting point, so that no requirement reads as already met:
   `permission_fields` table.
 - One database refusal already uses an application SQLSTATE, `VQ952` (migration 0318). Its
   client text is extracted from the driver's message with a regular expression
-  (`services/Database/ConversionChainRange.php:20-30`). Two native constraint errors get
-  specific client messages the same way, by matching the constraint name in the driver's
-  text (`services/Database/StockLocationConstraint.php`,
-  `services/Database/FiniteNumberConstraint.php`).
+  (`services/Database/ConversionChainRange.php:20-30`). Native constraint errors get
+  specific client messages in two more ways: by matching the constraint name in the
+  driver's text (`StockLocationConstraint`, `FiniteNumberConstraint`,
+  `ConsumptionRefillService`), and by SQLSTATE plus operation
+  (`GenericEntityApiController`'s `DELETE` reference refusal, `ConsumptionEventService`'s
+  link refusal). Decision 2 lists them.
 - The outbox (migration 0259) has a stable integer `id` and an `event_type`, and no
   version. The stock booking event is built by a PHP hook that runs just before commit.
 - PostgreSQL is outside the chart; the operator provides it and creates its roles
@@ -177,25 +179,48 @@ would drift apart. Atomicity is not the reason: write paths already run in
     messages. Constraints remain authoritative regardless of whether explicit validation has
     been performed.
   - **Native integrity codes.** The registry maps each native class-`23` SQLSTATE the schema
-    can raise to a registered backstop entry, by SQLSTATE alone. The host does not identify
-    the violated constraint from the driver's text. This applies equally to a violation
-    raised at `COMMIT` by a deferred constraint, and the success response is built only after
-    `COMMIT` succeeds. The mapped client response preserves today's response for that
-    failure (decision 6). At `6a0c588`, most native class-`23` errors reach clients as one
-    generic database-rejection message (`BaseApiController::WithoutDriverText()`). Three
-    refusals are exceptions today, and each is identified by reading the driver's text:
+    can raise to a registered backstop entry. The mapping key is the SQLSTATE together with
+    the operation the host invoked, which the host knows without reading any text. It is
+    never the driver's text: the host does not identify the violated constraint from it.
+    This applies equally to a violation raised at `COMMIT` by a deferred constraint, and the
+    success response is built only after `COMMIT` succeeds. The mapped client response
+    preserves today's response for that failure and that operation (decision 6).
+
+    At `6a0c588`, most native class-`23` errors reach clients as one generic
+    database-rejection message (`BaseApiController::WithoutDriverText()`). The exceptions
+    found by the decision 3a inventory at `3592fea` fall into three groups.
+
+    *Identified by reading the driver's text*, which decision 2 forbids:
     - `VQ952`, handled by `WithoutDriverText()` before its generic fallback;
     - a `23503` on `stock_location_id_fkey`, which `StockLocationConstraint` turns into a
-      location message;
+      location message on writes, and into a different message on a location `DELETE`;
     - a `23514` on a `*_finite` check, which `FiniteNumberConstraint` turns into a message
-      naming the column.
+      naming the column;
+    - a `23505` on `ux_consumption_refill_orders_open` or `ux_consumption_refill_dates_live`,
+      which `ConsumptionRefillService` turns into two different `409` refusals.
 
-    Issue 1181 moves all three onto the registry: each becomes a validation refusal with its
-    current text, and the parsing is removed. Until then they stay as they are. A native
-    code alone does not identify a particular domain refusal, so it never acquires a new,
-    specific client message. A violation a
-    client can trigger, and for which today's behaviour gives a specific response, is caught
-    by validation first, so the backstop's response does not change it.
+    *Identified by SQLSTATE and the operation, without reading text*:
+    - any other `23503` on a generic entity `DELETE`, answered with "Object is still
+      referenced by other objects; remove those references before deleting it"
+      (`GenericEntityApiController::REFERENCE_REFUSAL_MESSAGE`), which differs from the
+      response the same SQLSTATE gets on other operations;
+    - a `23505` when linking a consumption event, answered with "That transaction cannot be
+      linked" (`ConsumptionEventService`).
+
+    *Used for internal control flow, not as client refusals*: the `23505` that the two
+    idempotency services and file storage catch to detect a lost race, and the race codes
+    `PostgresDialect` tolerates while creating its change-time table. These keep working as
+    they are, and the registry does not cover them.
+
+    Issue 1181 moves every client-visible case onto the registry with its exact current
+    status and text. The text-reading cases become validation refusals, and their parsing is
+    removed. The operation-keyed cases keep the difference between their response and the
+    same SQLSTATE's response elsewhere. Until then they all stay as they are.
+
+    A native code alone does not identify a particular domain refusal, so it never acquires a
+    new, specific client message. A violation a client can trigger, and for which today's behaviour gives a
+    specific response, is caught by validation first, so the backstop's response does not
+    change it.
   - **Error registry.** Each registered error defines its stable identity, category, HTTP
     status, message template, context schema and, where applicable, fixed backstop message.
     The host reconstructs the existing wire representation without parsing database
