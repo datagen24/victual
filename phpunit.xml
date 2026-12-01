@@ -173,6 +173,7 @@
 		</testsuite>
 		<testsuite name="usercontext">
 			<file>tests/Pgsql/UserSettingContextTest.php</file>
+			<file>tests/Pgsql/UserSettingContextPgBouncerTest.php</file>
 		</testsuite>
 		<testsuite name="dialectpolicy">
 			<file>tests/Pgsql/DialectPolicyTest.php</file>

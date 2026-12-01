@@ -491,11 +491,25 @@ abstract class DatabaseDialect
 	}
 
 	/**
-	 * Tells the connection which user it is acting for, so that SQL side helpers resolving
-	 * user settings work. Called once authentication has established the user.
+	 * Establishes, for the open transaction only, which user the SQL side helpers resolve
+	 * user settings for (issue #1183). DatabaseService calls it inside a transaction, before
+	 * each statement that reads such a setting. Engines that resolve user settings in a
+	 * PHP callback (SQLite) need nothing here.
+	 *
+	 * @param int|null $userId Null establishes "no acting user"
 	 */
-	public function SetCurrentUserId(\PDO $pdo, $userId): void
+	public function SetTransactionUserId(\PDO $pdo, ?int $userId): void
 	{
+	}
+
+	/**
+	 * True when $sql names an object whose result depends on the acting user's settings,
+	 * so DatabaseService has to run it in a transaction that carries the acting user. False
+	 * on engines that need no such context.
+	 */
+	public function ReadsActingUserSettings(string $sql): bool
+	{
+		return false;
 	}
 
 	/**

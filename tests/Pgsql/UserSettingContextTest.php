@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use Victual\Services\Database\PostgresDialect;
 use Victual\Services\DatabaseService;
 use Victual\Services\RecipesService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -27,8 +28,14 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  * established (db/pgsql/baseline/03_functions.sql). This fix keeps that fallback; who a
  * caller with no user reads is ADR-0059 open question 1.
  *
- * The cases in this class characterize behaviour that held before the fix and must still
- * hold after it. The isolation cases are in UserSettingContextIsolationTest.
+ * The first four cases characterize behaviour that held before the fix and must still
+ * hold after it; they were committed, passing, before the fix. The cases after them are the
+ * isolation the fix adds: the acting user reaches the database as a transaction-local
+ * setting only (ADR-0059 decision 8), so nothing a request did is left on the server
+ * session for whichever caller uses it next. "The session" below is the server session
+ * behind DatabaseService's connection, read with a raw query that DatabaseService does not
+ * see - the view a pooler's next client gets of it. UserSettingContextPgBouncerTest asks
+ * the same questions through a transaction-mode PgBouncer.
  */
 class UserSettingContextTest extends PgsqlSchemaTestCase
 {
@@ -175,6 +182,247 @@ class UserSettingContextTest extends PgsqlSchemaTestCase
 
 		$this->assertSame('1', $fresh->query("SELECT victual_user_setting('stock_due_soon_days')")->fetchColumn());
 		$this->assertSame('ok', $fresh->query('SELECT current_due_status FROM products_volatile_status WHERE product_id = 9301')->fetchColumn());
+	}
+
+	/**
+	 * What the server session behind DatabaseService's connection holds for
+	 * victual.user_id, read without DatabaseService: null when the setting was never
+	 * created, '' when a transaction-local value has ended.
+	 */
+	protected static function sessionValue(): ?string
+	{
+		$value = DatabaseService::GetInstance()->GetDbConnectionRaw()->query("SELECT current_setting('victual.user_id', true)")->fetchColumn();
+
+		return $value === false ? null : $value;
+	}
+
+	/**
+	 * The setting as the next caller on the session resolves it, without telling it a user.
+	 */
+	protected static function nextCallerSetting(): string
+	{
+		return DatabaseService::GetInstance()->GetDbConnectionRaw()->query("SELECT victual_user_setting('stock_due_soon_days')")->fetchColumn();
+	}
+
+	protected static function assertSessionCarriesNoUser(string $after): void
+	{
+		self::assertContains(self::sessionValue(), [null, ''], "the session still carries a user after $after");
+		self::assertSame('1', self::nextCallerSetting(), "the next caller did not resolve user 1's settings after $after");
+		self::assertFalse(DatabaseService::GetInstance()->GetDbConnectionRaw()->inTransaction(), "a transaction is still open after $after");
+	}
+
+	public function testSettingTheActingUserSendsNothingToTheSession(): void
+	{
+		DatabaseService::GetInstance()->SetCurrentUserId(self::USER_A);
+
+		self::assertSessionCarriesNoUser('SetCurrentUserId()');
+	}
+
+	public function testANextRequestWithoutAnAssignmentDoesNotInheritThePreviousUser(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+		$this->assertSame(self::expected(self::USER_A), self::observe());
+
+		self::assertSessionCarriesNoUser("user A's reads");
+
+		// The next request on this connection never authenticates, so nothing assigns a user.
+		$service->SetCurrentUserId(null);
+		$this->assertSame(self::expected(1), self::observe(), 'a request with no acting user resolved somebody else');
+	}
+
+	public function testNothingLeaksAfterACommit(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		$observed = $service->InTransaction(function () use ($service)
+		{
+			$observed = self::observe();
+			$service->ExecuteDbStatement("UPDATE products SET description = 'committed' WHERE id = 9301");
+
+			return $observed;
+		});
+
+		$this->assertSame(self::expected(self::USER_A), $observed);
+		self::assertSessionCarriesNoUser('a commit');
+	}
+
+	public function testNothingLeaksAfterARollback(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+		$observed = null;
+
+		try
+		{
+			$service->InTransaction(function () use (&$observed)
+			{
+				$observed = self::observe();
+				throw new \RuntimeException('refused');
+			});
+			$this->fail('InTransaction() swallowed the exception');
+		}
+		catch (\RuntimeException $ex)
+		{
+			$this->assertSame('refused', $ex->getMessage());
+		}
+
+		$this->assertSame(self::expected(self::USER_A), $observed);
+		self::assertSessionCarriesNoUser('a rollback');
+	}
+
+	public function testNothingLeaksWhenTheReadingStatementItselfFails(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		try
+		{
+			// Fails in the database, inside the transaction the guard opened for it.
+			$service->ExecuteDbQuery("SELECT 1 / (victual_user_setting('stock_due_soon_days')::int - 10)");
+			$this->fail('the division by zero was not raised');
+		}
+		catch (\PDOException $ex)
+		{
+			$this->assertSame('22012', $ex->getCode());
+		}
+
+		self::assertSessionCarriesNoUser('a failing statement');
+		$this->assertSame(self::expected(self::USER_A), self::observe(), 'the connection is not usable after the failure');
+	}
+
+	public function testTheContextSurvivesSavepointsTheApplicationRollsBackTo(): void
+	{
+		// StockService::MergeProducts and both idempotency services roll back to a savepoint
+		// inside a transaction and carry on. The context was established before the
+		// savepoint, so rolling back to it keeps it.
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		$observed = $service->InTransaction(function () use ($service)
+		{
+			$observed = [self::observe()];
+
+			$service->ExecuteDbStatement('SAVEPOINT usercontext_check');
+			$observed[] = self::observe();
+			$service->ExecuteDbStatement('ROLLBACK TO SAVEPOINT usercontext_check');
+			$observed[] = self::observe();
+			$service->ExecuteDbStatement('RELEASE SAVEPOINT usercontext_check');
+			$observed[] = self::observe();
+
+			return $observed;
+		});
+
+		$this->assertSame(array_fill(0, 4, self::expected(self::USER_A)), $observed);
+		self::assertSessionCarriesNoUser('a transaction with savepoints');
+	}
+
+	public function testAContextFirstEstablishedInsideARolledBackSavepointIsEstablishedAgain(): void
+	{
+		// ROLLBACK TO SAVEPOINT undoes a setting made after the savepoint. The first read of
+		// this transaction comes after the savepoint, so the context it established is undone,
+		// and the next read has to establish it again rather than trust that it is there.
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_B);
+
+		$observed = $service->InTransaction(function () use ($service)
+		{
+			$service->ExecuteDbStatement('SAVEPOINT usercontext_inner');
+			$observed = [self::observe()];
+			$service->ExecuteDbStatement('ROLLBACK TO SAVEPOINT usercontext_inner');
+			$observed[] = self::sessionValue();
+			$observed[] = self::observe();
+
+			return $observed;
+		});
+
+		$this->assertSame(self::expected(self::USER_B), $observed[0]);
+		$this->assertContains($observed[1], [null, ''], 'the savepoint rollback did not undo the setting, so this case tests nothing');
+		$this->assertSame(self::expected(self::USER_B), $observed[2], 'the read after the savepoint rollback lost the context');
+		self::assertSessionCarriesNoUser('a savepoint rollback');
+	}
+
+	public function testATransactionOpenedOutsideInTransactionGetsTheContextBeforeEachRead(): void
+	{
+		// DatabaseMigrationService and TimestampMigration open transactions directly on the
+		// PDO. Nothing tells DatabaseService when those end, so it establishes the context
+		// before every reading statement in them rather than once.
+		$service = DatabaseService::GetInstance();
+		$pdo = $service->GetDbConnectionRaw();
+		$service->SetCurrentUserId(self::USER_B);
+
+		$pdo->beginTransaction();
+		$pdo->exec('SAVEPOINT usercontext_foreign');
+		$first = self::observe();
+		$pdo->exec('ROLLBACK TO SAVEPOINT usercontext_foreign');
+		$second = self::observe();
+		$pdo->commit();
+
+		$this->assertSame(self::expected(self::USER_B), $first);
+		$this->assertSame(self::expected(self::USER_B), $second, 'the read after the savepoint rollback lost the context');
+		self::assertSessionCarriesNoUser('a transaction opened on the PDO');
+	}
+
+	public function testStatementsThatReadNoSettingGetNoTransaction(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		$this->assertSame('1', (string)$service->ExecuteDbQuery('SELECT 1')->fetchColumn());
+		$this->assertSame(0,(int)$service->GetDbConnection()->products()->where('id', -1)->count());
+		$this->assertFalse($service->GetDbConnectionRaw()->inTransaction());
+		self::assertSessionCarriesNoUser('reads that name no dependent object');
+	}
+
+	public function testTheDependentsListMatchesTheCatalogue(): void
+	{
+		// Every view that calls victual_user_setting(), directly or through other views.
+		$catalogue = self::Pdo()->query(<<<'SQL'
+			WITH RECURSIVE dependent(oid) AS (
+				SELECT DISTINCT r.ev_class
+				FROM pg_depend d
+				JOIN pg_rewrite r ON r.oid = d.objid
+				WHERE d.classid = 'pg_rewrite'::regclass
+					AND d.refclassid = 'pg_proc'::regclass
+					AND d.refobjid = 'victual_user_setting(text)'::regprocedure
+				UNION
+				SELECT r.ev_class
+				FROM dependent
+				JOIN pg_depend d ON d.refobjid = dependent.oid AND d.refclassid = 'pg_class'::regclass AND d.classid = 'pg_rewrite'::regclass
+				JOIN pg_rewrite r ON r.oid = d.objid
+				WHERE r.ev_class <> dependent.oid
+			)
+			SELECT c.relname FROM dependent JOIN pg_class c ON c.oid = dependent.oid ORDER BY 1
+			SQL)->fetchAll(PDO::FETCH_COLUMN);
+
+		// SQL-language and PL/pgSQL bodies record no dependencies, so ask their text.
+		$functions = self::Pdo()->query(<<<'SQL'
+			SELECT p.proname
+			FROM pg_proc p
+			JOIN pg_namespace n ON n.oid = p.pronamespace
+			WHERE n.nspname = current_schema()
+				AND p.proname <> 'victual_user_setting'
+				AND p.prosrc ~ 'victual_user_setting|victual\.user_id'
+			SQL)->fetchAll(PDO::FETCH_COLUMN);
+
+		$listed = array_values(array_diff(PostgresDialect::ACTING_USER_DEPENDENTS, ['victual_user_setting']));
+		sort($listed);
+
+		$this->assertSame($listed, $catalogue, 'PostgresDialect::ACTING_USER_DEPENDENTS no longer matches the views that depend on victual_user_setting()');
+		$this->assertSame([], $functions, 'a function body reads the acting user; DatabaseService cannot see it through a view name');
+	}
+
+	public function testTheDependentsPatternMatchesWholeNamesOnly(): void
+	{
+		$dialect = new PostgresDialect();
+
+		$this->assertTrue($dialect->ReadsActingUserSettings('SELECT * FROM recipes_resolved WHERE recipe_id = ?'));
+		$this->assertTrue($dialect->ReadsActingUserSettings('SELECT * FROM "Recipes_Pos_Resolved"'));
+		$this->assertTrue($dialect->ReadsActingUserSettings("SELECT victual_user_setting('x')"));
+		$this->assertFalse($dialect->ReadsActingUserSettings('SELECT * FROM recipes_resolved_cache'));
+		$this->assertFalse($dialect->ReadsActingUserSettings('SELECT * FROM my_recipes_resolved'));
+		$this->assertFalse($dialect->ReadsActingUserSettings('SELECT * FROM uihelper_stock_current_overview'));
 	}
 
 	/**

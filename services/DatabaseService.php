@@ -29,6 +29,16 @@ class DatabaseService
 	private static $DataChanged = false;
 
 	/**
+	 * The user this request acts for, as SetCurrentUserId() was told, or null. Held here
+	 * rather than on the database session (issue #1183): it reaches the database only as a
+	 * transaction-local setting, inside the transaction of a statement that reads it. Per
+	 * request like every static here: PHP starts each request with a fresh copy.
+	 *
+	 * @var int|null
+	 */
+	private static $ActingUserId = null;
+
+	/**
 	 * How many RunAsBookkeeping() calls are currently on the stack. Above zero, writes
 	 * reaching the database are not counted as data changes at all.
 	 *
@@ -73,18 +83,21 @@ class DatabaseService
 			return false;
 		}
 
-		if (empty($params))
+		return $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
 		{
-			return $pdo->query($sql);
-		}
+			if (empty($params))
+			{
+				return $pdo->query($sql);
+			}
 
-		$cmd = $pdo->prepare($sql);
-		if ($cmd->execute($params) === false)
-		{
-			return false;
-		}
+			$cmd = $pdo->prepare($sql);
+			if ($cmd->execute($params) === false)
+			{
+				return false;
+			}
 
-		return $cmd;
+			return $cmd;
+		});
 	}
 
 	/**
@@ -103,22 +116,25 @@ class DatabaseService
 
 		$this->LogQuery($sql, $params ?? []);
 
-		if ($params == null)
+		$this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
 		{
+			if ($params == null)
+			{
 
-			if ($pdo->exec($sql) === false)
-			{
-				throw new \Exception($pdo->errorInfo());
+				if ($pdo->exec($sql) === false)
+				{
+					throw new \Exception($pdo->errorInfo());
+				}
 			}
-		}
-		else
-		{
-			$cmd = $pdo->prepare($sql);
-			if ($cmd->execute($params) === false)
+			else
 			{
-				throw new \Exception($pdo->errorInfo());
+				$cmd = $pdo->prepare($sql);
+				if ($cmd->execute($params) === false)
+				{
+					throw new \Exception($pdo->errorInfo());
+				}
 			}
-		}
+		});
 
 		// Raw SQL bypasses LessQL, so the changed time has to be maintained here too
 		$dialect = $this->GetDialect();
@@ -179,6 +195,7 @@ class DatabaseService
 
 			$dialect = $this->GetDialect();
 			$connection->setIdentifierDelimiter($dialect->GetIdentifierDelimiter());
+			$connection->SetStatementGuard(fn(string $sql, callable $run) => $this->WithActingUserContext($sql, $run));
 
 			$trackChanges = $dialect->RequiresChangeTracking();
 
@@ -355,6 +372,55 @@ class DatabaseService
 	}
 
 	/**
+	 * Runs $run, which executes $sql, so that a statement reading the acting user's settings
+	 * sees that user (issue #1183, ADR-0059 decision 8).
+	 *
+	 * The acting user reaches the database as a transaction-local setting, never a session
+	 * one: a session setting outlives the request on a reused connection, and under a
+	 * transaction-mode pooler the next transaction on that server session can belong to a
+	 * different client. So:
+	 *
+	 * - A statement that does not read user settings, or a request with no acting user,
+	 *   runs exactly as before. Most statements are in the first group; no transaction is
+	 *   added for them.
+	 * - A statement that does, outside any transaction, runs in an InTransaction() of its
+	 *   own, which establishes the context after BEGIN and before the statement. pdo_pgsql
+	 *   buffers a result set when the statement executes, so a caller reading it after the
+	 *   commit reads the same rows.
+	 * - Inside a transaction, whoever opened it, the context is established again before
+	 *   every such statement. Establishing it once per transaction would be one round trip
+	 *   cheaper per read, but a ROLLBACK TO SAVEPOINT can undo a setting made after the
+	 *   savepoint, and nothing here sees savepoints or a transaction opened on the PDO
+	 *   directly (DatabaseMigrationService, TimestampMigration). Statements that read no
+	 *   setting, which is nearly every write, pay nothing.
+	 *
+	 * The context is for display settings. It is not a trusted actor identity and nothing
+	 * may authorize on it (#1179).
+	 *
+	 * @param string $sql The statement, or text containing every name it will reference
+	 * @param callable $run Executes the statement and returns its result
+	 * @return mixed Whatever $run returns
+	 */
+	public function WithActingUserContext(string $sql, callable $run)
+	{
+		if (self::$ActingUserId === null || !$this->GetDialect()->ReadsActingUserSettings($sql))
+		{
+			return $run();
+		}
+
+		$pdo = $this->GetDbConnectionRaw();
+
+		if (!$pdo->inTransaction())
+		{
+			return $this->InTransaction(fn() => $this->WithActingUserContext($sql, $run));
+		}
+
+		$this->GetDialect()->SetTransactionUserId($pdo, self::$ActingUserId);
+
+		return $run();
+	}
+
+	/**
 	 * Serialises stock bookings of one product against each other (issue #458): takes
 	 * DatabaseDialect::LockProductStock()'s transaction scoped advisory lock, which every
 	 * StockService booking path calls before reading the stock state its decision depends
@@ -506,14 +572,17 @@ class DatabaseService
 	}
 
 	/**
-	 * Tells the connection which user it acts for. Engines which resolve user settings in
-	 * SQL (PostgreSQL) need this; on SQLite it is a no-op.
+	 * Records which user this request acts for, so that SQL resolving user settings
+	 * (PostgreSQL's victual_user_setting()) resolves them for that user. Nothing is sent to
+	 * the database here: WithActingUserContext() establishes the user transaction-locally,
+	 * before each statement that reads a setting (issue #1183).
 	 *
-	 * @param int|null $userId
+	 * @param int|null $userId Null: no acting user, which victual_user_setting() resolves
+	 *                         as user 1 (ADR-0059 open question 1)
 	 */
 	public function SetCurrentUserId($userId)
 	{
-		$this->GetDialect()->SetCurrentUserId($this->GetDbConnectionRaw(), $userId);
+		self::$ActingUserId = $userId === null ? null : intval($userId);
 	}
 
 	/**
@@ -698,6 +767,7 @@ class DatabaseService
 		self::$Dialect = null;
 		self::$DataChanged = false;
 		self::$BeforeOutermostCommitListeners = [];
+		self::$ActingUserId = null;
 	}
 
 	/**
