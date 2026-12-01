@@ -800,7 +800,8 @@ Three categories are kept distinct. Only the first concerns this record's status
 
 Neither issue 1179's mechanism ADR nor its implementation is a prerequisite for accepting this
 record. Decision 3c states the requirements that mechanism must satisfy, and decision 7 makes
-it a prerequisite only of the units that move authorization enforcement. No implementation
+it a prerequisite only of the units that move authorization enforcement, or that depend on the
+database establishing a trusted actor identity. No implementation
 prerequisite waits on another in a cycle: issues 1157, 1158 and 1159 depend on nothing in this
 list, issue 1181 depends on 1157 and 1158, and issue 1179 depends on none of the units it
 gates.
