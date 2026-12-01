@@ -12,7 +12,7 @@ Status: draft, 2026-11-27. The configuration, the reconciler and the harness are
 (`deploy/keycloak/`, `.devtools/keycloak-config/`). The Helm chart runs the reconciler as an
 opt-in hook Job from its own image; the chart does not run Keycloak itself yet (see
 [Executed](#executed)). ADR-0055 and ADR-0058 stay Proposed. Nothing here accepts or amends a
-record.
+record. All five open questions are answered (2026-11-27 and 2026-12-01).
 
 ## Problem and outcome
 
@@ -299,6 +299,11 @@ Limits on these results:
    4. The configuration declares an empty `backchannel.logout.url`, so a URL set by hand is
    reported as drift and removed. If the answer is yes, the URL becomes a variable in a new
    configuration version, and Victual needs the logout endpoint first.
+
+   > **Response:** datagen24, 2026-12-01: yes. The URL stays empty until Victual has a back-channel
+   > logout endpoint that validates Keycloak's logout token and ends the session it names;
+   > it then becomes a variable in a new configuration version. Recorded as ADR-0058 answer 4
+   > as well.
 2. **Where does the reconciler run?** ADR-0058 decision 8 puts first-run setup in the migrate
    image, which has PHP and no Node.js. The options are a Nix-built Node.js Job image, or a
    PHP port of the reconciler in the migrate image. The harness tests behaviour through the
@@ -310,13 +315,31 @@ Limits on these results:
 3. **Should `manage-users` be narrowed for the SCIM sender and the session poller?** Either
    credential can grant `victual-local-login` and set a password today. Keycloak's
    fine-grained admin permissions might restrict them to users and groups; untested.
+
+   > **Response:** datagen24, 2026-12-01: yes, narrow them. The SCIM credential is held outside the
+   > cluster by the upstream's provisioning service, so today an upstream compromise could
+   > create a break-glass password account. Next step: a spike of Keycloak's fine-grained
+   > admin permissions v2 (`admin-fine-grained-authz:v2`) that stops both credentials from
+   > granting `victual-local-login` or setting a password. If it cannot, the fallback is
+   > detection: the poller reports any grant of that role, or any password set, by a caller
+   > other than an administrator.
 4. **How long does Keycloak keep admin events?** The poller resumes from the last event it
    handled (ADR-0058 open question 5). The realm sets no admin-event expiry, so events are kept
    until deleted. A retention period belongs in the configuration once the poll interval is
    decided.
+
+   > **Response:** datagen24, 2026-12-01: poll every 60 seconds and keep admin events for 30 days. With
+   > ADR-0058's six-minute token bound, a SCIM removal takes effect within about seven
+   > minutes, and 30 days covers a long poller outage and keeps a month of admin audit trail.
+   > The retention goes into the realm configuration as a new version. Recorded as ADR-0058
+   > answer 5 as well.
 5. **Does a scheduled `--check` belong in the chart?** It would report drift between upgrades,
    but needs a read-only admin credential that lives in the cluster, which decision 8's
    on-demand Job avoids.
+
+   > **Response:** datagen24, 2026-12-01: no. Drift is checked with the setup Job's `checkOnly` mode at
+   > each upgrade and in the nightly QA run on kind (ADR-0047). No standing Keycloak admin
+   > credential is kept in the cluster.
 
 ## Executed
 
