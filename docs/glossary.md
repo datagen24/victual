@@ -131,7 +131,7 @@ See [ADR-0023](adr/0023-taxonomy-is-groups-packaging-is-parent-product.md).
 
 ### Property
 
-Proposed in [ADR-0059](adr/0059-properties-are-records-above-location-roots.md). A house or
+Proposed in [ADR-0060](adr/0060-properties-are-records-above-location-roots.md). A house or
 storage unit above the location tree. Only a root location carries a property; its
 descendants inherit it. Distinct from an ownership claim: placement in a property does not
 establish who owns the contents. Not implemented.

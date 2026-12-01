@@ -200,6 +200,11 @@ snapshot are regenerated in the same change, per
 [ADR-0024](../adr/0024-the-fork-writes-its-own-clients.md) decision 1. New migrations are
 PostgreSQL-only per [ADR-0008](../adr/0008-postgresql-only-runtime-engine.md).
 
+Check-out, kit check-out, check-in and loan correction are named PostgreSQL functions that
+the API calls, per [ADR-0059](../adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
+decision 2. Expected refusals, such as an asset already on loan, are returned as structured
+results. The open-loan unique index remains the backstop on every write path.
+
 There is no existing lending data to migrate. Existing equipment records gain loans only
 after plan 38 has migrated them into assets.
 

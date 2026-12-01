@@ -1,4 +1,4 @@
-# ADR-0059: Properties are separate records above location roots
+# ADR-0060: Properties are separate records above location roots
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
   separate pull request.
@@ -10,7 +10,9 @@
   [plan 45](../plans/45-lending-and-custody.md).
 - **Builds on:** [plan 08](../plans/landed/08-nested-locations.md)'s location tree
   (migration 0273), [ADR-0005](0005-wire-contract-is-the-invariant.md),
-  [ADR-0011](0011-label-namespace.md) and [ADR-0029](0029-stock-locations-reference-existing-locations.md).
+  [ADR-0011](0011-label-namespace.md), [ADR-0029](0029-stock-locations-reference-existing-locations.md)
+  and [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md),
+  accepted 2026-12-01, which places domain operations in PostgreSQL.
 
 ## Context
 
@@ -65,9 +67,11 @@ The location tree as built constrains the answer:
 7. **Changing a location's property is an explicit move.** The generic
    `PUT /objects/locations` path refuses a write that would change a location's effective
    property: assigning a root that is already assigned elsewhere, or reparenting a location
-   under a tree in another property. A dedicated move operation performs the change. It
-   records a dated property-change entry for the location, requires the caller's rights on
-   both properties, and leaves stock rows and the stock journal unchanged. Assigning an
+   under a tree in another property. A named PostgreSQL function performs the change, per
+   ADR-0059 decision 2. It records a dated property-change entry for the location, requires
+   the caller's rights on both properties, and leaves stock rows and the stock journal
+   unchanged. The refusal on the generic path is a trigger backstop that raises a registered
+   `VQ` SQLSTATE; the function returns its own refusals as structured results. Assigning an
    unassigned root to a property for the first time is not a move and may use the generic
    path.
 8. **An asset may be placed in a property without a location.** Plan 38 requires direct

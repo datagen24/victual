@@ -208,7 +208,7 @@ stock transfer path. Reparenting an occupied location across properties needs ex
 transfer semantics; it must not silently rewrite the recorded whereabouts of its contents.
 
 A property is a separate record linked to location roots, following question 11's answer
-and the Proposed [ADR-0059](../adr/0059-properties-are-records-above-location-roots.md).
+and the Proposed [ADR-0060](../adr/0060-properties-are-records-above-location-roots.md).
 Only a root location carries a property; a descendant takes its root's property through
 `locations_resolved`. Root names are unique within a property, so two properties can each
 have a "Garage".
@@ -528,7 +528,7 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > be assigned. A property's name may be visible to stock readers: a second home is
     > generally not secret from someone with access to the household inventory. A change of
     > property for an occupied location goes through a dedicated move operation. Recorded in
-    > the Proposed [ADR-0059](../adr/0059-properties-are-records-above-location-roots.md).
+    > the Proposed [ADR-0060](../adr/0060-properties-are-records-above-location-roots.md).
 12. Do existing operator backups meet complete household-inventory recovery needs, or is
     a portable domain archive also required?
 
