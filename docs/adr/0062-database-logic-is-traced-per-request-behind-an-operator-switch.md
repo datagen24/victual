@@ -409,7 +409,9 @@ error log and the host's per-request line are.
    transaction and of a guarded trace point per trigger call is measured on one machine,
    with the method and the numbers recorded. Issue 1158's "timing unchanged within noise"
    is the bar.
-4. **Open questions 1 to 4** have the maintainer's answers recorded in this record.
+4. **Open questions 1 to 4** have the maintainer's answers recorded in this record. Met
+   2026-12-01. Question 3's answer leaves one condition for prerequisite 3: if the
+   measured overhead is material, the tradeoff is recorded before acceptance.
 
 Implementation evidence beyond these, such as the end-to-end trace of
 `POST /stock/products/{id}/consume` and the pgTAP no-op test, belongs to issue 1158's
@@ -417,8 +419,7 @@ done-when list.
 
 ## Open questions
 
-The maintainer reviewed the four questions on 2026-12-01 and recommended the answers
-below. Prerequisite 4 is met when the accepting pull request confirms them.
+The maintainer answered all four questions on 2026-12-01. The answers are below.
 
 1. **Upstream identifier policy.** Decision 1 never adopts an incoming `X-Request-Id`. An
    operator whose ingress already assigns identifiers might prefer Victual to adopt them,
@@ -452,5 +453,5 @@ below. Prerequisite 4 is met when the accepting pull request confirms them.
    > administrator's traced request can change passwords or manage keys. Decisions 4
    > and 5 carry this answer.
 
-The maintainer also confirmed decision 4's handling of a header sent by a caller who does
+The maintainer also decided decision 4's handling of a header sent by a caller who does
 not qualify: it is ignored, the response is unchanged, and the refusal is logged.
