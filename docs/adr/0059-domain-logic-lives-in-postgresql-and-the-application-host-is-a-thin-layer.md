@@ -163,9 +163,21 @@ would drift apart. Atomicity is not the reason: write paths already run in
     structured JSONB context containing the parameters required to reconstruct the existing
     client-visible error. Validation and mutation execute within the same transaction and
     preserve the required concurrency guarantees.
-  - **Integrity backstops.** Constraints and triggers raise registered application SQLSTATEs
-    in class `VQ`. Raised errors map to fixed, parameter-independent messages. Constraints
-    remain authoritative regardless of whether explicit validation has been performed.
+  - **Integrity backstops.** Triggers and functions raise registered application SQLSTATEs
+    in class `VQ`. Declarative constraints raise PostgreSQL's native integrity codes (class
+    `23`: `23505` unique, `23503` foreign key, `23514` check, `23502` not null, `23P01`
+    exclusion), which cannot be renamed. Raised errors map to fixed, parameter-independent
+    messages. Constraints remain authoritative regardless of whether explicit validation has
+    been performed.
+  - **Native integrity codes.** The registry maps each native class-`23` SQLSTATE the schema
+    can raise to a registered backstop entry, by SQLSTATE alone. The host does not identify
+    the violated constraint from the driver's text. This applies equally to a violation
+    raised at `COMMIT` by a deferred constraint, and the success response is built only after
+    `COMMIT` succeeds. The mapped client response preserves today's response for that
+    failure (decision 6). At `6a0c588`, every driver error reaches clients as one generic
+    database-rejection message (`BaseApiController::WithoutDriverText()`). A violation a
+    client can trigger, and for which today's behaviour gives a specific response, is caught
+    by validation first, so the backstop's response does not change it.
   - **Error registry.** Each registered error defines its stable identity, category, HTTP
     status, message template, context schema and, where applicable, fixed backstop message.
     The host reconstructs the existing wire representation without parsing database
@@ -278,8 +290,10 @@ ceiling. That ADR meets these requirements:
      inherit privileges, and is not a member of any role with broader privileges.
    - Uses separate owner roles by domain area so that no single function-owner role holds
      write access to every domain table.
-   - Resolves objects through an explicit `search_path`, with `pg_temp` last, or uses
-     schema-qualified object names.
+   - Resolves objects through an explicit `search_path` or through schema-qualified object
+     names. Every schema in that `search_path` is trusted: neither the caller nor any
+     application login role can create objects in it. `pg_temp` is listed last explicitly.
+     Placing `pg_temp` last does not by itself make a `search_path` safe.
    - Has `EXECUTE` revoked from `PUBLIC` in the same transactional migration that creates it,
      before any application connection can see the function.
    - Is covered by default privileges configured for every role that creates functions,
@@ -297,6 +311,8 @@ ceiling. That ADR meets these requirements:
    - `EXECUTE` is not open to `PUBLIC`, including after a function is dropped and recreated.
    - Each function-owner role holds no membership or privilege beyond what its functions
      require.
+   - No schema in a `SECURITY DEFINER` function's `search_path` allows `CREATE` to the
+     caller or to any application login role.
    - Tests must verify that each domain-scoped application login role (as defined in 3d)
      cannot execute or access another domain's protected functions or tables without an
      explicit grant.
