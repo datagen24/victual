@@ -39,7 +39,11 @@
     [1172](https://github.com/datagen24/victual/issues/1172);
   - event versioning, [1178](https://github.com/datagen24/victual/issues/1178);
   - the error registry, [1181](https://github.com/datagen24/victual/issues/1181);
-  - the authorization follow-up, [1182](https://github.com/datagen24/victual/issues/1182).
+  - the authorization follow-up, [1182](https://github.com/datagen24/victual/issues/1182);
+  - the units the decision 3a inventory added at `3592fea`:
+    [1186](https://github.com/datagen24/victual/issues/1186) (label identity),
+    [1187](https://github.com/datagen24/victual/issues/1187) (user and role administration)
+    and [1188](https://github.com/datagen24/victual/issues/1188) (userfields).
 
   The implementation prerequisites are
   [1157](https://github.com/datagen24/victual/issues/1157),
@@ -110,7 +114,10 @@ describe the starting point, so that no requirement reads as already met:
   `permission_fields` table.
 - One database refusal already uses an application SQLSTATE, `VQ952` (migration 0318). Its
   client text is extracted from the driver's message with a regular expression
-  (`services/Database/ConversionChainRange.php:20-30`).
+  (`services/Database/ConversionChainRange.php:20-30`). Two native constraint errors get
+  specific client messages the same way, by matching the constraint name in the driver's
+  text (`services/Database/StockLocationConstraint.php`,
+  `services/Database/FiniteNumberConstraint.php`).
 - The outbox (migration 0259) has a stable integer `id` and an `event_type`, and no
   version. The stock booking event is built by a PHP hook that runs just before commit.
 - PostgreSQL is outside the chart; the operator provides it and creates its roles
@@ -174,11 +181,19 @@ would drift apart. Atomicity is not the reason: write paths already run in
     the violated constraint from the driver's text. This applies equally to a violation
     raised at `COMMIT` by a deferred constraint, and the success response is built only after
     `COMMIT` succeeds. The mapped client response preserves today's response for that
-    failure (decision 6). At `6a0c588`, native class-`23` errors reach clients as one
-    generic database-rejection message (`BaseApiController::WithoutDriverText()`). That
-    function handles `VQ952` before its generic fallback, and that exception stays until
-    issue 1181 migrates `VQ952` onto the registry. A native code alone does not identify a
-    particular domain refusal, so it never acquires a new, specific client message. A violation a
+    failure (decision 6). At `6a0c588`, most native class-`23` errors reach clients as one
+    generic database-rejection message (`BaseApiController::WithoutDriverText()`). Three
+    refusals are exceptions today, and each is identified by reading the driver's text:
+    - `VQ952`, handled by `WithoutDriverText()` before its generic fallback;
+    - a `23503` on `stock_location_id_fkey`, which `StockLocationConstraint` turns into a
+      location message;
+    - a `23514` on a `*_finite` check, which `FiniteNumberConstraint` turns into a message
+      naming the column.
+
+    Issue 1181 moves all three onto the registry: each becomes a validation refusal with its
+    current text, and the parsing is removed. Until then they stay as they are. A native
+    code alone does not identify a particular domain refusal, so it never acquires a new,
+    specific client message. A violation a
     client can trigger, and for which today's behaviour gives a specific response, is caught
     by validation first, so the backstop's response does not change it.
   - **Error registry.** Each registered error defines its stable identity, category, HTTP
