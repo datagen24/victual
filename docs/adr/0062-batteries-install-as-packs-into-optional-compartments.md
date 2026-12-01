@@ -72,9 +72,10 @@ times a day, and for those batteries the charge count is important.
     asset may declare a compartment as charging, with a bay count and form factor like any
     other compartment. Installing a battery in a charging compartment records a charge cycle
     in the same transaction. The cycle is an ordinary journal entry and is undone through the
-    existing journal. Removing the battery from the charger does not undo the cycle. Moving a
-    battery from an asset into a charging compartment needs no transfer confirmation, because
-    it is the routine move for a hot-swapped pack.
+    existing journal. Removing the battery from the charger does not undo the cycle. A move
+    into a charging compartment, or out of one into an asset, needs no transfer
+    confirmation, because both are routine moves for a hot-swapped pack. Decision 3's
+    confirmation applies only to a move between two non-charging installations.
 11. **A battery may record a rated cycle count.** An optional `rated_cycles` value is shown
     against the journal's cycle count, as a measure of wear. It is a display only: reaching
     it refuses nothing and books nothing.
@@ -86,9 +87,8 @@ times a day, and for those batteries the charge count is important.
 - Compartment checks catch stale data. A forgotten removal shows as a refused installation,
   which prompts someone to close it.
 - A household that never declares compartments sees none of the checks.
-- Decision 3 adds a confirmation to every move between devices except a move onto a charger.
-  The move from a charger back into a tool still needs confirmation; open question 1 asks
-  whether it should.
+- Decision 3 adds a confirmation only to a move between two devices that are not chargers.
+  A pack swapped between a tool and its charger moves without one in either direction.
 - Decision 10 counts every seating in a charger as one cycle, including a short top-up. The
   count approximates wear; it is not a measured full-cycle equivalent.
 - Batteries and assets share placement and loans but stay separate records. A later decision
@@ -105,19 +105,14 @@ times a day, and for those batteries the charge count is important.
 | Enforce chemistry | Substituting NiMH for alkaline cells is legitimate. |
 | Make every battery an asset now | Batteries already have labels, a journal and endpoints. Merging them changes the wire contract for no requested behavior. |
 
-## Open questions
-
-1. **Does moving a battery out of a charger need confirmation?** Decision 10 removes the
-   confirmation for a move onto a charger. A hot-swapped pack returns from the charger to a
-   tool as often as it goes the other way. Recommendation: no confirmation for a move out of a
-   charging compartment either, because a charger is not where a battery is meant to stay.
-   Maintainer decision.
-
 ## Answered questions
 
 The maintainer answered both of this record's original open questions on 2026-12-01:
 whether a charger is a compartment that records a charge ("charger yes", now decision 10),
 and whether a battery records a rated cycle count ("rated cycle count yes", now decision 11).
+A follow-up the same day asked whether a move out of a charger also skips the transfer
+confirmation; the maintainer answered "yes, no confirmation out of the charger either", now
+part of decision 10.
 
 ## Acceptance prerequisites
 
@@ -128,7 +123,7 @@ and whether a battery records a rated cycle count ("rated cycle count yes", now 
 3. A pgTAP test refuses an installation that would exceed a compartment's count, refuses a
    form-factor mismatch, and accepts a chemistry mismatch with a warning.
 4. A pgTAP test shows that seating a battery in a charging compartment records one charge
-   cycle, needs no transfer flag when the battery comes from a tool, and that undoing the
-   cycle through the journal leaves the installation in place.
+   cycle, that moves into and out of a charging compartment need no transfer flag, and that
+   undoing the cycle through the journal leaves the installation in place.
 5. An upgrade fixture shows every existing battery, its charge cycles, its label and its
    `used_in` text unchanged, with no installation created.

@@ -271,8 +271,8 @@ cell count and form factor and warns on chemistry. An uninstalled battery has a 
 and batteries can be lent under [plan 45](45-lending-and-custody.md).
 
 A charger is an asset
-with a charging compartment: seating a battery there records a charge cycle and needs no
-transfer confirmation. A battery may record a rated cycle count, shown against its charge
+with a charging compartment: seating a battery there records a charge cycle, and moves into
+or out of a charger need no transfer confirmation. A battery may record a rated cycle count, shown against its charge
 count as a measure of wear.
 
 Record required size, chemistry and count separately from installed battery identities.
@@ -535,6 +535,7 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md).
    > On the same day the maintainer agreed that a charger is a charging compartment where
    > seating a battery records a charge, and that a battery may record a rated cycle count.
+   > Moves into and out of a charger need no transfer confirmation.
 5. Should grouped belongings carry a quantity, or should each independently movable object
    have its own record? How are fixtures and replaceable components represented?
    Maintainer decision; blocks identity, containment and migration choices.
