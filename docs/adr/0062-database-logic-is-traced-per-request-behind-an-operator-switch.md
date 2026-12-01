@@ -206,8 +206,11 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   request if the authenticated principal's effective permissions include `ADMIN`. For an
   API key that is the intersection of the owner's permissions and the key's subset
   (ADR-0044); a key whose subset omits `ADMIN` does not qualify even if its owner holds
-  it. A service credential under ADR-0057 qualifies only if its API role package holds
-  `ADMIN`.
+  it. A service credential under ADR-0057 never qualifies: that record's decision on
+  packages states that a package never contains `ADMIN`, so no service credential can
+  turn tracing on for its own requests. An operator traces service-credential traffic
+  with `DB_TRACE=all`. Letting a service credential request tracing would need an
+  amendment to ADR-0057.
 - **Refusal.** A request that sends the header without qualifying, or in `off` mode, is
   served exactly as if it had not sent the header: no different status and no different
   body, so the wire does not move. The host writes one warning line with the request
@@ -227,25 +230,54 @@ From the PostgreSQL 15 documentation, which is the minimum version:
 
 ### Decision 5: Plan capture uses `auto_explain` when the operator provides it
 
-- **Detection.** When a request is traced, the host checks once per request, on its
-  connection, whether `auto_explain` is loaded (`auto_explain.log_min_duration` is present
-  in `pg_settings`). It also checks whether the current role may set its parameters
-  (`has_parameter_privilege(current_user, 'auto_explain.log_min_duration', 'SET')`). No
-  check runs when the request is not traced.
-- **Per-transaction plans.** If both hold, the statement of decision 2 also sets, with
-  `set_config(..., true)`:
+- **Parameters.** Plan capture sets three parameters, with `set_config(..., true)`:
   - `auto_explain.log_min_duration` to `0`;
   - `auto_explain.log_nested_statements` to `on`;
   - `auto_explain.log_format` to `json`.
 
   `log_analyze` is not set, because it adds timing overhead to every statement. The plans of
   views read inside functions and triggers are then logged for that transaction only.
-- **Absent.** If the library is not loaded, or the role lacks the privilege, the host sets
-  nothing, writes one line saying plan capture is unavailable, and traces without plans.
-  The host never runs `LOAD`, never calls `ALTER SYSTEM` and never requires superuser.
+- **Detection, per parameter and per transaction.** `GRANT SET ON PARAMETER` is granted
+  one parameter at a time, so a check on one parameter does not prove the others. Plan
+  capture is active only if all three parameters are present in `pg_settings`, which
+  means the library is loaded, and `has_parameter_privilege(current_user, <parameter>,
+  'SET')` is true for each. If any check fails, none of the three is set, so a partial
+  grant never makes the transaction fail. The check is part of decision 2's statement
+  in every traced transaction, as a `CASE` that calls `set_config()` only when every
+  condition holds, and it returns whether plan capture is active. It is evaluated on the
+  backend that runs that transaction. Under a transaction-mode pooler, consecutive
+  transactions of one request can run on backends with different configuration, and each
+  is judged on its own. No check runs when the request is not traced.
+- **Absent.** If plan capture is not active in a traced transaction, the host traces it
+  without plans and writes one line per request saying plan capture was unavailable. The
+  host never runs `LOAD`, never calls `ALTER SYSTEM` and never requires superuser.
+- **Credentials stay out of captured plans.** The exclusion list of decision 3 binds trace
+  points, which Victual writes. It does not bind `auto_explain`, which logs the text and
+  plan of every statement in the transaction. A custom plan substitutes bound values
+  into its conditions, and `sessions.session_key` holds live session keys in plain text
+  (`services/SessionService.php:97`). A captured plan of a session lookup would put a
+  usable session key in the server log. Therefore:
+  - Plan capture starts only in transactions opened after authentication has finished, in
+    both `request` and `all` mode. Authentication's own transactions are traced, in `all`
+    mode, without plans.
+  - Code that reads or writes credentials runs inside a host wrapper that sets
+    `auto_explain.log_min_duration` to `-1` with `set_config(..., true)` for its duration
+    and restores the previous value after it. This covers `SessionService`,
+    `ApiKeyService`, password verification and change, and token validation. The wrapper
+    does nothing when plan capture is not active.
+  - Where the server has `auto_explain.log_parameter_max_length` (PostgreSQL 16 and later),
+    plan capture also sets it to `0`, so bind parameter values are not logged. It is a
+    fourth required parameter on those servers: if the role may not set it, plan capture
+    is not active.
+  - A pgTAP or PHPUnit test asserts that a traced, plan-captured login, API-key request and
+    logout leave no session key or API key in the captured output.
+
+  Captured plans can still contain other household data, as decision 7 states.
 - **Server-wide thresholds.** An operator who configures `auto_explain` for the whole
   server, for example `log_min_duration = 500ms`, keeps that configuration. The host
-  changes it only inside a traced transaction, and only when it was granted `SET`.
+  changes it only inside a traced transaction, and only when it was granted `SET`. The
+  operator guide warns that such a configuration can log a session lookup slower than
+  its threshold, with the session key, independently of Victual's tracing.
 - **Correlation.** `auto_explain` lines do not contain `victual.request_id`. They are
   correlated through `application_name`: the operator includes `%a` in `log_line_prefix`,
   or uses `log_destination = jsonlog`, which includes it. The operator guide documents
@@ -271,8 +303,9 @@ absent, as ADR-0059 decision 5 requires.
   `Pdo\Pgsql::setNoticeCallback()`, that forwards server messages into a response. A
   test asserts both.
 - **Content.** Trace output is unredacted. It can include prices and other fields that
-  plan 19's `FieldPolicy` hides from some users, and row data of every user. The
-  operator guide states that a trace log contains unredacted household data. It also
+  plan 19's `FieldPolicy` hides from some users, and row data of every user. Decisions 3
+  and 5 keep credentials out of it, but a trace log is still sensitive. The operator guide
+  states that a trace log contains unredacted household data. It also
   states that on a shared or managed PostgreSQL server the trace lines land in that
   server's log, readable by whoever administers it. Tracing must not be turned on there
   unless that is acceptable.
@@ -347,12 +380,15 @@ error log and the host's per-request line are.
 2. **Plan-capture spike.** Against the same servers with `auto_explain` in
    `session_preload_libraries` and `GRANT SET ON PARAMETER` for decision 5's three parameters to the
    application role: a traced transaction logs the nested plans of a view read inside a
-   trigger, with the request identifier visible through `application_name`.
+   trigger, with the request identifier visible through `application_name`. With `SET`
+   granted on only one or two of the three parameters, a traced transaction succeeds
+   without plans and the host reports plan capture unavailable. A traced login, API-key
+   request and logout leave no session key or API key in the server log.
 3. **Off-cost measurement.** With `DB_TRACE=off`, the cost of decision 2's statement per
    transaction and of a guarded trace point per trigger call is measured on one machine,
    with the method and the numbers recorded. Issue 1158's "timing unchanged within noise"
    is the bar.
-4. **Open questions 1 to 3** have the maintainer's answers recorded in this record.
+4. **Open questions 1 to 4** have the maintainer's answers recorded in this record.
 
 Implementation evidence beyond these, such as the end-to-end trace of
 `POST /stock/products/{id}/consume` and the pgTAP no-op test, belongs to issue 1158's
@@ -371,3 +407,7 @@ done-when list.
    is measurable, should the identifier be set only on traced requests? The cost of that
    choice is that untraced errors and slow plans from a server-wide `auto_explain` lose
    their `application_name` correlation.
+4. **Plan capture in `all` mode.** Decision 5 keeps credentials out of captured plans by
+   starting capture after authentication and wrapping credential code. That relies on
+   every credential path being wrapped. Should plan capture instead be limited to
+   `request` mode, so that a whole-server trace never captures plans?
