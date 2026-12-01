@@ -128,6 +128,12 @@ switch ($scenario)
 			$syntaxVerdict = $dialect->IsMissingTableError($exception);
 		}
 
+		// Issue #1183: SQLite resolves user settings in a PHP callback, so no statement needs
+		// a transaction carrying the acting user, and establishing one sends nothing.
+		$readsActingUser = $dialect->ReadsActingUserSettings("SELECT * FROM recipes_resolved WHERE victual_user_setting('stock_due_soon_days') IS NOT NULL");
+		$dialect->SetTransactionUserId($pdo, 9101);
+		$contextOpenedTransaction = $pdo->inTransaction();
+
 		$path = $dialect->GetDbFilePath();
 		touch($path);
 		$dialect->SetDbChangedTime($pdo, '2021-03-04 05:06:07');
@@ -152,6 +158,8 @@ switch ($scenario)
 			'mark_changed_time' => $afterMark,
 			'requires_change_tracking' => $dialect->RequiresChangeTracking(),
 			'supports_multi_statement_exec' => $dialect->SupportsMultiStatementExec(),
+			'reads_acting_user_settings' => $readsActingUser,
+			'context_opened_transaction' => $contextOpenedTransaction,
 		]);
 
 		exit(0);

@@ -176,6 +176,19 @@ class UserSettingContextTest extends PgsqlSchemaTestCase
 		$this->assertSame(1, (int)$result->fetch()['due_score']);
 	}
 
+	public function testLessQlsRawQueryResolvesTheActingUser(): void
+	{
+		// LessQL's query() runs SQL text directly. Nothing in the application calls it today;
+		// it goes through the same guard as select() so that a caller added later does too.
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		$value = $service->GetDbConnection()->query("SELECT victual_user_setting('stock_due_soon_days')")->fetchColumn();
+
+		$this->assertSame('10', $value);
+		self::assertSessionCarriesNoUser("LessQL's query()");
+	}
+
 	public function testAConnectionNeverToldAUserReadsUserOnesSettings(): void
 	{
 		$fresh = self::freshConnection();

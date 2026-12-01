@@ -325,6 +325,11 @@ class DialectPolicyTest extends PgsqlSchemaTestCase
 			'so per-statement change tracking is unnecessary');
 		self::assertTrue($result['supports_multi_statement_exec'],
 			'and a .sql migration file may be one exec()');
+
+		self::assertFalse($result['reads_acting_user_settings'],
+			'no statement needs a transaction carrying the acting user: victual_user_setting() is a PHP callback here (#1183)');
+		self::assertFalse($result['context_opened_transaction'],
+			'and establishing the acting user sends nothing to the connection');
 	}
 
 	// ----- PostgresDialect::ResyncGeneratedIdCounters --------------------------------

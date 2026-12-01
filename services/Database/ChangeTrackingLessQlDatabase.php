@@ -64,7 +64,7 @@ class ChangeTrackingLessQlDatabase extends Database
 	/** @var (callable(): void)|null */
 	private $onWriteSucceeded = null;
 
-	/** @var (callable(string, callable): mixed)|null */
+	/** @var (callable(string, callable): mixed)|null Null runs every statement as it is. */
 	private $statementGuard = null;
 
 	/**
@@ -85,24 +85,19 @@ class ChangeTrackingLessQlDatabase extends Database
 	 */
 	public function select($table, $options = array())
 	{
-		if ($this->statementGuard === null)
-		{
-			return parent::select($table, $options);
-		}
-
 		$text = json_encode([$table, $options], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
 
-		return ($this->statementGuard)((string)$text, fn() => parent::select($table, $options));
+		return $this->Guarded((string)$text, fn() => parent::select($table, $options));
 	}
 
 	public function query($query)
 	{
-		if ($this->statementGuard === null)
-		{
-			return parent::query($query);
-		}
+		return $this->Guarded((string)$query, fn() => parent::query($query));
+	}
 
-		return ($this->statementGuard)((string)$query, fn() => parent::query($query));
+	private function Guarded(string $sqlText, callable $run)
+	{
+		return $this->statementGuard === null ? $run() : ($this->statementGuard)($sqlText, $run);
 	}
 
 	/** LessQL casts formatted insert values and quotes update values before PDO sees them. */
