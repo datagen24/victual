@@ -345,13 +345,19 @@ ceiling. That ADR meets these requirements:
       scopes (ADR-0055), or a service credential's API role package version (ADR-0057).
 
     Write authorization (3b) and the read-policy function (decision 4) evaluate that
-    principal's effective permissions. For a delegated credential, that is the intersection of
-    the user's effective permissions and the credential's ceiling (ADR-0044 decision 2;
-    ADR-0057). For a service credential, it is its package. Neither path resolves the owner's
-    full permission set for a restricted credential. The principal type and the ceiling are
-    established together with the actor, under requirement 2's rules: once per transaction,
-    before any savepoint, failing closed when absent. Neither can be replaced or widened later
-    in the transaction.
+    principal's effective permissions:
+    - for a user-delegated credential, the intersection of the user's effective permissions
+      and the credential's ceiling (ADR-0044 decision 2; ADR-0057);
+    - for a service credential, the permissions of its pinned API role package version, with
+      no acting user and no intersection with any user's permissions.
+
+    Neither path resolves the owner's full permission set for a restricted user-delegated
+    credential. Neither applies any user's permissions to a service credential, including
+    those of the administrator who provisioned it.
+
+    The principal type and the ceiling are established together with the actor, under
+    requirement 2's rules: once per transaction, before any savepoint, failing closed when
+    absent. Neither can be replaced or widened later in the transaction.
 
 These requirements are part of this ADR. Under ADR-0006, a breach of any of them is a security
 finding.
@@ -436,9 +442,11 @@ dose being taken.
 
 - **The decision.** PostgreSQL determines which objects and fields an actor may read. A
   database function evaluates `permission_fields` and the effective permissions of the
-  authenticated principal, using the trusted context defined in decision 3c. For a restricted
-  credential, those are the intersection of the user's permissions and the credential's
-  ceiling (3c requirement 10). The function returns an explicit
+  authenticated principal, using the trusted context defined in decision 3c (requirement 10):
+  - for a restricted user-delegated credential, the user's permissions intersected with the
+    credential's ceiling;
+  - for a service credential, the permissions of its pinned API role package version, with no
+    acting user and no intersection with any user's permissions. The function returns an explicit
   object-level access decision and the fields hidden from that actor. It does not construct or
   redact the response.
 - **Fail-closed behavior.** The policy function fails closed when trusted actor context is
