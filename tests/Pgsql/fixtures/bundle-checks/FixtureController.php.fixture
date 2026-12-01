@@ -1,0 +1,41 @@
+<?php
+
+// Fixture for tests/Pgsql/BundleCheckTest.php: never loaded, only scanned. Each check below
+// is deliberate. A comment that names User::PERMISSION_STOCK checks nothing and is not reported.
+
+namespace Victual\Controllers;
+
+use Victual\Controllers\Users\User;
+
+class FixtureController
+{
+	/** A map of entity to permission is a check one call away. */
+	private const READ_PERMISSIONS = [
+		'products' => User::PERMISSION_STOCK_VIEW,
+		'chores' => User::PERMISSION_CHORES_VIEW,
+	];
+
+	/** A bundle check, twice, and a leaf check that is not reported. */
+	public function Overview($request)
+	{
+		User::CheckPermission($request, User::PERMISSION_STOCK);
+		$callback = function () use ($request)
+		{
+			// The closure belongs to Overview.
+			return \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK);
+		};
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		return $callback;
+	}
+
+	/** A string literal is a check too. */
+	public function ByName($user)
+	{
+		return $user->HasPermission('MASTER_DATA_EDIT') && $user->HasPermission('PRODUCTS_UPDATE');
+	}
+}
+
+function fixture_helper($request)
+{
+	User::CheckPermission($request, User::PERMISSION_ADMIN);
+}

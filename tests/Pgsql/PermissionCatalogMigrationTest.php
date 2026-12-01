@@ -20,11 +20,16 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 {
-	/** The 41 permissions that existed before 0320, in User.php's constants. */
+	/**
+	 * The 41 permissions that existed before 0320: User.php's constants less the catalog
+	 * leaves, which ADR-0057 piece 2 added beside them.
+	 */
 	private static function ExistingPermissions(): array
 	{
 		$constants = (new \ReflectionClass(\Victual\Controllers\Users\User::class))->getConstants();
-		return array_values(array_filter($constants, fn($value, $name) => str_starts_with($name, 'PERMISSION_'), ARRAY_FILTER_USE_BOTH));
+		$permissions = array_filter($constants, fn($value, $name) => str_starts_with($name, 'PERMISSION_'), ARRAY_FILTER_USE_BOTH);
+		$catalog = self::Pdo()->query('SELECT name FROM permission_catalog_leaves()')->fetchAll(\PDO::FETCH_COLUMN);
+		return array_values(array_diff($permissions, $catalog));
 	}
 
 	/**
@@ -62,7 +67,7 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 	 */
 	public function testExistingPermissionsAreTheFortyOneConstants(): void
 	{
-		self::assertCount(41, self::ExistingPermissions(), 'Precondition: User.php still declares 41 permissions');
+		self::assertCount(41, self::ExistingPermissions(), 'Precondition: User.php declares the 41 permissions that predate the catalog');
 		$count = (int)self::Pdo()->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn();
 		self::assertSame(41 + 190, $count, 'The tree holds the 41 permissions and the 190 rows 0320 adds');
 	}

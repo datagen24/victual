@@ -81,6 +81,13 @@ class DemoDataGeneratorService extends BaseService
 				INSERT INTO user_permissions (permission_id, user_id) VALUES (1, 4);
 			");
 
+			// Written in SQL, so these users never pass through UsersService::CreateUser(). Give
+			// them what every account holds (ADR-0057 piece 2); user 1 has it from migration 0320.
+			foreach ([2, 3, 4] as $demoUserId)
+			{
+				UsersService::GetInstance()->GrantSelfServicePermissions($demoUserId);
+			}
+
 			$db->ExecuteDbStatement("
 				INSERT INTO locations (name) VALUES ('{$this->__t_sql('Pantry')}'); --3
 				INSERT INTO locations (name) VALUES ('{$this->__t_sql('Candy cupboard')}'); --4

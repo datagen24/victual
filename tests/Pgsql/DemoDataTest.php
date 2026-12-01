@@ -160,6 +160,13 @@ class DemoDataTest extends PgsqlSchemaTestCase
 		// user filter on the journal) have nothing to show with one.
 		self::assertGreaterThan(1, self::rows('SELECT COUNT(*) FROM users'), 'more than one user');
 
+		// ADR-0057 piece 2: every account holds the self-service definition reads as direct
+		// grants. The demo writes its users in SQL, so it grants them itself.
+		self::assertSame(0, self::rows("SELECT COUNT(*) FROM users u CROSS JOIN permission_hierarchy p
+			WHERE p.name IN ('USERFIELDS_READ', 'USERENTITIES_READ')
+			AND NOT EXISTS (SELECT 1 FROM user_permissions up WHERE up.user_id = u.id AND up.permission_id = p.id)"),
+			'every demo user is granted USERFIELDS_READ and USERENTITIES_READ directly');
+
 		// Localized: VICTUAL_LOCALE is "en" in this process, so the English strings are
 		// what the localization service returns. Asserting one name rather than all of
 		// them - the point is that the values went through __t() at all, not the catalogue.
