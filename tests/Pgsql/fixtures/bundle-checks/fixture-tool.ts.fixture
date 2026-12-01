@@ -1,0 +1,9 @@
+/* Fixture for tests/Pgsql/BundleCheckTest.php: an MCP tool's permission declaration. */
+export const fixtureTool: ToolDefinition = {
+  name: "fixture",
+  permission: "STOCK_VIEW",
+  alsoRequires: ["PRODUCTS_READ"],
+  async handler({ productId }: Args): Promise<Result> {
+    return check("RECIPES_VIEW");
+  },
+};

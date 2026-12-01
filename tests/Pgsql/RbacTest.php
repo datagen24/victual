@@ -635,7 +635,9 @@ CREATE TRIGGER rbac_fail_grant BEFORE INSERT ON role_permissions FOR EACH ROW EX
 		self::$db->exec('DROP TRIGGER rbac_fail_grant ON role_permissions; DROP FUNCTION rbac_fail_grant()');
 		$new = UsersService::GetInstance()->CreateUser('rbac-new', null, null, 'fixture password');
 		self::$newUserId = (int)$new->id;
-		self::assertSame([], User::ResolvedPermissionNames(self::$newUserId), 'New user does not receive upgrade backfill');
+		// Since ADR-0057 piece 2 a new user holds the self-service definition reads, which every
+		// account holds, and nothing an upgrade backfill grants.
+		self::assertSame([], array_values(array_diff(User::ResolvedPermissionNames(self::$newUserId), UsersService::SELF_SERVICE_PERMISSIONS)), 'New user does not receive upgrade backfill');
 	}
 
 	/**

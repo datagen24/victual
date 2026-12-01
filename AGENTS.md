@@ -211,8 +211,9 @@ connective makes the order ambiguous. Those get full prose.
   the SQL logic every migration adds, run with `run-tests.sh pgtap`
   ([.devtools/pgtap/README.md](.devtools/pgtap/README.md) is the completeness list); the
   Playwright probes in `.devtools/frontend/` for the browser, unchanged.
-- Business logic lives in `services/`; routes in `routes.php`; permissions are the 41
-  constants in `controllers/Users/User.php` resolved through `user_permissions_resolved`.
+- Business logic lives in `services/`; routes in `routes.php`; permissions are the
+  `PERMISSION_*` constants in `controllers/Users/User.php`, one per row of
+  `permission_hierarchy`, resolved through `user_permissions_resolved`.
 - Container images: there is one answer now.
   [ADR-0013](docs/adr/0013-nix-built-container-images.md) was **accepted 2026-09-04** and
   production images are built by Nix — `flake.nix` and `nix/`, three images on no base
