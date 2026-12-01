@@ -207,10 +207,19 @@ would drift apart. Atomicity is not the reason: write paths already run in
     - a `23505` when linking a consumption event, answered with "That transaction cannot be
       linked" (`ConsumptionEventService`).
 
+    *Host-owned file storage, outside the registry*: `DatabaseStorage::Create()` turns a
+    `23505` on an existing file name into `FileAlreadyExistsException` ("Error while
+    creating file …"). `FilesystemStorage` raises the same exception without SQL. An upload
+    to an existing name returns that message as a `400` through the API's generic exception
+    handling, with no race needed, and `StockService` catches the typed exception when it
+    stores a product picture. File storage stays in the host under decision 3a, so this is
+    not a domain refusal and the registry does not cover it. Both the client-visible `400`
+    and its message, and callers' handling of the typed exception, are preserved.
+
     *Used for internal control flow, not as client refusals*: the `23505` that the two
-    idempotency services and file storage catch to detect a lost race, and the race codes
-    `PostgresDialect` tolerates while creating its change-time table. These keep working as
-    they are, and the registry does not cover them.
+    idempotency services catch to detect a lost race, and the race codes `PostgresDialect`
+    tolerates while creating its change-time table. These keep working as they are, and the
+    registry does not cover them.
 
     Issue 1181 moves every client-visible case onto the registry with its exact current
     status and text. The text-reading cases become validation refusals, and their parsing is
