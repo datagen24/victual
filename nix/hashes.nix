@@ -55,5 +55,8 @@
   #
   # Moved 2026-11-27 again for the hono 4.13.13 -> 4.13.18 bump (PR 1140), merged on top of
   # PR 1138's lockfile, with prefetch-npm-deps.
-  mcpNpmDeps = "sha256-HfNDp+5u5uwZcjEFDAHiFbl2zLoFCsyGcRQj9s+gocM=";
+  #
+  # Moved 2026-12-01 for the cross-spawn 7.0.6 -> 7.1.2 bump (PR 1177), from the "got:" value
+  # of that PR's failing `flake` check.
+  mcpNpmDeps = "sha256-fPL6g1lQNdRv4t/AqHrzFr//WWOXJNdZ6PncYSN/oTg=";
 }
