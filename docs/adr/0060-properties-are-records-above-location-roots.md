@@ -105,7 +105,7 @@ The location tree as built constrains the answer:
 
 | Option | Why not chosen |
 |---|---|
-| A property is a typed root location | Every existing path gains a prefix, which changes text on printed labels. It uses one level of the depth limit. A house row would carry stock fields that mean nothing for it, and stock could be booked into the house itself. Private fields still need a side table to stay out of `STOCK_VIEW`. The migration would have to create houses and choose one for every existing root. |
+| A property is a typed root location | Every path and printed label changes, and the tree loses one level of depth. A house row carries meaningless stock fields. Private fields still need a side table to stay out of `STOCK_VIEW`. The migration must choose a house for every existing root. |
 | `property_id` on every location row | Two sources for the same fact. A trigger would have to keep each descendant equal to its root, and reparenting a subtree would rewrite every row below it. |
 | Assign existing roots to a default "Home" property during the upgrade | The migration would make an assignment the household did not make. The maintainer chose unassigned roots on 2026-11-28. |
 | Hide property names from stock readers | Every path display would need a permission check per property. The maintainer judged on 2026-11-28 that property existence is not sensitive within a household. |
