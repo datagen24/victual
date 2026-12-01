@@ -55,5 +55,5 @@
   #
   # Moved 2026-11-27 again for the hono 4.13.13 -> 4.13.18 bump (PR 1140), merged on top of
   # PR 1138's lockfile, with prefetch-npm-deps.
-  mcpNpmDeps = "sha256-HfNDp+5u5uwZcjEFDAHiFbl2zLoFCsyGcRQj9s+gocM=";
+  mcpNpmDeps = "sha256-fPL6g1lQNdRv4t/AqHrzFr//WWOXJNdZ6PncYSN/oTg=";
 }
