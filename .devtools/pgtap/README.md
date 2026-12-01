@@ -31,12 +31,15 @@ PostgreSQL planned that join as a nested loop that scanned the whole ledger once
 group. The price-cache triggers and `uihelper_product_details` read the view, so every
 booking and every product details read cost time quadratic in `stock_log`.
 
-On a fixture of about 3,500 rows the file compares the new definition with 0267's text, kept verbatim as a
-temporary view, as a multiset. It also bounds each plan's executed work (rows produced plus
-rows filtered out, times loops) by a multiple of the row count. 0267's text exceeds the
-bound in the same file, and installing it as the view fails the three bound assertions. A last
-assertion checks that `trg_stock_log_INS()` and `rebuild_stock_log_cache_for_product()` run
-with `jit = off`, which the same migration sets.
+On a fixture of about 3,500 rows the file compares the new definition with 0267's text,
+kept verbatim as a temporary view, as a multiset.
+
+The file also holds the view and the two cache refresh queries to a [scaling bound](#scaling-bounds): their executed work (rows produced
+plus rows filtered out, times loops) may grow no faster than the fixture to the power 1.5
+when the fixture is doubled. 0267's text grows with exponent 2.00 under the same measure,
+and the file asserts that it exceeds the bound. A last assertion checks that
+`trg_stock_log_INS()` and `rebuild_stock_log_cache_for_product()` run with `jit = off`,
+which the same migration sets.
 
 The [stock-entry label retirement event tests](029-stock-label-retirement-events.sql) cover
 migration 0303 ([ADR-0037](../../docs/adr/0037-an-undo-of-a-whole-row-consumption-revives-the-stock-entry-label-it-retired.md)).
@@ -164,6 +167,174 @@ Migration 0292 also calls `reconcile_stock_log_cache()` once, reusing
 `rebuild_stock_log_cache_for_product()` to repair corruption the old triggers already left
 on an upgraded install. A fifth case in the same file covers a missing cache row and a
 stale one.
+
+## Scaling bounds
+
+A scaling bound asserts that the work a hot view or function does grows no faster than
+linearly with the data it reads. [Issue 1159](https://github.com/datagen24/victual/issues/1159)
+made the bound a required test, and
+[ADR-0059](../../docs/adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
+decision 7 makes it a prerequisite of every unit that adds or changes a hot object.
+
+The first bound was file 028. Before migration 0302, `stock_edited_entries` did work
+quadratic in the whole ledger, and a purchase took 48 s at 19,416 `stock_log` rows. No test
+noticed until the ledger grew.
+
+### What hot means
+
+A view or function is hot when both of these hold:
+
+1. It runs on one of these paths: a stock booking (purchase, consume, open, transfer,
+   inventory or edit), an undo, the product details read, the stock overview read, or a
+   read that the MQTT state publication or the MCP server makes. A trigger function on a
+   growth table runs on a booking, so it counts.
+2. It reads a growth table, directly or through another view or function.
+
+A growth table gains rows each time the household uses the application. Configuration and
+catalogue tables do not count: products, locations, quantity units, users and permissions
+grow with what a household owns, not with how long it has used the application.
+
+Anything a hot object reads that itself reads a growth table is hot too. The completeness
+check derives that part from the migrated schema, so a new view that `stock_current` reads
+is hot whether or not anyone listed it.
+
+### Growth tables
+
+| Table | Gains rows on |
+|---|---|
+| `stock_log` | every booking |
+| `stock` | every purchase and every split of an entry |
+| `stock_entry_origins` | every partial open that splits an entry |
+| `stock_booking_lots` | every booking (stock lineage, ADR-0036) |
+| `stock_row_lots` | every new stock row (stock lineage, ADR-0036) |
+| `chores_log` | every chore execution |
+| `battery_charge_cycles` | every battery charge |
+| `tasks` | every task; done tasks stay |
+
+### Hot objects
+
+The first column is the name the completeness check reads. Kinds: a view is bounded by
+its plan, a function by the tuples it reads (see the next section).
+
+| Name | Kind | Hot because | Scaling test |
+|---|---|---|---|
+| `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
+| `stock_missing_products` | view | `GET /api/stock/volatile`; the overview reads it | `scaling/001-stock-ledger.sql` |
+| `uihelper_stock_current_overview` | view | stock overview page, MQTT stock state | `scaling/001-stock-ledger.sql` |
+| `uihelper_product_details` | view | product details | `scaling/001-stock-ledger.sql` |
+| `product_substitutions_resolved` | view | product details | `scaling/001-stock-ledger.sql` |
+| `products_current_price` | view | `uihelper_product_details` and `recipes_pos_resolved` read it | `scaling/001-stock-ledger.sql` |
+| `stock_average_product_shelf_life` | view | `uihelper_product_details` reads it | `scaling/001-stock-ledger.sql` |
+| `stock_current_locations` | view | location-scoped bookings, product stock locations | `scaling/001-stock-ledger.sql` |
+| `stock_next_use` | view | consume order, a product's stock entries | `scaling/001-stock-ledger.sql` |
+| `products_average_price` | view | open; the `stock_log` triggers refresh its cache | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
+| `products_last_purchased` | view | the `stock_log` triggers refresh its cache | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
+| `products_price_history` | view | `products_last_purchased` reads it | `scaling/001-stock-ledger.sql` |
+| `stock_edited_entries` | view | the price caches read it | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
+| `trg_stock_log_ins` | trigger function | every booking | `scaling/001-stock-ledger.sql` |
+| `trg_stock_log_upd` | trigger function | every undo and edit | `scaling/001-stock-ledger.sql` |
+| `trg_stock_log_del` | trigger function | a deleted booking | `scaling/001-stock-ledger.sql` |
+| `rebuild_stock_log_cache_for_product` | function | the update and delete triggers call it | `scaling/001-stock-ledger.sql` |
+| `recipes_resolved` | view | `GET /api/recipes/fulfillment` (MCP) | `scaling/002-recipes.sql` |
+| `recipes_pos_resolved` | view | `recipes_resolved` reads it | `scaling/002-recipes.sql` |
+| `recipes_missing_product_counts` | view | `recipes_resolved` reads it | `scaling/002-recipes.sql` |
+| `products_current_substitutions` | view | `recipes_pos_resolved` reads it | `scaling/002-recipes.sql` |
+| `products_volatile_status` | view | `recipes_pos_resolved` reads it | `scaling/002-recipes.sql` |
+| `chores_current` | view | MQTT chore state | `scaling/003-chores-batteries-tasks.sql` |
+| `chores_execution_average_frequency` | view | `chores_current` reads it | `scaling/003-chores-batteries-tasks.sql` |
+| `chores_execution_timeline` | view | `chores_execution_average_frequency` reads it | `scaling/003-chores-batteries-tasks.sql` |
+| `batteries_current` | view | MQTT battery state | `scaling/003-chores-batteries-tasks.sql` |
+| `tasks_current` | view | MQTT task state | `scaling/003-chores-batteries-tasks.sql` |
+
+Views the paths read that are not on the list read no growth table: `products_resolved`,
+`uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
+permission views every request reads.
+
+### How a bound is measured
+
+[`lib/scaling.sql`](lib/scaling.sql) is the helper. A test file includes it with `\ir`,
+registers one case per hot object with `pg_temp.scales_linearly(name, statement, ...)`,
+and asserts them all with `SELECT * FROM pg_temp.scaling_results()`. For each case the
+helper measures the statement, grows the data, measures again, and reports the exponent
+`k` in work ~ size^`k`. The assertion is `k <= 1.5`. A linear plan gives about 1, an index
+lookup about 0, and a plan that rescans the data once per row about 2.
+
+The work counts rows, not time, so the bound does not depend on how fast the CI machine
+is. There are two measures:
+
+- `plan` counts every node of the executed plan: rows produced plus rows removed by a
+  filter or join filter, times loops. This is 028's measure. It counts the rescans that
+  made `stock_edited_entries` quadratic, which a plain sum of actual rows does not.
+- `reads` counts tuples read from tables, sequentially or through an index, by everything
+  the statement runs, from `pg_stat_xact_user_tables`. A plan does not show what a trigger
+  or a PL/pgSQL function does, so functions use this measure. It does not count rescans
+  of a CTE, which is why the views a function reads carry their own `plan` bound.
+
+The default growth step, `pg_temp.double_stock_ledger()`, copies `stock`,
+`stock_entry_origins` and `stock_log` once, as a later stretch of the same history: dates
+move forward by the span the ledger covers, and every `stock_id`, `correlation_id` and
+`transaction_id` gets a suffix, so an edit still pairs with its own `stock-edit-old`.
+`pg_temp.double_rows()` does the same for a history table with no text keys, such as
+`chores_log`. A case fails if its growth step did not grow the data by at least half, or
+if the statement did no work at the starting size.
+
+A negative control is a statement whose growth must exceed the bound, which shows that the
+fixture is large enough for the bound to fail. In 028 it is 0267's text, and in
+`scaling/001` it is a per-product self-join of `stock_log`.
+
+The files in [`scaling/`](scaling/) run against a second database, `victual_pgtap_ledger`.
+`run-tests.sh pgtap` migrates it and fills it with
+[`ledger-generator.php`](../pgsql/ledger-generator.php), which books through
+`StockService`, so the ledger has the shapes a household writes. The defaults (30
+products, 365 days, about 2,500 `stock_log` rows) take about a minute;
+`SUITE_PGTAP_LEDGER_PRODUCTS` and `SUITE_PGTAP_LEDGER_DAYS` change them.
+
+The ledger is analyzed once, autovacuum is off for that database's tables, and the database is
+vacuumed before each file.
+
+Order matters. A growth step is rolled back, but its rows stay in the table files as dead
+tuples until a vacuum, and no vacuum can run inside a test's transaction. The planner
+sizes a table from its file, so a statement measured after a rolled-back growth step can
+be planned for a table twice its size. `scaling_results()` therefore measures every case
+at the starting size before it runs any growth step, and the runner vacuums between
+files. Two growth steps over the same table belong in two files.
+
+Statistics matter the same way. When autovacuum analyzes a table between two files, it
+records statistics for rows that a file inserted and rolled back. Measured 2026-12-01 on
+PostgreSQL 16.15: on a copy of `victual_pgtap` taken after autovacuum had processed it
+following a full run, 028's `products_average_price` case reported an exponent of 1.62.
+The per-row bound 028 had before issue 1159 failed on the same copy, for
+`products_last_purchased`. On a freshly migrated database the two cases reported 1.00 and
+1.19. `run-tests.sh` therefore turns autovacuum off on both pgTAP databases.
+
+To reproduce, run `run-tests.sh pgtap` from a tree where autovacuum is still on, such as
+`d997942`. Wait until `pg_stat_user_tables.last_autovacuum` is set for `stock_log` in
+`victual_pgtap`, copy the database with `createdb -T victual_pgtap`, and run the current
+028 against the copy with `pg_prove -v`.
+
+The bound covers what its growth step grows. Doubling the stock ledger doubles each
+product's history and the total, so it catches work quadratic in either. It does not grow
+the catalogue: the recipe file holds 25 recipes at both sizes. A fixture that is too
+small can hide a quadratic term behind a large linear one, which is what the negative
+controls guard against.
+
+To see every case's numbers, run one file verbosely against a ledger database:
+
+```sh
+.devtools/pgsql/run-tests.sh pgtap   # builds victual_pgtap_ledger
+pg_prove -v -d victual_pgtap_ledger .devtools/pgtap/scaling/001-stock-ledger.sql
+```
+
+The second command measures a ledger that the first run's files have already grown and
+rolled back. Run `VACUUM` against `victual_pgtap_ledger` first, as the runner does.
+
+### New logic arrives with its bound
+
+A pull request that adds a hot view or function, or changes one, adds or updates its
+scaling case in the same pull request and keeps the hot list current. Each logic-migration
+issue under ADR-0059 lists that case among its acceptance criteria, per decision 7. A bound
+that fails is evidence about the change. Raising a case's `max_exponent` is a decision the
+pull request states with its reason, not a way to make the check pass.
 
 ## The list
 
@@ -431,7 +602,15 @@ parent/sub-product hierarchy.
 
 ```sh
 php .devtools/pgtap/check-pgtap-coverage.php
+php .devtools/pgtap/check-pgtap-coverage.php --database=victual_pgtap
 ```
 
-Reads this file's table and every migration above the baseline, and fails naming any
-function or trigger a migration creates that the table above does not list by name.
+Reads this file's tables and every migration above the baseline. It fails naming any
+function or trigger a migration creates that "The list" does not name, and any hot object
+whose row names no test file, or a file without a `pg_temp.scales_linearly()` case for it.
+
+With `--database` it also reads the migrated schema through the `PG*` environment
+variables. It follows what each hot object and each trigger function on a growth table
+reads, and fails naming any view or function on that path that reads a growth table and is
+not on the hot list. It also fails on a listed object that is not hot by the definition
+above. `run-tests.sh pgtap` passes `--database`.
