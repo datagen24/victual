@@ -1,9 +1,13 @@
 # ADR-0009: The database is the logic layer
 
-- **Status: Proposed.** Not accepted, not scheduled, not in the roadmap's wave order.
-  [ADR-0008](0008-postgresql-only-runtime-engine.md), which this depends on, was
-  accepted 2026-08-31 — the dependency no longer stands in the way of judging this
-  record on its merits.
+- **Status: Rejected 2026-12-01.** Superseded in direction by
+  [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md),
+  which moves domain logic, reads and writes, into PostgreSQL for a different reason. The
+  scale-to-zero premise this record made its acceptance gate cannot be measured against
+  the deployment of 2026-12-01: the application runs one always-on replica with no
+  autoscaler, and the MCP sidecar runs two always-on replicas that call it. The record
+  asks to be rejected rather than accepted smaller when that premise fails. The text below
+  stays as history.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request, and this record
   carries **acceptance prerequisites** — see the lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-08-30.
