@@ -68,6 +68,16 @@ times a day, and for those batteries the charge count is important.
 9. **The charge journal is unchanged.** Charge cycles keep their current table, undo and
    endpoints. Existing batteries migrate without installations or placement, and `used_in`
    stays as text.
+10. **A charger is a charging compartment, and seating a battery in it records a charge.** An
+    asset may declare a compartment as charging, with a bay count and form factor like any
+    other compartment. Installing a battery in a charging compartment records a charge cycle
+    in the same transaction. The cycle is an ordinary journal entry and is undone through the
+    existing journal. Removing the battery from the charger does not undo the cycle. Moving a
+    battery from an asset into a charging compartment needs no transfer confirmation, because
+    it is the routine move for a hot-swapped pack.
+11. **A battery may record a rated cycle count.** An optional `rated_cycles` value is shown
+    against the journal's cycle count, as a measure of wear. It is a display only: reaching
+    it refuses nothing and books nothing.
 
 ## Consequences
 
@@ -76,8 +86,11 @@ times a day, and for those batteries the charge count is important.
 - Compartment checks catch stale data. A forgotten removal shows as a refused installation,
   which prompts someone to close it.
 - A household that never declares compartments sees none of the checks.
-- Decision 3 adds a confirmation to every move between devices. Open question 1 asks whether
-  moving a pack onto a charger needs that confirmation and whether it records a charge.
+- Decision 3 adds a confirmation to every move between devices except a move onto a charger.
+  The move from a charger back into a tool still needs confirmation; open question 1 asks
+  whether it should.
+- Decision 10 counts every seating in a charger as one cycle, including a short top-up. The
+  count approximates wear; it is not a measured full-cycle equivalent.
 - Batteries and assets share placement and loans but stay separate records. A later decision
   may make a battery a kind of asset.
 
@@ -94,14 +107,17 @@ times a day, and for those batteries the charge count is important.
 
 ## Open questions
 
-1. **Is a charger a compartment that records a charge?** A charger could be an asset with a
-   charging compartment. Seating a pack in it would record a charge cycle in the same
-   transaction, and moving a pack from a tool to a charger would not need decision 3's
-   confirmation, because it is the routine move. Recommendation: yes, with the cycle undoable
-   through the existing journal. Maintainer decision.
-2. **Should a battery record a rated cycle count?** For a tool pack, the charge count matters
-   as a measure of wear. A rated cycle count would let the overview show cycles used against
-   cycles rated. Maintainer decision; it adds a field and a display, not a rule.
+1. **Does moving a battery out of a charger need confirmation?** Decision 10 removes the
+   confirmation for a move onto a charger. A hot-swapped pack returns from the charger to a
+   tool as often as it goes the other way. Recommendation: no confirmation for a move out of a
+   charging compartment either, because a charger is not where a battery is meant to stay.
+   Maintainer decision.
+
+## Answered questions
+
+The maintainer answered both of this record's original open questions on 2026-12-01:
+whether a charger is a compartment that records a charge ("charger yes", now decision 10),
+and whether a battery records a rated cycle count ("rated cycle count yes", now decision 11).
 
 ## Acceptance prerequisites
 
@@ -111,5 +127,8 @@ times a day, and for those batteries the charge count is important.
    installation.
 3. A pgTAP test refuses an installation that would exceed a compartment's count, refuses a
    form-factor mismatch, and accepts a chemistry mismatch with a warning.
-4. An upgrade fixture shows every existing battery, its charge cycles, its label and its
+4. A pgTAP test shows that seating a battery in a charging compartment records one charge
+   cycle, needs no transfer flag when the battery comes from a tool, and that undoing the
+   cycle through the journal leaves the installation in place.
+5. An upgrade fixture shows every existing battery, its charge cycles, its label and its
    `used_in` text unchanged, with no installation created.

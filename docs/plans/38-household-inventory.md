@@ -270,6 +270,11 @@ client confirms it in one step. Compartments are optional: a declared compartmen
 cell count and form factor and warns on chemistry. An uninstalled battery has a placement,
 and batteries can be lent under [plan 45](45-lending-and-custody.md).
 
+A charger is an asset
+with a charging compartment: seating a battery there records a charge cycle and needs no
+transfer confirmation. A battery may record a rated cycle count, shown against its charge
+count as a measure of wear.
+
 Record required size, chemistry and count separately from installed battery identities.
 That supports a smoke detector needing two disposable cells without pretending that
 each cell belongs in the rechargeable-battery journal. Replacing disposable cells can
@@ -527,9 +532,9 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > Compartments are optional; count and form factor are enforced and chemistry is a
    > warning. An uninstalled battery has a placement, and batteries are lendable. Recorded
    > in the Proposed
-   > [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md), whose
-   > open questions ask whether a charger records a charge and whether a battery records a
-   > rated cycle count.
+   > [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+   > On the same day the maintainer agreed that a charger is a charging compartment where
+   > seating a battery records a charge, and that a battery may record a rated cycle count.
 5. Should grouped belongings carry a quantity, or should each independently movable object
    have its own record? How are fixtures and replaceable components represented?
    Maintainer decision; blocks identity, containment and migration choices.
