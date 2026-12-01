@@ -335,9 +335,10 @@ Contacts can come from three sources:
   the app sends the chosen fields to the API. The app does not upload the address book.
 
 Importing selected fields only keeps household data to what the household chose.
-CardDAV synchronization is question 13. A server-side CardDAV client would fetch from a
-URL the user configures, which AGENTS.md rules out: the tree has no user-configurable
-outbound URL and no SSRF surface.
+Victual has no CardDAV client (question 13). A CardDAV address book reaches Victual through
+the phone: iOS already synchronizes CardDAV accounts into its Contacts, and the native
+picker reads from there. A server-side CardDAV client would fetch from a URL the user
+configures, which AGENTS.md rules out.
 
 ## Permissions and documents
 
@@ -620,3 +621,7 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     worker's pull model under [ADR-0019](../adr/0019-label-printers-are-master-data.md).
     The first release ships vCard file import and the native picker. Maintainer decision;
     does not block stage A.
+
+    > **Response:** The maintainer answered on 2026-12-01: CardDAV was a concept, and going
+    > through the iOS app is easier. Victual gets no CardDAV client. The phone's own
+    > Contacts, which can hold CardDAV accounts, feed the native contact picker.

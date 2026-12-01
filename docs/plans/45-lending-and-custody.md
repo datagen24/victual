@@ -113,9 +113,10 @@ contractors use. It has no login and gains no access by being a holder. Contacts
 created by hand, including at check-out, from an imported vCard file, or through the native
 contact picker in `victual-kit`.
 
-A contact's details are personal data, so reading them needs a permission that an asset
-read does not imply. Whether a loan reader sees the holder's name without that permission is
-question 11. Who may create a contact at check-out is question 12. Linking a contact to a
+Anyone who may read a loan sees its holder's name, so an overdue list says who has the
+item. A contact's other details are personal data and need `CONTACTS_READ`. Creating a
+contact is a lending right, so a borrower can be added at check-out; editing, merging and
+deleting contacts stay with master-data edit rights. Linking a contact to a
 user account is deferred: the maintainer does not expect borrowers to become users often.
 
 ### Kits
@@ -183,7 +184,13 @@ are below. The parent is whichever domain plan 38 settles for assets.
 | `ASSET_LOANS_CREATE` | Check out | `ASSET_LOANS_READ` |
 | `ASSET_LOANS_RETURN` | Check in | `ASSET_LOANS_READ` |
 | `ASSET_LOANS_UPDATE` | Correct a recorded loan | `ASSET_LOANS_READ` |
-| `CONTACTS_READ` | Read a contact holder's details | None |
+| `CONTACTS_READ` | Read a contact's phone numbers, email addresses, postal address and notes | None |
+| `CONTACTS_CREATE` | Create a contact, including at check-out | None |
+
+`CONTACTS_CREATE` is a lending right, granted with `ASSET_LOANS_CREATE`, so an adult can add
+a new borrower at the door (question 12). Editing, merging and deleting contacts stay with
+master-data edit rights. A holder's name is part of the loan, not of `CONTACTS_READ`
+(question 11).
 
 Self-service check-out, where a user is both issuer and holder, may need a narrower leaf than
 `ASSET_LOANS_CREATE`. Question 5 decides that and whether `CHILD` holds it.
@@ -246,8 +253,10 @@ after plan 38 has migrated them into assets.
    open loan. The overdue view lists that one asset.
 4. A loan due yesterday appears in the overdue view and the calendar feed. A loan due today
    does not appear as overdue. A loan without a due date never does.
-5. A user who may see a loan but holds no `CONTACTS_READ` sees that a contact holds the
-   asset, without the contact's details.
+5. A user who may see a loan but holds no `CONTACTS_READ` sees the holder's name and none
+   of the contact's phone numbers, email addresses, postal address or notes. A user who
+   holds `ASSET_LOANS_CREATE` and not `MASTER_DATA_ADD` can create a contact at check-out
+   and cannot edit or delete one.
 6. A private asset's loan does not appear by name in another user's calendar feed, loan
    list or API response. Compare with a fixture holding a private and a shared asset.
 7. Checking in an asset at a location other than its home placement records one move and
@@ -293,8 +302,12 @@ after plan 38 has migrated them into assets.
 11. Does anyone who can read a loan see the holder's name, with only phone, email, address
     and notes behind `CONTACTS_READ`? Recommendation: yes, so an overdue list names who has
     the item. Maintainer decision.
+
+    > **Response:** Yes, answered by the maintainer on 2026-12-01.
 12. Is creating a contact a lending right, so an adult can add a borrower at check-out, while
     editing, merging and deleting contacts stay with master-data edit rights?
     Recommendation: yes. `ADULT` does not hold `MASTER_DATA_ADD` under plan 42, so placing
     contact creation there would stop an adult from lending to someone new. Maintainer
     decision.
+
+    > **Response:** Yes, answered by the maintainer on 2026-12-01.
