@@ -291,9 +291,12 @@ ceiling. That ADR meets these requirements:
    - Uses separate owner roles by domain area so that no single function-owner role holds
      write access to every domain table.
    - Resolves objects through an explicit `search_path` or through schema-qualified object
-     names. Every schema in that `search_path` is trusted: neither the caller nor any
-     application login role can create objects in it. `pg_temp` is listed last explicitly.
-     Placing `pg_temp` last does not by itself make a `search_path` safe.
+     names. Every schema in that `search_path` other than `pg_temp` is trusted: neither the
+     caller nor any application login role can create objects in it. `pg_temp`, the
+     session's temporary schema, is normally writable by the caller, so it is listed last
+     explicitly, and every object the function relies on resolves in a trusted schema before
+     `pg_temp` is reached. Placing `pg_temp` last does not by itself make a `search_path`
+     safe.
    - Has `EXECUTE` revoked from `PUBLIC` in the same transactional migration that creates it,
      before any application connection can see the function.
    - Is covered by default privileges configured for every role that creates functions,
@@ -311,8 +314,9 @@ ceiling. That ADR meets these requirements:
    - `EXECUTE` is not open to `PUBLIC`, including after a function is dropped and recreated.
    - Each function-owner role holds no membership or privilege beyond what its functions
      require.
-   - No schema in a `SECURITY DEFINER` function's `search_path` allows `CREATE` to the
-     caller or to any application login role.
+   - No schema in a `SECURITY DEFINER` function's `search_path`, other than `pg_temp`,
+     allows `CREATE` to the caller or to any application login role, and `pg_temp` is
+     listed last.
    - Tests must verify that each domain-scoped application login role (as defined in 3d)
      cannot execute or access another domain's protected functions or tables without an
      explicit grant.
