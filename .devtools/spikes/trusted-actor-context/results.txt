@@ -231,10 +231,10 @@ client A (pid, user):  100 1
 client B: 100 ERROR: victual: no trusted principal in this transaction CONTEXT: PL/pgSQL function victual_auth.current_principal() line 8 at RAISE 
 ok - same server backend (100), and client B sees no principal from client A's transaction
 --- cost, pgbench -c 4 -T 10, direct connection, as victual_app
-bench-setting: latency average = 0.495 ms tps = 8075.984420 (without initial connection time) 
-bench-xid: latency average = 0.508 ms tps = 7878.326277 (without initial connection time) 
-bench-establish: latency average = 1.111 ms tps = 3601.195116 (without initial connection time) 
-bench-establish-async: latency average = 1.231 ms tps = 3249.801408 (without initial connection time) 
+bench-setting: latency average = 0.495 ms tps = 8083.127219 (without initial connection time) 
+bench-xid: latency average = 0.529 ms tps = 7557.893434 (without initial connection time) 
+bench-establish: latency average = 1.128 ms tps = 3545.411323 (without initial connection time) 
+bench-establish-async: latency average = 1.255 ms tps = 3187.696489 (without initial connection time) 
 context rows left after the benchmark: 10
 === PostgreSQL 16 ===
 PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
@@ -465,12 +465,12 @@ ok - hh2_victual_migrate refused: session role hh2_victual_migrate may not estab
 ok - a dropped and recreated function has no PUBLIC EXECUTE, and the login role cannot run it
 acl: {hh2_victual_migrate=X/hh2_victual_migrate}
 --- PgBouncer, transaction mode, pool size 1, in front of spike_a
-client A (pid, user):  99 1 
-client B: 99 ERROR: victual: no trusted principal in this transaction CONTEXT: PL/pgSQL function victual_auth.current_principal() line 8 at RAISE 
-ok - same server backend (99), and client B sees no principal from client A's transaction
+client A (pid, user):  100 1 
+client B: 100 ERROR: victual: no trusted principal in this transaction CONTEXT: PL/pgSQL function victual_auth.current_principal() line 8 at RAISE 
+ok - same server backend (100), and client B sees no principal from client A's transaction
 --- cost, pgbench -c 4 -T 10, direct connection, as victual_app
-bench-setting: latency average = 0.495 ms tps = 8081.678891 (without initial connection time) 
-bench-xid: latency average = 0.511 ms tps = 7829.319924 (without initial connection time) 
-bench-establish: latency average = 1.114 ms tps = 3589.659560 (without initial connection time) 
-bench-establish-async: latency average = 1.297 ms tps = 3083.942275 (without initial connection time) 
+bench-setting: latency average = 0.498 ms tps = 8039.625645 (without initial connection time) 
+bench-xid: latency average = 0.520 ms tps = 7695.144292 (without initial connection time) 
+bench-establish: latency average = 1.119 ms tps = 3576.167776 (without initial connection time) 
+bench-establish-async: latency average = 1.282 ms tps = 3119.497697 (without initial connection time) 
 context rows left after the benchmark: 10

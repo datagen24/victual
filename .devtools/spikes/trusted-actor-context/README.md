@@ -32,8 +32,8 @@ A failed probe stops the script with a non-zero exit. `KEEP=1` leaves the contai
 
 ## Results, 2026-12-01
 
-Run against `master` at `25ff4489`, with these spike files uncommitted on top. The full
-output is [results.txt](results.txt).
+Run with the spike files at commit `b8fc6680`, on a branch from `master` at `25ff4489`. The
+full output is [results.txt](results.txt).
 
 | Environment | Value |
 |---|---|
@@ -74,16 +74,19 @@ Cost, `pgbench -c 4 -j 2 -T 10` over a direct connection as `victual_app`:
 
 | Transaction | PostgreSQL 15 | PostgreSQL 16 |
 |---|---|---|
-| `set_config('victual.user_id', …, true)` and `SELECT 1` (today's shape) | 0.495 ms | 0.495 ms |
-| Assign a transaction id and `SELECT 1` | 0.508 ms | 0.511 ms |
-| `establish_session` and one `holds()` | 1.111 ms | 1.114 ms |
-| The same with `synchronous_commit = off` | 1.231 ms | 1.297 ms |
+| `set_config('victual.user_id', …, true)` and `SELECT 1` (today's shape) | 0.495 ms | 0.498 ms |
+| Assign a transaction id and `SELECT 1` | 0.529 ms | 0.520 ms |
+| `establish_session` and one `holds()` | 1.128 ms | 1.119 ms |
+| The same with `synchronous_commit = off` | 1.255 ms | 1.282 ms |
 
-Assigning a transaction id and committing it cost about 0.015 ms here, and asynchronous
+Assigning a transaction id and committing it cost about 0.03 ms here, and asynchronous
 commit did not help. The added 0.6 ms is the work in the PL/pgSQL functions: the role check,
 the delete and insert, the `xmin` check and the permission query. These containers' storage
-was not characterised, so the commit cost on a production volume may be higher. Rows left in
-the table after the run were one per backend, as the per-backend cleanup intends.
+was not characterised, so the commit cost on a production volume may be higher.
+
+Ten rows were left in the table after each run: one per backend that established a principal
+and then exited. A backend removes only its own earlier rows, so rows of exited backends stay
+until a backend with the same process id establishes again. The ADR adds a sweep for them.
 
 ## Limits
 

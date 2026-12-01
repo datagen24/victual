@@ -149,7 +149,10 @@ login role can execute. It runs these steps in this order:
    the actor, so they are set once with it (requirement 10).
 3. **Remove this backend's earlier rows.** It deletes rows with its own `backend_pid` and an
    older `xact_id`. A backend deletes only its own rows, so concurrent requests never wait
-   on each other's cleanup.
+   on each other's cleanup. Rows of a backend that has exited are removed by
+   `victual_auth.sweep()`, which deletes rows whose transaction precedes the oldest running
+   one (`pg_snapshot_xmin`) and which the scheduled maintenance workload calls (ADR-0059
+   decision 5).
 4. **Insert the row.**
 5. **Refuse a subtransaction.** It reads the new row's `xmin`. If that is not the top-level
    transaction id, the call came from inside a savepoint or an exception block, and it
@@ -404,13 +407,14 @@ through PgBouncer in transaction mode.
 ## Consequences
 
 - **Each request costs about 0.6 ms more.** The spike measured 0.495 ms for today's
-  transaction shape and 1.11 ms with establishment and one `holds()` call, at four clients on
+  transaction shape and 1.12 ms with establishment and one `holds()` call, at four clients on
   a local container (2026-12-01; see the spike README for method and limits). Assigning the
-  transaction id and committing cost about 0.015 ms there. The rest is the PL/pgSQL work,
+  transaction id and committing cost about 0.03 ms there. The rest is the PL/pgSQL work,
   which the implementation can reduce, and issue 1159's bounds apply to it.
 - **Every authenticated request consumes a transaction id and writes one row.** On a
   household instance the transaction-id consumption is far below what autovacuum's
-  wraparound protection handles. The table holds about one row per server backend.
+  wraparound protection handles. The table holds about one row per server backend, plus the
+  rows of exited backends until the sweep runs.
 - **Development and test setups that connect as a superuser cannot establish a principal.**
   `run-tests.sh` and the PHPUnit phases it runs connect as `PGUSER`, which defaults to
   `victual`, and CI's `postgres` service creates that user as its superuser
