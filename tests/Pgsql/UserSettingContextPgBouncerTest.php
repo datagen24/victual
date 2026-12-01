@@ -68,6 +68,16 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 
 	public static function tearDownAfterClass(): void
 	{
+		// Release the pooled client DatabaseService and the cached services hold before
+		// stopping PgBouncer, so nothing is left connected to it.
+		if (self::$Process !== null)
+		{
+			(new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, null);
+			(new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);
+			self::ResetSchemaBoundState();
+			gc_collect_cycles();
+		}
+
 		self::stopPgBouncer();
 
 		if (self::Schema() !== '')
@@ -174,7 +184,9 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 	{
 		if (is_resource(self::$Process))
 		{
-			proc_terminate(self::$Process);
+			// SIGQUIT is PgBouncer's immediate shutdown. From 1.23, SIGTERM waits for every
+			// client to disconnect, and proc_close() would wait with it.
+			proc_terminate(self::$Process, 3);
 			proc_close(self::$Process);
 		}
 		self::$Process = null;

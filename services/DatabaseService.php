@@ -380,9 +380,8 @@ class DatabaseService
 	 * transaction-mode pooler the next transaction on that server session can belong to a
 	 * different client. So:
 	 *
-	 * - A statement that does not read user settings, or a request with no acting user,
-	 *   runs exactly as before. Most statements are in the first group; no transaction is
-	 *   added for them.
+	 * - A statement that does not read user settings runs exactly as before; that is most
+	 *   statements. So does one outside a transaction when there is no acting user.
 	 * - A statement that does, outside any transaction, runs in an InTransaction() of its
 	 *   own, which establishes the context after BEGIN and before the statement. pdo_pgsql
 	 *   buffers a result set when the statement executes, so a caller reading it after the
@@ -403,7 +402,7 @@ class DatabaseService
 	 */
 	public function WithActingUserContext(string $sql, callable $run)
 	{
-		if (self::$ActingUserId === null || !$this->GetDialect()->ReadsActingUserSettings($sql))
+		if (!$this->GetDialect()->ReadsActingUserSettings($sql))
 		{
 			return $run();
 		}
@@ -412,9 +411,18 @@ class DatabaseService
 
 		if (!$pdo->inTransaction())
 		{
+			// A transaction this statement would open carries no acting user, so with none
+			// to establish there is nothing to open one for.
+			if (self::$ActingUserId === null)
+			{
+				return $run();
+			}
+
 			return $this->InTransaction(fn() => $this->WithActingUserContext($sql, $run));
 		}
 
+		// Set even when there is no acting user: an earlier statement in this transaction
+		// may have established one, and "no acting user" must not read as that one.
 		$this->GetDialect()->SetTransactionUserId($pdo, self::$ActingUserId);
 
 		return $run();

@@ -231,6 +231,29 @@ class UserSettingContextTest extends PgsqlSchemaTestCase
 		$this->assertSame(self::expected(1), self::observe(), 'a request with no acting user resolved somebody else');
 	}
 
+	public function testClearingTheActingUserMidTransactionDoesNotKeepThePreviousOne(): void
+	{
+		// No caller does this today. A request with no acting user must still never read as
+		// whoever an earlier statement in the same transaction acted for.
+		$service = DatabaseService::GetInstance();
+		$service->SetCurrentUserId(self::USER_A);
+
+		$observed = $service->InTransaction(function () use ($service)
+		{
+			$observed = [self::observe()];
+			$service->SetCurrentUserId(null);
+			$observed[] = self::observe();
+			$observed[] = (string)$service->ExecuteDbQuery('SELECT 1')->fetchColumn();
+
+			return $observed;
+		});
+
+		$this->assertSame(self::expected(self::USER_A), $observed[0]);
+		$this->assertSame(self::expected(1), $observed[1], "the read after clearing the acting user still resolved user A's settings");
+		$this->assertSame('1', $observed[2]);
+		self::assertSessionCarriesNoUser('clearing the acting user mid-transaction');
+	}
+
 	public function testNothingLeaksAfterACommit(): void
 	{
 		$service = DatabaseService::GetInstance();
