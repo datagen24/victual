@@ -172,6 +172,7 @@ consumed and transferred. A link between an asset and a product never changes st
 | Battery installation | A tracked battery, asset, optional compartment, installation time and removal time. The battery retains its charge journal. |
 | Service record and project | Work against an asset or property, linked to tasks or chores, documents, contacts and stock transactions where applicable. |
 | Move and box | A relocation and its containers, with content and placement history. Packing changes containment; unpacking establishes the next placement. |
+| Contact | A card for a person or business without a login: borrower, heir, contractor or facility contact. Manual entry, vCard import and the native contact picker create it. |
 | Policy, claim and intended-heir assignment | Separate records referencing assets, collections or properties without changing their identity or automatically granting access. |
 
 ### Houses, storage units and locations
@@ -311,6 +312,32 @@ A replacement-value total is not automatically an estimated claim payment.
 Preserve the evidence used for a claim so later price or ownership changes do not rewrite
 it. Intended-heir assignments record the household's wishes; they do not execute a legal
 transfer. The treatment of collection changes and conflicting item assignments is open.
+
+### Contacts
+
+A contact is a card for a person or business without a Victual login: a borrower under
+[plan 45](45-lending-and-custody.md), an intended heir, a contractor or a storage facility.
+The maintainer described it on 2026-12-01 as a card file, and does not expect people the
+household lends to to need accounts. One contact record serves every one of these uses.
+
+A contact holds a required display name and optional phone numbers, email addresses, a
+postal address and notes. It never authenticates and gains no access by being referenced.
+Linking a contact to a user account that later exists is deferred until someone needs it.
+
+Contacts can come from three sources:
+
+- **Manual entry**, in the web application and at check-out.
+- **vCard import**: an uploaded `.vcf` file (RFC 6350, and vCard 3.0 as phones export it)
+  holding one card or many. The server parses the file and creates or updates contacts.
+  It keeps each card's `UID` so a later import updates the same contact instead of
+  duplicating it.
+- **The native contact picker** in `victual-kit`. The person selects one phone contact, and
+  the app sends the chosen fields to the API. The app does not upload the address book.
+
+Importing selected fields only keeps household data to what the household chose.
+CardDAV synchronization is question 13. A server-side CardDAV client would fetch from a
+URL the user configures, which AGENTS.md rules out: the tree has no user-configurable
+outbound URL and no SSRF surface.
 
 ## Permissions and documents
 
@@ -500,6 +527,9 @@ The implementation's acceptance evidence must demonstrate these outcomes:
 18. Repeated entry or template use creates distinct asset identities. An item's component
     relationship cannot silently change its physical placement. Deleting an occupied
     location cannot erase its contents or their service and ownership history implicitly.
+19. Importing the same `.vcf` file twice leaves one contact per card, updated, not two.
+    A card without a `UID` creates a new contact each time and the import reports it.
+    A contact referenced by a loan or heir assignment cannot be deleted silently.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -583,3 +613,10 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > based on database dumps. A UI-based version is a separate item that can be scheduled.
     > Add an exportable and importable native backup file as a design. Plan 39 owns that
     > design; it does not gate the equipment rebuild.
+13. How should contacts synchronize with a CardDAV address book, if at all? A server-side
+    CardDAV client needs a user-configured outbound URL, which AGENTS.md rules out.
+    Recommendation: synchronization runs outside the server, in `victual-kit` or a separate
+    worker that pulls from CardDAV and writes through the API. That matches the label
+    worker's pull model under [ADR-0019](../adr/0019-label-printers-are-master-data.md).
+    The first release ships vCard file import and the native picker. Maintainer decision;
+    does not block stage A.

@@ -107,13 +107,16 @@ A loan never writes a placement by itself, and no loan changes stock.
 
 ### Holders
 
-A holder is either a user account or a contact. A contact has no login and gains no access
-by being a holder, which matches plan 38's rule for named heirs. A contact's name and
-contact details are personal data, so reading them needs a permission that an asset read
-does not imply.
+A holder is either a user account or a contact, following question 1's answer. A contact is
+plan 38's [contact card](38-household-inventory.md#contacts), the same record that heirs and
+contractors use. It has no login and gains no access by being a holder. Contacts are
+created by hand, including at check-out, from an imported vCard file, or through the native
+contact picker in `victual-kit`.
 
-If question 1 limits holders to users, the contact half of this design drops out and the
-loan's dependency on plan 38's contact record goes away.
+A contact's details are personal data, so reading them needs a permission that an asset
+read does not imply. Whether a loan reader sees the holder's name without that permission is
+question 11. Who may create a contact at check-out is question 12. Linking a contact to a
+user account is deferred: the maintainer does not expect borrowers to become users often.
 
 ### Kits
 
@@ -216,7 +219,7 @@ after plan 38 has migrated them into assets.
 | Requirement | Why | Status on 2026-11-27 |
 |---|---|---|
 | Plan 38 stage A: household asset | A loan references an asset | Draft; gated on plan 38 questions 2–5 and 11 |
-| Plan 38 contacts | Outside holders | Proposed in plan 38; not built. Not needed if question 1 limits holders to users |
+| Plan 38 contacts | Outside holders | Question 1 answered 2026-12-01; the contact record moves into the same release as loans |
 | Plan 38 stage B: service records | Damage on return, calibration checks | Draft |
 | Plan 38 collections and sets | Kit membership | Plan 38 question 5 answered 2026-12-01; ADR-0061 Proposed |
 | ADR-0011 label namespace and plan 32's label kinds | Asset labels | Accepted and landed |
@@ -258,6 +261,12 @@ after plan 38 has migrated them into assets.
 
 1. Who can be a holder: household users only, or contacts without a login as well?
    Maintainer decision. Users only removes the contact dependency and `CONTACTS_READ`.
+
+   > **Response:** The maintainer answered on 2026-12-01. Contact cards, a card file, work
+   > well for loans, and people the household lends to are not expected to need accounts.
+   > Contacts should be importable through CardDAV or the phone app's contacts. Recorded in
+   > plan 38's [Contacts](38-household-inventory.md#contacts) section; CardDAV
+   > synchronization is plan 38 question 13 because of the outbound-URL rule.
 2. Is the tool crib for one household, or shared across several, such as a street or a
    makerspace? Recommendation: one installation. Sharing across installations is excluded
    above; a shared crib inside one installation depends on plan 38 question 2.
@@ -281,3 +290,11 @@ after plan 38 has migrated them into assets.
    Recommendation: no, because loans would migrate twice. Maintainer decision.
 10. What happens to loan history when a contact or user is deleted, or an asset is disposed
     of? Depends on plan 38 question 8's retention rules.
+11. Does anyone who can read a loan see the holder's name, with only phone, email, address
+    and notes behind `CONTACTS_READ`? Recommendation: yes, so an overdue list names who has
+    the item. Maintainer decision.
+12. Is creating a contact a lending right, so an adult can add a borrower at check-out, while
+    editing, merging and deleting contacts stay with master-data edit rights?
+    Recommendation: yes. `ADULT` does not hold `MASTER_DATA_ADD` under plan 42, so placing
+    contact creation there would stop an adult from lending to someone new. Maintainer
+    decision.
