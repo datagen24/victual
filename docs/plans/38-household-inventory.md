@@ -165,8 +165,9 @@ consumed and transferred. A link between an asset and a product never changes st
 |---|---|
 | Property | A top-level house or storage unit, its type, address, measurements and dated records. Contains the location hierarchy without exposing private documents through stock reads. The term includes rented premises. |
 | Household asset | An identifiable belonging, its descriptive fields, lifecycle, current placement and acquisition information. Existing equipment records migrate into this model. |
-| Category, tag and collection | Categories classify belongings; tags provide cross-cutting labels; collections group belongings for a purpose such as reporting or inheritance. Product-group taxonomy remains independent. |
+| Category, tag and collection | Categories classify belongings; tags provide cross-cutting labels; collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
 | Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. |
+| Asset purchase | One acquisition: date, vendor, currency and receipts, with lines carrying a quantity and cost. Recording a line creates that many assets. |
 | Valuation | A dated amount, currency, valuation basis and source. Purchase price, estimated replacement cost and assessed value remain distinct. |
 | Battery installation | A tracked battery, asset, optional compartment, installation time and removal time. The battery retains its charge journal. |
 | Service record and project | Work against an asset or property, linked to tasks or chores, documents, contacts and stock transactions where applicable. |
@@ -237,8 +238,19 @@ If nested boxes or asset components are supported, reject cycles and bound depth
 Collections do not establish physical containment.
 
 Two identical televisions are separate assets because they can have different serial
-numbers, warranties and destinations. Grouped quantities such as a set of twelve chairs
-remain an open modeling choice: partial disposal and packing require split semantics.
+numbers, warranties and destinations. An asset has no quantity, following question 5's
+answer and the Proposed [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+An object handled only as a whole, such as a socket set in its case, is one asset.
+
+Quantity belongs to the asset purchase. A purchase line for twelve chairs or twelve storage
+tubs creates twelve assets, each with its own cost, and the line stays unchanged when one of
+them is later disposed of. A set is a collection kind that can hold the receipt and a
+set-level valuation. Reused storage boxes are assets that can contain assets.
+
+A fixture is an asset with an active fixture installation in a property; ending the
+installation lets it move again. Consumable parts are stock products linked to the asset.
+Tracked parts are component assets with an installation history, and an installed component
+takes its parent's placement.
 
 ### Batteries
 
@@ -503,6 +515,17 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 5. Should grouped belongings carry a quantity, or should each independently movable object
    have its own record? How are fixtures and replaceable components represented?
    Maintainer decision; blocks identity, containment and migration choices.
+
+   > **Response:** The maintainer answered on 2026-12-01. Assets are tangible physical
+   > objects, often large, and distinct from stock; reused storage tubs kept in a storage
+   > unit are assets too. A set of twelve is bought together, but each item has its own
+   > identity once it is assigned. Instead of a quantity on the asset, the purchase is
+   > recorded, for example twelve new 27-gallon storage tubs under one SKU, and it creates
+   > the assets. A set is a collection kind holding the receipt and valuation, "true with
+   > most assets". Fixtures are assets, "in general"; some can move, but not always.
+   > Consumable parts are stock linked to the asset, and tracked parts are component
+   > assets. Recorded in the Proposed
+   > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 6. Which maintenance patterns exceed existing chores/tasks, and which clients deliver
    notifications? Engineering and maintainer decision; blocks stage B's integration design.
 7. What initial insurance calculations and currencies are required? Supply representative

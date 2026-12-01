@@ -24,6 +24,13 @@ Proposed in [ADR-0036](adr/0036-stock-quantities-are-attributed-to-the-bookings-
 booking added, removed, or moved. Allocations record which addition booking a quantity is
 charged to; they are accounting attribution, not physical provenance.
 
+### Asset purchase
+
+Proposed in [ADR-0061](adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+One acquisition of household assets, with a date, vendor, receipts and lines. A line's
+quantity creates that many household assets; the assets themselves carry no quantity.
+Distinct from a stock purchase, which is a booking. Not implemented.
+
 ### Booking
 
 A recorded stock operation, such as a purchase, consumption, transfer, inventory

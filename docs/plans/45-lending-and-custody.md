@@ -116,13 +116,15 @@ loan's dependency on plan 38's contact record goes away.
 
 ### Kits
 
-A kit is a set of assets that leave together, such as a socket set or a box of books for a
-book club. A kit check-out creates one loan per member asset in a single transaction, linked
+A kit is a group of assets that leave together, such as six chairs from a set of twelve or
+the books for a book club. A socket set handled only as a whole is one asset, so lending it
+is an ordinary loan. A kit check-out creates one loan per member asset in a single transaction, linked
 by a kit loan reference. Each loan closes independently, so a partial return leaves the
 missing members visible as open loans.
 
-What defines a kit's membership depends on plan 38 question 5 (grouped belongings) and its
-stage C boxes. Until those are decided, a kit check-out can take an explicit list of assets.
+A kit check-out takes a set, which is a collection of kind `set`, or an explicit list of
+assets, per the Proposed [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md)
+decision 5. Checking out a set may select some of its members.
 
 ### Library details
 
@@ -215,7 +217,7 @@ after plan 38 has migrated them into assets.
 | Plan 38 stage A: household asset | A loan references an asset | Draft; gated on plan 38 questions 2–5 and 11 |
 | Plan 38 contacts | Outside holders | Proposed in plan 38; not built. Not needed if question 1 limits holders to users |
 | Plan 38 stage B: service records | Damage on return, calibration checks | Draft |
-| Plan 38 stage C: boxes, grouped belongings | Kit membership | Draft; plan 38 question 5 open |
+| Plan 38 collections and sets | Kit membership | Plan 38 question 5 answered 2026-12-01; ADR-0061 Proposed |
 | ADR-0011 label namespace and plan 32's label kinds | Asset labels | Accepted and landed |
 | ADR-0057 catalog, plan 42 | Loan leaves | ADR accepted 2026-11-27; catalog not yet implemented |
 | ADR-0046 idempotency key | Safe scanner retries | Accepted; defined for stock bookings |
@@ -270,6 +272,10 @@ after plan 38 has migrated them into assets.
    Maintainer decision. Excluded until answered.
 8. How is a kit defined: an explicit list at check-out, a plan 38 box, or a collection?
    Depends on plan 38 question 5.
+
+   > **Response:** Answered through plan 38 question 5 on 2026-12-01. A kit is a set, which
+   > is a collection kind, or an explicit list of assets. Recorded in the Proposed
+   > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 9. Should a minimal version ship against the current equipment table before plan 38?
    Recommendation: no, because loans would migrate twice. Maintainer decision.
 10. What happens to loan history when a contact or user is deleted, or an asset is disposed
