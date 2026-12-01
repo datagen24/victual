@@ -60,7 +60,7 @@ choice and rationale.
 | [0006](0006-authenticated-issues-in-scope.md) | Issues requiring an authenticated account are in scope | **Accepted** 2026-08-29 | [security sweep](../security-sweep.md), [SECURITY.md](../../.github/SECURITY.md) |
 | [0007](0007-auth-state-outlives-the-process.md) | Authentication rate-limit state lives outside the process | **Accepted** 2026-08-29 | [security sweep](../security-sweep.md) S12 |
 | [0008](0008-postgresql-only-runtime-engine.md) | PostgreSQL becomes the only runtime engine; SQLite becomes an import format | **Accepted** 2026-08-31, **supersedes [0001](0001-postgresql-alongside-sqlite.md)** | — |
-| [0009](0009-database-as-the-logic-layer.md) | The database is the logic layer | **Proposed**, depends on 0008 | — |
+| [0009](0009-database-as-the-logic-layer.md) | The database is the logic layer | **Rejected 2026-12-01**; superseded in direction by [0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md); its scale-to-zero premise cannot be measured against the current deployment | — |
 | [0010](0010-workload-standard.md) | Fork-owned workloads are stateless, idempotent, unprivileged and declared | **Accepted** 2026-09-07 | [constitution](../constitution.md) |
 | [0011](0011-label-namespace.md) | Labels carry stable opaque identifiers; grocycode becomes an input symbology | **Accepted** 2026-09-04, **three boundaries superseded by [0021](0021-label-templates-are-application-data.md)** 2026-09-07; **decision item 4's transport and its "marks done" decided by [0019](0019-label-printers-are-master-data.md)** 2026-09-07 | [06](../plans/06-location-barcodes.md) (narrowed by it) |
 | [0012](0012-observations-are-proposals.md) | Observations write proposals, never bookings | **Accepted** 2026-09-04 | [06](../plans/06-location-barcodes.md) Q2 (routed out of it) |
@@ -117,7 +117,7 @@ Gate review recorded 2026-09-04; consult each record for its full requirements.
 
 | Record | Remaining review or delivery work |
 |---|---|
-| 0009 | 0008 dependency met. Measure whether the deployed pod sleeps after 18; complete the Anonymizer spike. The record requires rejection if the sleep premise fails. |
+| 0009 | Rejected 2026-12-01. ADR-0059 carries the direction forward with writes in scope, and keeps findings F1 and F2. |
 | 0010 | No named acceptance prerequisites. Enforcement (open question 2) is answered: `.devtools/ci/check_deploy_manifest.py` checks the manifest; `nix/checks.nix` already checked the images. The deploy tree, non-root runtime, probes and limits exist; the database credential split is the one tracked gap left. Decision item 3 is scoped against [0019](0019-label-printers-are-master-data.md)'s no-database worker and its paired-worker exception. |
 | 0011 | Accepted; label mapping and print outbox unbuilt. Plan 06 covers location-specific work. |
 | 0012 | Accepted; proposal table and API unbuilt, with no owning plan. Confirmation permissions and `proposed_fields` semantics are in the Decision. |
