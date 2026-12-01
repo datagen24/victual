@@ -178,6 +178,7 @@ nav:
           - 0057 Permissions are per-resource leaves, assigned through roles, groups and service packages: development/adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md
           - 0058 Upstream identity providers federate into Keycloak and provision through SCIM: development/adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md
           - 0059 Domain logic lives in PostgreSQL: development/adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md
+          - 0060 One source file per view, function and trigger: development/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md
       - Build and deployment:
           - Container images: development/images.md
           - Deployment: development/deployment.md
