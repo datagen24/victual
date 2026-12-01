@@ -813,7 +813,7 @@ gates.
 | [1158](https://github.com/datagen24/victual/issues/1158) tracing | Every write unit, and every unit whose criteria need correlated telemetry (including 1181) |
 | [1159](https://github.com/datagen24/victual/issues/1159) scaling bounds | Every unit that adds or changes a hot view or function |
 | [1181](https://github.com/datagen24/victual/issues/1181) error registry | Every unit that moves a domain refusal into PostgreSQL |
-| [1179](https://github.com/datagen24/victual/issues/1179) trusted actor context | Every unit that moves authorization enforcement into PostgreSQL (R7, W6, the follow-up 1182) |
+| [1179](https://github.com/datagen24/victual/issues/1179) trusted actor context | Every unit that moves authorization enforcement into PostgreSQL, or depends on the database establishing a trusted actor identity (R7, W6, the follow-up 1182) |
 
 None of these starts a migration unit before this record is accepted. Issues 1157, 1158 and
 1159 do not depend on acceptance and may land first.
