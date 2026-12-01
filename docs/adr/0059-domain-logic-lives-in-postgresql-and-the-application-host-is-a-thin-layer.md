@@ -170,6 +170,14 @@ would drift apart. Atomicity is not the reason: write paths already run in
     status, message template, context schema and, where applicable, fixed backstop message.
     The host reconstructs the existing wire representation without parsing database
     diagnostics.
+  - **Registry availability and compatibility.** The host maps every registered outcome
+    after the failed transaction has been rolled back, or from a compatible mapping already
+    available to it before the operation. It never depends on querying the registry inside a
+    transaction that has failed, which PostgreSQL rejects. The registry and the host's mapping
+    are versioned. The host detects a registry whose version is incompatible with its own
+    mapping, and treats it as a deployment error: it reports the mismatch and does not render
+    client messages from a mismatched registry. Tests cover mapping after rollback and
+    detection of an incompatible version. Issue 1181 chooses the mechanism.
   - **Transaction completion.** The host centrally manages transaction completion. Returned
     refusals, malformed results and raised errors require rollback. A successful operation
     result does not constitute a successful request until the transaction commits.
@@ -214,15 +222,17 @@ PostgreSQL. The host must not become a second implementation of domain rules.
 | Responsibility | Owner |
 |---|---|
 | Authenticate the human or API caller | The host |
-| Establish a trusted actor for the transaction | The host, through one gated database entry point |
-| Enforce domain authorization on writes | PostgreSQL write functions |
-| Decide read authorization | PostgreSQL, through the read-policy function (decision 4) |
+| Establish a trusted context for the transaction: the actor, the principal type and the credential's ceiling (3c requirement 10) | The host, through one gated database entry point |
+| Enforce domain authorization on writes, using the principal's effective permissions | PostgreSQL write functions |
+| Decide read authorization, using the principal's effective permissions | PostgreSQL, through the read-policy function (decision 4) |
 | Enforce read authorization and redaction | The host, at the API boundary (decision 4) |
 
 #### 3c. Requirements on the trusted actor context
 
 The mechanism is chosen in its own ADR (issue 1179), accepted before any unit enforces
-authorization in the database. That ADR meets these requirements:
+authorization in the database. In this record, "trusted actor context" means the whole
+protected context of requirement 10: the actor, the principal type and the credential's
+ceiling. That ADR meets these requirements:
 
 1. **Not a custom setting.** Establishing the actor does not rely only on writing a custom
    setting. Any caller can change a custom setting, so it establishes no identity. A setting
@@ -241,7 +251,7 @@ authorization in the database. That ADR meets these requirements:
    shadowing an object or invoking another permitted database operation.
 3. **Interim trust is documented.** The ADR records the interim trust placed in the host
    credential, including that a compromised host credential can impersonate any authenticated
-   user. It names the later step that removes that trust, such as database verification of
+   user and claim any credential ceiling. It names the later step that removes that trust, such as database verification of
    the caller's OAuth token (ADR-0055).
 4. **No direct writes once migrated.** The host role holds no direct write privilege on a
    domain-managed table once every writer of that table goes through controlled database
@@ -250,6 +260,10 @@ authorization in the database. That ADR meets these requirements:
      rule.
    - Until a table's write access is revoked, its functions' checks protect against host bugs,
      not against bypass. Records and pull requests say so.
+   - A table's authorization migration is complete only when the host role's direct write
+     privileges on it are revoked, or their retention is justified by a separately accepted
+     architectural decision. Identifying the remaining writer or the unfinished migration
+     work does not satisfy completion.
    - For tables brought under this rule, application roles receive only the read and
      function-execution privileges required for their responsibilities. Direct write
      privileges are revoked as part of the migration of each table to controlled database
@@ -294,6 +308,13 @@ authorization in the database. That ADR meets these requirements:
    - A shadowing temporary table is not used.
    - Rolling back to a savepoint does not open a window to replace the actor.
    - A missing actor fails closed.
+
+   **Credential restrictions (requirement 10):**
+   - Two credentials of the same user with different restrictions each receive only their
+     own effective permissions, on both the write path and the read-policy path.
+   - An attempt to replace or widen the credential ceiling or principal type within a
+     transaction, after the context is established, is refused.
+   - A service credential resolves to its API role package, never to a user's permissions.
 7. **Database-level privileges only.** The mechanism, the domain functions and the
    read-policy function must work with privileges granted inside the application database.
    They must not require:
@@ -314,6 +335,23 @@ authorization in the database. That ADR meets these requirements:
 9. **Safe under connection pooling.** The context and every domain operation must be correct
    under transaction-mode pooling, as decision 8 requires of every application connection.
    Everything they rely on is scoped to the transaction.
+10. **The context carries the credential's restrictions, not only the actor.** The protected
+    context records the authenticated principal:
+    - the principal type: a user acting through a delegated credential (a session, a user
+      API key, a user-delegated token), or a service account acting through a service
+      credential (ADR-0057 decision 7);
+    - the acting user, for a delegated principal;
+    - the credential's ceiling: a scoped key's permission subset (ADR-0044), a token's
+      scopes (ADR-0055), or a service credential's API role package version (ADR-0057).
+
+    Write authorization (3b) and the read-policy function (decision 4) evaluate that
+    principal's effective permissions. For a delegated credential, that is the intersection of
+    the user's effective permissions and the credential's ceiling (ADR-0044 decision 2;
+    ADR-0057). For a service credential, it is its package. Neither path resolves the owner's
+    full permission set for a restricted credential. The principal type and the ceiling are
+    established together with the actor, under requirement 2's rules: once per transaction,
+    before any savepoint, failing closed when absent. Neither can be replaced or widened later
+    in the transaction.
 
 These requirements are part of this ADR. Under ADR-0006, a breach of any of them is a security
 finding.
@@ -397,14 +435,16 @@ dose being taken.
 ### Decision 4: Read authorization is decided in PostgreSQL and enforced at the interface
 
 - **The decision.** PostgreSQL determines which objects and fields an actor may read. A
-  database function evaluates `permission_fields` and the actor's effective permissions using
-  the trusted actor context defined in decision 3c. The function returns an explicit
+  database function evaluates `permission_fields` and the effective permissions of the
+  authenticated principal, using the trusted context defined in decision 3c. For a restricted
+  credential, those are the intersection of the user's permissions and the credential's
+  ceiling (3c requirement 10). The function returns an explicit
   object-level access decision and the fields hidden from that actor. It does not construct or
   redact the response.
 - **Fail-closed behavior.** The policy function fails closed when trusted actor context is
   absent or invalid. It never defaults to user 1, another user, or a display-preference
-  fallback. It does not accept caller-supplied actor identity or permissions as a substitute
-  for trusted context.
+  fallback. It does not accept caller-supplied actor identity, permissions or credential
+  scopes as a substitute for trusted context.
 - **The enforcement.** The interface applies the returned policy when constructing the
   response object, removing hidden fields so a redacted field is absent while a recorded NULL
   remains NULL. This preserves the existing wire contract. The interface must not infer
@@ -543,7 +583,9 @@ before issue 1179. W3 and W4 are eligible for this transitional approach. Such u
 - Document the authorization responsibilities remaining in the host and the affected tables
   for which direct-write privileges remain.
 - Identify tracked follow-up work responsible for completing authorization migration and
-  revoking residual direct-write privileges. That follow-up is issue 1182.
+  revoking residual direct-write privileges. That follow-up is issue 1182. It completes only
+  under 3c requirement 4's closure rule: residual direct-write privileges are removed, or
+  justified by a separately accepted architectural decision.
 
 Completion of a transitional unit establishes domain-logic migration, not completion of the
 authorization migration required by decision 3c.
@@ -607,9 +649,15 @@ table stays directly writable by `victual_app`, and authorization stays in the h
 in the host's checks is then not caught by the database. Transitional units must say so in
 their pull requests (decision 7).
 
-In the target state the database enforces write authorization for every path. A compromised
-host credential can still act as any authenticated user until the later step named in 3c
-requirement 3. That is the current trust level, documented rather than reduced.
+The target state is reached table by table, and only under 3c requirement 4's closure rule:
+direct write privileges are revoked, or retained by a separately accepted decision. Listing a
+table's remaining writer does not reach it.
+
+In the target state the database enforces write
+authorization for every path, with each credential's restrictions applied (3c requirement
+10). A compromised host credential can still act as any authenticated user, under any
+credential ceiling, until the later step named in 3c requirement 3. That is the current trust
+level, documented rather than reduced.
 
 **Domain-scoped ownership and credentials reduce privilege exposure and add operator work.**
 Separate owner roles per domain and separate login roles per interface limit what one flawed
@@ -623,7 +671,13 @@ against that burden.
 operation returns one shared result type, and the host owns commit and mandatory rollback for
 every outcome. The registry table and the host's mapping must stay synchronized. The registry
 is the single definition, and the characterization tests required by decision 6 detect drift
-in the text clients see. Issue 1181 builds this before any unit that moves a refusal.
+in the text clients see.
+
+Tests cannot detect a deployment that runs a host against a registry
+of another version, so the versions are checked when the system runs (decision 2), and a
+mismatch is a deployment error. During a rolling upgrade, old and new hosts may briefly meet
+one registry version, and the registry's compatibility rule must allow for that. Issue 1181
+builds this before any unit that moves a refusal.
 
 **Transaction-mode pooling imposes an explicit connection lifecycle.** Application connections
 establish their context after `BEGIN` in every transaction, including reads, and hold nothing
@@ -707,9 +761,11 @@ Three categories are kept distinct. Only the first concerns this record's status
 
 1. ADR-0009's rejection has merged, with a forward pointer to this record. Met 2026-12-01,
    [PR 1175](https://github.com/datagen24/victual/pull/1175).
-2. The maintainer confirms decisions 1 to 8 as written in this reconciled text, or the
-   accepting pull request records the change. Each decision was agreed individually on
-   2026-12-01. Confirmation of the reconciled whole is outstanding.
+2. The maintainer confirms decisions 1 to 8 as written in this reconciled text. Each decision
+   was agreed individually on 2026-12-01; confirmation of the reconciled whole is outstanding.
+   Any substantive amendment merges in its own pull request before the acceptance pull
+   request. The acceptance pull request changes only the status line and index row, confirms
+   the resulting text, and records the evidence for each prerequisite.
 3. Decision 3a's list is re-checked against the tree at the accepting commit. Any service found
    holding domain logic that the list does not name is either added to the list with a reason,
    or filed as a unit under issue 1173.
