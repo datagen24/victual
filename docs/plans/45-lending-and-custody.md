@@ -182,7 +182,9 @@ are below. The parent is whichever domain plan 38 settles for assets.
 |---|---|---|
 | `ASSET_LOANS_READ` | Read open loans and history for assets the caller may see | Asset read |
 | `ASSET_LOANS_CREATE` | Check out | `ASSET_LOANS_READ` |
+| `ASSET_LOANS_CREATE_SELF` | Check out to oneself; child of `ASSET_LOANS_CREATE` | `ASSET_LOANS_READ` |
 | `ASSET_LOANS_RETURN` | Check in | `ASSET_LOANS_READ` |
+| `ASSET_LOANS_RETURN_SELF` | Check in one's own loans; child of `ASSET_LOANS_RETURN` | `ASSET_LOANS_READ` |
 | `ASSET_LOANS_UPDATE` | Correct a recorded loan | `ASSET_LOANS_READ` |
 | `CONTACTS_READ` | Read a contact's phone numbers, email addresses, postal address and notes | None |
 | `CONTACTS_CREATE` | Create a contact, including at check-out | None |
@@ -192,8 +194,15 @@ a new borrower at the door (question 12). Editing, merging and deleting contacts
 master-data edit rights. A holder's name is part of the loan, not of `CONTACTS_READ`
 (question 11).
 
-Self-service check-out, where a user is both issuer and holder, may need a narrower leaf than
-`ASSET_LOANS_CREATE`. Question 5 decides that and whether `CHILD` holds it.
+Self check-out, where the caller is both issuer and holder, is the narrower
+`ASSET_LOANS_CREATE_SELF`, and returning one's own loans is `ASSET_LOANS_RETURN_SELF`
+(question 5). `CHILD` holds only these two, so a child can borrow and return a book but
+cannot lend household items to others or create contacts. `ADULT` holds the full rights.
+
+An asset may be marked issue-only. Self check-out of an issue-only asset is refused for
+everyone, so a person holding `ASSET_LOANS_CREATE` must issue it. The flag separates seeing
+an asset from taking it unsupervised: a child can find where the chainsaw is without being
+able to sign it out.
 
 Loan reads must respect plan 38's per-asset visibility. A loan must not reveal a private
 asset's name through a shared list, a calendar entry or the API.
@@ -265,6 +274,9 @@ after plan 38 has migrated them into assets.
 9. Scanning a printed asset label opens the check-out flow for that asset. A retired label
    is refused through the existing retirement behavior.
 10. The suite's coverage figure is no lower after the change, per the floor in AGENTS.md.
+11. A `CHILD` account checks a book out to itself and returns it. The same account is
+    refused when it names another holder, when it creates a contact, and when the asset is
+    issue-only. An `ADULT` can issue the issue-only asset to the child.
 
 ## Open questions
 
@@ -285,6 +297,12 @@ after plan 38 has migrated them into assets.
    also MQTT or a push client? Maintainer decision; push depends on plan 38 question 6.
 5. May a user check an asset out to themselves, and does `CHILD` hold that right? Does
    scanning a person need a user label kind? Maintainer decision; shapes the leaves.
+
+   > **Response:** The maintainer answered on 2026-12-01. Self check-out and self return are
+   > their own narrower rights under the full ones. `CHILD` holds only those two. An asset
+   > may carry an issue-only flag that refuses self check-out. A user label kind is still
+   > under discussion: the maintainer is researching RFID labels for tool crib drawers, with
+   > readers, and user control built into them.
 6. Should an overdue service or calibration warn at check-out or refuse it? Is condition free
    text or a fixed scale? Maintainer decision; needs plan 38 stage B.
 7. Are reservations or holds needed, where someone queues for an asset that is out?
