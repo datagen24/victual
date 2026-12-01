@@ -1,4 +1,4 @@
-# ADR-0062: A transaction's principal is established once, through gated database entry points, into a row only their owner can write
+# ADR-0063: A transaction's principal is established once, through gated database entry points, into a row only their owner can write
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
   separate pull request. The acceptance prerequisites below are unmet as of 2026-12-01.

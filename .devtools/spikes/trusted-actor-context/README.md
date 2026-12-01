@@ -1,6 +1,6 @@
 # Trusted actor context spike
 
-Evidence for [ADR-0062](../../../docs/adr/0062-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+Evidence for [ADR-0063](../../../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
 and [issue 1179](https://github.com/datagen24/victual/issues/1179). The spike builds the
 mechanism the ADR proposes against stand-in tables and attacks it from the application login
 role. It is not the production implementation, and its tables are not Victual's schema.
