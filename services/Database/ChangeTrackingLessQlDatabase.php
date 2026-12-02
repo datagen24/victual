@@ -51,11 +51,54 @@ use LessQL\Database;
  * DatabaseService::InTransaction(), so a mid-batch failure there rolls the whole
  * transaction back - the earlier rows do not stay committed - and this seam cannot be
  * reached. A future autocommit multi-row insert() caller would reopen it.
+ *
+ * select() and query() run through a statement guard when one is installed
+ * (SetStatementGuard()). DatabaseService installs one that runs a statement reading the
+ * acting user's settings inside a transaction carrying that user (issue #1183). The guard
+ * sits here rather than at the call sites because a LessQL Result runs its query when it
+ * is first read, which for the recipes page is inside the Blade template, and because the
+ * generic entity API reads views by a name the request supplies.
  */
 class ChangeTrackingLessQlDatabase extends Database
 {
 	/** @var (callable(): void)|null */
 	private $onWriteSucceeded = null;
+
+	/** @var (callable(string, callable): mixed)|null Null runs every statement as it is. */
+	private $statementGuard = null;
+
+	/**
+	 * Installs $guard(string $sqlText, callable $run) around every select() and query().
+	 * The guard decides from $sqlText whether $run needs anything around it and returns
+	 * what $run returns.
+	 */
+	public function SetStatementGuard(callable $guard): void
+	{
+		$this->statementGuard = $guard;
+	}
+
+	/**
+	 * LessQL builds the statement from exactly these parts, so their text names every
+	 * relation and function the statement will name. Bound parameter values are included
+	 * too; a value that happens to spell a guarded name costs the guard's work and nothing
+	 * else.
+	 */
+	public function select($table, $options = array())
+	{
+		$text = json_encode([$table, $options], JSON_PARTIAL_OUTPUT_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+
+		return $this->Guarded((string)$text, fn() => parent::select($table, $options));
+	}
+
+	public function query($query)
+	{
+		return $this->Guarded((string)$query, fn() => parent::query($query));
+	}
+
+	private function Guarded(string $sqlText, callable $run)
+	{
+		return $this->statementGuard === null ? $run() : ($this->statementGuard)($sqlText, $run);
+	}
 
 	/** LessQL casts formatted insert values and quotes update values before PDO sees them. */
 	public function format($value)

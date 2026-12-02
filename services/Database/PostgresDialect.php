@@ -11,7 +11,8 @@ use Victual\Services\Time\Instant;
  * registers per connection on SQLite (regexp, victual_user_setting, ceil) are instead
  * provided natively: regexp maps onto the "~" operator, ceil already exists, and
  * victual_user_setting is an SQL function installed by the baseline schema which resolves
- * the acting user from a session variable set by SetCurrentUserId().
+ * the acting user from the victual.user_id setting, which SetTransactionUserId() sets for
+ * one transaction at a time.
  */
 class PostgresDialect extends DatabaseDialect
 {
@@ -690,14 +691,50 @@ class PostgresDialect extends DatabaseDialect
 	}
 
 	/**
-	 * Stores the acting user's id in the "victual.user_id" session variable, which the SQL
-	 * victual_user_setting() function reads. On SQLite the same function is a PHP callback
-	 * that sees VICTUAL_USER_ID directly, so no equivalent call is needed there.
+	 * Every object whose result depends on the acting user's settings: victual_user_setting()
+	 * and the views that call it, directly or through another view. Measured from pg_depend
+	 * on a freshly migrated schema; tests/Pgsql/UserSettingContextTest.php fails when the
+	 * catalogue and this list disagree, so a migration that adds a dependent view has to add
+	 * it here as well.
 	 */
-	public function SetCurrentUserId(\PDO $pdo, $userId): void
+	public const ACTING_USER_DEPENDENTS = [
+		'victual_user_setting',
+		'products_volatile_status',
+		'recipes_pos_resolved',
+		'recipes_resolved',
+		'recipes_missing_product_counts',
+	];
+
+	/**
+	 * Stores the acting user's id in the "victual.user_id" setting for the open transaction
+	 * only, which the SQL victual_user_setting() function reads (issue #1183, ADR-0059
+	 * decision 8). The value ends with the transaction - commit, rollback or a dropped
+	 * connection alike - so the next transaction on the same server session, whichever
+	 * client a pooler hands it to, starts without one. A ROLLBACK TO SAVEPOINT taken after
+	 * this call undoes it, as it undoes any setting.
+	 *
+	 * Display settings only: this value is not a trusted actor identity (#1179).
+	 *
+	 * On SQLite the same function is a PHP callback that sees VICTUAL_USER_ID directly, so
+	 * no equivalent call is needed there.
+	 */
+	public function SetTransactionUserId(\PDO $pdo, ?int $userId): void
 	{
-		$statement = $pdo->prepare("SELECT set_config('victual.user_id', ?, false)");
-		$statement->execute([(string)intval($userId)]);
+		$statement = $pdo->prepare("SELECT set_config('victual.user_id', ?, true)");
+		$statement->execute([$userId === null ? '' : (string)$userId]);
+	}
+
+	/**
+	 * True when $sql names one of ACTING_USER_DEPENDENTS as a whole identifier. A name that
+	 * only appears in a string literal also matches, which costs a transaction and nothing
+	 * else.
+	 */
+	public function ReadsActingUserSettings(string $sql): bool
+	{
+		static $pattern = null;
+		$pattern ??= '/(?<![A-Za-z0-9_$])(?:' . implode('|', self::ACTING_USER_DEPENDENTS) . ')(?![A-Za-z0-9_$])/i';
+
+		return preg_match($pattern, $sql) === 1;
 	}
 
 	/**

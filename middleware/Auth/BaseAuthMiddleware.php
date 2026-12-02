@@ -526,9 +526,11 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 	}
 
 	/**
-	 * Passes the acting user down to the database connection. Engines which resolve user
+	 * Records the acting user for this request's database work. Engines which resolve user
 	 * settings in SQL rather than via a PHP callback (PostgreSQL) need this to make
-	 * victual_user_setting() work; on SQLite it does nothing.
+	 * victual_user_setting() work: DatabaseService establishes it transaction-locally before
+	 * any statement that reads a setting (issue #1183). On SQLite it has no effect. It
+	 * selects display settings only and is not a trusted actor identity (#1179).
 	 */
 	protected static function SyncDatabaseUserContext()
 	{
