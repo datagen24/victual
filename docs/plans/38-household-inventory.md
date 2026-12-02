@@ -210,7 +210,7 @@ stock transfer path. Reparenting an occupied location across properties needs ex
 transfer semantics; it must not silently rewrite the recorded whereabouts of its contents.
 
 A property is a separate record linked to location roots, following question 11's answer
-and the Proposed [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
+and the accepted [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
 Only a root location carries a property; a descendant takes its root's property through
 `locations_resolved`. Root names are unique within a property, so two properties can each
 have a "Garage".
@@ -240,7 +240,7 @@ Collections do not establish physical containment.
 
 Two identical televisions are separate assets because they can have different serial
 numbers, warranties and destinations. An asset has no quantity, following question 5's
-answer and the Proposed [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+answer and the accepted [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 An object handled only as a whole, such as a socket set in its case, is one asset.
 
 Quantity belongs to the asset purchase. A purchase line for twelve chairs or twelve storage
@@ -265,16 +265,21 @@ Removing or retiring an asset preserves installation history and charge cycles. 
 a relationship. Battery labels continue to resolve the same battery.
 
 A battery record is one pack or one matched set, following question 4's answer and the
-Proposed [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
+accepted [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
 A transfer between assets is refused unless the request says it is a transfer, and the
 client confirms it in one step. Compartments are optional: a declared compartment enforces
 cell count and form factor and warns on chemistry. An uninstalled battery has a placement,
 and batteries can be lent under [plan 45](45-lending-and-custody.md).
 
-A charger is an asset
-with a charging compartment: seating a battery there records a charge cycle, and moves into
-or out of a charger need no transfer confirmation. A battery may record a rated cycle count, shown against its charge
-count as a measure of wear.
+A charger is an asset with a charging compartment: seating a battery there records a charge
+cycle, and moves into or out of a charger need no transfer confirmation. A battery may record
+a rated cycle count, shown against its charge count as a measure of wear.
+
+A multi-slot charger needs no further decision. A charging compartment has a bay count like
+any other compartment, so a two-bay pack charger is one compartment of count 2, and a charger
+taking AA cells and 9V batteries is two charging compartments on one asset. Whether an asset
+is a charger is derived from its compartments, as `is_freezer` is derived from a location's
+storage class; whether that is stored or computed is an implementation choice.
 
 Record required size, chemistry and count separately from installed battery identities.
 That supports a smoke detector needing two disposable cells without pretending that

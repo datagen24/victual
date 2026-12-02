@@ -12,7 +12,7 @@
 - **Referenced by:** [plan 38](../plans/38-household-inventory.md) question 5,
   [plan 45](../plans/45-lending-and-custody.md) question 8.
 - **Builds on:** [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
-  (domain operations are PostgreSQL functions) and the Proposed
+  (domain operations are PostgreSQL functions) and the accepted
   [ADR-0064](0064-properties-are-records-above-location-roots.md) (asset placement is a
   property with an optional location).
   This record's functions follow the Proposed
@@ -124,7 +124,7 @@ SKU, on one receipt.
    to P12 show twelve assets from one line with costs summing exactly to the total, a
    refused over-limit quantity that writes nothing, and a line unchanged by disposal.
 3. **ADR-0064 is accepted first.** Decision 8 of that record defines the placement this one
-   uses. Not met until ADR-0064's acceptance merges.
+   uses. Met 2026-12-02: #1199 merged at `1384f0ef`.
 
 ## Implementation verification
 
