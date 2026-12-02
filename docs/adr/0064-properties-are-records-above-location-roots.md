@@ -1,7 +1,8 @@
 # ADR-0064: Properties are separate records above location roots
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request.
+- **Status:** **Accepted 2026-12-02.** Accepted as merged at `1f95e092`, with all three
+  acceptance prerequisites met; the accepting pull request records the evidence. The
+  implementation verification items remain for the implementing pull requests.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Evidence:** the spike in [`.devtools/spikes/household-assets/`](../../.devtools/spikes/household-assets/README.md), run on
