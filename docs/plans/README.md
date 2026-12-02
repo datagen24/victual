@@ -119,6 +119,9 @@ Unscheduled work:
   no delivery slot and no dependency for the equipment rebuild.
 - [Lending and custody](45-lending-and-custody.md): research draft; implementation follows
   plan 38 stage A.
+- RFID tags, drawer readers and crib stations for the tool crib, including a check-out
+  credential for children without phones: an idea for a future research plan, with no plan
+  file yet. [Plan 45](45-lending-and-custody.md#scanning) records the constraints it inherits.
 - MCP writes, after read-only use is proven
   ([issue 209](https://github.com/datagen24/victual/issues/209)).
 - 05 B, if shopping trips justify it.

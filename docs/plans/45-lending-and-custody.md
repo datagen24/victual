@@ -164,8 +164,19 @@ over the `labels` mapping table. The kind is added by widening the three `CHECK`
 that `0283.pgsql.php` widened for the five existing kinds, and it uses the print and reprint
 paths that [plan 32](landed/32-label-kinds.md) established. No new Grocycode type is added.
 
-The check-out flow is: scan the asset, choose or scan the holder, confirm. Scanning a user
-would need a user label kind as well, which question 5 covers.
+The check-out flow is: scan the asset, choose the holder, confirm. For a self check-out the
+holder is the signed-in user, so `victual-kit` on a phone needs one scan. This release has no
+user label kind (question 5).
+
+An NFC tag on an asset may carry the same `vctl:<uid>` payload as its printed QR label, so a
+phone can tap instead of scan without a new identity. RFID drawer readers, fixed crib
+stations and a credential for children without phones are left to a future research plan.
+That plan must keep three constraints from this one:
+
+- A station checks out with the badge holder's own rights, never its own.
+- A badge identifies a person and does not authenticate one.
+- A reader that infers a removal from a missing tag proposes a loan or reports a
+  discrepancy, following [ADR-0012](../adr/0012-observations-are-proposals.md).
 
 Scanner clients retry on poor connections. Check-out and check-in should accept the
 optional idempotency key that [ADR-0046](../adr/0046-stock-bookings-accept-an-optional-idempotency-key.md)
@@ -303,6 +314,12 @@ after plan 38 has migrated them into assets.
    > may carry an issue-only flag that refuses self check-out. A user label kind is still
    > under discussion: the maintainer is researching RFID labels for tool crib drawers, with
    > readers, and user control built into them.
+   >
+   > The maintainer settled the last part on 2026-12-02. This release has no user label kind;
+   > the phone is the credential. A child will need an option other than a phone later. RFID
+   > tags, drawer readers and crib stations are a future research plan, not part of this one.
+   > The maintainer already uses NFC for 3D printer spools and has equipment for it, but NFC
+   > is not ideal inside a drawer, so the drawer approach is still open.
 6. Should an overdue service or calibration warn at check-out or refuse it? Is condition free
    text or a fixed scale? Maintainer decision; needs plan 38 stage B.
 7. Are reservations or holds needed, where someone queues for an asset that is out?
