@@ -1125,6 +1125,23 @@ run_apikey_tests() {
 # calling fail() outright, so a single run of `all` reports every phase's problems
 # together instead of stopping at the first one.
 
+#
+# Autovacuum is off on this database's tables. Its files insert fixtures and roll them
+# back, and autovacuum, when it gets to a table between two files, records statistics for
+# rows that no longer exist. The plan-work bounds in 028 measured a different plan in that
+# state; see .devtools/pgtap/README.md, "How a bound is measured". With autovacuum off,
+# every file sees the statistics a freshly migrated schema has, on every run.
+
+# Turns autovacuum off on every table in a database, so nothing analyzes a table while
+# pgTAP files are measuring plans in it.
+disable_autovacuum() {
+	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$1" -v ON_ERROR_STOP=1 -q <<-'SQL' || fail "could not turn autovacuum off in $1"
+		SELECT format('ALTER TABLE %I.%I SET (autovacuum_enabled = false)', schemaname, relname)
+		FROM pg_stat_user_tables
+		\gexec
+	SQL
+}
+
 run_pgtap_tests() {
 	local dbname="victual_pgtap"
 	build_pgsql "$dbname"
@@ -1133,16 +1150,79 @@ run_pgtap_tests() {
 
 	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' \
 		|| fail "could not install the pgtap extension into $dbname"
+	disable_autovacuum "$dbname"
 
 	say ""
 	if ! pg_prove -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" "$SUITE_DIR/../pgtap/"*.sql; then
 		failures=$((failures + 1))
 	fi
 
+	run_pgtap_scaling_tests
+
+	# The hot list's closure is read from the schema the migrations built, so the check
+	# gets the database pg_prove just ran against.
 	say ""
-	if ! php "$SUITE_DIR/../pgtap/check-pgtap-coverage.php"; then
+	if ! php "$SUITE_DIR/../pgtap/check-pgtap-coverage.php" --database="$dbname"; then
 		failures=$((failures + 1))
 	fi
+}
+
+# The scaling bounds for hot views and functions (issue #1159; .devtools/pgtap/README.md,
+# "Scaling bounds"). They need a stock ledger with the shapes a household writes, so they
+# run against a second database that ledger-generator.php fills through StockService, not
+# against victual_pgtap, whose files each build a small fixture and roll it back.
+#
+# Each file measures a statement, grows the data inside its transaction, measures again,
+# and rolls the growth back. Rolled-back rows stay in the table files as dead tuples, and
+# the planner sizes a table from its file, so the database is vacuumed before every file
+# and each file starts from the same table sizes. Autovacuum is off on this database's
+# tables for the same reason: an ANALYZE that lands between a file's two measurements
+# would change the plan between them. The ledger is analyzed once, after it is generated,
+# as an established household's would be.
+#
+# SUITE_PGTAP_LEDGER_PRODUCTS and SUITE_PGTAP_LEDGER_DAYS size the ledger. The defaults
+# give about 2,500 stock_log rows in about a minute; the generator books one call at a
+# time, so a larger ledger costs proportionally more time.
+run_pgtap_scaling_tests() {
+	local dbname="victual_pgtap_ledger"
+	local datapath="$SUITE_SCRATCH/pg-data-$dbname"
+	local products="${SUITE_PGTAP_LEDGER_PRODUCTS:-30}"
+	local days="${SUITE_PGTAP_LEDGER_DAYS:-365}"
+
+	build_pgsql "$dbname"
+
+	rm -rf "$datapath"
+	mkdir -p "$datapath"
+	cat > "$datapath/config.php" <<-'PHPCONFIG'
+		<?php
+		Setting('DB_DRIVER', 'pgsql');
+		Setting('DB_HOST', getenv('PGHOST'));
+		Setting('DB_PORT', intval(getenv('PGPORT')));
+		Setting('DB_NAME', getenv('DIFFTEST_DB_NAME'));
+		Setting('DB_USER', getenv('PGUSER'));
+		Setting('DB_PASSWORD', getenv('PGPASSWORD'));
+	PHPCONFIG
+
+	say ""
+	say "generating a stock ledger in $dbname ($products products, $days days)"
+	# Every booking commits on its own; nothing here needs it to be durable.
+	PGOPTIONS='-c synchronous_commit=off' VICTUAL_DATAPATH="$datapath" DIFFTEST_DB_NAME="$dbname" \
+		php "$SUITE_DIR/ledger-generator.php" --products="$products" --days="$days" --reconcile \
+		|| fail "could not generate the stock ledger in $dbname"
+	rm -rf "$datapath"
+
+	disable_autovacuum "$dbname"
+	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' -c 'ANALYZE;' \
+		|| fail "could not prepare $dbname"
+
+	local file
+	for file in "$SUITE_DIR/../pgtap/scaling/"*.sql; do
+		psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'VACUUM;' || fail "could not vacuum $dbname"
+		say ""
+		if ! pg_prove -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" "$file"; then
+			failures=$((failures + 1))
+		fi
+	done
 }
 
 # --- Migration tests --------------------------------------------------------------

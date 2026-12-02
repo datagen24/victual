@@ -59,6 +59,13 @@ reproduce them, as [docs/documentation.md](../docs/documentation.md) requires of
 
 <newest first; keep five. Concurrent branches both add a line here — on conflict keep both.>
 
+- **2026-12-01 — Scaling bounds for hot views and functions, issue #1159** (branch
+  `claude/opus5_pgtap-scaling-bounds-5dd0c1`): `.devtools/pgtap/lib/scaling.sql` asserts
+  work ~ size^k with k <= 1.5 between a ledger and its doubling; `scaling/` runs against
+  `victual_pgtap_ledger`, which `run-tests.sh pgtap` fills with `ledger-generator.php`
+  (about a minute). Rolled-back growth and autovacuum both change plans in later
+  measurements, so autovacuum is off on both pgTAP databases. This container had PHP 8.3:
+  a local `PDO\Pgsql` shim ran the suite; CI's 8.4 is the authority.
 - **2026-10-09 — Plan 22 design records, implementation gated** (branches `claude/sonnet5_adr0040-*`
   through `claude/sonnet5_plan22-migration-claims-*`): ADR-0040 (private recipe sharing), 0041
   (consumption events), 0042 (refill rules) and the ADR-0015/0016/MCP revision are stacked PRs
@@ -85,13 +92,6 @@ reproduce them, as [docs/documentation.md](../docs/documentation.md) requires of
   0292's reconcile under the old view, which needs a maintainer decision. Realistic ledgers come from
   `.devtools/pgsql/ledger-generator.php`; see [[reference_local_environment]] for running a
   coverage suite.
-- **2026-09-30 — `run-tests.sh all` was red in the dev image, green in CI** (branch
-  `claude/hopeful-mccarthy-3b6bb2`): six cases, one shape — a PHP diagnostic on a subprocess
-  helper's **stdout**, in front of the JSON, so `json_decode()` gave `null`. One was PHP 8.5
-  (`imagedestroy()`, vendored php-barcode, and #249 deleted that test hours later); five were the
-  official `php:*-cli` image compiling
-  PDO/pdo_sqlite/sqlite3/tokenizer *in*, which neither an 8.5 CI leg nor an 8.4 pin would catch.
-  The `images` job now runs the suite in the image. See [[reference_local_environment]].
 
 ## DOCTRINE (operator-locked decisions)
 
