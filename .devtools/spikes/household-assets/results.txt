@@ -1,0 +1,18 @@
+PostgreSQL 16.15 (Ubuntu 16.15-0ubuntu0.24.04.1) on x86_64-pc-linux-gnu, compiled by gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0, 64-bit
+PASS P1 a root named Garage exists in two properties
+PASS P2 a second Garage root in the same property is refused
+PASS P3 unassigned roots stay unique among themselves
+PASS P4 property_id on a non-root location is refused
+PASS P5 descendants take the root's property; paths carry no property prefix
+PASS P6 assigning an unassigned root uses the generic path
+PASS P7 changing an assigned location's property through the generic path is refused
+PASS P8 reparenting within the same property uses the generic path
+PASS P9 the move function changes the property, records it and leaves stock alone
+PASS P10 a line of 12 at 100.00 creates 12 assets whose costs sum to 100.00
+PASS P11 a quantity above the limit is refused and writes nothing
+PASS P12 disposing of one asset leaves the purchase line unchanged
+PASS P13 a move between tools is refused without the transfer flag and succeeds with it
+PASS P14 into and out of a charger need no flag; seating records one cycle; undo leaves the installation
+PASS P15 count and form factor are enforced; chemistry only warns; a set counts its cells
+PASS P16 the partial unique index refuses a second active installation on a direct write
+PASS P17 two concurrent installations of one battery: one commits, the other waits and is refused

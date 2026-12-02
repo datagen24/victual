@@ -165,12 +165,14 @@ consumed and transferred. A link between an asset and a product never changes st
 |---|---|
 | Property | A top-level house or storage unit, its type, address, measurements and dated records. Contains the location hierarchy without exposing private documents through stock reads. The term includes rented premises. |
 | Household asset | An identifiable belonging, its descriptive fields, lifecycle, current placement and acquisition information. Existing equipment records migrate into this model. |
-| Category, tag and collection | Categories classify belongings; tags provide cross-cutting labels; collections group belongings for a purpose such as reporting or inheritance. Product-group taxonomy remains independent. |
+| Category, tag and collection | Categories classify belongings; tags provide cross-cutting keywords and may carry a value, such as `series: Discworld` ([plan 45](45-lending-and-custody.md) question 3); collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
 | Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. |
+| Asset purchase | One acquisition: date, vendor, currency and receipts, with lines carrying a quantity and cost. Recording a line creates that many assets. |
 | Valuation | A dated amount, currency, valuation basis and source. Purchase price, estimated replacement cost and assessed value remain distinct. |
 | Battery installation | A tracked battery, asset, optional compartment, installation time and removal time. The battery retains its charge journal. |
 | Service record and project | Work against an asset or property, linked to tasks or chores, documents, contacts and stock transactions where applicable. |
 | Move and box | A relocation and its containers, with content and placement history. Packing changes containment; unpacking establishes the next placement. |
+| Contact | A card for a person or business without a login: borrower, heir, contractor or facility contact. Manual entry, vCard import and the native contact picker create it. |
 | Policy, claim and intended-heir assignment | Separate records referencing assets, collections or properties without changing their identity or automatically granting access. |
 
 ### Houses, storage units and locations
@@ -207,10 +209,22 @@ or box between properties preserves identity and history. Moving stock uses the 
 stock transfer path. Reparenting an occupied location across properties needs explicit
 transfer semantics; it must not silently rewrite the recorded whereabouts of its contents.
 
-The storage representation remains an architectural question: a separate property record
-linked to location roots, or a typed root within the location tree. Migration must preserve
-existing location identifiers, nesting, stock references and labels. Existing roots require
-an explicit property assignment; their names are not evidence of a house or storage unit.
+A property is a separate record linked to location roots, following question 11's answer
+and the Proposed [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
+Only a root location carries a property; a descendant takes its root's property through
+`locations_resolved`. Root names are unique within a property, so two properties can each
+have a "Garage".
+
+Existing location identifiers, nesting, paths, stock references and labels
+are unchanged by the migration. Existing roots are unassigned after the upgrade and behave
+as they do today; the release notes and an in-application notice say that roots can now be
+assigned to properties. Their names are not evidence of a house or storage unit.
+
+A property's name and type are visible to anyone who may read locations. Its address,
+documents and financial records need a property read permission. Changing the property of an
+assigned location goes through a dedicated move operation that records the change, checks
+rights on both properties, and leaves stock unchanged. An asset may be placed in a property
+without a location; stock always needs a location.
 
 ### Identity, placement and lifecycle
 
@@ -225,8 +239,19 @@ If nested boxes or asset components are supported, reject cycles and bound depth
 Collections do not establish physical containment.
 
 Two identical televisions are separate assets because they can have different serial
-numbers, warranties and destinations. Grouped quantities such as a set of twelve chairs
-remain an open modeling choice: partial disposal and packing require split semantics.
+numbers, warranties and destinations. An asset has no quantity, following question 5's
+answer and the Proposed [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+An object handled only as a whole, such as a socket set in its case, is one asset.
+
+Quantity belongs to the asset purchase. A purchase line for twelve chairs or twelve storage
+tubs creates twelve assets, each with its own cost, and the line stays unchanged when one of
+them is later disposed of. A set is a collection kind that can hold the receipt and a
+set-level valuation. Reused storage boxes are assets that can contain assets.
+
+A fixture is an asset with an active fixture installation in a property; ending the
+installation lets it move again. Consumable parts are stock products linked to the asset.
+Tracked parts are component assets with an installation history, and an installed component
+takes its parent's placement.
 
 ### Batteries
 
@@ -238,6 +263,18 @@ Concurrent writes must not install the same battery in two assets.
 Removing or retiring an asset preserves installation history and charge cycles. Existing
 `used_in` text remains available during migration; no automatic name match establishes
 a relationship. Battery labels continue to resolve the same battery.
+
+A battery record is one pack or one matched set, following question 4's answer and the
+Proposed [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
+A transfer between assets is refused unless the request says it is a transfer, and the
+client confirms it in one step. Compartments are optional: a declared compartment enforces
+cell count and form factor and warns on chemistry. An uninstalled battery has a placement,
+and batteries can be lent under [plan 45](45-lending-and-custody.md).
+
+A charger is an asset
+with a charging compartment: seating a battery there records a charge cycle, and moves into
+or out of a charger need no transfer confirmation. A battery may record a rated cycle count, shown against its charge
+count as a measure of wear.
 
 Record required size, chemistry and count separately from installed battery identities.
 That supports a smoke detector needing two disposable cells without pretending that
@@ -275,6 +312,33 @@ A replacement-value total is not automatically an estimated claim payment.
 Preserve the evidence used for a claim so later price or ownership changes do not rewrite
 it. Intended-heir assignments record the household's wishes; they do not execute a legal
 transfer. The treatment of collection changes and conflicting item assignments is open.
+
+### Contacts
+
+A contact is a card for a person or business without a Victual login: a borrower under
+[plan 45](45-lending-and-custody.md), an intended heir, a contractor or a storage facility.
+The maintainer described it on 2026-12-01 as a card file, and does not expect people the
+household lends to to need accounts. One contact record serves every one of these uses.
+
+A contact holds a required display name and optional phone numbers, email addresses, a
+postal address and notes. It never authenticates and gains no access by being referenced.
+Linking a contact to a user account that later exists is deferred until someone needs it.
+
+Contacts can come from three sources:
+
+- **Manual entry**, in the web application and at check-out.
+- **vCard import**: an uploaded `.vcf` file (RFC 6350, and vCard 3.0 as phones export it)
+  holding one card or many. The server parses the file and creates or updates contacts.
+  It keeps each card's `UID` so a later import updates the same contact instead of
+  duplicating it.
+- **The native contact picker** in `victual-kit`. The person selects one phone contact, and
+  the app sends the chosen fields to the API. The app does not upload the address book.
+
+Importing selected fields only keeps household data to what the household chose.
+Victual has no CardDAV client (question 13). A CardDAV address book reaches Victual through
+the phone: iOS already synchronizes CardDAV accounts into its Contacts, and the native
+picker reads from there. A server-side CardDAV client would fetch from a URL the user
+configures, which AGENTS.md rules out.
 
 ## Permissions and documents
 
@@ -464,6 +528,9 @@ The implementation's acceptance evidence must demonstrate these outcomes:
 18. Repeated entry or template use creates distinct asset identities. An item's component
     relationship cannot silently change its physical placement. Deleting an occupied
     location cannot erase its contents or their service and ownership history implicitly.
+19. Importing the same `.vcf` file twice leaves one contact per card, updated, not two.
+    A card without a `UID` creates a new contact each time and the import reports it.
+    A contact referenced by a loan or heir assignment cannot be deleted silently.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -488,9 +555,32 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 4. Does a tracked battery identify one cell, one pack, or sometimes a set? Should transferring
    an installed battery require explicit confirmation, and should compartment occupancy be
    enforced? Maintainer decision; blocks installation constraints.
+
+   > **Response:** The maintainer answered on 2026-12-01. A battery record is a pack or a
+   > matched set, and a set split between devices becomes separate records. A transfer
+   > needs confirmation. A hot-swappable cell in a tool set may move frequently, back and
+   > forth to a charger in one day, and for those batteries the charge count is important.
+   > Compartments are optional; count and form factor are enforced and chemistry is a
+   > warning. An uninstalled battery has a placement, and batteries are lendable. Recorded
+   > in the Proposed
+   > [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
+   > On the same day the maintainer agreed that a charger is a charging compartment where
+   > seating a battery records a charge, and that a battery may record a rated cycle count.
+   > Moves into and out of a charger need no transfer confirmation.
 5. Should grouped belongings carry a quantity, or should each independently movable object
    have its own record? How are fixtures and replaceable components represented?
    Maintainer decision; blocks identity, containment and migration choices.
+
+   > **Response:** The maintainer answered on 2026-12-01. Assets are tangible physical
+   > objects, often large, and distinct from stock; reused storage tubs kept in a storage
+   > unit are assets too. A set of twelve is bought together, but each item has its own
+   > identity once it is assigned. Instead of a quantity on the asset, the purchase is
+   > recorded, for example twelve new 27-gallon storage tubs under one SKU, and it creates
+   > the assets. A set is a collection kind holding the receipt and valuation, "true with
+   > most assets". Fixtures are assets, "in general"; some can move, but not always.
+   > Consumable parts are stock linked to the asset, and tracked parts are component
+   > assets. Recorded in the Proposed
+   > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 6. Which maintenance patterns exceed existing chores/tasks, and which clients deliver
    notifications? Engineering and maintainer decision; blocks stage B's integration design.
 7. What initial insurance calculations and currencies are required? Supply representative
@@ -509,6 +599,14 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     occupied location move between properties? Engineering and maintainer decision;
     blocks the hierarchy ADR and migration. Houses and storage units are required
     regardless of the storage representation.
+
+    > **Response:** The maintainer answered on 2026-11-28. A separate property record, with
+    > the property on root locations only: "that is kind of what I was thinking all along."
+    > Existing roots are unassigned after the upgrade, with a note that properties can now
+    > be assigned. A property's name may be visible to stock readers: a second home is
+    > generally not secret from someone with access to the household inventory. A change of
+    > property for an occupied location goes through a dedicated move operation. Recorded in
+    > the Proposed [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
 12. Do existing operator backups meet complete household-inventory recovery needs, or is
     a portable domain archive also required?
 
@@ -516,3 +614,14 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > based on database dumps. A UI-based version is a separate item that can be scheduled.
     > Add an exportable and importable native backup file as a design. Plan 39 owns that
     > design; it does not gate the equipment rebuild.
+13. How should contacts synchronize with a CardDAV address book, if at all? A server-side
+    CardDAV client needs a user-configured outbound URL, which AGENTS.md rules out.
+    Recommendation: synchronization runs outside the server, in `victual-kit` or a separate
+    worker that pulls from CardDAV and writes through the API. That matches the label
+    worker's pull model under [ADR-0019](../adr/0019-label-printers-are-master-data.md).
+    The first release ships vCard file import and the native picker. Maintainer decision;
+    does not block stage A.
+
+    > **Response:** The maintainer answered on 2026-12-01: CardDAV was a concept, and going
+    > through the iOS app is easier. Victual gets no CardDAV client. The phone's own
+    > Contacts, which can hold CardDAV accounts, feed the native contact picker.

@@ -24,6 +24,20 @@ Proposed in [ADR-0036](adr/0036-stock-quantities-are-attributed-to-the-bookings-
 booking added, removed, or moved. Allocations record which addition booking a quantity is
 charged to; they are accounting attribution, not physical provenance.
 
+### Asset purchase
+
+Proposed in [ADR-0061](adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+One acquisition of household assets, with a date, vendor, receipts and lines. A line's
+quantity creates that many household assets; the assets themselves carry no quantity.
+Distinct from a stock purchase, which is a booking. Not implemented.
+
+### Battery installation
+
+Proposed in [ADR-0065](adr/0065-batteries-install-as-packs-into-optional-compartments.md).
+A tracked battery, which is one pack or one matched set, installed in a household asset for
+a period, optionally in a declared compartment. A battery has at most one active
+installation. Distinct from the charge journal, which records charge cycles. Not implemented.
+
 ### Booking
 
 A recorded stock operation, such as a purchase, consumption, transfer, inventory
@@ -70,6 +84,12 @@ expands Equipment; it is not implemented.
 In a stock action, setting the recorded amount to a counted value. Use **stock** for
 what the household holds, and **inventory correction** or **stocktaking** for this action
 when the context could be ambiguous. See [Stock](manual/using-victual/stock.md).
+
+### Loan
+
+Proposed in [Lending and custody](plans/45-lending-and-custody.md). One household asset in the
+custody of one holder, a user or a contact, from check-out until check-in. Custody is
+separate from the asset's physical placement, and a loan changes no stock. Not implemented.
 
 ### Location
 
@@ -122,6 +142,13 @@ See [Stock](manual/using-victual/stock.md).
 A category in `product_groups`. Groups can nest to express taxonomy, such as pantry goods
 and baking ingredients. Group membership does not express packaging or substitution.
 See [ADR-0023](adr/0023-taxonomy-is-groups-packaging-is-parent-product.md).
+
+### Property
+
+Proposed in [ADR-0064](adr/0064-properties-are-records-above-location-roots.md). A house or
+storage unit above the location tree. Only a root location carries a property; its
+descendants inherit it. Distinct from an ownership claim: placement in a property does not
+establish who owns the contents. Not implemented.
 
 ### Quantity unit
 
