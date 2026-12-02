@@ -165,7 +165,7 @@ consumed and transferred. A link between an asset and a product never changes st
 |---|---|
 | Property | A top-level house or storage unit, its type, address, measurements and dated records. Contains the location hierarchy without exposing private documents through stock reads. The term includes rented premises. |
 | Household asset | An identifiable belonging, its descriptive fields, lifecycle, current placement and acquisition information. Existing equipment records migrate into this model. |
-| Category, tag and collection | Categories classify belongings; tags provide cross-cutting labels; collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
+| Category, tag and collection | Categories classify belongings; tags provide cross-cutting keywords and may carry a value, such as `series: Discworld` ([plan 45](45-lending-and-custody.md) question 3); collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
 | Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. |
 | Asset purchase | One acquisition: date, vendor, currency and receipts, with lines carrying a quantity and cost. Recording a line creates that many assets. |
 | Valuation | A dated amount, currency, valuation basis and source. Purchase price, estimated replacement cost and assessed value remain distinct. |

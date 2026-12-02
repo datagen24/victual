@@ -51,6 +51,8 @@ Included:
 - Open-loan, overdue and per-asset history views, plus API reads of the same data.
 - Scan-to-check-out through an asset label.
 - Due dates in the calendar feed.
+- Free-form tags with optional values on assets, such as `series: Discworld`, for searching
+  the library (question 3).
 
 Excluded:
 
@@ -59,7 +61,9 @@ Excluded:
 - Messages sent to outside borrowers by email, SMS or similar. Sending them would add
   outbound delivery to addresses users configure. AGENTS.md asks that the tree keep no
   user-configured outbound URLs.
-- Lending between separate Victual installations.
+- Lending between separate Victual installations, and cribs shared by several households.
+- Reservations and holds (question 7, future work).
+- A library wishlist (question 3).
 - Stock products. A consumable issued with a tool is recorded as an ordinary stock
   consumption booking (see [Consumables issued with tools](#consumables-issued-with-tools)).
 
@@ -89,6 +93,10 @@ Rules:
 - An asset or battery has at most one open loan. Two partial unique indexes, one on the
   asset reference and one on the battery reference, where `returned_at IS NULL`, enforce
   this.
+- Loan history stays with the item (question 10). A disposed asset keeps its loans, and
+  deleting a user or contact that loan history references is refused in normal use.
+  Removing old history is an explicit operation in the household's occasional heavy
+  database maintenance.
 - Returned loans are kept as history. Correcting a wrong entry is an update with its own
   permission, not a delete and re-create.
 - The asset's "loaned" state is derived from the existence of an open loan. Storing it as a
@@ -137,11 +145,22 @@ A book copy is an asset whose descriptive fields come from its edition, through 
 metadata entry and plan 09's ISBN lookup. Lending works on the copy. A listing can group
 copies by edition and show how many are available.
 
-Reading status, series tracking and a wishlist are not loans. They are excluded unless
-question 3 adds them. If they are added, they belong to the asset or edition, not to this
-plan's loan record.
+Books are found through tags and shelves (question 3). A tag is a keyword applied ad hoc,
+such as `cookbook` or `signed`, and may carry a value, such as `series: Discworld` and
+`series number: 12`. Tag values are text and are searchable; they have no behavior. Tags
+extend plan 38's tags, which classify every kind of asset, and are distinct from printed
+[labels](../glossary.md#label). Bookcases and shelves are ordinary locations, so a shelf
+label and the location tree say where a book belongs.
+
+A wishlist is out of scope. Reading status is not requested. Neither belongs on the loan
+record.
 
 ### Tool crib details
+
+A tool crib is a defined area for tool storage within one household: a room, a pegboard, or
+a rail for outdoor power tools (question 2). It is one or more ordinary locations, and a
+tool's home placement is its slot there. No crib record is needed, and the location depth
+limit allows a slot under a pegboard under a room under a property.
 
 - A check-in may record damage. Damage should be able to open a plan 38 service record, so
   repair history stays with the tool.
@@ -220,8 +239,13 @@ asset's name through a shared list, a calendar entry or the API.
 
 ### Due dates and reminders
 
-Open loans with a due date appear in the calendar feed for users who may read them. This
-covers reminders for the household without a new delivery channel. MQTT publication of an
+Open loans with a due date appear in the calendar feed for users who may read them
+(question 4). This covers reminders for the household without a new delivery channel.
+
+Overdue matters most for an item lent to someone else. The maintainer does not need overdue
+reminders for books a household member has out. So a self check-out has no due date unless
+the person sets one, a check-out to another person or a contact offers a due date, and the
+overdue view lists loans held by others first. MQTT publication of an
 overdue count through [plan 18](18-mqtt-state-publication.md) is possible later. Push
 notifications wait on plan 38 question 6. Nothing is sent to a contact.
 
@@ -288,6 +312,11 @@ after plan 38 has migrated them into assets.
 11. A `CHILD` account checks a book out to itself and returns it. The same account is
     refused when it names another holder, when it creates a contact, and when the asset is
     issue-only. An `ADULT` can issue the issue-only asset to the child.
+12. Searching for `series: Discworld` returns every book tagged with that value and no book
+    tagged only `series`. A self check-out has no due date unless one is set, and the
+    overdue view lists loans held by others before loans held by household members.
+13. Deleting a contact that a returned loan references is refused. The loan, its holder's
+    name and the disposed asset it belongs to remain readable.
 
 ## Open questions
 
@@ -302,10 +331,22 @@ after plan 38 has migrated them into assets.
 2. Is the tool crib for one household, or shared across several, such as a street or a
    makerspace? Recommendation: one installation. Sharing across installations is excluded
    above; a shared crib inside one installation depends on plan 38 question 2.
+
+   > **Response:** The maintainer answered on 2026-12-02. A tool crib is typically a defined
+   > area for tool storage: a room, a pegboard, or a rail for outdoor power tools. It is part
+   > of one household; the crib is modelled as locations.
 3. Does the library need reading status, series or a wishlist? Maintainer decision. These
    would attach to the asset or edition, not to loans.
+
+   > **Response:** The maintainer answered on 2026-12-02. A semi-ad-hoc labelling system of
+   > keywords to search by, and a shelf location system. Key and value pairs could carry a
+   > series. A wishlist is nice to have but not directly in scope. The plan calls these
+   > keywords tags, because a label in Victual is a printed identity.
 4. Who receives due and overdue reminders, and on which channel: the calendar feed only, or
    also MQTT or a push client? Maintainer decision; push depends on plan 38 question 6.
+
+   > **Response:** The maintainer answered on 2026-12-02. The calendar. Overdue for books is
+   > not a high priority, but it is when an item is lent to someone.
 5. May a user check an asset out to themselves, and does `CHILD` hold that right? Does
    scanning a person need a user label kind? Maintainer decision; shapes the leaves.
 
@@ -322,8 +363,12 @@ after plan 38 has migrated them into assets.
    > is not ideal inside a drawer, so the drawer approach is still open.
 6. Should an overdue service or calibration warn at check-out or refuse it? Is condition free
    text or a fixed scale? Maintainer decision; needs plan 38 stage B.
+
+   > **Response:** To be decided; the maintainer left it open on 2026-12-02.
 7. Are reservations or holds needed, where someone queues for an asset that is out?
    Maintainer decision. Excluded until answered.
+
+   > **Response:** Future work, the maintainer answered on 2026-12-02.
 8. How is a kit defined: an explicit list at check-out, a plan 38 box, or a collection?
    Depends on plan 38 question 5.
 
@@ -332,8 +377,16 @@ after plan 38 has migrated them into assets.
    > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 9. Should a minimal version ship against the current equipment table before plan 38?
    Recommendation: no, because loans would migrate twice. Maintainer decision.
+
+   > **Response:** No, the maintainer agreed on 2026-12-02.
 10. What happens to loan history when a contact or user is deleted, or an asset is disposed
     of? Depends on plan 38 question 8's retention rules.
+
+    > **Response:** The maintainer answered on 2026-12-02. Loan history stays with the item.
+    > Old assets are not expected to be purged often; purging is part of a twice-yearly or
+    > as-needed heavy database maintenance. So deleting a contact or user that loan history
+    > references is refused in normal use, a disposed asset keeps its loans, and removing
+    > that history is an explicit maintenance operation.
 11. Does anyone who can read a loan see the holder's name, with only phone, email, address
     and notes behind `CONTACTS_READ`? Recommendation: yes, so an overdue list names who has
     the item. Maintainer decision.
