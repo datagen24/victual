@@ -4,14 +4,21 @@
   separate pull request.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
+- **Evidence:** the spike in [`.devtools/spikes/household-assets/`](../../.devtools/spikes/household-assets/README.md), run on
+  PostgreSQL 16.15 on 2026-12-02.
 - **Recorded:** 2026-12-01, against `master` at `d9979420`. Design only: it
   changes no code, reserves no migration number and amends no accepted record.
 - **Referenced by:** [plan 38](../plans/38-household-inventory.md) question 5,
   [plan 45](../plans/45-lending-and-custody.md) question 8.
 - **Builds on:** [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
   (domain operations are PostgreSQL functions) and the Proposed
-  [ADR-0060](0060-properties-are-records-above-location-roots.md) (asset placement is a
+  [ADR-0064](0064-properties-are-records-above-location-roots.md) (asset placement is a
   property with an optional location).
+  This record's functions follow the Proposed
+  [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)
+  (one source file per managed object) and
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+  (the transaction's principal) once those are accepted.
 
 ## Context
 
@@ -109,6 +116,19 @@ SKU, on one receipt.
 | Consumable parts as component assets | Filters are bought and used up by quantity. Stock already handles that, with undo. |
 
 ## Acceptance prerequisites
+
+1. **The maintainer's answers are recorded.** Met 2026-12-01: plan 38 question 5's response
+   records them.
+2. **The purchase arithmetic works in PostgreSQL.** Met 2026-12-02: the spike's probes P10
+   to P12 show twelve assets from one line with costs summing exactly to the total, a
+   refused over-limit quantity that writes nothing, and a line unchanged by disposal.
+3. **ADR-0064 is accepted first.** Decision 8 of that record defines the placement this one
+   uses. Not met until ADR-0064's acceptance merges.
+
+## Implementation verification
+
+These are not acceptance prerequisites. The implementing pull requests must show them,
+because they need the production schema and code.
 
 1. A pgTAP test shows that a purchase line of quantity 12 at a total of 100.00 creates
    twelve assets whose costs sum to 100.00. A quantity above the limit writes nothing.

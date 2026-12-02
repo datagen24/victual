@@ -77,7 +77,7 @@ A loan is one asset in the custody of one holder for one period.
 
 | Field | Meaning |
 |---|---|
-| asset or battery | The household asset or tracked battery lent. Exactly one of the two. Batteries are lendable per the Proposed [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md) decision 8. |
+| asset or battery | The household asset or tracked battery lent. Exactly one of the two. Batteries are lendable per the Proposed [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md) decision 8. |
 | holder | A user or a contact. Exactly one of the two. |
 | issued by | The signed-in user who recorded the check-out. |
 | lent at | Timestamp of check-out. |

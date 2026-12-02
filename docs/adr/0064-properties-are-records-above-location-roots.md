@@ -1,9 +1,11 @@
-# ADR-0060: Properties are separate records above location roots
+# ADR-0064: Properties are separate records above location roots
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
   separate pull request.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
+- **Evidence:** the spike in [`.devtools/spikes/household-assets/`](../../.devtools/spikes/household-assets/README.md), run on
+  PostgreSQL 16.15 on 2026-12-02.
 - **Recorded:** 2026-11-28, against `master` at `ce24e247`. Design only: it changes no code,
   reserves no migration number and amends no accepted record.
 - **Referenced by:** [plan 38](../plans/38-household-inventory.md) question 11,
@@ -13,6 +15,11 @@
   [ADR-0011](0011-label-namespace.md), [ADR-0029](0029-stock-locations-reference-existing-locations.md)
   and [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md),
   accepted 2026-12-01, which places domain operations in PostgreSQL.
+  This record's functions follow the Proposed
+  [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)
+  (one source file per managed object) and
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+  (the transaction's principal) once those are accepted.
 
 ## Context
 
@@ -112,6 +119,21 @@ The location tree as built constrains the answer:
 | Allow cross-property reparenting through the generic path | The contents' recorded whereabouts would change with no history entry, and access could broaden with no check on the destination property. |
 
 ## Acceptance prerequisites
+
+1. **The maintainer's answers are recorded.** Met 2026-11-28: plan 38 question 11's
+   response records all four parts of the decision.
+2. **The schema rules work in PostgreSQL.** Met 2026-12-02: the spike's probes P1 to P9
+   show the per-property unique key, the root-only trigger, the derived `property_id` with
+   unchanged paths, and the generic-path refusal with the move function that records the
+   change and leaves stock alone. The spike's SQLSTATEs are local stand-ins; the
+   implementation registers its own under ADR-0059 decision 2.
+3. **The record is consistent with accepted ADR-0059.** Met 2026-12-01: decision 7's move is
+   a named function with structured refusals, and the trigger is a backstop.
+
+## Implementation verification
+
+These are not acceptance prerequisites. The implementing pull requests must show them,
+because they need the production schema and code.
 
 1. A pgTAP test shows the trigger refusing `property_id` on a non-root location, and a
    reparent under another property refused through the generic path.

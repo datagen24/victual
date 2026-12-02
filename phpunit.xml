@@ -28,6 +28,9 @@
 			<file>tests/Pgsql/MasterDataAddMigrationTest.php</file>
 			<file>tests/Pgsql/MasterDataAddPermissionTest.php</file>
 			<file>tests/Pgsql/PermissionCatalogMigrationTest.php</file>
+			<file>tests/Pgsql/PermissionConstantsTest.php</file>
+			<file>tests/Pgsql/BundleCheckTest.php</file>
+			<file>tests/Pgsql/SelfServicePermissionsTest.php</file>
 			<file>tests/Pgsql/MergeProductsPermissionTest.php</file>
 			<file>tests/Pgsql/StockBookingNeedsStockViewTest.php</file>
 		</testsuite>
@@ -170,6 +173,10 @@
 		</testsuite>
 		<testsuite name="demodata">
 			<file>tests/Pgsql/DemoDataTest.php</file>
+		</testsuite>
+		<testsuite name="usercontext">
+			<file>tests/Pgsql/UserSettingContextTest.php</file>
+			<file>tests/Pgsql/UserSettingContextPgBouncerTest.php</file>
 		</testsuite>
 		<testsuite name="dialectpolicy">
 			<file>tests/Pgsql/DialectPolicyTest.php</file>

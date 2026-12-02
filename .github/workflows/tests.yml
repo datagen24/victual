@@ -266,6 +266,17 @@ jobs:
       - name: Install pg_prove
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libtap-parser-sourcehandler-pgtap-perl
 
+      # The usercontext phase starts its own transaction-mode PgBouncer in front of the
+      # postgres service to show that the acting user does not cross clients sharing a
+      # server connection (issue #1183). It needs 1.21 or newer for prepared statements in
+      # transaction mode; the runner's Ubuntu 24.04 ships 1.22. The package's own service
+      # is stopped: the phase runs its own instance on a port it picks.
+      - name: Install PgBouncer
+        run: |
+          sudo apt-get install -y --no-install-recommends pgbouncer
+          sudo systemctl stop pgbouncer || true
+          pgbouncer --version
+
       - name: Install the pgtap extension into the postgres service
         run: |
           container=$(docker ps -q --filter ancestor=postgres:16)
@@ -288,6 +299,7 @@ jobs:
           PGPASSWORD: victual
           SUITE_COVERAGE: 1
           SUITE_COVERAGE_CLOVER: clover.xml
+          VICTUAL_REQUIRE_PGBOUNCER: 1
         run: .devtools/pgsql/run-tests.sh
 
       # The served OpenAPI document only exists once the application has derived it, and
@@ -547,6 +559,17 @@ jobs:
       - name: Install pg_prove
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libtap-parser-sourcehandler-pgtap-perl
 
+      # The usercontext phase starts its own transaction-mode PgBouncer in front of the
+      # postgres service to show that the acting user does not cross clients sharing a
+      # server connection (issue #1183). It needs 1.21 or newer for prepared statements in
+      # transaction mode; the runner's Ubuntu 24.04 ships 1.22. The package's own service
+      # is stopped: the phase runs its own instance on a port it picks.
+      - name: Install PgBouncer
+        run: |
+          sudo apt-get install -y --no-install-recommends pgbouncer
+          sudo systemctl stop pgbouncer || true
+          pgbouncer --version
+
       - name: Install the pgtap extension into the postgres service
         run: |
           container=$(docker ps -q --filter ancestor=postgres:15)
@@ -558,6 +581,7 @@ jobs:
           PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
+          VICTUAL_REQUIRE_PGBOUNCER: 1
         run: .devtools/pgsql/run-tests.sh
 
   # The gate this repository has claimed to run since 2026-09-03 and did not: sweep S29's

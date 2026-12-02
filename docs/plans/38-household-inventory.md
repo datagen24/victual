@@ -210,7 +210,7 @@ stock transfer path. Reparenting an occupied location across properties needs ex
 transfer semantics; it must not silently rewrite the recorded whereabouts of its contents.
 
 A property is a separate record linked to location roots, following question 11's answer
-and the Proposed [ADR-0060](../adr/0060-properties-are-records-above-location-roots.md).
+and the Proposed [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
 Only a root location carries a property; a descendant takes its root's property through
 `locations_resolved`. Root names are unique within a property, so two properties can each
 have a "Garage".
@@ -265,7 +265,7 @@ Removing or retiring an asset preserves installation history and charge cycles. 
 a relationship. Battery labels continue to resolve the same battery.
 
 A battery record is one pack or one matched set, following question 4's answer and the
-Proposed [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+Proposed [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
 A transfer between assets is refused unless the request says it is a transfer, and the
 client confirms it in one step. Compartments are optional: a declared compartment enforces
 cell count and form factor and warns on chemistry. An uninstalled battery has a placement,
@@ -563,7 +563,7 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > Compartments are optional; count and form factor are enforced and chemistry is a
    > warning. An uninstalled battery has a placement, and batteries are lendable. Recorded
    > in the Proposed
-   > [ADR-0062](../adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+   > [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md).
    > On the same day the maintainer agreed that a charger is a charging compartment where
    > seating a battery records a charge, and that a battery may record a rated cycle count.
    > Moves into and out of a charger need no transfer confirmation.
@@ -606,7 +606,7 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > be assigned. A property's name may be visible to stock readers: a second home is
     > generally not secret from someone with access to the household inventory. A change of
     > property for an occupied location goes through a dedicated move operation. Recorded in
-    > the Proposed [ADR-0060](../adr/0060-properties-are-records-above-location-roots.md).
+    > the Proposed [ADR-0064](../adr/0064-properties-are-records-above-location-roots.md).
 12. Do existing operator backups meet complete household-inventory recovery needs, or is
     a portable domain archive also required?
 

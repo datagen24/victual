@@ -1,18 +1,25 @@
-# ADR-0062: A battery is a pack or matched set, installed into optional compartments with explicit transfer
+# ADR-0065: A battery is a pack or matched set, installed into optional compartments with explicit transfer
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
   separate pull request.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
+- **Evidence:** the spike in [`.devtools/spikes/household-assets/`](../../.devtools/spikes/household-assets/README.md), run on
+  PostgreSQL 16.15 on 2026-12-02.
 - **Recorded:** 2026-12-01, against `master` at `d9979420`. Design only: it changes no code,
   reserves no migration number and amends no accepted record.
 - **Referenced by:** [plan 38](../plans/38-household-inventory.md) question 4,
   [plan 45](../plans/45-lending-and-custody.md).
 - **Builds on:** [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
   (domain operations are PostgreSQL functions), and the Proposed
-  [ADR-0060](0060-properties-are-records-above-location-roots.md) (placement) and
+  [ADR-0064](0064-properties-are-records-above-location-roots.md) (placement) and
   [ADR-0061](0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md)
   (no quantity on an identity record).
+  This record's functions follow the Proposed
+  [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)
+  (one source file per managed object) and
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+  (the transaction's principal) once those are accepted.
 
 ## Context
 
@@ -60,7 +67,7 @@ times a day, and for those batteries the charge count is important.
 6. **Chemistry is a warning.** A chemistry mismatch, such as NiMH in an alkaline compartment,
    is allowed and returned with a warning.
 7. **An uninstalled battery has a placement.** It uses the asset placement shape from
-   ADR-0060 decision 8: a property with an optional location. Removing a battery records its
+   ADR-0064 decision 8: a property with an optional location. Removing a battery records its
    placement in the same operation; the caller may leave it unplaced.
 8. **Batteries are lendable.** A [plan 45](../plans/45-lending-and-custody.md) loan references
    either an asset or a battery. A battery on loan may still be installed in an asset the
@@ -115,6 +122,21 @@ confirmation; the maintainer answered "yes, no confirmation out of the charger e
 part of decision 10.
 
 ## Acceptance prerequisites
+
+1. **The maintainer's answers are recorded.** Met 2026-12-01 and 2026-12-02: plan 38
+   question 4's response and this record's Answered questions.
+2. **The installation rules work in PostgreSQL.** Met 2026-12-02 by the spike's probes P13 to
+   P17. They show the transfer refusal and flag, and the charger behavior in both directions
+   with one cycle per seating. They also show count and form-factor enforcement with a
+   chemistry warning. The partial unique index refuses a second active installation,
+   including from a concurrent session.
+3. **ADR-0064 and ADR-0061 are accepted first.** This record uses their placement and their
+   rule against quantity on an identity record. Not met until both acceptances merge.
+
+## Implementation verification
+
+These are not acceptance prerequisites. The implementing pull requests must show them,
+because they need the production schema and code.
 
 1. A pgTAP test shows two concurrent installations of one battery, with one refused.
 2. A test shows an installation without the transfer flag refused with the current asset in

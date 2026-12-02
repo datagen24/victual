@@ -2016,9 +2016,10 @@ class AuthStackTest extends PgsqlSchemaTestCase
 
 	/**
 	 * A username the proxy has authenticated and Victual has never seen becomes a local
-	 * account on first sight - with DEFAULT_PERMISSIONS and nothing else, which is sweep
-	 * finding S5's reason for that setting no longer defaulting to ADMIN. There is no
-	 * creator here to compare a grant against.
+	 * account on first sight - with DEFAULT_PERMISSIONS and the self-service reads every
+	 * account holds (ADR-0057 piece 2), and nothing else, which is sweep finding S5's reason
+	 * for that setting no longer defaulting to ADMIN. There is no creator here to compare a
+	 * grant against.
 	 */
 	public function testAnUnknownProxyUsernameIsCreatedWithNoPermissions(): void
 	{
@@ -2041,6 +2042,12 @@ class AuthStackTest extends PgsqlSchemaTestCase
 			$statement->execute([$username]);
 			$id = $statement->fetchColumn();
 			self::assertNotFalse($id, 'the account was created');
+
+			// ADR-0057 piece 2: the self-service definition reads, which every account holds,
+			// and nothing the proxy's say-so could widen.
+			$grants = self::$db->prepare('SELECT p.name FROM user_permissions up JOIN permission_hierarchy p ON p.id = up.permission_id WHERE up.user_id = ? ORDER BY p.name');
+			$grants->execute([$id]);
+			self::assertSame(['USERENTITIES_READ', 'USERFIELDS_READ'], $grants->fetchAll(\PDO::FETCH_COLUMN), 'the new account holds the self-service reads and nothing else');
 
 			// Authenticated is not authorised: with no permissions the household data is
 			// still closed

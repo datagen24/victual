@@ -13,29 +13,38 @@
 --    undone edits, undone origin bookings, merged entries with two purchases, and a stock-edit
 --    with no stock-edit-old before it.
 --
--- B. No quadratic plan. Each query is run under EXPLAIN (ANALYZE, FORMAT JSON), and every
---    plan node's rows produced plus rows it discarded by a filter or join filter are summed
---    and multiplied by the node's loops. That counts the work the 0267 plan did, which a
---    plain sum of Actual Rows does not: its inner node returned 0 rows per loop and
---    discarded the whole tuplestore each time. The bound is a multiple of the stock_log row
---    count, so a linear plan passes at any size and a quadratic one fails at this size.
---    The same measure applied to 0267's text must exceed the bound, or the bound proves
---    nothing about this fixture.
+-- B. No quadratic plan. Each query is measured with pg_temp.scales_linearly() from
+--    lib/scaling.sql (issue #1159): every plan node's rows produced plus rows it discarded
+--    by a filter or join filter, times the node's loops, once on this fixture and once
+--    after pg_temp.double_stock_ledger() has doubled it. That counts the work the 0267
+--    plan did, which a plain sum of Actual Rows does not: its inner node returned 0 rows
+--    per loop and discarded the whole tuplestore each time. The assertion is on the
+--    exponent k in work ~ rows^k, so a linear plan passes at any size and on any machine,
+--    and a plan that rescans the ledger once per group (k near 2) fails. The same measure
+--    applied to 0267's text must exceed the bound, or the bound proves nothing about this
+--    fixture.
 --
---    Measured 2026-10-05 on PostgreSQL 16.15 with 3,507 rows: 8.9 units per row for the
---    view (bound 20), 27 for the average-price refresh (bound 100), 95 for the
---    last-purchased refresh (bound 200; it expands the view nine times), and 1,107 for
---    0267's text on its own. With 0267's text installed as stock_edited_entries the three
---    bounds fail and every other assertion passes, on PostgreSQL 15.19 as well.
+--    Measured 2026-10-05 on PostgreSQL 16.15 with 3,507 rows, before the bound became a
+--    growth exponent: 8.9 units of work per row for the view, 27 for the average-price
+--    refresh, 95 for the last-purchased refresh (it expands the view nine times), and
+--    1,107 for 0267's text on its own. With 0267's text installed as stock_edited_entries
+--    the three bounds failed and every other assertion passed, on PostgreSQL 15.19 as well.
+--    The exponents this file reports are in .devtools/pgtap/README.md.
 --
 -- The cache triggers are disabled while the fixture loads (each insert would otherwise
 -- refresh two caches through the view under test), and the file does not ANALYZE, so the
 -- fixture's rows have no statistics of their own, as after pg_restore or
--- bin/victual-db-import. The bounds do not depend on that. The whole file
--- runs in one transaction and rolls back, so no later file sees the fixture or the
--- disabled triggers.
+-- bin/victual-db-import. The plans measured here are the plans for that state.
+-- Statistics that autovacuum records from an earlier file's rolled-back fixture are a
+-- different state: on 2026-12-01 a copy of victual_pgtap taken after autovacuum had run
+-- gave products_average_price an exponent of 1.62, and the per-row bounds this file had
+-- before issue #1159 failed there too. run-tests.sh turns autovacuum off on victual_pgtap
+-- for that reason. The whole file runs in one transaction and rolls back, so no later
+-- file sees the fixture or the disabled triggers.
 
 BEGIN;
+
+\ir lib/scaling.sql
 
 SELECT plan(10);
 
@@ -203,26 +212,6 @@ FROM corrected_origins co
 JOIN resolved r
 	ON r.origin_stock_id = co.origin_stock_id;
 
--- Rows produced plus rows discarded, times loops, over every node of the executed plan.
-CREATE FUNCTION pg_temp.spike28_plan_work(query TEXT) RETURNS NUMERIC AS $$
-DECLARE
-	plan JSONB;
-BEGIN
-	EXECUTE 'EXPLAIN (ANALYZE, FORMAT JSON) ' || query INTO plan;
-
-	RETURN (
-		SELECT SUM(
-			(COALESCE((node->>'Actual Rows')::NUMERIC, 0)
-				+ COALESCE((node->>'Rows Removed by Filter')::NUMERIC, 0)
-				+ COALESCE((node->>'Rows Removed by Join Filter')::NUMERIC, 0))
-			* COALESCE((node->>'Actual Loops')::NUMERIC, 1))
-		FROM jsonb_path_query(plan, 'strict $.**') node
-		WHERE jsonb_typeof(node) = 'object'
-			AND node ? 'Node Type'
-	);
-END;
-$$ LANGUAGE plpgsql;
-
 CREATE TEMP TABLE spike28_size AS SELECT COUNT(*)::NUMERIC AS n FROM stock_log;
 
 -- A: the fixture reaches the branches it claims to, then the two definitions agree.
@@ -259,33 +248,20 @@ SELECT is(
 );
 
 -- B: no quadratic plan for the view or for the two queries the cache triggers run.
-SELECT cmp_ok(
-	pg_temp.spike28_plan_work('SELECT * FROM stock_edited_entries'),
-	'<',
-	20 * (SELECT n FROM spike28_size),
-	'stock_edited_entries does work linear in stock_log'
+SELECT pg_temp.scales_linearly('stock_edited_entries', 'SELECT * FROM stock_edited_entries');
+
+SELECT pg_temp.scales_linearly('products_average_price',
+	'SELECT product_id, price FROM products_average_price WHERE product_id = ' || (SELECT id FROM spike28_products WHERE n = 0));
+
+SELECT pg_temp.scales_linearly('products_last_purchased',
+	'SELECT * FROM products_last_purchased WHERE product_id = ' || (SELECT id FROM spike28_products WHERE n = 0));
+
+SELECT pg_temp.exceeds_bound(
+	'Negative control: 0267''s definition',
+	'SELECT * FROM stock_edited_entries_0267'
 );
 
-SELECT cmp_ok(
-	pg_temp.spike28_plan_work('SELECT product_id, price FROM products_average_price WHERE product_id = ' || (SELECT id FROM spike28_products WHERE n = 0)),
-	'<',
-	100 * (SELECT n FROM spike28_size),
-	'The average-price cache refresh for one product does work linear in stock_log'
-);
-
-SELECT cmp_ok(
-	pg_temp.spike28_plan_work('SELECT * FROM products_last_purchased WHERE product_id = ' || (SELECT id FROM spike28_products WHERE n = 0)),
-	'<',
-	200 * (SELECT n FROM spike28_size),
-	'The last-purchased cache refresh for one product does work linear in stock_log'
-);
-
-SELECT cmp_ok(
-	pg_temp.spike28_plan_work('SELECT * FROM stock_edited_entries_0267'),
-	'>',
-	20 * (SELECT n FROM spike28_size),
-	'Negative control: the same measure exceeds the bound for 0267''s definition on this fixture'
-);
+SELECT * FROM pg_temp.scaling_results();
 
 -- C: the two functions that run the cache queries once per stock_log row do so without JIT,
 -- whose compilation cost more than the query once the ledger passed about 17,000 rows.

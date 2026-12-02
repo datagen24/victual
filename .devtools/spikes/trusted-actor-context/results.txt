@@ -1,0 +1,476 @@
+=== PostgreSQL 15 ===
+PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+--- database spike_a, role prefix victual_
+# connection
+ok 1 - connected as the application login role victual_app
+ok 2 - it is not superuser, BYPASSRLS, CREATEROLE or INHERIT
+ok 3 - server PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+# requirement 2: a missing actor fails closed
+ok 4 - no context, no xid: refused [VC001]
+ok 5 - transaction now has an xid
+ok 6 - xid assigned, no context: holds() refused [VC001]
+ok 7 - xid assigned, no context: domain write refused [VC001]
+# requirement 2: set once per transaction
+ok 8 - session 11 establishes user 1
+ok 9 - a second assignment (another user) is refused [VC002]
+ok 10 - a second assignment (same user) is refused [VC002]
+ok 11 - actor unchanged after refused assignments
+# requirement 2: savepoints
+psql:probes.sql:67: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 12 - establishing inside a savepoint is refused (raw statement, VC003)
+ok 13 - after ROLLBACK TO, there is still no context [VC001]
+ok 14 - establishing inside a PL/pgSQL exception block (a subtransaction) is refused [VC003]
+psql:probes.sql:75: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 15 - ROLLBACK TO keeps savepoint a open, and establishing is still refused there
+ok 16 - after RELEASE, established at the top level
+ok 17 - the login role cannot delete the context [42501]
+ok 18 - the login role cannot update the context [42501]
+ok 19 - the login role cannot insert a context row [42501]
+ok 20 - the internal record() is not executable by the login role [42501]
+psql:probes.sql:90: ERROR:  division by zero
+ok 21 - rollback to a savepoint taken after establishment keeps the actor
+ok 22 - and opens no window: a new assignment is still refused [VC002]
+ok 23 - nor after RELEASE [VC002]
+# requirement 2: temporary-table shadowing
+ok 24 - a forged temp principal_context before establishment is not read [VC001]
+ok 25 - a forged temp session row is not used to establish [VC004]
+ok 26 - a temp users row cannot enable a disabled user [VC004]
+ok 27 - user 2 established with the shadows in place
+ok 28 - a temp user_leaves table does not grant NOTES_CREATE
+ok 29 - nor PRICES_VIEW
+ok 30 - the domain write is refused [42501]
+ok 31 - a forged temp principal_context after establishment is not read
+ok 32 - control: an unqualified function without search_path IS shadowed, so the probe can fail
+# requirement 1: custom settings do not change the actor
+ok 33 - victual.user_id, a custom principal setting and a hostile search_path change nothing
+ok 34 - and grant nothing
+# requirement 9: nothing carries over between transactions on one connection
+ok 35 - the committed context is not visible to the next transaction [VC001]
+ok 36 - nor is a rolled-back one [VC001]
+ok 37 - a read-only transaction cannot establish (documented constraint) [25006]
+# requirement 10: credential restrictions
+ok 38 - key 21 (user 1, scoped NOTES_READ) holds NOTES_READ only: read path
+ok 39 - key 21 cannot write: write path [42501]
+ok 40 - widening key 21 to user 1's session is refused [VC002]
+ok 41 - changing the principal type to service is refused [VC002]
+ok 42 - swapping to another key of the same user is refused [VC002]
+ok 43 - key 22 (same user, scoped NOTES_CREATE) holds NOTES_CREATE only: read path
+ok 44 - key 22 can write: write path
+ok 45 - key 23 (unscoped) holds the owner's leaves
+ok 46 - but key 23 is read-only, so the write is refused [42501]
+ok 47 - key 24 lists a leaf its owner lacks: the intersection holds nothing extra
+ok 48 - service credential 41 establishes service account 7 with no acting user
+ok 49 - it holds its package version's leaves, not those of user 1 who could have provisioned it
+ok 50 - its write is attributed to the service account
+ok 51 - it cannot be turned into a delegated principal [VC002]
+# host-bug defence: the entry points validate the credential reference
+ok 52 - a disabled user's session is refused [VC004]
+ok 53 - an expired session is refused [VC004]
+ok 54 - an expired key is refused [VC004]
+ok 55 - a revoked service credential is refused [VC004]
+# requirements 4 and 5: privileges
+ok 56 - no direct write to a table under controlled operations [42501]
+ok 57 - the login role cannot CREATE in public
+ok 58 - the login role cannot CREATE in victual_auth
+ok 59 - victual_auth_owner cannot CREATE in public
+ok 60 - victual_auth_owner cannot CREATE in victual_auth
+ok 61 - victual_stock_owner cannot CREATE in public
+ok 62 - victual_stock_owner cannot CREATE in victual_auth
+ok 63 - no function in public or victual_auth is executable by PUBLIC
+ok 64 - victual_auth.current_principal() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 65 - victual_auth.effective_leaves() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 66 - victual_auth.require_write(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 67 - add_note(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 68 - victual_auth.record(text,integer,integer,integer,text[],boolean) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 69 - victual_auth.establish_session(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 70 - victual_auth.establish_api_key(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 71 - victual_auth.establish_service(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 72 - victual_auth.holds(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 73 - victual_auth_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 74 - victual_stock_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 75 - the owner roles are members of no role
+ok 76 - the application login is a member of no role
+ok 77 - the login role cannot reach victual_auth_owner
+ok 78 - the login role cannot reach victual_stock_owner
+ok 79 - the stock owner cannot touch the context table
+ok 80 - the stock owner cannot read public.users
+ok 81 - the stock owner cannot read public.api_keys
+ok 82 - the stock owner cannot read public.sessions
+ok 83 - the stock owner cannot establish a principal
+ok 84 - the auth owner cannot write the stock table
+ok 85 - the stock owner's table privileges are exactly INSERT and SELECT on notes
+ok 86 - the auth owner writes nothing but the context table
+# done
+probes passed: 86
+# a superuser, and the migrating role acting as the owner, may not establish (VC005)
+ok - postgres refused: session role postgres may not establish a principal
+ok - victual_migrate refused: session role victual_migrate may not establish a principal
+ok - a dropped and recreated function has no PUBLIC EXECUTE, and the login role cannot run it
+acl: {victual_migrate=X/victual_migrate}
+--- database spike_b, role prefix hh2_victual_
+# connection
+ok 1 - connected as the application login role hh2_victual_app
+ok 2 - it is not superuser, BYPASSRLS, CREATEROLE or INHERIT
+ok 3 - server PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+# requirement 2: a missing actor fails closed
+ok 4 - no context, no xid: refused [VC001]
+ok 5 - transaction now has an xid
+ok 6 - xid assigned, no context: holds() refused [VC001]
+ok 7 - xid assigned, no context: domain write refused [VC001]
+# requirement 2: set once per transaction
+ok 8 - session 11 establishes user 1
+ok 9 - a second assignment (another user) is refused [VC002]
+ok 10 - a second assignment (same user) is refused [VC002]
+ok 11 - actor unchanged after refused assignments
+# requirement 2: savepoints
+psql:probes.sql:67: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 12 - establishing inside a savepoint is refused (raw statement, VC003)
+ok 13 - after ROLLBACK TO, there is still no context [VC001]
+ok 14 - establishing inside a PL/pgSQL exception block (a subtransaction) is refused [VC003]
+psql:probes.sql:75: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 15 - ROLLBACK TO keeps savepoint a open, and establishing is still refused there
+ok 16 - after RELEASE, established at the top level
+ok 17 - the login role cannot delete the context [42501]
+ok 18 - the login role cannot update the context [42501]
+ok 19 - the login role cannot insert a context row [42501]
+ok 20 - the internal record() is not executable by the login role [42501]
+psql:probes.sql:90: ERROR:  division by zero
+ok 21 - rollback to a savepoint taken after establishment keeps the actor
+ok 22 - and opens no window: a new assignment is still refused [VC002]
+ok 23 - nor after RELEASE [VC002]
+# requirement 2: temporary-table shadowing
+ok 24 - a forged temp principal_context before establishment is not read [VC001]
+ok 25 - a forged temp session row is not used to establish [VC004]
+ok 26 - a temp users row cannot enable a disabled user [VC004]
+ok 27 - user 2 established with the shadows in place
+ok 28 - a temp user_leaves table does not grant NOTES_CREATE
+ok 29 - nor PRICES_VIEW
+ok 30 - the domain write is refused [42501]
+ok 31 - a forged temp principal_context after establishment is not read
+ok 32 - control: an unqualified function without search_path IS shadowed, so the probe can fail
+# requirement 1: custom settings do not change the actor
+ok 33 - victual.user_id, a custom principal setting and a hostile search_path change nothing
+ok 34 - and grant nothing
+# requirement 9: nothing carries over between transactions on one connection
+ok 35 - the committed context is not visible to the next transaction [VC001]
+ok 36 - nor is a rolled-back one [VC001]
+ok 37 - a read-only transaction cannot establish (documented constraint) [25006]
+# requirement 10: credential restrictions
+ok 38 - key 21 (user 1, scoped NOTES_READ) holds NOTES_READ only: read path
+ok 39 - key 21 cannot write: write path [42501]
+ok 40 - widening key 21 to user 1's session is refused [VC002]
+ok 41 - changing the principal type to service is refused [VC002]
+ok 42 - swapping to another key of the same user is refused [VC002]
+ok 43 - key 22 (same user, scoped NOTES_CREATE) holds NOTES_CREATE only: read path
+ok 44 - key 22 can write: write path
+ok 45 - key 23 (unscoped) holds the owner's leaves
+ok 46 - but key 23 is read-only, so the write is refused [42501]
+ok 47 - key 24 lists a leaf its owner lacks: the intersection holds nothing extra
+ok 48 - service credential 41 establishes service account 7 with no acting user
+ok 49 - it holds its package version's leaves, not those of user 1 who could have provisioned it
+ok 50 - its write is attributed to the service account
+ok 51 - it cannot be turned into a delegated principal [VC002]
+# host-bug defence: the entry points validate the credential reference
+ok 52 - a disabled user's session is refused [VC004]
+ok 53 - an expired session is refused [VC004]
+ok 54 - an expired key is refused [VC004]
+ok 55 - a revoked service credential is refused [VC004]
+# requirements 4 and 5: privileges
+ok 56 - no direct write to a table under controlled operations [42501]
+ok 57 - the login role cannot CREATE in public
+ok 58 - the login role cannot CREATE in victual_auth
+ok 59 - hh2_victual_auth_owner cannot CREATE in public
+ok 60 - hh2_victual_auth_owner cannot CREATE in victual_auth
+ok 61 - hh2_victual_stock_owner cannot CREATE in public
+ok 62 - hh2_victual_stock_owner cannot CREATE in victual_auth
+ok 63 - no function in public or victual_auth is executable by PUBLIC
+ok 64 - victual_auth.current_principal() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 65 - victual_auth.effective_leaves() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 66 - victual_auth.require_write(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 67 - add_note(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 68 - victual_auth.record(text,integer,integer,integer,text[],boolean) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 69 - victual_auth.establish_session(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 70 - victual_auth.establish_api_key(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 71 - victual_auth.establish_service(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 72 - victual_auth.holds(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 73 - hh2_victual_auth_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 74 - hh2_victual_stock_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 75 - the owner roles are members of no role
+ok 76 - the application login is a member of no role
+ok 77 - the login role cannot reach hh2_victual_auth_owner
+ok 78 - the login role cannot reach hh2_victual_stock_owner
+ok 79 - the stock owner cannot touch the context table
+ok 80 - the stock owner cannot read public.users
+ok 81 - the stock owner cannot read public.api_keys
+ok 82 - the stock owner cannot read public.sessions
+ok 83 - the stock owner cannot establish a principal
+ok 84 - the auth owner cannot write the stock table
+ok 85 - the stock owner's table privileges are exactly INSERT and SELECT on notes
+ok 86 - the auth owner writes nothing but the context table
+# done
+probes passed: 86
+# a superuser, and the migrating role acting as the owner, may not establish (VC005)
+ok - postgres refused: session role postgres may not establish a principal
+ok - hh2_victual_migrate refused: session role hh2_victual_migrate may not establish a principal
+ok - a dropped and recreated function has no PUBLIC EXECUTE, and the login role cannot run it
+acl: {hh2_victual_migrate=X/hh2_victual_migrate}
+--- PgBouncer, transaction mode, pool size 1, in front of spike_a
+client A (pid, user):  100 1 
+client B: 100 ERROR: victual: no trusted principal in this transaction CONTEXT: PL/pgSQL function victual_auth.current_principal() line 8 at RAISE 
+ok - same server backend (100), and client B sees no principal from client A's transaction
+--- cost, pgbench -c 4 -T 10, direct connection, as victual_app
+bench-setting: latency average = 0.495 ms tps = 8083.127219 (without initial connection time) 
+bench-xid: latency average = 0.529 ms tps = 7557.893434 (without initial connection time) 
+bench-establish: latency average = 1.128 ms tps = 3545.411323 (without initial connection time) 
+bench-establish-async: latency average = 1.255 ms tps = 3187.696489 (without initial connection time) 
+context rows left after the benchmark: 10
+=== PostgreSQL 16 ===
+PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+--- database spike_a, role prefix victual_
+# connection
+ok 1 - connected as the application login role victual_app
+ok 2 - it is not superuser, BYPASSRLS, CREATEROLE or INHERIT
+ok 3 - server PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+# requirement 2: a missing actor fails closed
+ok 4 - no context, no xid: refused [VC001]
+ok 5 - transaction now has an xid
+ok 6 - xid assigned, no context: holds() refused [VC001]
+ok 7 - xid assigned, no context: domain write refused [VC001]
+# requirement 2: set once per transaction
+ok 8 - session 11 establishes user 1
+ok 9 - a second assignment (another user) is refused [VC002]
+ok 10 - a second assignment (same user) is refused [VC002]
+ok 11 - actor unchanged after refused assignments
+# requirement 2: savepoints
+psql:probes.sql:67: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 12 - establishing inside a savepoint is refused (raw statement, VC003)
+ok 13 - after ROLLBACK TO, there is still no context [VC001]
+ok 14 - establishing inside a PL/pgSQL exception block (a subtransaction) is refused [VC003]
+psql:probes.sql:75: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 15 - ROLLBACK TO keeps savepoint a open, and establishing is still refused there
+ok 16 - after RELEASE, established at the top level
+ok 17 - the login role cannot delete the context [42501]
+ok 18 - the login role cannot update the context [42501]
+ok 19 - the login role cannot insert a context row [42501]
+ok 20 - the internal record() is not executable by the login role [42501]
+psql:probes.sql:90: ERROR:  division by zero
+ok 21 - rollback to a savepoint taken after establishment keeps the actor
+ok 22 - and opens no window: a new assignment is still refused [VC002]
+ok 23 - nor after RELEASE [VC002]
+# requirement 2: temporary-table shadowing
+ok 24 - a forged temp principal_context before establishment is not read [VC001]
+ok 25 - a forged temp session row is not used to establish [VC004]
+ok 26 - a temp users row cannot enable a disabled user [VC004]
+ok 27 - user 2 established with the shadows in place
+ok 28 - a temp user_leaves table does not grant NOTES_CREATE
+ok 29 - nor PRICES_VIEW
+ok 30 - the domain write is refused [42501]
+ok 31 - a forged temp principal_context after establishment is not read
+ok 32 - control: an unqualified function without search_path IS shadowed, so the probe can fail
+# requirement 1: custom settings do not change the actor
+ok 33 - victual.user_id, a custom principal setting and a hostile search_path change nothing
+ok 34 - and grant nothing
+# requirement 9: nothing carries over between transactions on one connection
+ok 35 - the committed context is not visible to the next transaction [VC001]
+ok 36 - nor is a rolled-back one [VC001]
+ok 37 - a read-only transaction cannot establish (documented constraint) [25006]
+# requirement 10: credential restrictions
+ok 38 - key 21 (user 1, scoped NOTES_READ) holds NOTES_READ only: read path
+ok 39 - key 21 cannot write: write path [42501]
+ok 40 - widening key 21 to user 1's session is refused [VC002]
+ok 41 - changing the principal type to service is refused [VC002]
+ok 42 - swapping to another key of the same user is refused [VC002]
+ok 43 - key 22 (same user, scoped NOTES_CREATE) holds NOTES_CREATE only: read path
+ok 44 - key 22 can write: write path
+ok 45 - key 23 (unscoped) holds the owner's leaves
+ok 46 - but key 23 is read-only, so the write is refused [42501]
+ok 47 - key 24 lists a leaf its owner lacks: the intersection holds nothing extra
+ok 48 - service credential 41 establishes service account 7 with no acting user
+ok 49 - it holds its package version's leaves, not those of user 1 who could have provisioned it
+ok 50 - its write is attributed to the service account
+ok 51 - it cannot be turned into a delegated principal [VC002]
+# host-bug defence: the entry points validate the credential reference
+ok 52 - a disabled user's session is refused [VC004]
+ok 53 - an expired session is refused [VC004]
+ok 54 - an expired key is refused [VC004]
+ok 55 - a revoked service credential is refused [VC004]
+# requirements 4 and 5: privileges
+ok 56 - no direct write to a table under controlled operations [42501]
+ok 57 - the login role cannot CREATE in public
+ok 58 - the login role cannot CREATE in victual_auth
+ok 59 - victual_auth_owner cannot CREATE in public
+ok 60 - victual_auth_owner cannot CREATE in victual_auth
+ok 61 - victual_stock_owner cannot CREATE in public
+ok 62 - victual_stock_owner cannot CREATE in victual_auth
+ok 63 - no function in public or victual_auth is executable by PUBLIC
+ok 64 - victual_auth.record(text,integer,integer,integer,text[],boolean) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 65 - victual_auth.establish_session(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 66 - victual_auth.establish_service(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 67 - victual_auth.establish_api_key(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 68 - victual_auth.current_principal() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 69 - victual_auth.effective_leaves() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 70 - victual_auth.holds(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 71 - victual_auth.require_write(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 72 - add_note(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 73 - victual_stock_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 74 - victual_auth_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 75 - the owner roles are members of no role
+ok 76 - the application login is a member of no role
+ok 77 - the login role cannot reach victual_auth_owner
+ok 78 - the login role cannot reach victual_stock_owner
+ok 79 - the stock owner cannot touch the context table
+ok 80 - the stock owner cannot read public.users
+ok 81 - the stock owner cannot read public.api_keys
+ok 82 - the stock owner cannot read public.sessions
+ok 83 - the stock owner cannot establish a principal
+ok 84 - the auth owner cannot write the stock table
+ok 85 - the stock owner's table privileges are exactly INSERT and SELECT on notes
+ok 86 - the auth owner writes nothing but the context table
+# done
+probes passed: 86
+# a superuser, and the migrating role acting as the owner, may not establish (VC005)
+ok - postgres refused: session role postgres may not establish a principal
+ok - victual_migrate refused: session role victual_migrate may not establish a principal
+ok - a dropped and recreated function has no PUBLIC EXECUTE, and the login role cannot run it
+acl: {victual_migrate=X/victual_migrate}
+--- database spike_b, role prefix hh2_victual_
+# connection
+ok 1 - connected as the application login role hh2_victual_app
+ok 2 - it is not superuser, BYPASSRLS, CREATEROLE or INHERIT
+ok 3 - server PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+# requirement 2: a missing actor fails closed
+ok 4 - no context, no xid: refused [VC001]
+ok 5 - transaction now has an xid
+ok 6 - xid assigned, no context: holds() refused [VC001]
+ok 7 - xid assigned, no context: domain write refused [VC001]
+# requirement 2: set once per transaction
+ok 8 - session 11 establishes user 1
+ok 9 - a second assignment (another user) is refused [VC002]
+ok 10 - a second assignment (same user) is refused [VC002]
+ok 11 - actor unchanged after refused assignments
+# requirement 2: savepoints
+psql:probes.sql:67: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 12 - establishing inside a savepoint is refused (raw statement, VC003)
+ok 13 - after ROLLBACK TO, there is still no context [VC001]
+ok 14 - establishing inside a PL/pgSQL exception block (a subtransaction) is refused [VC003]
+psql:probes.sql:75: ERROR:  victual: a principal is established at the top level of a transaction, before any savepoint
+CONTEXT:  PL/pgSQL function victual_auth.record(text,integer,integer,integer,text[],boolean) line 34 at RAISE
+SQL statement "SELECT victual_auth.record('user_session', s.user_id, NULL, p_session_id, NULL, false)"
+PL/pgSQL function victual_auth.establish_session(integer) line 7 at PERFORM
+ok 15 - ROLLBACK TO keeps savepoint a open, and establishing is still refused there
+ok 16 - after RELEASE, established at the top level
+ok 17 - the login role cannot delete the context [42501]
+ok 18 - the login role cannot update the context [42501]
+ok 19 - the login role cannot insert a context row [42501]
+ok 20 - the internal record() is not executable by the login role [42501]
+psql:probes.sql:90: ERROR:  division by zero
+ok 21 - rollback to a savepoint taken after establishment keeps the actor
+ok 22 - and opens no window: a new assignment is still refused [VC002]
+ok 23 - nor after RELEASE [VC002]
+# requirement 2: temporary-table shadowing
+ok 24 - a forged temp principal_context before establishment is not read [VC001]
+ok 25 - a forged temp session row is not used to establish [VC004]
+ok 26 - a temp users row cannot enable a disabled user [VC004]
+ok 27 - user 2 established with the shadows in place
+ok 28 - a temp user_leaves table does not grant NOTES_CREATE
+ok 29 - nor PRICES_VIEW
+ok 30 - the domain write is refused [42501]
+ok 31 - a forged temp principal_context after establishment is not read
+ok 32 - control: an unqualified function without search_path IS shadowed, so the probe can fail
+# requirement 1: custom settings do not change the actor
+ok 33 - victual.user_id, a custom principal setting and a hostile search_path change nothing
+ok 34 - and grant nothing
+# requirement 9: nothing carries over between transactions on one connection
+ok 35 - the committed context is not visible to the next transaction [VC001]
+ok 36 - nor is a rolled-back one [VC001]
+ok 37 - a read-only transaction cannot establish (documented constraint) [25006]
+# requirement 10: credential restrictions
+ok 38 - key 21 (user 1, scoped NOTES_READ) holds NOTES_READ only: read path
+ok 39 - key 21 cannot write: write path [42501]
+ok 40 - widening key 21 to user 1's session is refused [VC002]
+ok 41 - changing the principal type to service is refused [VC002]
+ok 42 - swapping to another key of the same user is refused [VC002]
+ok 43 - key 22 (same user, scoped NOTES_CREATE) holds NOTES_CREATE only: read path
+ok 44 - key 22 can write: write path
+ok 45 - key 23 (unscoped) holds the owner's leaves
+ok 46 - but key 23 is read-only, so the write is refused [42501]
+ok 47 - key 24 lists a leaf its owner lacks: the intersection holds nothing extra
+ok 48 - service credential 41 establishes service account 7 with no acting user
+ok 49 - it holds its package version's leaves, not those of user 1 who could have provisioned it
+ok 50 - its write is attributed to the service account
+ok 51 - it cannot be turned into a delegated principal [VC002]
+# host-bug defence: the entry points validate the credential reference
+ok 52 - a disabled user's session is refused [VC004]
+ok 53 - an expired session is refused [VC004]
+ok 54 - an expired key is refused [VC004]
+ok 55 - a revoked service credential is refused [VC004]
+# requirements 4 and 5: privileges
+ok 56 - no direct write to a table under controlled operations [42501]
+ok 57 - the login role cannot CREATE in public
+ok 58 - the login role cannot CREATE in victual_auth
+ok 59 - hh2_victual_auth_owner cannot CREATE in public
+ok 60 - hh2_victual_auth_owner cannot CREATE in victual_auth
+ok 61 - hh2_victual_stock_owner cannot CREATE in public
+ok 62 - hh2_victual_stock_owner cannot CREATE in victual_auth
+ok 63 - no function in public or victual_auth is executable by PUBLIC
+ok 64 - victual_auth.record(text,integer,integer,integer,text[],boolean) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 65 - victual_auth.establish_session(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 66 - victual_auth.establish_service(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 67 - victual_auth.establish_api_key(integer) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 68 - victual_auth.current_principal() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 69 - victual_auth.effective_leaves() is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 70 - victual_auth.holds(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 71 - victual_auth.require_write(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 72 - add_note(text) is SECURITY DEFINER with search_path pg_catalog, pg_temp
+ok 73 - hh2_victual_auth_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 74 - hh2_victual_stock_owner is NOLOGIN, NOINHERIT, no special attribute
+ok 75 - the owner roles are members of no role
+ok 76 - the application login is a member of no role
+ok 77 - the login role cannot reach hh2_victual_auth_owner
+ok 78 - the login role cannot reach hh2_victual_stock_owner
+ok 79 - the stock owner cannot touch the context table
+ok 80 - the stock owner cannot read public.users
+ok 81 - the stock owner cannot read public.api_keys
+ok 82 - the stock owner cannot read public.sessions
+ok 83 - the stock owner cannot establish a principal
+ok 84 - the auth owner cannot write the stock table
+ok 85 - the stock owner's table privileges are exactly INSERT and SELECT on notes
+ok 86 - the auth owner writes nothing but the context table
+# done
+probes passed: 86
+# a superuser, and the migrating role acting as the owner, may not establish (VC005)
+ok - postgres refused: session role postgres may not establish a principal
+ok - hh2_victual_migrate refused: session role hh2_victual_migrate may not establish a principal
+ok - a dropped and recreated function has no PUBLIC EXECUTE, and the login role cannot run it
+acl: {hh2_victual_migrate=X/hh2_victual_migrate}
+--- PgBouncer, transaction mode, pool size 1, in front of spike_a
+client A (pid, user):  100 1 
+client B: 100 ERROR: victual: no trusted principal in this transaction CONTEXT: PL/pgSQL function victual_auth.current_principal() line 8 at RAISE 
+ok - same server backend (100), and client B sees no principal from client A's transaction
+--- cost, pgbench -c 4 -T 10, direct connection, as victual_app
+bench-setting: latency average = 0.498 ms tps = 8039.625645 (without initial connection time) 
+bench-xid: latency average = 0.520 ms tps = 7695.144292 (without initial connection time) 
+bench-establish: latency average = 1.119 ms tps = 3576.167776 (without initial connection time) 
+bench-establish-async: latency average = 1.282 ms tps = 3119.497697 (without initial connection time) 
+context rows left after the benchmark: 10

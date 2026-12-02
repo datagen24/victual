@@ -107,6 +107,9 @@ if ($code === 'CHILD')
 	$new = UsersService::GetInstance()->CreateUser('default-child', null, null, 'fixture');
 	check(in_array('STOCK_VIEW', User::ResolvedPermissionNames((int)$new->id)), 'Configured Child grants reads');
 	check(!in_array('STOCK_PURCHASE', User::ResolvedPermissionNames((int)$new->id)), 'Configured Child withholds purchase');
+	// ADR-0057 piece 2: the default role is added to the self-service reads, not in place of them.
+	$direct = $pdo->query('SELECT p.name FROM user_permissions up JOIN permission_hierarchy p ON p.id = up.permission_id WHERE up.user_id = ' . (int)$new->id . ' ORDER BY p.name')->fetchAll(PDO::FETCH_COLUMN);
+	check($direct === ['USERENTITIES_READ', 'USERFIELDS_READ'], 'A user given a default role is also granted the self-service reads directly');
 
 	// Issue #762. The user form pre-selects the configured default roles and, on save,
 	// replaces them with the chosen ones through PUT /users/{id}/roles.

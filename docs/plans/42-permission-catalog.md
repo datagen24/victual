@@ -572,6 +572,73 @@ are not seeded in piece 1. They gate resources that do not exist yet, so they wo
 grantable rows that control nothing. They arrive in pieces 11 and 12 and use the same
 comparison functions.
 
+### Piece 2: constants, the bundle-check test and the self-service grant
+
+Built on 2026-12-01 against `master` at `8ea33ae`. No code check moved to a leaf, and no
+migration was added.
+
+- **Constants.** `controllers/Users/User.php` declares a `PERMISSION_*` constant for each of
+  the 190 rows migration 0320 seeds, in `permission_catalog_leaves()` order, beside the 41
+  older ones. `tests/Pgsql/PermissionConstantsTest.php` holds the set of constant values equal
+  to the rows of `permission_hierarchy` on a database migrated from empty, and each constant
+  named after its leaf.
+- **The bundle-check test.** `tests/Pgsql/BundleCheckTest.php` reads the bundles, the rows
+  with children, from the migrated tree. `tests/Support/BundleCheckScanner.php` scans
+  `controllers/`, `services/`, `middleware/`, `helpers/`, `routes.php`, `app.php`, `views/`,
+  `public/js/`, `public/viewjs/` and `mcp/src/`. It reads PHP with `token_get_all()` and
+  counts every `::PERMISSION_<NAME>` reference and every string literal whose value is a
+  permission name or `permission-<NAME>`. It counts the same names in Blade templates,
+  JavaScript and TypeScript string literals. Comments do not count. Every occurrence is
+  treated as a check. The two files that build the tree, `InitialDataSeeder.php` and
+  `DatabaseImporter.php`, are skipped.
+- **The allow-list.** `tests/Pgsql/fixtures/bundle-checks.tsv` lists today's 370 bundle
+  checks as path, symbol, bundle and count: 240 in controllers, 47 in views, 43 in services,
+  30 in MCP tools and 10 in browser scripts. The symbol is `Class::method`,
+  `Class::CONSTANT`, a function or object name, `(template)` for a Blade view, or `(file)`.
+  The test fails on an occurrence the list does not cover, including a second check in a
+  listed method, and on a list entry the code no longer has. Fixtures under
+  `tests/Pgsql/fixtures/bundle-checks/` prove each language's detection, and a comparison
+  case proves a missing entry fails. Each of pieces 3 to 9 deletes the lines for the checks
+  it moves.
+- **The self-service grant.** `UsersService::SELF_SERVICE_PERMISSIONS` names
+  `USERFIELDS_READ` and `USERENTITIES_READ`. `UsersService::CreateUser()` grants them as
+  direct `user_permissions` rows, the same rows migration 0320 wrote, in addition to
+  `VICTUAL_DEFAULT_PERMISSIONS` and `VICTUAL_DEFAULT_ROLES`. `User::CheckMayGrant()` does not
+  bound them, because the creator does not choose them. A direct grant was chosen over a
+  built-in role every user receives and over a rule in `user_permissions_resolved`. It is
+  the shape 0320 already gave existing users, it can be revoked per user, and it changes no
+  view. A trigger on `users` was also rejected: the legacy importer copies users while the
+  frozen source's tree has no such leaves, and `permission_catalog_seed()` already grants
+  them after the copy.
+
+Each creation path is tested:
+
+| Path | Where it grants | Test |
+|---|---|---|
+| `POST /api/users` | `CreateUser()` | `SelfServicePermissionsTest`, with a creator who lacks the reads |
+| Reverse proxy, first sight of a username | `CreateUser()` | `AuthStackTest::testAnUnknownProxyUsernameIsCreatedWithNoPermissions` |
+| `VICTUAL_DEFAULT_ROLES` | `CreateUser()` | `rbac-subprocess-helper.php` `CHILD` scenario |
+| Bootstrap administrator | migration 0320 | `SelfServicePermissionsTest` |
+| Demo data | `GrantSelfServicePermissions()` | `DemoDataTest` |
+| Legacy import | `permission_catalog_seed()` | `.devtools/pgsql/import-tests.php` |
+
+`SelfServicePermissionsTest::testEveryUserCreationSiteIsKnown` lists each statement in
+application code that writes a `users` row, so a new creation path fails until it grants the
+reads and is listed.
+
+#### Found while building piece 2
+
+- Decision 2's definition of a bundle, any permission with children, covers some leaves the
+  [Domain actions](#domain-actions) table keeps as action leaves. `STOCK_CONSUME` has five
+  consumption leaves under it, and `STOCK_PURCHASE` has `STOCK_PRICES_VIEW`, which plan 19
+  placed there. `STOCK_EDIT`, `MASTER_DATA_ADD`, `SHOPPINGLIST_ITEMS_ADD`,
+  `SHOPPINGLIST_ITEMS_DELETE`, `RECIPES_MEALPLAN`, `USERS_CREATE`, `USERS_EDIT` and
+  `USERS_READ` also gained children in piece 1. Each check of them is on the allow-list.
+  Pieces 4 and 8 decide, per check, whether it moves to a leaf or stays with a reason.
+- Plan 42 says new roles carry the open reads. `POST /api/roles` creates a role with no
+  grants, so a new custom role does not. No account loses access, because every user holds
+  the reads directly.
+
 ### Later pieces
 
 | Piece | Scope | Inventory | Depends on |

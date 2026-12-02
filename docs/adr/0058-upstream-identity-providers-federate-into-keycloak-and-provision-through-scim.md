@@ -6,6 +6,8 @@
   When accepted, it supersedes the Proposed
   [ADR-0056](0056-an-external-identity-provider-replaces-the-built-in-authorization-server.md),
   per that record's answer 10. Marking ADR-0056 superseded is its own bookkeeping pull request.
+  The maintainer answered open questions 4 and 5 on 2026-12-01 (plan 43): back-channel logout,
+  and a 60-second poll with 30 days of admin events.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-11-27, against `master` at `8a8a5b35`. Design only: it changes no code,
@@ -376,6 +378,14 @@ them into this table.
    logout token naming the user's session. Not tested: the SCIM spike's relying party had no
    back-channel URL. The alternative is for the poller to end Victual's sessions directly.
    (Decision 6; prerequisite 6.)
+
+   > **Response:** datagen24, 2026-12-01: back-channel logout, as proposed (plan 43 answer 1). The URL
+   > is added to Victual's client in a new configuration version once Victual's logout
+   > endpoint exists.
 5. **What is the poll interval?** It adds directly to the group-removal bound. Keycloak keeps
    admin events in its database, so a poller that restarts can resume from the last event it
    handled. (Decision 6; prerequisite 5.)
+
+   > **Response:** datagen24, 2026-12-01: 60 seconds, with admin events kept for 30 days (plan 43
+   > answer 4). The SCIM-removal bound in decision 6 is therefore about seven minutes: one
+   > poll interval plus the six-minute token bound.

@@ -33,7 +33,7 @@ Distinct from a stock purchase, which is a booking. Not implemented.
 
 ### Battery installation
 
-Proposed in [ADR-0062](adr/0062-batteries-install-as-packs-into-optional-compartments.md).
+Proposed in [ADR-0065](adr/0065-batteries-install-as-packs-into-optional-compartments.md).
 A tracked battery, which is one pack or one matched set, installed in a household asset for
 a period, optionally in a declared compartment. A battery has at most one active
 installation. Distinct from the charge journal, which records charge cycles. Not implemented.
@@ -145,7 +145,7 @@ See [ADR-0023](adr/0023-taxonomy-is-groups-packaging-is-parent-product.md).
 
 ### Property
 
-Proposed in [ADR-0060](adr/0060-properties-are-records-above-location-roots.md). A house or
+Proposed in [ADR-0064](adr/0064-properties-are-records-above-location-roots.md). A house or
 storage unit above the location tree. Only a root location carries a property; its
 descendants inherit it. Distinct from an ownership claim: placement in a property does not
 establish who owns the contents. Not implemented.

@@ -1,0 +1,5 @@
+{{-- Fixture for tests/Pgsql/BundleCheckTest.php. This comment names permission-STOCK and checks nothing. --}}
+@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPES))
+<a class="permission-SHOPPINGLIST_ITEMS_ADD btn" href="#">Add</a>
+<a class="permission-SHOPPING_LIST_ITEMS_CREATE btn" href="#">Add, by leaf</a>
+@endif
