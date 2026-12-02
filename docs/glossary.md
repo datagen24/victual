@@ -26,14 +26,14 @@ charged to; they are accounting attribution, not physical provenance.
 
 ### Asset purchase
 
-Proposed in [ADR-0061](adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
+Decided in [ADR-0061](adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 One acquisition of household assets, with a date, vendor, receipts and lines. A line's
 quantity creates that many household assets; the assets themselves carry no quantity.
 Distinct from a stock purchase, which is a booking. Not implemented.
 
 ### Battery installation
 
-Proposed in [ADR-0065](adr/0065-batteries-install-as-packs-into-optional-compartments.md).
+Decided in [ADR-0065](adr/0065-batteries-install-as-packs-into-optional-compartments.md).
 A tracked battery, which is one pack or one matched set, installed in a household asset for
 a period, optionally in a declared compartment. A battery has at most one active
 installation. Distinct from the charge journal, which records charge cycles. Not implemented.
@@ -145,7 +145,7 @@ See [ADR-0023](adr/0023-taxonomy-is-groups-packaging-is-parent-product.md).
 
 ### Property
 
-Proposed in [ADR-0064](adr/0064-properties-are-records-above-location-roots.md). A house or
+Decided in [ADR-0064](adr/0064-properties-are-records-above-location-roots.md). A house or
 storage unit above the location tree. Only a root location carries a property; its
 descendants inherit it. Distinct from an ownership claim: placement in a property does not
 establish who owns the contents. Not implemented.

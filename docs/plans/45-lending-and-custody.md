@@ -77,7 +77,7 @@ A loan is one asset in the custody of one holder for one period.
 
 | Field | Meaning |
 |---|---|
-| asset or battery | The household asset or tracked battery lent. Exactly one of the two. Batteries are lendable per the Proposed [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md) decision 8. |
+| asset or battery | The household asset or tracked battery lent. Exactly one of the two. Batteries are lendable per the accepted [ADR-0065](../adr/0065-batteries-install-as-packs-into-optional-compartments.md) decision 8. |
 | holder | A user or a contact. Exactly one of the two. |
 | issued by | The signed-in user who recorded the check-out. |
 | lent at | Timestamp of check-out. |
@@ -136,7 +136,7 @@ by a kit loan reference. Each loan closes independently, so a partial return lea
 missing members visible as open loans.
 
 A kit check-out takes a set, which is a collection of kind `set`, or an explicit list of
-assets, per the Proposed [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md)
+assets, per the accepted [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md)
 decision 5. Checking out a set may select some of its members.
 
 ### Library details
@@ -272,7 +272,7 @@ after plan 38 has migrated them into assets.
 | Plan 38 stage A: household asset | A loan references an asset | Draft; gated on plan 38 questions 2–5 and 11 |
 | Plan 38 contacts | Outside holders | Question 1 answered 2026-12-01; the contact record moves into the same release as loans |
 | Plan 38 stage B: service records | Damage on return, calibration checks | Draft |
-| Plan 38 collections and sets | Kit membership | Plan 38 question 5 answered 2026-12-01; ADR-0061 Proposed |
+| Plan 38 collections and sets | Kit membership | Plan 38 question 5 answered 2026-12-01; ADR-0061 accepted 2026-12-02 |
 | ADR-0011 label namespace and plan 32's label kinds | Asset labels | Accepted and landed |
 | ADR-0057 catalog, plan 42 | Loan leaves | ADR accepted 2026-11-27; catalog not yet implemented |
 | ADR-0046 idempotency key | Safe scanner retries | Accepted; defined for stock bookings |

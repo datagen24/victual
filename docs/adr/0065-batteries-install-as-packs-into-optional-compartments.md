@@ -12,7 +12,7 @@
 - **Referenced by:** [plan 38](../plans/38-household-inventory.md) question 4,
   [plan 45](../plans/45-lending-and-custody.md).
 - **Builds on:** [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
-  (domain operations are PostgreSQL functions), and the Proposed
+  (domain operations are PostgreSQL functions), and the accepted
   [ADR-0064](0064-properties-are-records-above-location-roots.md) (placement) and
   [ADR-0061](0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md)
   (no quantity on an identity record).
@@ -132,7 +132,8 @@ part of decision 10.
    chemistry warning. The partial unique index refuses a second active installation,
    including from a concurrent session.
 3. **ADR-0064 and ADR-0061 are accepted first.** This record uses their placement and their
-   rule against quantity on an identity record. Not met until both acceptances merge.
+   rule against quantity on an identity record. Met 2026-12-02: #1199 merged at `1384f0ef`
+   and #1200 at `14bfe31d`.
 
 ## Implementation verification
 
