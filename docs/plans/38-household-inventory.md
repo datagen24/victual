@@ -331,15 +331,31 @@ a separate protected relation, following the consumption-recipe precedent.
 
 ### Money, insurance and inheritance
 
-Unknown prices remain distinct from zero. Monetary records carry a currency; reports
-must not sum mixed currencies without a stated conversion rate, source and date.
-Manual conversion is a possible initial scope. No arbitrary outbound exchange-rate URL
-is introduced.
+Unknown prices remain distinct from zero. Monetary values are in the household's single
+currency, the existing `CURRENCY` setting (question 7). Victual converts no currencies and
+introduces no outbound exchange-rate URL.
 
-Insurance estimates need dated item values, coverage categories, exclusions, scheduled
-items, sublimits and deductibles. Each result must expose its inputs, valuation basis,
-unsupported terms and calculation steps. Missing values produce an incomplete estimate.
-A replacement-value total is not automatically an estimated claim payment.
+An asset may carry three dated valuation bases, kept separate: purchase price, replacement
+cost, and actual cash value. Actual cash value is entered as the household or an appraiser
+states it; Victual does not compute depreciation.
+
+Insurance support has three tiers (question 7):
+
+1. **Inventory valuation report.** Totals by property, room and category on a chosen
+   valuation basis. Missing values are counted and listed, never treated as zero.
+2. **Policy comparison.** A policy record holds its effective dates, the contents limit,
+   per-category sublimits, the deductible and scheduled items. The report compares each
+   category's total with its sublimit and the contents total with the limit, and lists
+   items worth more than a sublimit that are not scheduled.
+3. **Claim evidence pack.** For an incident, the selected items' records are frozen into a
+   snapshot: proofs of purchase, photos, valuations and condition. Later edits do not change
+   it.
+
+Victual does not predict what an insurer would pay. Depreciation schedules, coinsurance and
+the application of deductibles differ by insurer and policy, so a payout figure would look
+authoritative while often being wrong. A vehicle policy is recorded with its documents, with
+no calculation. Each report states its valuation basis and inputs, and a replacement-value
+total is not an estimated claim payment.
 
 Preserve the evidence used for a claim so later price or ownership changes do not rewrite
 it. Intended-heir assignments record the household's wishes; they do not execute a legal
@@ -489,7 +505,7 @@ exportable and importable native backup file is separately schedulable work in
 | A: foundation | Belongings; houses and storage units above locations; documents, purchase details, warranties, categories/tags, battery links and scoped access; CSV exchange and a basic inventory PDF | Question 1 establishes property scope. Resolve questions 2–5 and 11 and record the resulting architectural decisions in Proposed ADRs. Obtain separate acceptance before implementation. Rehearse legacy migration and permission boundaries. |
 | B: care and projects | Maintenance schedules, service history, contractors, repairs, renovation costs, stock-linked supplies and notifications | Decide chore/task integration, stock undo attribution and notification delivery. Foundation records and access checks must exist. |
 | C: moving and household records | Boxes and moves, detailed property history, collections and intended-heir assignments | Decide containment, grouped-quantity behavior, retention and assignment precedence. Extend label kinds through existing label contracts. |
-| D: insurance | Policy records, claims evidence and explainable coverage/replacement estimates | Agree supported policy terms and calculation examples, including incomplete data and overlapping limits. Foundation reports can ship earlier. |
+| D: insurance | Policy records, the three tiers in question 7's answer (valuation report, policy comparison, claim evidence pack); no payout calculation | A representative policy structure from the maintainer, used as the policy-comparison fixture. Foundation reports can ship earlier. |
 | E: native capture | Receipt/photo recognition, voice entry and room scans | Coordinate server contracts and mobile capabilities. Ordinary scanning/manual capture can follow A; probabilistic stock observations require ADR-0012 infrastructure. |
 
 Stages describe dependencies, not dates. Native work can overlap later server stages once
@@ -569,6 +585,12 @@ The implementation's acceptance evidence must demonstrate these outcomes:
     date and the reading taken at service.
 21. A schedule covering four smoke detectors, with three completed, still shows the fourth
     as due. A service record whose parts are two stock bookings undoes both once.
+22. A policy with a jewellery sublimit of 1,500 and an unscheduled ring valued at 2,000 is
+    listed by the policy comparison as over the sublimit. Scheduling the ring removes it from
+    that list. An item with no replacement cost is listed as missing, and the category total
+    is marked incomplete rather than understated.
+23. A claim evidence pack taken before an item's replacement cost is edited still shows the
+    earlier value and the photos attached at the time.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -635,6 +657,13 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 7. What initial insurance calculations and currencies are required? Supply representative
    policy terms and expected results before committing to a claims calculator.
    Maintainer input; blocks stage D, not the basic inventory report.
+
+   > **Response:** The maintainer answered on 2026-12-03. Stage D is three tiers: an
+   > inventory valuation report, a policy comparison against limits and sublimits, and a
+   > frozen claim evidence pack. A payout calculator is out of scope. All three valuation
+   > bases are kept: purchase price, replacement cost and entered actual cash value. The
+   > household uses a single currency. A representative policy structure for the comparison
+   > fixture has not been supplied yet; stage D's gate still asks for one.
 8. Do intended-heir assignments follow later collection membership changes, and does an
    individual assignment override a collection assignment? What happens to records after
    disposal or account deletion? Maintainer decision; blocks the relevant lifecycle rules.
