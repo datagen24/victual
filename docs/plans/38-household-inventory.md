@@ -288,10 +288,37 @@ consume stock and complete maintenance through the existing write paths.
 
 ### Maintenance, projects and stock
 
-Prefer linking recurring maintenance to chores and one-off work to tasks where those
-models fit. Service records add equipment context, labor, contractors, receipts and
-actual completion details. A combined timeline can show these records without merging
-their underlying histories.
+Maintenance reuses chores for scheduling and adds what chores lack, following question 6's
+answer. Vehicles are in scope: a car, boat or mower is an asset, and its service history is
+maintenance like any other.
+
+- **Schedules.** A maintenance schedule is a chore linked to an asset, a property or a set of
+  assets. Time-based maintenance uses chores unchanged, so no second recurrence engine is
+  built. The link is a protected relation: a shared chore never shows a private asset's name.
+- **One schedule, many assets.** A schedule linked to several assets, such as "test the smoke
+  detectors monthly", records completion per asset, so one missed detector stays due.
+- **Usage-based intervals.** An asset records dated meter readings: engine hours, miles or
+  kilometres, gallons, cycles. A schedule may carry a usage interval beside its time
+  interval. Usage-due is derived: the latest reading has reached the reading at the last
+  service plus the interval. The schedule is due at whichever of time-due and usage-due comes
+  first, such as "100 hours or 12 months". Readings are entered by hand at first; a later
+  integration, such as Home Assistant, may write them through the API.
+- **Service records.** A service record is attached to a chore execution, or stands alone. Its
+  minimum fields are cost, contractor (a [contact](#contacts)), attachments, findings, the
+  meter reading at service, and parts. Parts are ordinary stock consumption bookings that
+  reference the record, so they may vary each time and undo works as it does today.
+- **Repairs.** A repair is a service record with a status: open, waiting, done. Tasks remain
+  plain to-dos; a repair may create one for the household's list.
+- **Inspections.** An inspection or calibration is a service record with a result and an
+  optional expiry. [Plan 45](45-lending-and-custody.md) question 6 reads that state.
+
+A combined timeline can show chore executions, service records and stock bookings without
+merging their underlying histories.
+
+Due state follows [ADR-0042](../adr/0042-refill-dates-are-calendar-dates-derived-from-recorded-fills.md)'s
+pattern for refill notices. The server exposes it through the API, the calendar feed and
+[plan 18](18-mqtt-state-publication.md)'s MQTT facts, and sends no push of its own.
+`victual-kit` schedules local notifications, and Home Assistant alerts from the MQTT facts.
 
 Project plans may name expected supplies without booking anything. Recording actual use
 requires the same stock permission and unit validation as a direct consumption.
@@ -536,6 +563,12 @@ The implementation's acceptance evidence must demonstrate these outcomes:
 19. Importing the same `.vcf` file twice leaves one contact per card, updated, not two.
     A card without a `UID` creates a new contact each time and the import reports it.
     A contact referenced by a loan or heir assignment cannot be deleted silently.
+20. A car's oil-change schedule of "5,000 miles or 6 months" is due when either is reached.
+    A reading of 4,900 miles after 3 months leaves it not due; 5,000 miles makes it due; with
+    no new reading, 6 months makes it due. Recording the service resets both from the service
+    date and the reading taken at service.
+21. A schedule covering four smoke detectors, with three completed, still shows the fourth
+    as due. A service record whose parts are two stock bookings undoes both once.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -588,6 +621,17 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 6. Which maintenance patterns exceed existing chores/tasks, and which clients deliver
    notifications? Engineering and maintainer decision; blocks stage B's integration design.
+
+   > **Response:** The maintainer answered on 2026-12-03. Time-based maintenance is chores
+   > linked to assets, which can be done now. Usage-based intervals are wanted for all of
+   > engine hours, mileage and gallons, and their readings may later come from an integration
+   > such as Home Assistant. The service record's fields (cost, parts as stock bookings,
+   > contractor, attachments, findings, meter reading) are at least the minimum. Repairs are
+   > ideally service records with a status. One schedule may cover many assets with
+   > per-asset completion. Notifications follow ADR-0042, with no server push. The scope
+   > now includes vehicle maintenance, and the maintainer raised documents again: possibly
+   > an integration with an open-source document management system instead of building
+   > one, which is question 14.
 7. What initial insurance calculations and currencies are required? Supply representative
    policy terms and expected results before committing to a claims calculator.
    Maintainer input; blocks stage D, not the basic inventory report.
@@ -630,3 +674,14 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > **Response:** The maintainer answered on 2026-12-01: CardDAV was a concept, and going
     > through the iOS app is easier. Victual gets no CardDAV client. The phone's own
     > Contacts, which can hold CardDAV accounts, feed the native contact picker.
+14. Should household documents (receipts, manuals, warranties, titles, service invoices) live
+    in Victual's own file storage, or in an open-source document management system that
+    Victual integrates with? Raised by the maintainer on 2026-12-03 with vehicle maintenance;
+    undecided. A server-side client that fetches from a user-configured DMS address adds the
+    outbound-URL surface AGENTS.md rules out. Integrations that avoid it: the DMS pushes to
+    Victual's API, a worker outside the server pulls from the DMS and writes through the API
+    (the label worker's model), or Victual stores a reference to a DMS document without
+    fetching it. Storing files in Victual reuses plan 01's database file storage and
+    [ADR-0048](../adr/0048-a-userfile-is-readable-only-by-callers-every-owning-record-admits.md)'s
+    reader rule. Maintainer decision; blocks the attachment design, and a candidate DMS
+    needs evaluating.
