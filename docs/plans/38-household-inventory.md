@@ -478,7 +478,7 @@ Apple Intelligence, camera capture, voice entry and room scanning belong in the 
 client, as requested. The web application supports ordinary manual entry and review.
 The server owns validation, access checks, persisted records and audit history.
 
-The first mobile release targets iPhone and iPad (question 10). Alongside stage A it covers:
+The first mobile release targets iPhone and iPad on iOS 26 or later (question 10). Alongside stage A it covers:
 
 - manual asset entry, with camera photos as attachments;
 - scanning an asset's QR label or NFC tag to open, move or check out the asset;
@@ -755,7 +755,15 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > text recognition of nameplates and receipts. It has an offline read cache, with offline
     > drafts and visible conflicts. Room scans, voice entry and Apple Intelligence extraction
     > come later and go in the backlog so they can be planned. Devices are iPhone and iPad.
-    > The minimum iOS version was not decided.
+    >
+    > The maintainer set the minimum on 2026-12-27: iOS 26 for the iPhone and iPad
+    > application. Every first-release feature works from iOS 17. The later features need
+    > iOS 26: the Foundation Models framework, `SpeechAnalyzer` and Vision's document
+    > recognition. These framework minimums are from Apple's published SDKs and were not
+    > rechecked when recorded. Apple Intelligence also needs an iPhone 15 Pro or later, so
+    > it remains a runtime check. The minimum applies to the iPhone and iPad application
+    > target; whether the VictualKit package and the macOS application follow is the
+    > `victual-kit` plan's choice.
 11. Should the property level use a separate record linked to location roots or a typed
     root in the location tree? How should existing roots be assigned, and how should an
     occupied location move between properties? Engineering and maintainer decision;
