@@ -168,7 +168,7 @@ consumed and transferred. A link between an asset and a product never changes st
 | Property | A top-level house or storage unit, its type, address, measurements and dated records. Contains the location hierarchy without exposing private documents through stock reads. The term includes rented premises. |
 | Household asset | An identifiable belonging, its descriptive fields, lifecycle, current placement and acquisition information. Existing equipment records migrate into this model. |
 | Category, tag and collection | Categories classify belongings; tags provide cross-cutting keywords and may carry a value, such as `series: Discworld` ([plan 45](45-lending-and-custody.md) question 3); collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
-| Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. |
+| Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. With Paperless-ngx, documents are references to Paperless-ngx documents; photos and plain files stay in Victual. |
 | Asset purchase | One acquisition: date, vendor, currency and receipts, with lines carrying a quantity and cost. Recording a line creates that many assets. |
 | Valuation | A dated amount, currency, valuation basis and source. Purchase price, estimated replacement cost and assessed value remain distinct. |
 | Battery installation | A tracked battery, asset, optional compartment, installation time and removal time. The battery retains its charge journal. |
@@ -449,6 +449,36 @@ New attachment design must address shared receipts, inherited row restrictions, 
 files, derivatives and atomic authorization. A new file group is not an exemption from
 record visibility. Any changed accepted file policy needs its own superseding ADR.
 
+### Documents and Paperless-ngx
+
+Household documents (receipts, manuals, warranties, vehicle titles, service invoices) live in
+[Paperless-ngx](https://docs.paperless-ngx.com/) when the household runs it, following
+question 14's answer. The integration is optional. Asset photos stay in Victual's own file
+storage, and a household without Paperless-ngx attaches plain files to assets under the rules
+above.
+
+- **Victual holds references, not files.** A document reference records the Paperless-ngx
+  document identifier, title, document type, date and archive serial number, and the asset
+  it belongs to.
+- **Paperless-ngx pushes.** A Paperless-ngx workflow on document added or updated calls a
+  Victual endpoint through its webhook action. The household links a document to an asset
+  with a Paperless-ngx custom field holding the asset's `vctl` label identifier. The webhook
+  address is configured in Paperless-ngx, so Victual makes no outbound request and the
+  no-outbound-URL rule holds.
+- **A narrow credential.** The endpoint accepts a service credential that can write document
+  references and nothing else. Whether the webhook can carry the credential in a header must
+  be checked against a running Paperless-ngx before the endpoint is designed.
+- **Opening a document.** Victual renders a link built from a configured Paperless-ngx base
+  address. Only the browser follows it; Victual's server never fetches it. Paperless-ngx
+  applies its own permissions when the document opens, and it can use the same Keycloak
+  realm for sign-in.
+- **Visibility.** A reference is visible only to someone who may see its asset, so a private
+  asset's document title is not shown through it.
+- **Frozen reports.** The claim evidence pack and the inheritance report list each
+  document's Paperless-ngx identifier and archive serial number instead of embedding the
+  file. Copying files into a snapshot, through a worker outside the server, can be added
+  later if a pack needs them.
+
 ## Product metadata lookup
 
 Household inventory needs metadata for several product categories. Open Food Facts,
@@ -650,6 +680,10 @@ The implementation's acceptance evidence must demonstrate these outcomes:
     a conflict. A user without the heir-assignment read right sees none of this.
 25. An inheritance report produced before the teapot is sold still lists it with Ben. A
     report produced afterwards lists it once as assigned but disposed of.
+26. A Paperless-ngx document whose custom field holds an asset's `vctl` identifier appears
+    on that asset after the workflow webhook fires, and Victual's server makes no request to
+    Paperless-ngx. A webhook call with a credential lacking the document-reference right is
+    refused. A user who cannot see the asset sees no reference to the document.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -806,3 +840,13 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     [ADR-0048](../adr/0048-a-userfile-is-readable-only-by-callers-every-owning-record-admits.md)'s
     reader rule. Maintainer decision; blocks the attachment design, and a candidate DMS
     needs evaluating.
+
+    > **Response:** The maintainer answered on 2026-12-27, choosing Paperless-ngx because it
+    > already supports a large part of the ecosystem. Documents live in Paperless-ngx as an
+    > optional integration, and Victual holds references while keeping asset photos itself.
+    > Paperless-ngx pushes to Victual through a workflow webhook, linked by a custom field
+    > holding the asset's `vctl` identifier. Frozen reports list Paperless-ngx identifiers and
+    > archive serial numbers without copying files. A household without Paperless-ngx can
+    > attach plain files. The maintainer also asked for a Helm deployment of Paperless-ngx,
+    > with a build of their own deployed for at least their household; that is listed under
+    > unscheduled work in the [plan index](README.md).
