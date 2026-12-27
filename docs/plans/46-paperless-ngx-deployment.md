@@ -32,7 +32,7 @@ Read from `master` at `035616e0` on 2026-12-27.
 
 | Fact | Evidence | Consequence |
 |---|---|---|
-| The Victual chart ships no stateful service | ADR-0038 decision 8; `deploy/talos/postgres/kustomization.yaml` | PostgreSQL runs beside the chart, applied by `deploy/talos/up.sh` before `helm upgrade --install`. Paperless-ngx keeps files on disk, so it falls on the same side of that line. |
+| The Victual chart ships no stateful service | ADR-0038 decision 8; `deploy/talos/postgres/kustomization.yaml` | Production PostgreSQL is intended to run outside the cluster. An in-cluster PostgreSQL is allowed and runs beside the chart, applied by `up.sh` before `helm upgrade --install`. Paperless-ngx keeps files on disk, so it falls on the same side of that line. |
 | Every workload the repository ships is stateless, idempotent, unprivileged and declared | ADR-0010 | Paperless-ngx's media directory is durable state on a filesystem, which property 1 excludes. Shipping it needs a recorded exception or a separate home. |
 | Images are built by Nix, non-root, on a read-only root with no shell | ADR-0013; `nix/images/lib.nix`; plan 44's Keycloak image | The Paperless-ngx image follows the same build. nixpkgs packages Paperless-ngx as `paperless-ngx`. |
 | The flake builds for `x86_64-linux` and `aarch64-linux` | `flake.nix` | The maintainer's cluster is arm64 Raspberry Pi nodes, so the image must build and run on aarch64. |
@@ -46,7 +46,8 @@ Included:
 
 - A Nix-built Paperless-ngx image for amd64 and arm64.
 - A Helm chart for Paperless-ngx and its broker, separate from Victual's chart.
-- Its own database and role on the existing PostgreSQL server.
+- Its own database and role on the household's PostgreSQL server, which in production runs
+  outside the cluster.
 - Volumes on the cluster's storage class for data, media and the consume folder.
 - Sign-in through the household's Keycloak realm.
 - The workflow and custom field that link a document to a Victual asset.
@@ -66,9 +67,10 @@ Excluded until an open question adds them:
 
 Paperless-ngx is installed from `deploy/helm/paperless-ngx/`, a second chart, not from
 Victual's. It is stateful, and the Victual chart is kept for workloads that meet ADR-0010.
-This mirrors PostgreSQL, which the cluster runs beside the chart. A household that does not
-want Paperless-ngx installs nothing extra. `deploy/talos/up.sh` can install it after
-PostgreSQL and before Victual, with its own values file.
+This mirrors the in-cluster PostgreSQL, which runs beside the chart when a deployment uses
+it. Paperless-ngx itself is intended to run in the cluster. A household that does not want
+Paperless-ngx installs nothing extra. `deploy/talos/up.sh` can install it before Victual,
+with its own values file.
 
 Deploying a stateful third-party service from this repository is recorded in the Proposed
 [ADR-0066](../adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md), following
@@ -117,7 +119,9 @@ follows the share's mapall user, as the PostgreSQL patch does.
 
 ### Database and broker
 
-Paperless-ngx gets its own database and role on the existing PostgreSQL server. The role's
+Paperless-ngx gets its own database and role on the household's PostgreSQL server, wherever
+that runs. In production it is outside the cluster, so the chart takes a host, port and
+database name, and the role is created there as a manual step. The role's
 password comes from a Secret, so `roles.sql`'s manual-step model (ADR-0038 decision 10)
 extends to it.
 
@@ -149,7 +153,8 @@ answers it against the running Paperless-ngx.
 
 ### Network
 
-A NetworkPolicy limits Paperless-ngx's egress to PostgreSQL, Valkey, Keycloak and Victual's
+A NetworkPolicy limits Paperless-ngx's egress to PostgreSQL (an external address in
+production), Valkey, Keycloak and Victual's
 webhook endpoint, and DNS. Its own outbound features stay unreachable unless the household
 enables them, because Paperless-ngx is a separate application whose configured addresses are
 its own. Victual's no-outbound-URL rule is unaffected: Victual still makes no request to
@@ -177,7 +182,7 @@ used, before any publication.
 | Paperless-ngx inside Victual's chart, off by default | Recommended against. The chart would ship a stateful workload against ADR-0010, and its values and templates would grow by a second application. |
 | The upstream image (`ghcr.io/paperless-ngx/paperless-ngx`) | Recommended against for this repository's deployment. It runs as root under a supervisor and is built outside this repository, against ADR-0013. It remains what a household not using this chart would run. |
 | A community Helm chart | Recommended against as the source of truth for the same reasons, and it would pin another chart's release cadence. It is useful as a reference for values and probes. |
-| Plain kustomize manifests, like PostgreSQL | Possible. The maintainer asked for Helm, and Paperless-ngx has enough configuration that values files are worth having. |
+| Plain kustomize manifests, like the in-cluster PostgreSQL | Possible. The maintainer asked for Helm, and Paperless-ngx has enough configuration that values files are worth having. |
 | Redis as the broker | Recommended against on licence. Valkey is a compatible replacement under BSD-3-Clause. |
 
 ## Verification
