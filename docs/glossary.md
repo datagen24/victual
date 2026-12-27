@@ -394,6 +394,15 @@ The Home Assistant OS component that installs add-ons from `config.yaml` manifes
 their options to `/data/options.json`, and starts, stops, and watches their containers. See
 [plan 35](plans/35-home-assistant-target.md).
 
+### Supporting service
+
+Proposed in [ADR-0066](adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md).
+Third-party software this repository deploys beside the Victual chart, such as PostgreSQL or
+Paperless-ngx. It is packaged separately, stays unprivileged and declared, may hold state on
+volumes with a documented backup and rehearsed restore, and versions with its upstream release.
+Distinct from the repository's own workloads, which [ADR-0010](adr/0010-workload-standard.md)
+governs.
+
 ## Project records
 
 ### ADR

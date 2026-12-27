@@ -70,8 +70,12 @@ This mirrors PostgreSQL, which the cluster runs beside the chart. A household th
 want Paperless-ngx installs nothing extra. `deploy/talos/up.sh` can install it after
 PostgreSQL and before Victual, with its own values file.
 
-Deploying a stateful third-party service from this repository is a decision ADR-0010 does
-not cover. It needs a Proposed ADR before the chart is built (question 1).
+Deploying a stateful third-party service from this repository is recorded in the Proposed
+[ADR-0066](../adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md), following
+question 1's answer. Paperless-ngx is a *supporting service*: it keeps ADR-0010's unprivileged
+and declared properties, may hold state on volumes because its package documents a backup and
+a rehearsed restore, and its chart versions with upstream Paperless-ngx, not with
+`version.json`.
 
 ### Components
 
@@ -203,6 +207,13 @@ used, before any publication.
 1. Should Paperless-ngx have its own chart, with a Proposed ADR recording that the repository
    may deploy a stateful third-party service beside its own workloads? Recommendation: yes.
    Maintainer decision; blocks the chart.
+
+   > **Response:** The maintainer answered on 2026-12-27. Paperless-ngx gets its own chart in
+   > this repository, under a general rule for supporting services rather than an exception.
+   > Supporting services keep ADR-0010's unprivileged and declared properties and may hold
+   > state only with a backup and a rehearsed restore. The chart's version follows upstream
+   > Paperless-ngx. Recorded in the Proposed
+   > [ADR-0066](../adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md).
 2. Is the image built only for the maintainer's cluster, or also published to GHCR?
    Recommendation: build it in CI and push it to a private location first; publish to GHCR only
    after the licence review and a decision on source distribution, which plan 44 recommendation

@@ -184,6 +184,7 @@ nav:
           - 0063 A transaction's principal is established once through gated database entry points: development/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md
           - 0064 Properties are separate records above location roots: development/adr/0064-properties-are-records-above-location-roots.md
           - 0065 Batteries install as packs into optional compartments: development/adr/0065-batteries-install-as-packs-into-optional-compartments.md
+          - 0066 Supporting services are deployed beside the Victual chart: development/adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md
       - Build and deployment:
           - Container images: development/images.md
           - Deployment: development/deployment.md
