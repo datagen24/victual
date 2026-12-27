@@ -123,6 +123,8 @@ log_since "$M" > "$OUT/p1.3.log"
 check "the traced booking wrote victual_trace lines with the identifier, booking trigger before stock trigger" \
 	python3 logscan.py trace "$R" --order spike_bookings_apply,spike_stock_written < "$OUT/p1.3.log"
 check "the slice has no plan" python3 logscan.py noplans < "$OUT/p1.3.log"
+echo "    the other entries each trace line brought with it (log_error_verbosity and log_min_error_statement as found):"
+grep -E ' (CONTEXT|STATEMENT): ' "$OUT/p1.3.log" | sed -E 's/^.* (CONTEXT|STATEMENT): /\1: /' | sed 's/^/      /'
 
 echo "--- 1.4 scope: savepoint rollback, commit, rollback, and a prologue outside a transaction"
 R=$(rid p1s-)
