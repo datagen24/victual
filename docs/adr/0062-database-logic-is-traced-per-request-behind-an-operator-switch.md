@@ -1,7 +1,9 @@
 # ADR-0062: Database logic is traced per request behind an operator switch, and plan capture and statement statistics are optional
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. Issue 1158 is not implemented before that acceptance.
+  separate pull request. Issue 1158 is not implemented before that acceptance. Amended
+  2026-12-27: decision 2 defines the transaction prologue shared with ADR-0063 and records
+  issue 1183's outcome, and decision 3 uses `pg_current_xact_id_if_assigned()`.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
@@ -125,8 +127,10 @@ From the PostgreSQL 15 documentation, which is the minimum version:
 
 ### Decision 2: The identifier reaches PostgreSQL inside every transaction the host opens
 
-- **Statement.** `DatabaseService::InTransaction()`, immediately after `BEGIN` in the
-  outermost call and before `$work()`, runs one statement with bound parameters:
+- **The transaction prologue.** Immediately after `BEGIN` in the outermost call of
+  `DatabaseService::InTransaction()`, before any other statement and before `$work()`, the
+  host sends one statement with bound parameters: the transaction prologue. Nothing runs
+  between `BEGIN` and the prologue. Under this record the prologue is:
 
   ```sql
   SELECT set_config('victual.request_id', $1, true),
@@ -137,14 +141,24 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   inside the 63-byte limit. When tracing applies to the request (decision 4), the same
   statement also sets `victual.trace` to `on`, so tracing costs no extra round trip.
   `SET LOCAL` is not used, because it takes no bind parameters.
+- **One prologue for every per-transaction setting.**
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+  requires its principal entry point to run immediately after `BEGIN`, before any other
+  statement. That call joins this prologue, in the same `SELECT`. The request identifier does
+  not affect the principal, so their order inside the statement does not matter. Until issue
+  1179 lands, the prologue holds only this record's settings. A later per-transaction setting
+  joins the prologue too, and does not add a statement before it.
 - **Scope.** The values are transaction-local, as ADR-0059 decision 8 requires. They are
   set before any savepoint, so a rolled-back savepoint cannot remove them, and they cannot
   leak to another client under a transaction-mode pooler.
 - **Statements outside `InTransaction()`.** An autocommitted statement carries no
   identifier and is never traced. Before the first write unit that relies on a trace, the
   implementation of issue 1158 moves every API write onto `InTransaction()`, starting with
-  `GenericEntityApiController`'s delete. Read paths outside a transaction stay untagged
-  until issue 1183 decides how reads establish their context.
+  `GenericEntityApiController`'s delete. Issue 1183 (PR 1195) settled how reads establish
+  their context. A read that depends on the acting user runs in its own transaction through
+  `InTransaction()` (`DatabaseService::WithActingUserContext()`), so it carries the
+  identifier. Every other autocommitted read stays untagged and untraced. To trace one, the
+  read is brought under `InTransaction()`.
 - **Other connections.** Infrastructure connections under ADR-0059 decision 8 (the
   migration lock, the publication lock) set the same values inside each transaction they
   open.
@@ -176,7 +190,8 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   - `object`: the trigger, function or view name passed by the caller.
   - `event`: `enter`, `exit` or `note`.
   - `depth`: `pg_trigger_depth()`.
-  - `txid`: `txid_current_if_assigned()`.
+  - `txid`: `pg_current_xact_id_if_assigned()`. The `txid_*` functions it replaces have been
+    deprecated since PostgreSQL 13.
   - `clock`: `clock_timestamp()`, so durations come from successive lines.
   - `detail`: the caller's JSON object.
 
