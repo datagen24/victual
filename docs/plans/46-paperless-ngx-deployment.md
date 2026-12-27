@@ -1,0 +1,223 @@
+# 46. Paperless-ngx deployment: a Helm chart and a Nix-built image
+
+Deploy [Paperless-ngx](https://docs.paperless-ngx.com/) beside Victual on Kubernetes, from an
+image this repository builds, so that household documents can live in it as
+[plan 38](38-household-inventory.md#documents-and-paperless-ngx) decided. The first
+deployment is the maintainer's household cluster.
+
+Status: draft research, 2026-12-27. No chart, image, workflow or flake output is changed, and
+no architectural decision is accepted. The [plan index](README.md) owns delivery status.
+
+**Depends on:** plan 38 question 14's answer (documents in Paperless-ngx, by reference);
+[ADR-0010](../adr/0010-workload-standard.md) (the workload standard);
+[ADR-0013](../adr/0013-nix-built-container-images.md) (Nix-built images);
+[ADR-0038](../adr/0038-kubernetes-deployments-ship-as-a-helm-chart.md) (the Helm chart);
+[plan 43](43-keycloak-realm-configuration.md) (Keycloak realm configuration) for sign-in.
+
+## Problem and outcome
+
+Plan 38 moves receipts, manuals, warranties, titles and service invoices into Paperless-ngx,
+and Victual holds references to them. The household needs a Paperless-ngx to point at, run
+the way the rest of this repository's deployment runs: a Nix-built image, declared in the
+deploy tree, installed by Helm, with its secrets from the existing secrets operator.
+
+Success means the maintainer's Talos cluster runs Paperless-ngx from this repository's
+image and chart. A scanned receipt dropped into its consume folder is stored and recognized,
+the household signs in with Keycloak, and a document tagged with an asset's `vctl` identifier
+appears on that asset in Victual.
+
+## Current state
+
+Read from `master` at `035616e0` on 2026-12-27.
+
+| Fact | Evidence | Consequence |
+|---|---|---|
+| The Victual chart ships no stateful service | ADR-0038 decision 8; `deploy/talos/postgres/kustomization.yaml` | PostgreSQL runs beside the chart, applied by `deploy/talos/up.sh` before `helm upgrade --install`. Paperless-ngx keeps files on disk, so it falls on the same side of that line. |
+| Every workload the repository ships is stateless, idempotent, unprivileged and declared | ADR-0010 | Paperless-ngx's media directory is durable state on a filesystem, which property 1 excludes. Shipping it needs a recorded exception or a separate home. |
+| Images are built by Nix, non-root, on a read-only root with no shell | ADR-0013; `nix/images/lib.nix`; plan 44's Keycloak image | The Paperless-ngx image follows the same build. nixpkgs packages Paperless-ngx as `paperless-ngx`. |
+| The flake builds for `x86_64-linux` and `aarch64-linux` | `flake.nix` | The maintainer's cluster is arm64 Raspberry Pi nodes, so the image must build and run on aarch64. |
+| The cluster has an NFS storage class | `deploy/talos/postgres/pvc.yaml` (`nfs-csi`, mapall uid 3000) | Paperless-ngx's volumes can use it. File-change notification does not work over NFS, so the consumer must poll. |
+| Keycloak realm configuration is code | Plan 43, `deploy/keycloak/` | A Paperless-ngx OpenID Connect client can be added to the realm there. Paperless-ngx documents a Keycloak setup ([authentication](https://docs.paperless-ngx.com/authentication/)). |
+| Victual runs no Redis | No Redis in `deploy/` | Paperless-ngx's task queue needs a broker, which is new to the deployment. |
+
+## Scope
+
+Included:
+
+- A Nix-built Paperless-ngx image for amd64 and arm64.
+- A Helm chart for Paperless-ngx and its broker, separate from Victual's chart.
+- Its own database and role on the existing PostgreSQL server.
+- Volumes on the cluster's storage class for data, media and the consume folder.
+- Sign-in through the household's Keycloak realm.
+- The workflow and custom field that link a document to a Victual asset.
+- A backup procedure.
+- A licence review of the image, as plan 44 did for Keycloak.
+
+Excluded until an open question adds them:
+
+- Office-document conversion through Tika and Gotenberg (question 4).
+- Mail intake over IMAP (question 5).
+- Publishing the image to GHCR (question 2).
+- Victual's document-reference endpoint, which plan 38 owns.
+
+## Proposed design
+
+### A chart of its own
+
+Paperless-ngx is installed from `deploy/helm/paperless-ngx/`, a second chart, not from
+Victual's. It is stateful, and the Victual chart is kept for workloads that meet ADR-0010.
+This mirrors PostgreSQL, which the cluster runs beside the chart. A household that does not
+want Paperless-ngx installs nothing extra. `deploy/talos/up.sh` can install it after
+PostgreSQL and before Victual, with its own values file.
+
+Deploying a stateful third-party service from this repository is a decision ADR-0010 does
+not cover. It needs a Proposed ADR before the chart is built (question 1).
+
+### Components
+
+Paperless-ngx runs a web server, a task worker, a scheduler and a document consumer. The
+official image supervises all four in one container. The Nix image runs each as its own
+container process instead, so each has its own probe and resource limits, and no supervisor
+or shell is needed:
+
+| Container | Runs | Replicas |
+|---|---|---|
+| web | the web application and API | 1 |
+| worker | the task queue's worker, which does OCR | 1 |
+| scheduler | periodic tasks | 1 |
+| consumer | watches the consume folder, by polling | 1 |
+
+Splitting them is a design choice to verify in the spike. If a component misbehaves outside
+Paperless-ngx's own supervision, the fallback is one container with a supervisor, as
+upstream ships.
+
+### Image
+
+The image is built from nixpkgs' `paperless-ngx` derivation, pinned with the rest of the
+flake, through `nix/images/lib.nix`. It runs as a non-root user on a read-only root, with
+writable mounts only for the data, media, consume and temporary directories. It carries the
+OCR tools Paperless-ngx calls: Tesseract with the household's languages, OCRmyPDF, Ghostscript,
+unpaper, qpdf, pngquant and jbig2enc. A Nix check asserts the image has no shell, as the
+existing images' checks do.
+
+### Storage
+
+| Directory | Holds | Claim |
+|---|---|---|
+| media | originals and archived PDF/A copies | NFS, ReadWriteOnce, the largest |
+| data | the search index, the classifier model, logs | NFS, ReadWriteOnce |
+| consume | files waiting to be imported | NFS, ReadWriteOnce, or ReadWriteMany if a scanner or share writes to it |
+
+`PAPERLESS_CONSUMER_POLLING` is set, because NFS delivers no file-change events. The uid
+follows the share's mapall user, as the PostgreSQL patch does.
+
+### Database and broker
+
+Paperless-ngx gets its own database and role on the existing PostgreSQL server. The role's
+password comes from a Secret, so `roles.sql`'s manual-step model (ADR-0038 decision 10)
+extends to it.
+
+The broker is Valkey, not Redis. Valkey is BSD-3-Clause. Redis since 7.4 is under RSALv2
+and SSPLv1, with AGPLv3 as a further option from Redis 8. The broker holds only queued tasks
+and runs without persistence. A lost task means a document in the consume folder is picked
+up again on the next poll, because the consumer removes a file only after it is stored.
+
+### Sign-in
+
+A Paperless-ngx client is added to the realm configuration under `deploy/keycloak/`, and
+Paperless-ngx's `PAPERLESS_SOCIALACCOUNT_PROVIDERS` points at the realm, as its documentation's
+Keycloak example shows. The household signs in to Victual and Paperless-ngx with the same
+account. A local Paperless-ngx administrator account remains for recovery, as Victual keeps
+a break-glass path.
+
+### Linking to Victual
+
+The chart creates nothing in Victual. A short setup step, documented with the chart,
+creates:
+
+- the custom field "Victual asset", which holds an asset's `vctl` identifier;
+- a workflow on document added and updated, whose webhook action calls Victual's
+  document-reference endpoint at its in-cluster address with a credential limited to that
+  endpoint.
+
+Plan 38 left open whether the webhook can carry the credential in a header. The spike
+answers it against the running Paperless-ngx.
+
+### Network
+
+A NetworkPolicy limits Paperless-ngx's egress to PostgreSQL, Valkey, Keycloak and Victual's
+webhook endpoint, and DNS. Its own outbound features stay unreachable unless the household
+enables them, because Paperless-ngx is a separate application whose configured addresses are
+its own. Victual's no-outbound-URL rule is unaffected: Victual still makes no request to
+Paperless-ngx.
+
+### Backups
+
+Documents must survive the loss of the cluster. Recommended: a CronJob runs Paperless-ngx's
+document exporter to a separate claim on a schedule, alongside the existing PostgreSQL dumps.
+The exporter's output can be re-imported into a fresh Paperless-ngx. A restore is rehearsed
+before the deployment is relied on.
+
+### Licence review
+
+Paperless-ngx is GPL-3.0. Ghostscript, which OCRmyPDF needs, is AGPL-3.0. unpaper is GPL-2.0
+and pngquant GPL-3.0. Running the image in the household is not redistribution. Publishing it
+to GHCR is, and it carries the source-availability duties plan 44 recorded for Keycloak's
+copyleft parts. The review lists every store path's licence with the same scripts plan 44
+used, before any publication.
+
+## Alternatives
+
+| Option | Assessment |
+|---|---|
+| Paperless-ngx inside Victual's chart, off by default | Recommended against. The chart would ship a stateful workload against ADR-0010, and its values and templates would grow by a second application. |
+| The upstream image (`ghcr.io/paperless-ngx/paperless-ngx`) | Recommended against for this repository's deployment. It runs as root under a supervisor and is built outside this repository, against ADR-0013. It remains what a household not using this chart would run. |
+| A community Helm chart | Recommended against as the source of truth for the same reasons, and it would pin another chart's release cadence. It is useful as a reference for values and probes. |
+| Plain kustomize manifests, like PostgreSQL | Possible. The maintainer asked for Helm, and Paperless-ngx has enough configuration that values files are worth having. |
+| Redis as the broker | Recommended against on licence. Valkey is a compatible replacement under BSD-3-Clause. |
+
+## Verification
+
+1. The image builds for amd64 and arm64 from the flake, runs as non-root on a read-only root,
+   and its Nix check finds no shell.
+2. On the maintainer's arm64 cluster, a PDF placed in the consume folder over NFS is consumed
+   within two polling intervals, its text is searchable, and the original and archive copies
+   are on the media claim.
+3. Deleting every Paperless-ngx pod loses no document, tag or custom field. Deleting the
+   Valkey pod while a document waits in the consume folder leaves that document consumed once
+   after both return.
+4. A household member signs in through Keycloak. The local administrator account still works
+   when Keycloak is down.
+5. A document whose "Victual asset" field holds an asset's `vctl` identifier triggers one
+   webhook call to Victual, which records one reference. A call with a credential lacking the
+   document-reference right is refused.
+6. With the NetworkPolicy applied, a request from the web container to an address outside the
+   allowed list fails.
+7. An export taken by the CronJob is imported into an empty Paperless-ngx in another namespace,
+   and its document count, tags and custom field values match the source.
+8. The licence review lists every store path in the image with its licence, and no
+   copyleft-only component is unexplained.
+
+## Open questions
+
+1. Should Paperless-ngx have its own chart, with a Proposed ADR recording that the repository
+   may deploy a stateful third-party service beside its own workloads? Recommendation: yes.
+   Maintainer decision; blocks the chart.
+2. Is the image built only for the maintainer's cluster, or also published to GHCR?
+   Recommendation: build it in CI and push it to a private location first; publish to GHCR only
+   after the licence review and a decision on source distribution, which plan 44 recommendation
+   4 left open for all images. Maintainer decision.
+3. Which OCR languages does the image carry? Each Tesseract language adds to the image. English
+   alone is the smallest. Maintainer input.
+4. Are office documents (Word, spreadsheets, email files) in scope? They need Tika and
+   Gotenberg, two more services with Java and Chromium runtimes, which cost memory on Raspberry
+   Pi nodes. Recommendation: out for the first deployment. Maintainer decision.
+5. Should Paperless-ngx fetch mail over IMAP? It needs egress to the mail server and stored mail
+   credentials. Recommendation: out for the first deployment; the consume folder covers scans
+   and saved files. Maintainer decision.
+6. Is the consume folder written by anything outside the pod, such as a network scanner or a
+   desktop share? That decides between ReadWriteOnce and ReadWriteMany and how the share is
+   exposed. Maintainer input.
+7. Is the web, worker, scheduler and consumer split right, or should the first deployment run
+   upstream's single supervised container shape? Recommendation: try the split in the spike and
+   fall back if a component misbehaves. Engineering decision.

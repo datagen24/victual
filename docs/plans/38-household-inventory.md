@@ -848,5 +848,5 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > holding the asset's `vctl` identifier. Frozen reports list Paperless-ngx identifiers and
     > archive serial numbers without copying files. A household without Paperless-ngx can
     > attach plain files. The maintainer also asked for a Helm deployment of Paperless-ngx,
-    > with a build of their own deployed for at least their household; that is listed under
-    > unscheduled work in the [plan index](README.md).
+    > with a build of their own deployed for at least their household; that is
+    > [plan 46](46-paperless-ngx-deployment.md).

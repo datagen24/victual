@@ -68,6 +68,7 @@ implemented; outstanding verification and follow-up work are listed separately. 
 | 43 | [Keycloak realm configuration as code](43-keycloak-realm-configuration.md) | Draft, 2026-11-27; configuration, reconciler, harness and chart hook Job in the tree; four open questions | Evidence for [ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md) prerequisite 8 on Keycloak and [ADR-0058](../adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md) decision 11, both Proposed. The chart runs the reconciler as an opt-in hook Job from the `victual-keycloak-setup` image. Keycloak as a chart component and a kind install remain. |
 | 44 | [Keycloak image: licence review and amd64 build](44-keycloak-licence-and-image.md) | Draft, 2026-11-27; one open question | Input to [ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md) acceptance prerequisite 3 (Proposed). The spike's Nix image builds and runs on amd64. Keycloak is Apache-2.0; 14 jars in the image, the JDK, glibc and the GCC libraries are copyleft. Source and licence texts are not shipped, as in the six published images. MySQL and MariaDB drivers dropped; other recommendations await the maintainer. |
 | 45 | [Lending and custody: a household library and tool crib](45-lending-and-custody.md) | Draft, research only, 2026-11-27, [issue 1154](https://github.com/datagen24/victual/issues/1154); open questions answered through 2026-12-02 except question 6 | Wave-independent and unscheduled. Depends on [38](38-household-inventory.md) stage A for the asset record and contacts. Loans held by users or contacts, kits, self check-out rights, tags with values, calendar due dates. Question 6 (service checks and condition scale) waits on plan 38 stage B. |
+| 46 | [Paperless-ngx deployment: a Helm chart and a Nix-built image](46-paperless-ngx-deployment.md) | Draft, research only, 2026-12-27 | Wave-independent and unscheduled. Follows [38](38-household-inventory.md) question 14. A separate chart, a Nix image for amd64 and arm64, Valkey, Keycloak sign-in and a licence review. Question 1, an ADR for deploying a stateful third-party service, blocks the chart. |
 
 ## Order of operations
 
@@ -123,10 +124,8 @@ Unscheduled work:
   scans with RoomPlan (LiDAR models only), voice entry, and Apple Intelligence extraction.
   Each needs its own server contract and a plan; recorded from
   [plan 38](38-household-inventory.md) question 10.
-- A Paperless-ngx deployment in the Helm chart, with an image Victual builds itself, deployed
-  for at least the maintainer's household. Needs its own plan; plan 44 did the same licence and
-  image review for Keycloak, and Paperless-ngx is GPL-3.0. Recorded from
-  [plan 38](38-household-inventory.md) question 14.
+- [Paperless-ngx deployment](46-paperless-ngx-deployment.md): research draft; a separate
+  chart and a Nix-built image, deployed for at least the maintainer's household.
 - RFID tags, drawer readers and crib stations for the tool crib, including a check-out
   credential for children without phones: an idea for a future research plan, with no plan
   file yet. [Plan 45](45-lending-and-custody.md#scanning) records the constraints it inherits.
