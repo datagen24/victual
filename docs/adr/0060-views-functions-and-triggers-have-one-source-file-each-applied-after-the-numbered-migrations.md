@@ -1,8 +1,8 @@
 # ADR-0060: Views, functions and triggers have one source file each, applied after the numbered migrations
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. The decisions marked as open questions below need the maintainer's
-  answer before acceptance.
+  separate pull request. The maintainer answered open questions 1 to 6 on 2026-12-02. The
+  decisions below carry the answers, and "Answered questions" records each one.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
@@ -216,11 +216,40 @@ A table `schema_objects` records one row per managed object:
 | `source_sha256` | SHA-256 of the file as applied, after role names are substituted (decision 6), together with the runner's format version |
 | `catalog_sha256` | Hash of the catalog's rendering of the object right after it was applied |
 | `applied_at`, `applied_by_version` | When, and by which image version (`version.json`) |
+| `applied_by_revision`, `applied_by_commit_time` | The source revision and commit time of the image that applied it (decision 7) |
 
 The pass reapplies an object when its source hash differs, when the object is missing from the
 catalog, or when the catalog hash differs from the recorded one. The last case is a change made
-outside the runner, for example in `psql`. The pass reverts it and logs the object's name.
-Objects that need nothing are not touched and take no lock.
+outside the runner, for example in `psql`. Objects that need nothing are not touched and take no
+lock.
+
+**The catalog hash covers everything that defines the object's behaviour and access.** That is
+the catalog's rendering (`pg_get_functiondef`, `pg_get_viewdef`, `pg_get_triggerdef`), which for a
+function includes `SECURITY DEFINER` and its `SET search_path`, plus the object's owner and its
+ACL in sorted order. The renderings omit owner and ACL, so without them a `GRANT EXECUTE ... TO
+PUBLIC` or an `ALTER ... OWNER TO` made out of band would go undetected, and those are the
+properties ADR-0059 decision 3c requirements 5 and 6 make security boundaries.
+
+**An out-of-band change is reverted, recorded and surfaced** (answered question 6):
+
+- The pass reverts the object to its file, including owner and ACL.
+- It writes a row to `schema_drift`: the object, the recorded and found catalog hashes, what it
+  reverted, and when. The health and diagnostics output lists recent drift. An administrator
+  indicator may show it too.
+- Drift on a `SECURITY DEFINER` function, or on any managed object's owner or ACL, is also
+  logged as a security event under ADR-0006.
+
+**An operator can hold an emergency fix by pinning the object.**
+`bin/victual-migrate --pin <kind>:<name> --reason "<text>"` records the object's current catalog
+hash, the reason and who set it in `schema_pins`. Only the migration role can write that table.
+
+- The pass leaves a pinned object alone while its catalog hash still matches the pin.
+- The pin clears when a release changes the object's source file, which is normally the release
+  that ships the fix. `--unpin` clears it by hand.
+- The health and diagnostics output lists every pinned object, so a pin is not forgotten.
+- A pin cannot exempt an object from ADR-0059 decision 3c requirement 5. Pinning a
+  `SECURITY DEFINER` function that `PUBLIC` can execute, or one without a trusted
+  `search_path`, is refused.
 
 Applying every object on every run was not chosen. Its time is small: 145–194 ms in the
 measurements above. Its locks are the problem. Every pod start would take `ACCESS EXCLUSIVE` on
@@ -240,23 +269,53 @@ state, so it runs on an infrastructure connection, which ADR-0059 decision 8 per
 The baseline load stays its own transaction, committed before anything else. The administrator
 password is reported only after that commit, as now.
 
-**Everything after the baseline load runs in one transaction**: the pending numbered
-migrations, the view drop of decision 5, the pass, the reconcilers, and the always-run
-migrations `8888` and `9999`. If any step fails, the database keeps the previous release's
-tables, data and definitions, and pods of the previous release keep serving. Today a failure at
-migration *k* leaves the migrations before *k* committed. Running `8888` and `9999` after the
-pass means they see the current definitions.
+**A release is never observed partly applied** (answered question 1). Where the server's limits
+allow it, everything after the baseline load commits as one transaction. Where they do not, the
+release commits in guarded batches that no client can observe in between. Both modes run on a
+PostgreSQL server Victual does not administer (ADR-0059 decision 5).
 
-Old pods still running during the transaction wait on the locks it holds. The request-time
-check would refuse those pods anyway once the new migrations commit. No migration up to 0320
-uses a statement that cannot run inside a transaction (`CREATE INDEX CONCURRENTLY`, `VACUUM`).
-The checker refuses one above the cut-over. The optimize statement and the generated-id resync
-stay outside the transaction, after it, as now.
+**The runner checks its budget first.** It estimates the release's lock footprint: the pending
+numbered migrations, the views decision 5 drops, and the objects the pass will apply with their
+dependents. It compares that estimate with the server's lock table, sized by
+`max_locks_per_transaction` × `max_connections`. Any role can read both with `SHOW`, so the check
+needs no superuser and no server-level setting. The comparison keeps a safety margin, because
+the lock table is shared with every other session on the server, which matters on a shared
+server. The runner logs the mode it chose and why.
 
-Keeping today's commit per migration, with the pass as one more transaction, is the
-alternative. It changes less code. A failed pass then leaves new tables committed under old or
-missing definitions, and the request-time check has to catch that state. Open question 1 asks
-the maintainer to choose.
+**Within budget, the release is one transaction.** It covers the pending numbered migrations,
+the view drop of decision 5, the pass, the reconcilers, and the always-run migrations `8888` and
+`9999`. If any step fails, the database keeps the previous release's tables, data and
+definitions, and pods of the previous release keep serving. Running `8888` and `9999` after the
+pass means they see the current definitions. Because decision 3 applies only changed objects and
+decision 5 drops only affected views, a typical release stays well within budget.
+
+**Over budget, the release commits in guarded batches.** This is expected on the cut-over, on a
+jump across several releases, and on a large upgrade:
+
+1. The runner first commits a row in `schema_release` saying that release *N* is in progress.
+2. While that row is present, `SchemaVersionMiddleware` answers 503, as it does for a missing
+   migration. No pod serves the partly applied state.
+3. Each batch commits a group of numbered migrations together with the reapplication of the
+   managed objects they affect, so every committed point is internally consistent.
+4. The runner is idempotent. After a failure, the next run resumes from the last committed batch.
+5. The last batch clears the in-progress row in the same transaction.
+
+In batched mode a failure cannot roll back to the previous release. Recovery is forward only:
+fix the cause and run again. The database is still never served in a mixed state. The operator
+manual states this, and decision 7 covers its effect on rollback.
+
+Old pods still running during a transaction wait on the locks it holds. The request-time check
+would refuse those pods anyway once the new migrations commit.
+
+**A statement that cannot run in a transaction runs from the post-commit step list.** No
+migration up to 0320 uses one (`CREATE INDEX CONCURRENTLY`, `VACUUM`). If a later release needs
+one, it is declared as a post-commit step, which runs after the release commits, beside the
+optimize statement and the generated-id resync that already run there. The checker refuses such
+a statement anywhere else above the cut-over.
+
+Keeping today's commit per migration, with the pass as one more transaction, was not chosen: a
+failure would leave new tables committed under old or missing definitions, observable by clients
+until the request-time check caught it.
 
 ### Decision 5: Numbered migrations do not depend on managed objects
 
@@ -272,15 +331,32 @@ otherwise run the same data migration under different definitions. Under the rul
 migration sees the same tables on every path, because tables change only in numbered
 migrations.
 
-**Views are dropped before the new numbered migrations run.** When a run has a pending numbered
-migration above the cut-over, the runner drops every managed view after the last migration up to
-the cut-over has run and before the first migration above it. The views are dropped in reverse
-dependency order, without `CASCADE`, and the pass recreates them. Two things follow:
+**The views a numbered migration affects are dropped before it runs** (answered question 2).
+
+- Each numbered migration above the cut-over declares the tables it changes in a header line,
+  `-- @alters stock, stock_log`.
+- Before the pending numbered migrations run, the runner drops the managed views that depend,
+  directly or transitively, on any declared table. It finds them through `pg_depend`. They are
+  dropped in reverse dependency order, without `CASCADE`, and the pass recreates exactly those
+  views.
+- A migration that declares `@alters *`, and the cut-over itself, drop every managed view.
+- CI checks each declaration: it diffs the catalog before and after the migration, and fails when
+  a changed table is not declared. The header therefore cannot drift from what the migration
+  does.
+
+Three things follow:
 
 - A numbered migration can alter or drop a column that a view reads without restating the view.
   Issue 1157 describes that restatement, and migration 0275 as a case of it.
-- A numbered migration that reads a view fails on every path, fresh install included, so CI
-  finds it.
+- A numbered migration that reads a dropped view fails on every path, fresh install included,
+  so CI finds it. The static check below covers views the migration does not declare.
+- A typical release drops only the views on the tables it changes. Old pods block only on reads
+  of those views, and the release stays within decision 4's budget for one transaction.
+
+Dropping every managed view before every release with a migration was not chosen. It would lock
+all 50 views for the length of the release and put every such release outside the one-transaction
+budget. Relying on the static check alone was not chosen either. A migration that alters a column
+a view reads would then have to restate or drop the view itself.
 
 Functions and triggers are not dropped, because tables and other triggers need them. The checker
 refuses a numbered migration above the cut-over that names a managed function or view, counting
@@ -288,11 +364,14 @@ statements only, not comments.
 
 **A migration that writes a table with managed triggers decides what those triggers do.** 16
 functions name a view in their body, and some are trigger functions. For example,
-`trg_stock_log_INS` refreshes the price caches from `products_average_price`. While views are
-dropped, such a trigger fails, so a data migration writing `stock_log` fails loudly. The
+`trg_stock_log_INS` refreshes the price caches from `products_average_price`. While the views it
+reads are dropped, such a trigger fails, so a data migration writing `stock_log` fails loudly. The
 migration disables the triggers it does not want, by name
 (`ALTER TABLE ... DISABLE TRIGGER <name>`), re-enables them in the same file, and leaves derived
-state to a reconciler. A trigger that guards an invariant and does not read a view keeps firing,
+state to a reconciler.
+
+This applies only when a trigger reads a view that the migration's `@alters` declaration drops. The checker names those triggers from the same dependency closure
+and warns the migration's author. A trigger that guards an invariant and does not read a view keeps firing,
 and a migration that disables one says why in a comment.
 
 **Derived state is rebuilt by reconcilers after the pass.** A reconciler is a file in
@@ -319,12 +398,20 @@ The consequences are as follows:
   product with ledger rows. At 80 products and a constant per-product cost, that is about 53
   minutes at the larger size. This is arithmetic from those figures; the reconcile was not
   timed.
-- Migrations up to the cut-over are history and this record leaves them unchanged. The rule
-  above applies to migrations after the cut-over.
+- Migrations up to the cut-over are history and this record leaves them unchanged, with one
+  exception below. The rule above applies to migrations after the cut-over.
 
-Whether to edit 0292 in place to remove the reconcile call is open question 5. The edit would
-change no database that has already run 0292, and 0316 would still rebuild the caches on every
-other path.
+**0292's reconcile call is removed** (answered question 5). The edit removes the final
+`SELECT reconcile_stock_log_cache();` and keeps the function's definition. It is made under the
+rule for editing a landed migration in decision 8. The reasons are as follows:
+
+- The output is discarded on every path that produces it, because 0316 rebuilds both caches.
+- The call is one statement, so decision 4's batches cannot split it. At the estimated length it
+  can exceed a managed host's `statement_timeout`, and the upgrade would then never complete.
+- No database that has already run 0292 is affected, because the runner records migration
+  numbers, not file checksums.
+
+Acceptance prerequisite 3 proves that the end state is identical with and without the edit.
 
 ### Decision 6: Ownership and privileges
 
@@ -333,7 +420,7 @@ creates and owns every managed object. `deploy/postgres/roles.sql` grants `victu
 write on tables and views through default privileges. Functions keep PostgreSQL's default
 `EXECUTE` for `PUBLIC`, which all 108 functions have at `d997942`.
 
-**Privileges are part of the object's file.** A file states any owner, `REVOKE` and `GRANT` that
+**Privileges are part of the object's file, and part of its catalog hash** (decision 3). A file states any owner, `REVOKE` and `GRANT` that
 differ from the defaults `roles.sql` configures. The pass runs those statements every time it
 applies the file. `CREATE OR REPLACE` keeps an object's owner and privileges. A drop and
 recreate, under decision 2 or decision 5, resets them to the defaults. The file's statements then
@@ -377,13 +464,35 @@ The request-time check then keeps the older pod unready. The reason is that the 
 read a column a newer migration dropped, or omit a column newer code reads. Applying them would
 fail, or would break the newer pods that are still serving.
 
-**Rolling logic back needs the operator's explicit request.** When the numbered migrations
-match, a release changed only managed objects. Applying the older files is then possible, because
-the tables are the ones both releases expect. By default the runner refuses to apply files when
-`schema_objects` records a newer `applied_by_version` than its own image. The refusal leaves the
-older pod unready, as for a numbered rollback. An operator who wants the older logic sets a
-`--allow-object-downgrade` flag on that `migrate` run. Without the default refusal, pods of two
-versions restarting during a rolling update would each reapply their own files, alternately.
+**Rolling logic back needs the operator's explicit request** (answered question 4). When the
+numbered migrations match, a release changed only managed objects. Applying the older files is
+then possible, because the tables are the ones both releases expect. By default the runner
+applies its files only when its own **image key** is greater than or equal to the key recorded
+in `schema_objects`:
+
+- **Release version.** `version.json`'s `X.Y.Z` is compared numerically. A version with no
+  suffix, and a `-MVP` version, are the release itself. `-hotfixN` sorts after its base and
+  after `-hotfix(N-1)`. Any other suffix cannot be compared, so the runner refuses and logs why.
+  This matches the tags in use: `v0.1.0-MVP`, `v0.2.0-MVP`, `v0.4.1-hotfix1`. Semantic
+  versioning would sort `-hotfix1` before its base, which is the wrong order here.
+- **Commit time.** Images built between releases share `version.json`, so the version alone
+  cannot order two builds from `master`. The second part of the key is the build's commit time.
+  The flake exposes it, with the source revision, to the image build (`self.lastModified`,
+  `self.rev`). The image embeds both, and `schema_objects` records them.
+- **Conflict.** An equal key with a different set of files is a conflict, such as two branches
+  built from commits with the same time, and is refused.
+
+A refusal leaves the older pod unready, as for a numbered rollback. An operator who wants the
+older logic sets `--allow-object-downgrade` on that `migrate` run. Without the default refusal,
+pods of two builds restarting during a rolling update would each reapply their own files,
+alternately.
+
+**A release applied in batches is forward only** (decision 4). A failure part-way through cannot
+be undone by an image rollback. The older image finds a newer numbered migration recorded, or the
+in-progress row, and stays unready until the release is completed.
+
+The production images all come from the flake. The root `Dockerfile` builds only the
+development image the test suite runs in (AGENTS.md).
 
 A logic rollback restores definitions, not data. Rows that triggers or functions wrote under
 the newer definitions stay. Reconcilers whose dependencies changed run again, so caches match
@@ -401,7 +510,8 @@ share the round trip with the migration-number query.
   - a numbered migration that creates or replaces a view, function or trigger with a managed
     name;
   - a numbered migration that names a managed view or function in a statement (decision 5);
-  - a statement that cannot run in a transaction (decision 4).
+  - a statement that cannot run in a transaction, outside the post-commit step list (decision 4);
+  - a migration without an `@alters` header (decision 5).
 
   `DROP` of a table-bound function and `ALTER TABLE ... DISABLE TRIGGER` stay allowed.
 - **A new checker for `db/pgsql/schema/`** refuses:
@@ -412,13 +522,25 @@ share the round trip with the migration-number query.
   - a role name not written as a placeholder.
 
   CI compares the `@depends` headers with `pg_depend` on a built database.
+- **CI checks each `@alters` header** against a catalog diff taken before and after the migration
+  (decision 5). It also fails a change that deletes a managed file without a tombstone, or that
+  adds a tombstone for an object that still has a file (decision 9).
+- **`bin/victual-migrate`** gains `--pin`, `--unpin` and `--allow-object-downgrade`. The health
+  and diagnostics output lists recent drift, pinned objects and an in-progress release
+  (decisions 3, 4 and 7).
 - **The pgTAP completeness list** (`.devtools/pgtap/README.md`, `check-pgtap-coverage.php`) reads
   function and trigger names from `db/pgsql/schema/` instead of from `migrations/`. The list
   stays keyed by object name, so existing rows keep their meaning. It reads `migrations/*.php`
   and the files they load only up to the cut-over, which today's checker does not do.
 - **`migrations/RESERVATIONS.md`** states that a number is claimed only for a table, column,
   index, constraint, data or table-bound change. A change to a managed object alone needs no
-  number.
+  number. It also states the rule for editing a landed migration (answered question 5). Such an edit
+  is allowed only when all of these hold:
+  - every database that already ran the migration is unaffected;
+  - on every path that still runs it, an upgrade rehearsal comparing the catalog and the
+    affected tables with and without the edit proves the end state identical;
+  - the migration's header records the edit, its date, its reason and the proof;
+  - the edit removes work and never adds behaviour.
 - **`db/pgsql/README.md`**, **`migrations/README.md`** and the operator manual's
   [updating and migrations](../manual/operator/updating-migrations.md) chapter describe the
   layout, the pass, the rules of decision 5 and the rollback rules of decision 7.
@@ -447,14 +569,23 @@ After the cut-over, the pass refuses to finish when schema `public` holds a view
 trigger that is neither a managed object nor owned by an extension. Such an object is either a
 file deleted without the matching change, or a change made outside the runner.
 
-**Removing a managed object deletes its file, and the pass drops it.** `schema_objects` records
-what the pass manages, so a recorded object with no file is dropped at the start of the pass:
-triggers first, then views, then functions. A table-bound function is the exception, because a
-numbered migration drops it.
+**Removing a managed object deletes its file and adds a tombstone, and the pass drops it**
+(answered question 3). The tombstone is a line in `db/pgsql/schema/removed.list` naming the object's
+kind and name and the release that removed it. At the start of the pass, a recorded object with
+a tombstone and no file is dropped: triggers first, then views, then functions. A table-bound
+function is the exception, because a numbered migration drops it.
+
+A recorded object with no file and no tombstone is an error. The pass refuses to finish and names
+the object, and CI refuses the change before it merges. A bad merge, a rename or an over-eager
+cleanup therefore cannot silently drop an object. That matters most for a trigger that guards an
+invariant: its loss would fail nothing, and the invariant would silently stop being enforced.
+
+A tombstone may be removed once it is older than the oldest release the upgrade path supports,
+`v0.2.0-MVP` today.
 
 Issue 1157's sketch leaves drops to numbered migrations. With views dropped before numbered migrations (decision 5), a numbered drop of a view would have
 nothing to drop, and a numbered drop of a function would run before the pass has removed the
-objects that use it. Open question 3 asks the maintainer to confirm this change.
+objects that use it.
 
 ### Effect on ADR-0002 and ADR-0004
 
@@ -488,6 +619,12 @@ objects that use it. Open question 3 asks the maintainer to confirm this change.
   unchecked during data migrations.
 - **Let any image apply its own files unconditionally.** Rejected (decision 7). Pods of two
   versions would overwrite each other's definitions during a rolling update.
+- **Drop every managed view before every release with a migration.** Rejected (decision 5): it
+  locks all 50 views for the length of each such release.
+- **Refuse to start on an out-of-band change.** Rejected (decision 3): an operator's emergency
+  fix would block every later pod start. The pin covers the case where a fix has to stay.
+- **Order images by `version.json` alone.** Rejected (decision 7): builds between releases share
+  it, and semantic versioning orders `-hotfix1` before its base.
 - **Flyway or Sqitch as the runner.** Not chosen. Issue 1157 names their repeatable-migration
   and rework patterns as the model. Adopting either tool would replace `DatabaseMigrationService`,
   its request-time check and ADR-0004's engine rules. It would also add a dependency to the
@@ -505,55 +642,66 @@ objects that use it. Open question 3 asks the maintainer to confirm this change.
   writes a table with view-reading triggers has to disable them and leave the rebuild to a
   reconciler. That is more work per data migration than today, in exchange for a result that is
   the same on every upgrade path.
-- **A release is one transaction** under decision 4. A release with a long data migration holds
-  its locks until the end, and old pods wait on them instead of failing.
-- **Out-of-band changes are reverted.** An operator's `psql` fix to a managed function lasts
-  until the next pod start. The pass logs each reverted object by name. A fix that has to stay
-  is a change to the file.
+- **A release is atomic when it fits the server, and guarded when it does not** (decision 4).
+  A release with a long data migration holds its locks until the end, and old pods wait on them
+  instead of failing. A release too large for one transaction is unavailable from its first
+  batch to its last, and recovers forward only.
+- **Out-of-band changes are reverted, recorded and visible** (decision 3). An operator's `psql`
+  fix lasts until the next pod start unless the operator pins it. A pin lasts until a release
+  changes the object's file. Owner and ACL changes are caught as well as definition changes.
 - **Rollback becomes possible for logic-only releases**, behind an explicit flag. It is still not
   possible past a numbered migration, as now.
-- **The tooling grows.** There are two checkers, a schema comparison job, a pgTAP source change
-  and the `@depends` check. Their cost is in CI time and in rules a contributor has to learn.
+- **The tooling grows.** There are two checkers, a schema comparison job, a pgTAP source change,
+  the `@depends` and `@alters` checks, the tombstone check, the pin commands and the drift record. Their cost is in CI time and in rules a contributor has to learn.
 - **Two copies of history remain.** The baseline and migrations up to the cut-over hold earlier
   definitions of managed objects until a later record squashes a new baseline. Anyone reading
   `db/pgsql/baseline/` for current behaviour reads the wrong file; the files' headers say so.
 
 ## Acceptance prerequisites
 
-1. The maintainer answers open questions 1 to 6.
-2. A spike on PostgreSQL 15 and 16 shows the pass creating, replacing, and dropping and
-   recreating a `SECURITY DEFINER` function owned by a non-login `NOINHERIT` role, running as
-   `victual_migrate`. The spike records which privileges the owner role needs for each
-   operation. In no committed state does the owner role hold `CREATE` on the schema, and in no
-   committed state can `PUBLIC` execute the function. Draft pgTAP tests for ADR-0059 decision
-   3c requirement 6's privilege checks pass on both versions.
-3. If open question 1 is answered with one transaction: the upgrade rehearsal
-   (`.devtools/pgsql/upgrade-rehearsal/rehearse.sh`) from `v0.2.0-MVP` passes with every pending
-   numbered migration in one transaction, and the record names the run.
+1. The maintainer answers open questions 1 to 6. Met 2026-12-02; see "Answered questions".
+2. A spike on PostgreSQL 15 and 16, running as `victual_migrate`, shows the following:
+   - the pass creating, replacing, and dropping and recreating a `SECURITY DEFINER` function
+     owned by a non-login `NOINHERIT` role;
+   - which privileges the owner role needs for each of those operations;
+   - in no committed state does the owner role hold `CREATE` on the schema, or can `PUBLIC`
+     execute the function;
+   - the draft pgTAP tests for ADR-0059 decision 3c requirement 6's privilege checks pass on
+     both versions.
 
-## Open questions
+   The spike also records two lock counts on a server with default settings: those of a full
+   cut-over pass, and those of a typical release (decision 4). It confirms that no function's
+   row type depends on a managed view, so a drop without `CASCADE` cannot fail for that reason
+   (decision 5). Finally, it shows owner and ACL drift detected and reverted (decision 3).
+3. The upgrade rehearsal (`.devtools/pgsql/upgrade-rehearsal/rehearse.sh`) from `v0.2.0-MVP`,
+   at a realistic ledger size, does the following:
+   - it passes, and records its elapsed time and the mode decision 4 chose;
+   - it is run once with batched mode forced and killed mid-batch, and the next run resumes and
+     completes while `SchemaVersionMiddleware` answers 503 in between;
+   - it is run with and without the 0292 edit, and shows identical catalogs and cache contents
+     (decision 5), with the elapsed time of each.
 
-These are maintainer decisions. The record states a recommendation for each.
+   The record names each run.
 
-1. **One transaction per release, or a commit per migration?** Recommended: one transaction from
-   the first pending numbered migration to the end of the pass (decision 4). The alternative
-   keeps today's commit per migration and adds the pass as one more transaction.
-2. **Drop all managed views before the numbered migrations above the cut-over?** Recommended:
-   yes (decision 5). It lets migrations change columns without restating views, and it makes a
-   migration that reads a view fail on every path. The cost is that data migrations writing
-   tables with view-reading triggers must disable those triggers. The alternative relies on the
-   static check alone.
-3. **Does the pass drop objects whose file was deleted?** Recommended: yes, except table-bound
-   functions (decision 9). Issue 1157's sketch keeps drops in numbered migrations.
-4. **Refuse an older image's files by default?** Recommended: yes, with
-   `--allow-object-downgrade` to override (decision 7). The comparison key is `version.json`. How
-   pre-release and hotfix suffixes such as `0.2.0-MVP` and `0.4.1-hotfix1` order needs a rule.
-   The implementation states that rule, and it needs the maintainer's agreement.
-5. **Edit migration 0292 in place to drop its reconcile call?** Recommended: no, unless an
-   upgrade rehearsal at a realistic ledger size shows the upgrade time from before 0292 is too
-   long. The edit is safe for correctness, because 0316 rebuilds both caches on every path that
-   runs 0292. It is still an edit to a landed migration, which `RESERVATIONS.md` does not
-   address.
-6. **Revert out-of-band changes, or refuse to start?** Recommended: revert and log (decision 3).
-   Refusing would make an operator's emergency fix block every later pod start until someone
-   reconciles it by hand.
+## Answered questions
+
+The maintainer answered these on 2026-12-02. The decisions above carry each answer.
+
+1. **One transaction per release, or a commit per migration?** Neither alone. A release is never
+   observed partly applied. It is one transaction when its lock footprint fits the server, and
+   guarded, resumable batches otherwise (decision 4). The maintainer's principle: avoid
+   inconsistent database states, within the limits of a base-configured PostgreSQL server.
+2. **Drop all managed views before the numbered migrations above the cut-over?** No. Only the
+   views that depend on the tables a migration declares in `@alters` are dropped. The cut-over
+   and `@alters *` drop all of them, and CI verifies each declaration (decision 5).
+3. **Does the pass drop objects whose file was deleted?** Yes, when a tombstone records the
+   removal. A missing file without a tombstone fails the pass and CI (decision 9).
+4. **Refuse an older image's files by default?** Yes. The comparison key is the release version
+   under an explicit suffix rule, then the build's commit time. An unknown suffix, or an equal
+   key with different files, is refused (decision 7).
+5. **Edit migration 0292 in place to drop its reconcile call?** Yes, under a written rule for
+   editing a landed migration, proven by the upgrade rehearsal (decisions 5 and 8; prerequisite
+   3).
+6. **Revert out-of-band changes, or refuse to start?** Revert, record and surface. Owner and ACL
+   are covered, security-relevant drift is a security event, and an operator can pin an
+   emergency fix until a release changes the object's file (decision 3).
