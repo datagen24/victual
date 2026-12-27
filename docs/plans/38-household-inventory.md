@@ -358,8 +358,36 @@ no calculation. Each report states its valuation basis and inputs, and a replace
 total is not an estimated claim payment.
 
 Preserve the evidence used for a claim so later price or ownership changes do not rewrite
-it. Intended-heir assignments record the household's wishes; they do not execute a legal
-transfer. The treatment of collection changes and conflicting item assignments is open.
+it.
+
+Intended-heir assignments record the household's wishes; they do not execute a legal
+transfer. Question 8's answer sets their rules:
+
+- **Collections are live.** An assignment to a collection applies to whatever the collection
+  holds now. Membership changes are recorded with dates, so the history shows what the
+  collection held at any time.
+- **The more specific assignment wins.** An assignment to an asset overrides one to a
+  collection the asset belongs to. An exception, such as "all the china except the teapot",
+  is an asset-level entry that excludes the asset from that collection's assignment.
+- **Conflicts are flagged.** An asset in two collections assigned to different heirs is
+  listed as a conflict. Victual does not choose between conflicting wishes.
+- **Joint heirs.** One assignment may name several heirs jointly, with a note such as "split
+  between the children". It carries no percentages.
+- **Disposal.** When an asset is sold, donated or lost, its assignment stays in history, the
+  asset leaves the current report, and it is listed once as assigned but disposed of.
+- **Deletion.** Deleting a contact, a user named as an heir, or the user who recorded an
+  assignment is refused while an assignment references them. Removing old assignments is an
+  explicit maintenance step.
+
+Reading and recording heir assignments are rights of their own; holding inventory rights
+grants neither.
+
+The inheritance report is point-in-time and printable, so it can be stored with estate
+documents. It states the date it was produced and that it records wishes, not a legal
+instrument. It lists each heir's assets with their location, description, identifying
+details and current valuation, the conflicts, and the assets assigned but disposed of.
+Producing it freezes a dated snapshot, as the claim evidence pack does, so later edits do not
+change a printed copy's record.
 
 ### Contacts
 
@@ -397,7 +425,8 @@ It does not already authorize household-wide sharing semantics for this new doma
 
 The permission design must distinguish reading descriptive inventory, reading financial
 values or sensitive documents, editing, recording maintenance, sharing and exporting.
-The exact leaves and their hierarchy remain open. `STOCK_PRICES_VIEW` must not silently
+Reading and recording intended-heir assignments are separate rights (question 3, partial).
+The exact leaves and their hierarchy otherwise remain open. `STOCK_PRICES_VIEW` must not silently
 become permission to read mortgages, insurance terms or asset values.
 
 Choose ownership and inheritance rules before implementation. Options include explicit
@@ -591,6 +620,12 @@ The implementation's acceptance evidence must demonstrate these outcomes:
     is marked incomplete rather than understated.
 23. A claim evidence pack taken before an item's replacement cost is edited still shows the
     earlier value and the photos attached at the time.
+24. "Grandma's china" assigned to Alice, with the teapot excluded and assigned to Ben, gives
+    Alice every other piece, including a plate added later, and gives Ben the teapot. A
+    serving dish in both "Grandma's china" and "Dining room", assigned to Carol, is listed as
+    a conflict. A user without the heir-assignment read right sees none of this.
+25. An inheritance report produced before the teapot is sold still lists it with Ben. A
+    report produced afterwards lists it once as assigned but disposed of.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -612,6 +647,10 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 3. Which information can be shared separately: values, receipts, mortgages, insurance and
    intended-heir assignments? Recommendation: a basic inventory share must not imply all of
    these. Maintainer decision; blocks the permission hierarchy and document policy.
+
+   > **Response (partial):** The maintainer decided on 2026-12-27, while answering question
+   > 8, that viewing and recording intended-heir assignments are a right of their own. The
+   > other information types in this question remain open.
 4. Does a tracked battery identify one cell, one pack, or sometimes a set? Should transferring
    an installed battery require explicit confirmation, and should compartment occupancy be
    enforced? Maintainer decision; blocks installation constraints.
@@ -667,6 +706,16 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 8. Do intended-heir assignments follow later collection membership changes, and does an
    individual assignment override a collection assignment? What happens to records after
    disposal or account deletion? Maintainer decision; blocks the relevant lifecycle rules.
+
+   > **Response:** The maintainer answered on 2026-12-27. Collection assignments are live,
+   > with membership history. An asset-level assignment overrides a collection one,
+   > exceptions are asset-level entries, and conflicts between collections are flagged, not
+   > resolved. Several heirs may be named jointly with a note, without percentages. A
+   > disposed asset's assignment stays in history and is flagged once. Deleting a contact,
+   > a user heir or the user who recorded an assignment is refused while it is referenced.
+   > The maintainer added two requirements: viewing and recording assignments is its own
+   > right, and the inheritance report is a point-in-time report that can be printed and
+   > stored with documents.
 9. Is importing an existing Under My Roof inventory required for the first release?
    A representative export is needed to assess field mappings and attachment recovery.
    Maintainer input; generic CSV work does not promise source-specific compatibility.
