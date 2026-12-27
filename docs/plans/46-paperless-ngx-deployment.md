@@ -58,7 +58,7 @@ Excluded until an open question adds them:
 
 - Office-document conversion through Tika and Gotenberg (question 4).
 - Mail intake over IMAP (question 5).
-- Publishing the image to GHCR (question 2).
+- Making the image public on GHCR (question 2); it is published as a private package.
 - Victual's document-reference endpoint, which plan 38 owns.
 
 ## Proposed design
@@ -105,6 +105,27 @@ writable mounts only for the data, media, consume and temporary directories. It 
 OCR tools Paperless-ngx calls: Tesseract with the household's languages, OCRmyPDF, Ghostscript,
 unpaper, qpdf, pngquant and jbig2enc. A Nix check asserts the image has no shell, as the
 existing images' checks do.
+
+### Build and publication
+
+The image is built in CI and pushed to GHCR as a **private** package (question 2). Only the
+repository owner can pull it, so it is not conveyed to anyone and the GPL and AGPL source
+obligations of a public image do not arise yet. Making it public is a later, separate change,
+after the licence review and once plan 44's recommendation 4 on publishing source with every
+image is decided.
+
+- **Its own workflow.** A workflow for supporting-service images builds it, separate from
+  `release.yml`, because ADR-0066 decision 6 versions it with upstream, not with Victual's `v*`
+  tag. It runs on a tag of the form `paperless-ngx/v<upstream version>-r<chart revision>`, such
+  as `paperless-ngx/v2.20.1-r1`.
+- **Two architectures.** It builds `linux/amd64` on `ubuntu-latest` and `linux/arm64` on
+  `ubuntu-24.04-arm`, as [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md)
+  (Proposed) does for Victual's images, and publishes one multi-architecture tag. There is no
+  `latest` tag.
+- **Narrow permission.** Only the publish job holds `packages: write`. A pull request that
+  changes the image builds both architectures without publishing.
+- **Pulling.** The cluster pulls with an image pull secret supplied from 1Password through the
+  existing secrets operator, as the deployment's other Secrets are.
 
 ### Storage
 
@@ -206,6 +227,10 @@ used, before any publication.
    and its document count, tags and custom field values match the source.
 8. The licence review lists every store path in the image with its licence, and no
    copyleft-only component is unexplained.
+9. A `paperless-ngx/v<version>-r<revision>` tag publishes one private GHCR tag listing
+    `linux/amd64` and `linux/arm64`. A pull request changing the image builds both without
+    publishing. The cluster pulls the image with the 1Password-supplied pull secret and fails to
+    pull it without one.
 
 ## Open questions
 
@@ -223,6 +248,11 @@ used, before any publication.
    Recommendation: build it in CI and push it to a private location first; publish to GHCR only
    after the licence review and a decision on source distribution, which plan 44 recommendation
    4 left open for all images. Maintainer decision.
+
+   > **Response:** The maintainer answered on 2026-12-27. The image is built in CI and pushed
+   > to GHCR as a private package now, and made public later after the licence review. It has
+   > its own workflow and tag scheme for supporting-service images. The cluster's image pull
+   > secret comes from 1Password, like the existing Secrets.
 3. Which OCR languages does the image carry? Each Tesseract language adds to the image. English
    alone is the smallest. Maintainer input.
 4. Are office documents (Word, spreadsheets, email files) in scope? They need Tika and
