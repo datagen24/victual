@@ -478,6 +478,26 @@ Apple Intelligence, camera capture, voice entry and room scanning belong in the 
 client, as requested. The web application supports ordinary manual entry and review.
 The server owns validation, access checks, persisted records and audit history.
 
+The first mobile release targets iPhone and iPad (question 10). Alongside stage A it covers:
+
+- manual asset entry, with camera photos as attachments;
+- scanning an asset's QR label or NFC tag to open, move or check out the asset;
+- writing an asset's `vctl` identifier to a blank NFC tag;
+- ISBN and barcode prefill through [plan 09](09-barcode-lookup-sources.md)'s lookup, as
+  suggestions;
+- on-device text recognition of a nameplate's model and serial number, and of a receipt's
+  date, vendor and total for an asset purchase, as suggestions the person confirms;
+- an offline read cache of the assets and locations the person may see, and offline drafts
+  of new assets, photos, moves and check-outs.
+
+Offline drafts are sent on reconnection with an idempotency key under
+[ADR-0046](../adr/0046-stock-bookings-accept-an-optional-idempotency-key.md) and a revision
+check. A record changed meanwhile produces a visible conflict, never a silent overwrite.
+Text recognition fills fields for review and books no stock, so it needs no proposal
+infrastructure. Room scans, voice entry and Apple Intelligence extraction are later releases,
+each needing its own server contract; they are listed under unscheduled work in the
+[plan index](README.md) so they can be planned. The client design is a `victual-kit` plan.
+
 Recognition produces suggestions for a person to review. A scan identifying an existing
 asset differs from recognizing a product barcode: a GTIN identifies a product type and
 cannot identify which of two identical televisions the person owns.
@@ -539,7 +559,7 @@ exportable and importable native backup file is separately schedulable work in
 | B: care and projects | Maintenance schedules, service history, contractors, repairs, renovation costs, stock-linked supplies and notifications | Decide chore/task integration, stock undo attribution and notification delivery. Foundation records and access checks must exist. |
 | C: moving and household records | Boxes and moves, detailed property history, collections and intended-heir assignments | Decide containment, grouped-quantity behavior, retention and assignment precedence. Extend label kinds through existing label contracts. |
 | D: insurance | Policy records, the three tiers in question 7's answer (valuation report, policy comparison, claim evidence pack); no payout calculation | A representative policy structure from the maintainer, used as the policy-comparison fixture. Foundation reports can ship earlier. |
-| E: native capture | Receipt/photo recognition, voice entry and room scans | Coordinate server contracts and mobile capabilities. Ordinary scanning/manual capture can follow A; probabilistic stock observations require ADR-0012 infrastructure. |
+| E: native capture | Room scans, voice entry and Apple Intelligence extraction; on-device text recognition of nameplates and receipts ships earlier with stage A | Coordinate server contracts and mobile capabilities. Ordinary scanning/manual capture can follow A; probabilistic stock observations require ADR-0012 infrastructure. |
 
 Stages describe dependencies, not dates. Native work can overlap later server stages once
 the relevant contracts exist. No existing plan or Proposed ADR is promoted to Accepted
@@ -729,6 +749,13 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > example of features; the maintainer has used it, but it is not authoritative.
 10. Which offline and recognition functions belong in the first mobile release, and what
     device capabilities must it support? Client-maintainer decision; blocks stage E scope.
+
+    > **Response:** The maintainer answered on 2026-12-27. The first release includes manual
+    > entry with photos, QR and NFC scanning, NFC tag writing, ISBN and barcode prefill, and
+    > text recognition of nameplates and receipts. It has an offline read cache, with offline
+    > drafts and visible conflicts. Room scans, voice entry and Apple Intelligence extraction
+    > come later and go in the backlog so they can be planned. Devices are iPhone and iPad.
+    > The minimum iOS version was not decided.
 11. Should the property level use a separate record linked to location roots or a typed
     root in the location tree? How should existing roots be assigned, and how should an
     occupied location move between properties? Engineering and maintainer decision;
