@@ -2,3 +2,10 @@
 # docs/plans/landed/26-documentation-site.md and Read the Docs' reproducible-builds guidance.
 mkdocs==1.6.1
 mkdocs-material==9.7.7
+# mkdocs-material accepts any Pygments from 2.16 and any pymdown-extensions from 10.2, so an
+# environment with an older Pygments already installed kept it while pip pulled the newest
+# pymdown-extensions. pymdown-extensions 14 refuses to highlight with Pygments below 2.20, and
+# the strict build failed on the first fenced code block. Both are pinned to the versions the
+# build was verified with on 2026-12-27.
+pymdown-extensions==14.0.1
+Pygments==2.21.1
