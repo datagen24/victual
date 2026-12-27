@@ -106,6 +106,14 @@ OCR tools Paperless-ngx calls: Tesseract with the household's languages, OCRmyPD
 unpaper, qpdf, pngquant and jbig2enc. A Nix check asserts the image has no shell, as the
 existing images' checks do.
 
+The OCR languages are fixed when the image is built, because its root is read-only and
+Paperless-ngx cannot install languages at start-up as upstream's image does (question 3). The
+image derivation takes a list of Tesseract languages, defaulting to English (`eng`) and
+orientation and script detection (`osd`), which OCRmyPDF's automatic page rotation needs. A
+household builds a variant by passing another list. The image records its languages in an
+OCI label, so the chart's `PAPERLESS_OCR_LANGUAGE` value can be checked against what the image
+carries. Adding a language is a rebuild and a new chart revision.
+
 ### Build and publication
 
 The image is built in CI and pushed to GHCR as a **private** package (question 2). Only the
@@ -231,6 +239,9 @@ used, before any publication.
     `linux/amd64` and `linux/arm64`. A pull request changing the image builds both without
     publishing. The cluster pulls the image with the 1Password-supplied pull secret and fails to
     pull it without one.
+10. The default image carries exactly `eng` and `osd`, and its OCI label lists them. A sideways
+    scan is rotated upright on consumption. A build passing `[ "eng" "deu" "osd" ]` carries
+    those three and labels them, and the default build is unchanged.
 
 ## Open questions
 
@@ -255,6 +266,10 @@ used, before any publication.
    > secret comes from 1Password, like the existing Secrets.
 3. Which OCR languages does the image carry? Each Tesseract language adds to the image. English
    alone is the smallest. Maintainer input.
+
+   > **Response:** The maintainer answered on 2026-12-27: English only, plus `osd`, for their
+   > household, and the languages may need to be configurable at build time. The derivation
+   > takes a language list with `eng` and `osd` as the default.
 4. Are office documents (Word, spreadsheets, email files) in scope? They need Tika and
    Gotenberg, two more services with Java and Chromium runtimes, which cost memory on Raspberry
    Pi nodes. Recommendation: out for the first deployment. Maintainer decision.
