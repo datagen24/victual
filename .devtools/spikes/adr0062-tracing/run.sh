@@ -168,7 +168,7 @@ if [ -z "${SKIP_BENCH:-}" ]; then
 	echo "round,scenario,latency_ms,tps" > "$CSV"
 	for round in $(seq 1 "$BENCH_RUNS"); do
 		su_psql -d "$DB" -c 'TRUNCATE bench_plain, bench_traced' -c 'VACUUM ANALYZE bench_plain, bench_traced' >/dev/null
-		for s in tx-plain tx-prologue tx-tracepoint rows-plain rows-tracepoint; do
+		for s in tx-plain tx-roundtrip tx-prologue tx-tracepoint rows-plain rows-tracepoint; do
 			out=$(PGPASSWORD="$APP_PASSWORD" pgbench -n -M prepared -c 1 -j 1 -T "$BENCH_SECONDS" -U victual_app \
 				-D rid="$BR" -D app="victual/$BR" -f "bench-$s.sql" "$DB" 2>&1)
 			lat=$(sed -nE 's/^latency average = ([0-9.]+) ms$/\1/p' <<<"$out")

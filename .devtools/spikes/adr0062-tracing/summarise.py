@@ -23,7 +23,7 @@ def main(path):
     rounds = sorted(lat["tx-plain"])
     print(f"rounds: {len(rounds)}")
     print("latency per transaction, ms:")
-    for s in ("tx-plain", "tx-prologue", "tx-tracepoint", "rows-plain", "rows-tracepoint"):
+    for s in ("tx-plain", "tx-roundtrip", "tx-prologue", "tx-tracepoint", "rows-plain", "rows-tracepoint"):
         xs = [lat[s][r] for r in rounds]
         print(f"  {s:16} {spread(xs)}")
 
@@ -37,6 +37,12 @@ def main(path):
     print(f"  ms {spread(pro)}")
     print(f"  %  {spread(rel)}")
     print(f"  run-to-run noise of tx-plain, |round - median| ms: max {max(noise):.4f}")
+    rt = paired("tx-plain", "tx-roundtrip")
+    work = paired("tx-roundtrip", "tx-prologue")
+    print("of which one extra round trip (tx-roundtrip - tx-plain, a SELECT 1):")
+    print(f"  ms {spread(rt)}")
+    print("and the two set_config() calls beyond it (tx-prologue - tx-roundtrip):")
+    print(f"  ms {spread(work)}")
     tp1 = paired("tx-plain", "tx-tracepoint")
     print("guarded trace point, one trigger call per transaction (tx-tracepoint - tx-plain):")
     print(f"  ms {spread(tp1)}")
