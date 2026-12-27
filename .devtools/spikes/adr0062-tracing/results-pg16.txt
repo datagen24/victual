@@ -1,0 +1,175 @@
+=== environment
+date: 2026-12-27T23:18:46Z
+commit: 379e97c933efd4575464a776b4916e6c7574bfd5
+client: psql (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5), pgbench (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)
+host: Linux 7.0.0-1024-azure x86_64, 4 CPUs, Intel(R) Xeon(R) 6973P-C
+NOTICE:  database "adr0062_spike" does not exist, skipping
+server: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+settings: shared_preload_libraries='' session_preload_libraries='' log_min_messages=warning log_line_prefix='%m [%p] '
+roles: victual_app (not superuser), victual_migrate (not superuser)
+required plan-capture parameters on PostgreSQL 16: auto_explain.log_min_duration auto_explain.log_nested_statements auto_explain.log_format auto_explain.log_parameter_max_length
+
+=== prerequisite 1: the server as found, the application as victual_app
+--- 1.1 role and server: no superuser, auto_explain not loaded
+     ok - connected as victual_app, which is not a superuser
+     ok - no auto_explain parameter in pg_settings: the library is not loaded
+     ok - victual_app reads log_min_messages for decision 7's log check: warning
+--- 1.2 untraced prologue: values set, helper is a no-op
+     ok - victual.request_id is the identifier
+     ok - application_name is victual/<identifier>
+     ok - victual_tracing() is false without victual.trace
+     ok - victual_trace() returns false and logs nothing
+    0 occurrence(s) in the slice
+ok - no log line names the untraced identifier
+--- 1.3 traced prologue with plan capture requested: detection reports auto_explain absent
+prologue returned: request_id=p1t-2419c8b317165acc86fa055a application_name=victual/p1t-2419c8b317165acc86fa055a trace=on plan_capture=f
+     ok - plan_capture is false, and the statement raised no error
+     ok - victual_tracing() is true
+    2026-12-27 23:18:48.192 UTC [86] LOG:  victual_trace {"request_id" : "p1t-2419c8b317165acc86fa055a", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:18:48.192225+00:00", "detail" : {"id": 2, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:18:48.192 UTC [86] LOG:  victual_trace {"request_id" : "p1t-2419c8b317165acc86fa055a", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "764", "clock" : "2026-12-27T23:18:48.192774+00:00", "detail" : {"id": 2, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p1t-2419c8b317165acc86fa055a
+    objects in log order: spike_bookings_apply, spike_stock_written
+ok - the traced booking wrote victual_trace lines with the identifier, booking trigger before stock trigger
+    0 auto_explain plan(s) in the slice
+ok - the slice has no plan
+    the other entries each trace line brought with it (log_error_verbosity and log_min_error_statement as found):
+      CONTEXT:  PL/pgSQL function victual_trace(text,text,jsonb) line 6 at RAISE
+      STATEMENT:  INSERT INTO spike_bookings (product_id, amount) VALUES (1, 2);
+      CONTEXT:  PL/pgSQL function victual_trace(text,text,jsonb) line 6 at RAISE
+      STATEMENT:  INSERT INTO spike_bookings (product_id, amount) VALUES (1, 2);
+--- 1.4 scope: savepoint rollback, commit, rollback, and a prologue outside a transaction
+     ok - ROLLBACK TO a savepoint reverts values set inside it and keeps the prologue's
+    (the next statement fails on purpose)
+ERROR:  not enough stock for product 1
+CONTEXT:  PL/pgSQL function spike_bookings_apply() line 11 at RAISE
+     ok - a failed statement rolled back to a savepoint leaves the prologue's values
+     ok - after COMMIT: request_id empty, tracing off, application_name back to the connection's
+     ok - after ROLLBACK: the same
+     ok - a prologue sent outside BEGIN does not reach the next statement
+
+=== prerequisite 3: off-cost, tracing off, the server as found
+method: pgbench -n -M prepared -c 1 -j 1 -T 10 as victual_app over TCP, 7 interleaved rounds
+round 1 done
+round 2 done
+round 3 done
+round 4 done
+round 5 done
+round 6 done
+round 7 done
+rounds: 7
+latency per transaction, ms:
+  tx-plain         median 0.4160, min 0.4040, max 0.4510
+  tx-roundtrip     median 0.5150, min 0.4960, max 0.5470
+  tx-prologue      median 0.4970, min 0.4810, max 0.5380
+  tx-tracepoint    median 0.4220, min 0.4150, max 0.4510
+  rows-plain       median 1.0940, min 1.0590, max 1.1630
+  rows-tracepoint  median 1.2540, min 1.2310, max 1.3260
+prologue, per transaction (tx-prologue - tx-plain):
+  ms median 0.0810, min 0.0630, max 0.1140
+  %  median 19.2905, min 14.9289, max 28.2178
+  run-to-run noise of tx-plain, |round - median| ms: max 0.0350
+of which one extra round trip (tx-roundtrip - tx-plain, a SELECT 1):
+  ms median 0.0990, min 0.0740, max 0.1190
+and the two set_config() calls beyond it (tx-prologue - tx-roundtrip):
+  ms median -0.0090, min -0.0500, max 0.0000
+guarded trace point, one trigger call per transaction (tx-tracepoint - tx-plain):
+  ms median 0.0060, min -0.0160, max 0.0180
+guarded trace point, per trigger call (1000 calls per statement):
+  us median 0.1630, min 0.1080, max 0.2060
+  %  median 14.0155, min 9.6171, max 19.4523 of a statement whose row trigger does one assignment
+
+=== prerequisite 2: auto_explain in session_preload_libraries
+reloaded: true
+--- 2.0 the library is loaded for victual_app's sessions
+     ok - auto_explain parameters are in pg_settings: auto_explain.log_analyze auto_explain.log_buffers auto_explain.log_format auto_explain.log_level auto_explain.log_min_duration auto_explain.log_nested_statements auto_explain.log_parameter_max_length auto_explain.log_settings auto_explain.log_timing auto_explain.log_triggers auto_explain.log_verbose auto_explain.log_wal auto_explain.sample_rate
+--- 2.1 every required grant: a traced, plan-captured booking logs the nested plan of the view
+victual_app may SET: auto_explain.log_format=true auto_explain.log_min_duration=true auto_explain.log_nested_statements=true auto_explain.log_parameter_max_length=true
+prologue returned: trace=on plan_capture=t
+     ok - plan_capture is t
+    2026-12-27 23:25:54.211 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 0.104 ms  plan:
+      Query Text: SELECT spike_assert('t' = 't', 'plan_capture is ' || 't');
+      relations: -
+    2026-12-27 23:25:54.212 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 0.194 ms  plan:
+      Query Text: SELECT victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id))
+      relations: -
+    2026-12-27 23:25:54.212 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 0.019 ms  plan:
+      Query Text: SELECT t.amount FROM spike_stock_totals t WHERE t.product_id = NEW.product_id
+      relations: spike_stock
+    2026-12-27 23:25:54.213 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 0.034 ms  plan:
+      Query Text: SELECT victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id))
+      relations: -
+    2026-12-27 23:25:54.213 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 0.170 ms  plan:
+      Query Text: INSERT INTO spike_stock (product_id, amount) VALUES (NEW.product_id, NEW.amount)
+      relations: spike_stock
+    2026-12-27 23:25:54.213 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  duration: 1.328 ms  plan:
+      Query Text: INSERT INTO spike_bookings (product_id, amount) VALUES (1, 1);
+      relations: spike_bookings
+    6 plan(s) tagged app=victual/p2a-91aff35425218d7ed537fb24
+ok - nested plans tagged app=victual/<identifier>, one reading spike_stock_totals inside the trigger
+    2026-12-27 23:25:54.212 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  victual_trace {"request_id" : "p2a-91aff35425218d7ed537fb24", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : "724491", "clock" : "2026-12-27T23:25:54.212229+00:00", "detail" : {"id": 4, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:25:54.213 UTC [887] app=victual/p2a-91aff35425218d7ed537fb24 LOG:  victual_trace {"request_id" : "p2a-91aff35425218d7ed537fb24", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724491", "clock" : "2026-12-27T23:25:54.21302+00:00", "detail" : {"id": 3, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2a-91aff35425218d7ed537fb24
+ok - victual_trace lines carry the same identifier
+--- 2.2.1 grant on auto_explain.log_min_duration missing: the transaction succeeds without plans
+victual_app may SET: auto_explain.log_format=true auto_explain.log_min_duration=false auto_explain.log_nested_statements=true auto_explain.log_parameter_max_length=true
+prologue returned: trace=on plan_capture=f
+     ok - plan_capture is f
+    0 auto_explain plan(s) in the slice
+ok - no plan in the slice
+    2026-12-27 23:25:55.345 UTC [890] app=victual/p2m1-a94448d5fac8cc45b530a670 LOG:  victual_trace {"request_id" : "p2m1-a94448d5fac8cc45b530a670", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:25:55.345704+00:00", "detail" : {"id": 5, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:25:55.346 UTC [890] app=victual/p2m1-a94448d5fac8cc45b530a670 LOG:  victual_trace {"request_id" : "p2m1-a94448d5fac8cc45b530a670", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724493", "clock" : "2026-12-27T23:25:55.346251+00:00", "detail" : {"id": 4, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2m1-a94448d5fac8cc45b530a670
+ok - victual_trace lines still carry the identifier
+ok - control: an unguarded set_config of auto_explain.log_min_duration is refused (permission denied to set parameter "auto_explain.log_min_duration")
+--- 2.2.2 grant on auto_explain.log_nested_statements missing: the transaction succeeds without plans
+victual_app may SET: auto_explain.log_format=true auto_explain.log_min_duration=true auto_explain.log_nested_statements=false auto_explain.log_parameter_max_length=true
+prologue returned: trace=on plan_capture=f
+     ok - plan_capture is f
+    0 auto_explain plan(s) in the slice
+ok - no plan in the slice
+    2026-12-27 23:25:56.545 UTC [895] app=victual/p2m2-8b54622a486b9396c22fc9c5 LOG:  victual_trace {"request_id" : "p2m2-8b54622a486b9396c22fc9c5", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:25:56.545107+00:00", "detail" : {"id": 6, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:25:56.545 UTC [895] app=victual/p2m2-8b54622a486b9396c22fc9c5 LOG:  victual_trace {"request_id" : "p2m2-8b54622a486b9396c22fc9c5", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724496", "clock" : "2026-12-27T23:25:56.545705+00:00", "detail" : {"id": 5, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2m2-8b54622a486b9396c22fc9c5
+ok - victual_trace lines still carry the identifier
+ok - control: an unguarded set_config of auto_explain.log_nested_statements is refused (permission denied to set parameter "auto_explain.log_nested_statements")
+--- 2.2.3 grant on auto_explain.log_format missing: the transaction succeeds without plans
+victual_app may SET: auto_explain.log_format=false auto_explain.log_min_duration=true auto_explain.log_nested_statements=true auto_explain.log_parameter_max_length=true
+prologue returned: trace=on plan_capture=f
+     ok - plan_capture is f
+    0 auto_explain plan(s) in the slice
+ok - no plan in the slice
+    2026-12-27 23:25:57.745 UTC [900] app=victual/p2m3-6a1468f432b352483d39f6ec LOG:  victual_trace {"request_id" : "p2m3-6a1468f432b352483d39f6ec", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:25:57.745983+00:00", "detail" : {"id": 7, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:25:57.746 UTC [900] app=victual/p2m3-6a1468f432b352483d39f6ec LOG:  victual_trace {"request_id" : "p2m3-6a1468f432b352483d39f6ec", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724499", "clock" : "2026-12-27T23:25:57.746586+00:00", "detail" : {"id": 6, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2m3-6a1468f432b352483d39f6ec
+ok - victual_trace lines still carry the identifier
+ok - control: an unguarded set_config of auto_explain.log_format is refused (permission denied to set parameter "auto_explain.log_format")
+--- 2.2.4 grant on auto_explain.log_parameter_max_length missing: the transaction succeeds without plans
+victual_app may SET: auto_explain.log_format=true auto_explain.log_min_duration=true auto_explain.log_nested_statements=true auto_explain.log_parameter_max_length=false
+prologue returned: trace=on plan_capture=f
+     ok - plan_capture is f
+    0 auto_explain plan(s) in the slice
+ok - no plan in the slice
+    2026-12-27 23:25:58.944 UTC [913] app=victual/p2m4-fa701a5be20cbf7603f54a23 LOG:  victual_trace {"request_id" : "p2m4-fa701a5be20cbf7603f54a23", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:25:58.944803+00:00", "detail" : {"id": 8, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:25:58.945 UTC [913] app=victual/p2m4-fa701a5be20cbf7603f54a23 LOG:  victual_trace {"request_id" : "p2m4-fa701a5be20cbf7603f54a23", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724502", "clock" : "2026-12-27T23:25:58.945409+00:00", "detail" : {"id": 7, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2m4-fa701a5be20cbf7603f54a23
+ok - victual_trace lines still carry the identifier
+ok - control: an unguarded set_config of auto_explain.log_parameter_max_length is refused (permission denied to set parameter "auto_explain.log_parameter_max_length")
+--- 2.3 tracing on, plan capture not requested (DB_TRACE=all, no header): no plans
+prologue returned: trace=on plan_capture=f
+     ok - plan_capture is f
+    0 auto_explain plan(s) in the slice
+ok - no plan in the slice
+    2026-12-27 23:26:00.080 UTC [916] app=victual/p2n-44cf68cc96476cba35e27983 LOG:  victual_trace {"request_id" : "p2n-44cf68cc96476cba35e27983", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, "clock" : "2026-12-27T23:26:00.080439+00:00", "detail" : {"id": 9, "op": "INSERT", "table": "spike_bookings"}}
+    2026-12-27 23:26:00.081 UTC [916] app=victual/p2n-44cf68cc96476cba35e27983 LOG:  victual_trace {"request_id" : "p2n-44cf68cc96476cba35e27983", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "724504", "clock" : "2026-12-27T23:26:00.081019+00:00", "detail" : {"id": 8, "op": "INSERT", "table": "spike_stock"}}
+    2 victual_trace line(s) carry request_id p2n-44cf68cc96476cba35e27983
+ok - victual_trace lines carry the identifier
+--- 2.4 credential wrapper: a session-key lookup inside it leaves no key in the log; outside it does
+     ok - plan capture active
+    0 occurrence(s) in the slice
+ok - the key looked up inside the wrapper is not in the log
+    1 occurrence(s) in the slice
+ok - the key looked up outside the wrapper is in the log
+    where it appears:
+      42:	    "Index Cond": "(session_key = 'key-outside-35ee65634642fbe332298d49'::text)"
+
+=== all cases passed on PostgreSQL 16
