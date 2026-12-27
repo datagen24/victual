@@ -1,0 +1,85 @@
+# ADR-0062 acceptance prerequisites 1 to 3: the tracing spike in
+# .devtools/spikes/adr0062-tracing/, against postgres:15 and postgres:16 service containers.
+#
+# Evidence, not a gate on application code: it runs on demand and on pull requests that
+# change the spike. The superuser only provisions (roles.sql, and for prerequisite 2
+# ALTER SYSTEM SET session_preload_libraries and a reload); every case runs as victual_app.
+# Prerequisite 3's pgbench measurement runs in the same job, so method and machine are the
+# ones recorded in its output.
+
+name: spike-adr0062
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .devtools/spikes/adr0062-tracing/**
+      - .github/workflows/spike-adr0062.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  tracing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: spike
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # roles.sql needs psql 15 or later; the cases need psql 16 for \bind. pgbench ships in
+      # Ubuntu's server package, which is installed only for its client binaries here.
+      - name: PostgreSQL client tools
+        run: |
+          command -v pgbench >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-16; }
+          psql --version
+          pgbench --version
+
+      - name: Record the server image
+        run: docker inspect --format '{{.Config.Image}} {{.Image}}' ${{ job.services.postgres.id }}
+
+      - name: Run the spike
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 55432
+          SUPER_USER: postgres
+          SUPER_PASSWORD: spike
+          LOG_CMD: docker logs ${{ job.services.postgres.id }} 2>&1
+          OUT: ${{ runner.temp }}/spike-out
+          SPIKE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: .devtools/spikes/adr0062-tracing/run.sh 2>&1 | tee "$RUNNER_TEMP/spike-pg${{ matrix.postgres }}.txt"
+
+      - name: Keep the output and the server log
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/spike-out"
+          docker logs ${{ job.services.postgres.id }} > "$RUNNER_TEMP/spike-out/server-pg${{ matrix.postgres }}.log" 2>&1
+          cp "$RUNNER_TEMP/spike-pg${{ matrix.postgres }}.txt" "$RUNNER_TEMP/spike-out/" || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-adr0062-pg${{ matrix.postgres }}
+          path: ${{ runner.temp }}/spike-out
