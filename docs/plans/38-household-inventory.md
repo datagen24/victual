@@ -52,6 +52,8 @@ not include photos and receipts. Victual should distinguish a tabular inventory 
 from a complete backup containing attachments. The UI-based native backup file is
 separate work in [plan 39](39-native-backup-file.md). Compatibility with an Under My Roof
 export needs a real sample; this plan does not assume a documented interchange schema.
+Under My Roof is a feature comparison, not an authority on the design, and the first release
+imports no Under My Roof data (question 9).
 
 ### Comparison applications
 
@@ -510,8 +512,10 @@ descriptions that resemble several equipment names. New migrations are PostgreSQ
 The grocy SQLite importer must continue translating supported source fixtures into the
 current model.
 
-CSV import provides mapping, validation, duplicate candidates, a preview and a row-level
-error report before applying changes. Stable import identities prevent a retried batch
+CSV import is generic (question 9): no importer targets a particular application. It
+provides mapping, validation, duplicate candidates, a preview and a row-level error report
+before applying changes. A column mapping can be saved and reused. A mapping preset for
+another application's export is added only when someone supplies a real sample of it. Stable import identities prevent a retried batch
 from duplicating records. Define whether each import is atomic or reports partial
 completion; silently skipping invalid rows is unacceptable.
 
@@ -719,6 +723,10 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 9. Is importing an existing Under My Roof inventory required for the first release?
    A representative export is needed to assess field mappings and attachment recovery.
    Maintainer input; generic CSV work does not promise source-specific compatibility.
+
+   > **Response:** The maintainer answered on 2026-12-27. There is no Under My Roof data to
+   > import; the first release has generic CSV import only. Under My Roof served as an
+   > example of features; the maintainer has used it, but it is not authoritative.
 10. Which offline and recognition functions belong in the first mobile release, and what
     device capabilities must it support? Client-maintainer decision; blocks stage E scope.
 11. Should the property level use a separate record linked to location roots or a typed
