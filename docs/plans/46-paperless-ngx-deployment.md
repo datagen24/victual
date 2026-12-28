@@ -58,7 +58,8 @@ Excluded until an open question adds them:
 
 - Office-document conversion through Tika and Gotenberg, which the chart carries disabled
   (question 4).
-- Mail intake over IMAP (question 5).
+- Mail intake over IMAP (question 5). The household's mail is Microsoft 365, which would need
+  a purpose-built connector; documents from email arrive as PDFs uploaded by hand.
 - Making the image public on GHCR (question 2); it is published as a private package.
 - Victual's document-reference endpoint, which plan 38 owns.
 
@@ -290,6 +291,12 @@ used, before any publication.
 5. Should Paperless-ngx fetch mail over IMAP? It needs egress to the mail server and stored mail
    credentials. Recommendation: out for the first deployment; the consume folder covers scans
    and saved files. Maintainer decision.
+
+   > **Response:** The maintainer answered on 2026-12-28: no mail intake for now. The
+   > household uses Microsoft 365, so fetching its mail would need a special-purpose tool to be
+   > packaged. An email can be saved as a PDF and uploaded. An `.eml` file uploaded directly
+   > needs Tika and Gotenberg, which question 4 left disabled, so the PDF route is the one that
+   > works with the first deployment. No mail egress is allowed.
 6. Is the consume folder written by anything outside the pod, such as a network scanner or a
    desktop share? That decides between ReadWriteOnce and ReadWriteMany and how the share is
    exposed. Maintainer input.
