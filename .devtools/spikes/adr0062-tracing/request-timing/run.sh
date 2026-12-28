@@ -91,15 +91,24 @@ stop_instances
 
 echo
 echo "=== 2. production mode: every request authenticates with an API key"
-# A regular key for the administrator the first migration created, stored the way
+# A regular key for a user holding ADMIN, stored the way
 # ApiKeyService::CreateApiKey() stores one: the SHA-256 of the key and its last four
 # characters. The demo data stays, so the same products are booked.
 KEY=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
 HASH=$(printf %s "$KEY" | sha256sum | cut -d' ' -f1)
 psql -X -q -v ON_ERROR_STOP=1 -d "$DB" -v h="$HASH" -v hint="${KEY: -4}" <<'SQL'
+SELECT 'users: ' || string_agg(id || '=' || username, ', ' ORDER BY id) FROM users;
+-- The lowest-id user holding ADMIN directly: demo data generation replaces the users the
+-- first migration created, so the name 'admin' is not reliable here.
 INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description)
-SELECT :'h', :'hint', id, LOCALTIMESTAMP + interval '30 days', 'default', 'adr0062 request timing'
-FROM users WHERE username = 'admin';
+SELECT :'h', :'hint', up.user_id, LOCALTIMESTAMP + interval '30 days', 'default', 'adr0062 request timing'
+FROM user_permissions up JOIN permission_hierarchy ph ON ph.id = up.permission_id
+WHERE ph.name = 'ADMIN' ORDER BY up.user_id LIMIT 1;
+DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM api_keys WHERE description = 'adr0062 request timing') THEN
+        RAISE EXCEPTION 'no user holds ADMIN; no API key was created';
+    END IF;
+END $$;
 SELECT 'api key for ' || u.username || ', permissions: ' || string_agg(DISTINCT ph.name, ',')
 FROM api_keys k JOIN users u ON u.id = k.user_id
 JOIN user_permissions up ON up.user_id = u.id JOIN permission_hierarchy ph ON ph.id = up.permission_id
