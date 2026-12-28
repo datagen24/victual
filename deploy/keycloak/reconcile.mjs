@@ -136,13 +136,24 @@ async function syncMappers(ctx, label, base, want = [], have = []) {
   }
 }
 
+/**
+ * The attributes of a declared client scope. A scope is hidden from the consent screen unless it sets
+ * `displayOnConsentScreen`; the flag is always written, because Keycloak shows a scope that lacks it.
+ * A hidden scope's empty text matches an absent one, and clears a text set by hand.
+ */
+const scopeAttributes = (cfg, want) => ({
+  "include.in.token.scope": String(want.includeInTokenScope ?? true),
+  "display.on.consent.screen": String(want.displayOnConsentScreen ?? false),
+  "consent.screen.text": want.consentScreenText ?? "",
+  ...stamp(cfg),
+});
+
 /** Step: client scopes and their mappers, and the realm's default client-scope lists. */
 async function stepClientScopes(ctx) {
   const { kc, cfg } = ctx;
   const scopes = await kc.call("GET", "/client-scopes");
   for (const want of cfg.clientScopes ?? []) {
-    const rep = { name: want.name, protocol: "openid-connect", description: want.description ?? "",
-      attributes: { "include.in.token.scope": String(want.includeInTokenScope ?? true), "display.on.consent.screen": "false", ...stamp(cfg) } };
+    const rep = { name: want.name, protocol: "openid-connect", description: want.description ?? "", attributes: scopeAttributes(cfg, want) };
     const have = scopes.find((s) => s.name === want.name);
     if (!have) { await ctx.act(`client scope ${want.name}: create`, () => kc.call("POST", "/client-scopes", { ...rep, protocolMappers: (want.protocolMappers ?? []).map((m) => ({ protocol: "openid-connect", ...m })) })); continue; }
     if (!owned(have.attributes) && !ctx.conflict("client scope", want.name)) continue;

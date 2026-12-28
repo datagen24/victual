@@ -19,6 +19,8 @@ export const TOP_LEVEL = new Set([
   "flowBindings", "identityProviders", "clients", "clientPolicies", "clientRegistrationPolicies",
   "userProfile", "registrationAdapter",
 ]);
+/** The keys a `clientScopes` entry may hold; a misspelt consent key would otherwise leave a scope hidden. */
+export const CLIENT_SCOPE_KEYS = new Set(["name", "description", "includeInTokenScope", "displayOnConsentScreen", "consentScreenText", "protocolMappers"]);
 export const FORMAT = "victual-keycloak-realm/1";
 
 /** Error for a configuration the reconciler refuses before writing anything. */
@@ -69,7 +71,25 @@ function findPlaceholders(node, path = "", out = []) {
   return out;
 }
 
-/** Checks names that must be unique within a list, and that the realm block names a realm. */
+/**
+ * Checks each client scope's keys and consent settings. A scope shown on the consent screen needs a
+ * text, because Keycloak otherwise shows its name; a text on a hidden scope would never be seen.
+ */
+function validateClientScopes(scopes) {
+  const errors = [];
+  for (const s of scopes) {
+    const unknown = Object.keys(s).filter((k) => !CLIENT_SCOPE_KEYS.has(k));
+    if (unknown.length) errors.push(`client scope ${s.name}: unknown keys: ${unknown.join(", ")}`);
+    const { displayOnConsentScreen: shown, consentScreenText: text } = s;
+    if (shown !== undefined && typeof shown !== "boolean") errors.push(`client scope ${s.name}: displayOnConsentScreen must be true or false`);
+    if (text !== undefined && typeof text !== "string") errors.push(`client scope ${s.name}: consentScreenText must be a string`);
+    else if (shown === true && !text?.trim()) errors.push(`client scope ${s.name}: displayOnConsentScreen needs consentScreenText`);
+    else if (shown !== true && text) errors.push(`client scope ${s.name}: consentScreenText needs displayOnConsentScreen`);
+  }
+  return errors;
+}
+
+/** Checks names that must be unique within a list, client scopes, and that the realm block names a realm. */
 function validateShape(cfg) {
   const errors = [];
   const unknown = Object.keys(cfg).filter((k) => !TOP_LEVEL.has(k));
@@ -83,6 +103,7 @@ function validateShape(cfg) {
     if (names.some((n) => !n)) errors.push(`${list}: every entry needs ${key}`);
     if (dup.length) errors.push(`${list}: duplicate ${key} ${[...new Set(dup)].join(", ")}`);
   }
+  errors.push(...validateClientScopes(cfg.clientScopes ?? []));
   return errors;
 }
 
