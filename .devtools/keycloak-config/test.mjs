@@ -6,7 +6,7 @@
 //   node test.mjs            all phases; prints the table and writes results/results.json
 //   node test.mjs --no-import   skips phase I (realm import comparison), which restarts Keycloak
 //
-// Phases: U upgrade from configuration version 1 to 2, M idempotency, D drift repair, P
+// Phases: U upgrade from configuration version 1 to the committed version, M idempotency, D drift repair, P
 // preservation (checked inside U, D and F), N the policies' positive and negative cases, F
 // refusals, I Keycloak's own realm import for comparison. Every case records the expectation and
 // what happened; a FAIL is a result, and no expectation was changed to make a case pass.
@@ -22,8 +22,11 @@ const { kc } = L;
 const results = [];
 const ADAPTER_V2 = A.loadRecipe(resolve(L.HERE, "fixtures/adapter-recipe-v2.json"));
 const V1 = resolve(L.HERE, "fixtures/realm-v1.json");
-const V2 = resolve(L.ROOT, "deploy/keycloak/realm.json");
+const CURRENT = resolve(L.ROOT, "deploy/keycloak/realm.json");
 const WORK = resolve(L.HERE, ".work");
+// The committed configuration's version, and the consent text it gives each scope that has one.
+const { configVersion: VERSION, clientScopes: SCOPES } = JSON.parse(readFileSync(CURRENT, "utf8"));
+const CONSENT_TEXT = Object.fromEntries(SCOPES.filter((s) => s.displayOnConsentScreen).map((s) => [s.name, s.consentScreenText]));
 /** A credential generated for this run only; none is written to the repository or to results/. */
 const generated = () => randomBytes(18).toString("base64url");
 // Account credentials, by key. carolUp is carol's account in the upstream realm.
@@ -91,12 +94,14 @@ async function fixtures(sa) {
   if (pm.status !== 200) throw new Error(`SCIM membership refused: ${pm.status}`);
   // An MCP client registered by the adapter under recipe 2, before the upgrade.
   const mcp = await A.registerMcpClient(kc, ADAPTER_V2, "harness-mcp-1", { redirect: L.REDIRECT, sidecarId: await clientId("victual-mcp"), version: 2 });
+  // Its first consent, under version 1, which hides the bundles: U7 compares it with version 3's.
+  const hidden = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read" }, steps: [creds("breakglass")] });
   // A brokered sign-in (creates erin and her federated identity) and a live break-glass session.
   const erin = await L.browserLogin({ clientId: "victual", params: { kc_idp_hint: "upstream" }, steps: [creds("erin")] });
   const erinTok = erin.code ? await L.redeem(erin, "victual", VICTUAL_SECRET) : { status: 0, body: erin };
   const bg = await L.browserLogin({ clientId: "victual", steps: [creds("breakglass")] });
   const session = await L.redeem(bg, "victual", VICTUAL_SECRET);
-  return { scim: { group: g, user: u }, mcp, erinTok, session: { refresh: session.body.refresh_token }, household };
+  return { scim: { group: g, user: u }, mcp, hidden, erinTok, session: { refresh: session.body.refresh_token }, household };
 }
 
 /**
@@ -144,7 +149,7 @@ function tempConfig(name, base, mutate) {
   return file;
 }
 
-/** Phase U: configuration version 1 applied, fixtures built, version 2 applied over them. */
+/** Phase U: configuration version 1 applied, fixtures built, the committed version applied over them. */
 async function phaseUpgrade(sa) {
   const v1 = await L.reconcileCli(["--config", V1]);
   rec("U0", "plan 43: apply to an empty instance", "exit 0, nothing left unapplied", `exit ${v1.code}; ${v1.report.actions?.length} changes; unapplied ${JSON.stringify(v1.report.notApplied)}${v1.report.error ? `; ${v1.report.error}` : ""}`, v1.code === 0 && !v1.report.notApplied?.length);
@@ -154,16 +159,16 @@ async function phaseUpgrade(sa) {
   const t0 = Date.now();
   const v2 = await L.reconcileCli([]);
   const ms = Date.now() - t0;
-  rec("U1", "ADR-0055 q18: upgrade version 1 to version 2", "exit 0, nothing left unapplied", `exit ${v2.code}; ${v2.report.actions?.length} changes in ${ms} ms, including the read-back pass; unapplied ${JSON.stringify(v2.report.notApplied)}${v2.report.error ? `; ${v2.report.error}` : ""}`, v2.code === 0 && !v2.report.notApplied?.length);
+  rec("U1", `ADR-0055 q18: upgrade version 1 to version ${VERSION}`, "exit 0, nothing left unapplied", `exit ${v2.code}; ${v2.report.actions?.length} changes in ${ms} ms, including the read-back pass; unapplied ${JSON.stringify(v2.report.notApplied)}${v2.report.error ? `; ${v2.report.error}` : ""}`, v2.code === 0 && !v2.report.notApplied?.length);
   writeFileSync(resolve(L.HERE, "results/upgrade-actions.json"), `${JSON.stringify(v2.report.actions, null, 2)}\n`);
   const chk = await L.reconcileCli(["--check"]);
-  rec("U2", "plan 43: version 2 holds after the upgrade", "--check exit 0, no changes", `exit ${chk.code}; ${chk.report.actions?.length} changes`, chk.code === 0 && chk.report.actions?.length === 0);
+  rec("U2", `plan 43: version ${VERSION} holds after the upgrade`, "--check exit 0, no changes", `exit ${chk.code}; ${chk.report.actions?.length} changes`, chk.code === 0 && chk.report.actions?.length === 0);
   const realm = await kc.call("GET", "");
   const scopes = (await kc.call("GET", "/client-scopes")).map((s) => s.name);
   const tree = JSON.stringify(await readFlow(kc, "victual-browser"));
   const u3 = { legacyClient: !!(await clientId("victual-legacy-cli")), writeScope: scopes.includes("victual:write"), ssoMax: realm.ssoSessionMaxLifespan, directGrant: realm.directGrantFlow, gate: tree.includes("deny-access-authenticator"), version: realm.attributes["victual.config-version"] };
-  rec("U3", "ADR-0055 q18: an upgrade removes what version 2 dropped and changes what it changed", "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 2", JSON.stringify(u3),
-    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && u3.gate && u3.version === "2");
+  rec("U3", "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed", `legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version ${VERSION}`, JSON.stringify(u3),
+    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && u3.gate && u3.version === String(VERSION));
   const mc = await kc.call("GET", `/clients/${state.mcp.id}`);
   const opt = (await kc.call("GET", `/clients/${state.mcp.id}/optional-client-scopes`)).map((s) => s.name);
   const gs = (await kc.call("GET", "/client-scopes")).find((s) => s.name === "victual-grant:harness-mcp-1");
@@ -175,7 +180,10 @@ async function phaseUpgrade(sa) {
   const r = await refresh(state);
   const bg = await L.browserLogin({ clientId: "victual", steps: [creds("breakglass")] });
   rec("U6", "issue 1139: a session from before the upgrade keeps working", "its refresh token refreshes; the break-glass password still logs in", `refresh ${r.status}; password login ${bg.code ? "code issued" : bg.error}`, r.status === 200 && !!bg.code);
-  // U6's login adds a session, so later phases compare against a snapshot taken after it.
+  const seen = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read" }, steps: [creds("breakglass")] });
+  rec("U7", "ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen", "version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it", `version 1: ${JSON.stringify(state.hidden.consent)}; version ${VERSION}: ${JSON.stringify(seen.consent)}`,
+    !!state.hidden.code && Array.isArray(state.hidden.consent) && !state.hidden.consent.includes(CONSENT_TEXT["victual:read"]) && !!seen.code && !!seen.consent?.includes(CONSENT_TEXT["victual:read"]));
+  // U6's and U7's logins add sessions, so later phases compare against a snapshot taken after it.
   return { state, base: await snapshot() };
 }
 
@@ -189,7 +197,7 @@ async function phaseIdempotent() {
   rec("M2", "plan 43: a third apply changes nothing", "exit 0, zero changes", `exit ${third.code}; ${third.report.actions?.length} changes`, third.code === 0 && third.report.actions?.length === 0);
 }
 
-/** Phase D: sixteen kinds of drift, made through the admin API, are reported and repaired. */
+/** Phase D: eighteen kinds of drift, made through the admin API, are reported and repaired. */
 async function phaseDrift(ctx) {
   const v = await clientId("victual");
   const vc = await kc.call("GET", `/clients/${v}`);
@@ -202,6 +210,10 @@ async function phaseDrift(ctx) {
   await drift("PKCE off and a wildcard redirect on victual", "client victual: set redirectUris,attributes.pkce.code.challenge.method", () => kc.call("PUT", `/clients/${v}`, { ...vc, redirectUris: [...vc.redirectUris, "*"], attributes: { ...vc.attributes, "pkce.code.challenge.method": "" } }));
   const groupsScope = (await kc.call("GET", "/client-scopes")).find((s) => s.name === "victual-groups");
   await drift("groups mapper deleted", "client scope victual-groups: create mapper groups", () => kc.call("DELETE", `/client-scopes/${groupsScope.id}/protocol-mappers/models/${groupsScope.protocolMappers[0].id}`));
+  /** Overwrites attributes of the client scope `name`. */
+  const setScope = async (name, attributes) => { const s = (await kc.call("GET", "/client-scopes")).find((x) => x.name === name); await kc.call("PUT", `/client-scopes/${s.id}`, { ...s, attributes: { ...s.attributes, ...attributes } }); };
+  await drift("victual:stock hidden from the consent screen", "client scope victual:stock: set attributes.display.on.consent.screen", () => setScope("victual:stock", { "display.on.consent.screen": "false" }));
+  await drift("audience scope shown on the consent screen", "client scope victual-mcp-audience: set attributes.display.on.consent.screen", () => setScope("victual-mcp-audience", { "display.on.consent.screen": "true", "consent.screen.text": "harness text" }));
   const deny = (await kc.call("GET", "/authentication/flows/victual-browser/executions")).find((e) => e.providerId === "deny-access-authenticator");
   await drift("deny step disabled in the browser flow", "flow victual-browser: rebuild", () => kc.call("PUT", "/authentication/flows/victual-browser/executions", { ...deny, requirement: "DISABLED" }));
   const pol = await kc.call("GET", "/client-policies/policies");
@@ -239,6 +251,53 @@ async function phaseDrift(ctx) {
   rec("D4", "issue 1139: drift repair preserves users, credentials, sessions, SCIM users, links", "no difference from the snapshot after U6", d.length ? d.join("; ") : "identical", d.length === 0);
   const r = await refresh(ctx.state);
   rec("D5", "issue 1139: the session survives the repair (including the secret being reset)", "refresh 200", `refresh ${r.status} ${r.body.error ?? ""}`, r.status === 200);
+}
+
+/**
+ * Cases N11: what the consent screen names, for a newly registered MCP client and one browser session.
+ * The expected lists are exact, so an audience, groups or grant scope on the screen fails the case.
+ */
+async function consentCases() {
+  const cid = "harness-mcp-consent", jar = new L.Jar();
+  const recipe = A.loadRecipe(resolve(L.ROOT, "deploy/keycloak/adapter-recipe.json"));
+  const c = await A.registerMcpClient(kc, recipe, cid, { redirect: L.REDIRECT, sidecarId: await clientId("victual-mcp") });
+  const PROFILE = ["Email address", "User profile"]; // Keycloak's own `email` and `profile` scopes
+  /** Requests `scopes` in the one session; no credentials are offered unless `steps` is given. */
+  const ask = (scopes, extra = {}) => L.browserLogin({ clientId: cid, jar, params: { scope: `openid ${scopes.join(" ")}` }, ...extra });
+  /** True when the screen listed exactly `want`, in any order. */
+  const lists = (r, want) => JSON.stringify([...(r.consent ?? [])].sort()) === JSON.stringify([...want].sort());
+  /** The bundles in the token issued for login `r`. */
+  const granted = async (r) => (r.code ? ((await L.redeem(r, cid)).body.scope ?? "").split(" ").filter((s) => s.startsWith("victual:")).sort() : []);
+  /** The bundles Keycloak has recorded the user's consent for at this client. */
+  const recorded = async () => ((await kc.call("GET", `/users/${(await user("breakglass")).id}/consents`)).find((x) => x.clientId === cid)?.grantedClientScopes ?? []).filter((s) => s.startsWith("victual:")).sort();
+  /** One line saying what screen appeared and what came of it. */
+  const line = (r, g) => `screen ${JSON.stringify(r.consent)}; ${r.code ? `token bundles ${g.join(",")}` : r.error}`;
+  try {
+    await kase("N11a", "ADR-0055 d5, q31: the first consent names the read bundle", "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read only", async () => {
+      const r = await ask(["victual:read"], { steps: [creds("breakglass")] });
+      const g = await granted(r);
+      return [lists(r, [...PROFILE, CONSENT_TEXT["victual:read"]]) && g.join() === "victual:read", line(r, g)];
+    });
+    await kase("N11b", "ADR-0055 d5: a repeat request for a consented bundle shows no screen", "code issued with no login and no screen", async () => {
+      const r = await ask(["victual:read"]);
+      return [!!r.code && r.consent === null, line(r, await granted(r))];
+    });
+    await kase("N11c", "ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing", "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read", async () => {
+      const r = await ask(["victual:read", "victual:stock"], { accept: false });
+      const after = await recorded();
+      return [lists(r, [CONSENT_TEXT["victual:stock"]]) && !r.code && r.error === "access_denied" && after.join() === "victual:read", `${line(r, [])}; recorded ${after.join(",")}`];
+    });
+    let held = ["victual:read"];
+    for (const [id, bundle] of [["N11d", "victual:stock"], ["N11e", "victual:shopping"], ["N11f", "victual:catalog"]]) {
+      await kase(id, `ADR-0055 d5, q31: a step-up to ${bundle} in an existing session asks first`, "no login; the screen lists that bundle's text only; after Yes the token holds it", async () => {
+        const want = [...held, bundle].sort();
+        const r = await ask(want);
+        const g = await granted(r);
+        held = want;
+        return [lists(r, [CONSENT_TEXT[bundle]]) && g.join() === want.join(), line(r, g)];
+      });
+    }
+  } finally { await A.deregisterMcpClient(kc, c); }
 }
 
 /** Phase N: what the configured policies allow and refuse. */
@@ -320,6 +379,8 @@ async function phasePolicies(ctx, sa) {
   await kase("N6d", "ADR-0057 q6: a client secret is refused for the federated-jwt sidecar", "401", async () => { const t = await exchange({ client_secret: "anything", scope: "victual:read" }); return [t.status === 401, `${t.status} ${t.body.error}`]; });
   await kase("N6e", "ADR-0055 d3: the MCP client's token carries the MCP audience", "aud includes the MCP resource URI", async () => { const a = mcpTok && L.claims(mcpTok); return [[].concat(a?.aud).includes(L.ENV.VICTUAL_MCP_AUDIENCE), JSON.stringify(a?.aud)]; });
 
+  await consentCases();
+
   await kase("N7", "ADR-0055 d8: anonymous dynamic registration is refused", "403", async () => {
     const r = await fetch(`${L.ISSUER}/clients-registrations/openid-connect`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ redirect_uris: ["https://example.invalid/cb"], client_name: "anon" }) });
     return [r.status === 403, `${r.status} ${(await r.text()).slice(0, 100)}`];
@@ -358,23 +419,23 @@ async function phaseRefusals(ctx) {
     return r;
   };
   await refuse("F1", "ADR-0058 d11: an unset secret refuses the whole configuration", "exit 1 naming SCIM_CLIENT_SECRET; nothing written", [], { SCIM_CLIENT_SECRET: "" }, 1);
-  await refuse("F2", "plan 43: an unknown key is refused, so a typo is not ignored", "exit 1; nothing written", ["--config", tempConfig("f2", V2, (c) => { c.realmSettings = { accessTokenLifespan: 60 }; })], {}, 1);
+  await refuse("F2", "plan 43: an unknown key is refused, so a typo is not ignored", "exit 1; nothing written", ["--config", tempConfig("f2", CURRENT, (c) => { c.realmSettings = { accessTokenLifespan: 60 }; })], {}, 1);
   await refuse("F3", "plan 43: a CHANGE-ME placeholder is refused", "exit 1; nothing written", [], { VICTUAL_CLIENT_SECRET: "CHANGE-ME" }, 1);
-  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", V2, (c) => { c.keycloakVersion = "26.8.0"; })], {}, 4);
+  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", CURRENT, (c) => { c.keycloakVersion = "26.8.0"; })], {}, 4);
   await kc.call("POST", "/clients", { clientId: "victual-extra", publicClient: true, standardFlowEnabled: false });
-  const extra = tempConfig("f5", V2, (c) => { c.clients.push({ clientId: "victual-extra", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: false, attributes: {}, defaultClientScopes: ["basic"], optionalClientScopes: [] }); });
+  const extra = tempConfig("f5", CURRENT, (c) => { c.clients.push({ clientId: "victual-extra", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: false, attributes: {}, defaultClientScopes: ["basic"], optionalClientScopes: [] }); });
   await refuse("F5", "plan 43: an unowned object holding a declared name is refused", "exit 4 naming victual-extra; nothing written", ["--config", extra], {}, 4);
   const adopt = await L.reconcileCli(["--config", extra, "--adopt"]);
   const stampAfter = (await kc.call("GET", `/clients/${await clientId("victual-extra")}`)).attributes?.["victual.owner"];
   rec("F6", "plan 43: --adopt takes an unowned object over explicitly", "exit 0; client stamped", `exit ${adopt.code}; owner ${stampAfter}`, adopt.code === 0 && stampAfter === "victual-realm-config");
   const back = await L.reconcileCli([]);
   rec("F7", "plan 43: an owned object the configuration drops is deleted", "exit 0; victual-extra deleted", `exit ${back.code}; victual-extra ${(await clientId("victual-extra")) ? "present" : "deleted"}`, back.code === 0 && !(await clientId("victual-extra")));
-  const bad = tempConfig("f8", V2, (c) => { c.clientPolicies.profiles[0].executors.push({ executor: "no-such-executor", configuration: {} }); });
+  const bad = tempConfig("f8", CURRENT, (c) => { c.clientPolicies.profiles[0].executors.push({ executor: "no-such-executor", configuration: {} }); });
   await refuse("F8", "plan 43: a write Keycloak refuses stops the run with the refusal", "exit 1 naming the client-policies call", ["--config", bad], {}, 1, { writes: true });
   const heal = await L.reconcileCli([]);
   const healCheck = await L.reconcileCli(["--check"]);
   rec("F9", "plan 43: after a refused run, the next apply converges", "exit 0; --check exit 0", `apply exit ${heal.code} (${heal.report.actions?.length} changes); check exit ${healCheck.code}`, heal.code === 0 && healCheck.code === 0);
-  await refuse("F10", "ADR-0058 d6: an adapter recipe that lists a forbidden scope is refused", "exit 4; nothing written", ["--config", tempConfig("f10", V2, (c) => { c.registrationAdapter.recipe = resolve(L.HERE, "fixtures/adapter-recipe-v2.json"); })], {}, 4);
+  await refuse("F10", "ADR-0058 d6: an adapter recipe that lists a forbidden scope is refused", "exit 4; nothing written", ["--config", tempConfig("f10", CURRENT, (c) => { c.registrationAdapter.recipe = resolve(L.HERE, "fixtures/adapter-recipe-v2.json"); })], {}, 4);
   const entraEnv = { ENTRA_TENANT_ID: "00000000-0000-0000-0000-000000000000", ENTRA_CLIENT_ID: "harness-entra-client", ENTRA_CLIENT_SECRET: ENTRA_CLIENT };
   const withEntra = await L.reconcileCli([], entraEnv);
   const idp = await kc.call("GET", "/identity-provider/instances/entra-id", undefined, { allow: [404] });

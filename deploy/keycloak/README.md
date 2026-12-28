@@ -82,6 +82,39 @@ A secret Keycloak masks on read (an identity provider's client secret) is compar
 SHA-256 digest stored beside it. Client secrets are compared through the admin API's
 client-secret endpoint.
 
+## Consent screen
+
+Every MCP client requires consent, so Keycloak asks the user before it grants a client a scope
+that is shown on the consent screen. ADR-0055 decision 5 and question 31 use Keycloak's own
+screen, where the user accepts or refuses the request as a whole. Two keys of a `clientScopes`
+entry in `realm.json` control it:
+
+| Key | Keycloak attribute | Default |
+|---|---|---|
+| `displayOnConsentScreen` | `display.on.consent.screen` | `false`: the scope is hidden |
+| `consentScreenText` | `consent.screen.text` | None; required when the scope is shown, refused when it is hidden |
+
+The four bundles are shown:
+
+| Scope | Text |
+|---|---|
+| `victual:read` | View the household data you can see in Victual, without changing it |
+| `victual:shopping` | Add, change and remove shopping list items |
+| `victual:stock` | Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates |
+| `victual:catalog` | Create and edit master data, such as products and locations |
+
+The audience scopes and `victual-groups` are hidden, and `adapter.mjs` hides every
+`victual-grant:*` scope. Keycloak grants a hidden scope without asking. A new scope that gives a
+client access to anything must therefore be shown.
+
+Keycloak lists only what the user has not yet approved for that client. The first consent also
+lists "Email address" and "User profile", which are Keycloak's own scopes. A later request for a
+write bundle shows a screen that names the bundle, even when the user is already logged in.
+
+Applying configuration version 3 to a realm at version 2 updates the scopes in place. A user who
+connected a client before the upgrade is asked to approve its bundles at the client's next
+authorization. Texts and flags changed by hand are reported as drift and repaired.
+
 ## Password login
 
 ADR-0058 decision 7 limits Keycloak's password login to bootstrap and break-glass accounts.

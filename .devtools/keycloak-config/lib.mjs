@@ -135,6 +135,12 @@ const unhtml = (s) => s.replace(/&amp;/g, "&").replace(/&#x3D;/g, "=").replace(/
 /** Visible text of an HTML page, whitespace collapsed, for asserting on error messages. */
 export const pageText = (html) => html.replace(/<script[\s\S]*?<\/script>/g, "").replace(/<style[\s\S]*?<\/style>/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
+/** The entries a consent page lists, in page order: the consent text of each client scope it asks for. */
+export function consentItems(html) {
+  const list = /id="kc-oauth"[\s\S]*?<ul[^>]*>([\s\S]*?)<\/ul>/.exec(html)?.[1] ?? "";
+  return [...list.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((m) => unhtml(pageText(m[1])));
+}
+
 /** Fetches with the jar and follows redirects until one reaches `stop` (the client's redirect URI) or leaves Keycloak. */
 async function walk(jar, url, init = {}, stop = REDIRECT) {
   for (let i = 0; i < 20; i++) {
@@ -153,10 +159,12 @@ async function walk(jar, url, init = {}, stop = REDIRECT) {
 /**
  * Drives one authorization-code login at `realm` for `clientId`. `steps` is a list of form posts:
  * each { username, password } fills the login form of the page reached so far. `params` adds
- * authorization parameters (kc_idp_hint, scope, code_challenge_method...). Returns { code, verifier,
- * redirect } on success, or { error, text } with the page text where Keycloak stopped.
+ * authorization parameters (kc_idp_hint, scope, code_challenge_method...). `accept` answers a consent
+ * screen Yes or No. Returns { code, verifier, redirect } on success, or { error, text } with the page
+ * text where Keycloak stopped. Once the login form is passed, both carry `consent`: the entries the
+ * consent screen listed, or null when Keycloak showed none.
  */
-export async function browserLogin({ realm = REALM, clientId, steps = [], params = {}, jar = new Jar(), pkce = "S256", redirectUri = REDIRECT }) {
+export async function browserLogin({ realm = REALM, clientId, steps = [], params = {}, jar = new Jar(), pkce = "S256", redirectUri = REDIRECT, accept = true }) {
   const verifier = randomBytes(32).toString("base64url");
   const q = new URLSearchParams({ client_id: clientId, response_type: "code", redirect_uri: redirectUri, scope: "openid", state: "s", ...params });
   if (pkce === "S256") { q.set("code_challenge", createHash("sha256").update(verifier).digest("base64url")); q.set("code_challenge_method", "S256"); }
@@ -170,15 +178,16 @@ export async function browserLogin({ realm = REALM, clientId, steps = [], params
     if (!m) return { error: "no login form", text: pageText(page.html ?? "") };
     page = await post(m[1], s);
   }
-  // A client with Consent required shows a grant screen; accept it, as a person approving would.
+  // A client with Consent required shows a grant screen; answer it as a person would.
   const consent = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/.exec(page.html ?? "");
-  if (!page.redirect && consent) page = await post(consent[1], { accept: "Yes" });
+  let shown = null;
+  if (!page.redirect && consent) { shown = consentItems(page.html); page = await post(consent[1], accept ? { accept: "Yes" } : { cancel: "No" }); }
   if (page.redirect) {
     const u = new URL(page.redirect);
-    if (u.searchParams.get("code")) return { code: u.searchParams.get("code"), verifier, redirect: page.redirect, jar };
-    return { error: u.searchParams.get("error") ?? "redirect without code", text: u.searchParams.get("error_description") ?? "", jar };
+    if (u.searchParams.get("code")) return { code: u.searchParams.get("code"), verifier, redirect: page.redirect, jar, consent: shown };
+    return { error: u.searchParams.get("error") ?? "redirect without code", text: u.searchParams.get("error_description") ?? "", jar, consent: shown };
   }
-  return { error: `stopped at ${page.status}`, text: pageText(page.html ?? ""), jar };
+  return { error: `stopped at ${page.status}`, text: pageText(page.html ?? ""), jar, consent: shown };
 }
 
 /** Exchanges an authorization code for tokens at `clientId` (with a secret for a confidential client). */

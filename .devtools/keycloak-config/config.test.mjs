@@ -1,12 +1,13 @@
 // Offline checks of the committed realm configuration (plan 43): no Keycloak is needed, so CI runs
 // them on every pull request. `node --test .devtools/keycloak-config/config.test.mjs`
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadRecipe } from "../../deploy/keycloak/adapter.mjs";
-import { ConfigError, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
+import { ConfigError, FORMAT, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
 const REALM = resolve(ROOT, "deploy/keycloak/realm.json");
@@ -65,6 +66,35 @@ test("the adapter recipe the realm pins lists no forbidden scope", () => {
   const recipe = loadRecipe(resolve(ROOT, "deploy/keycloak", config.registrationAdapter.recipe));
   const v = recipe.versions[recipe.version];
   for (const n of [...v.defaultScopes, ...v.optionalScopes]) assert.ok(!config.forbiddenClientScopes.includes(n), `recipe ${recipe.version} lists ${n}`);
+});
+
+test("the consent screen shows the four bundles, each with a text, and no other scope", () => {
+  const { config } = loadConfig(REALM, exampleVars());
+  const shown = config.clientScopes.filter((s) => s.displayOnConsentScreen);
+  assert.deepEqual(shown.map((s) => s.name).sort(), ["victual:catalog", "victual:read", "victual:shopping", "victual:stock"]);
+  assert.equal(new Set(shown.map((s) => s.consentScreenText)).size, shown.length);
+});
+
+test("a client scope with inconsistent consent settings or an unknown key is refused", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), "victual-realm-"));
+  /** Loads a minimal configuration holding one client scope with `extra` keys. */
+  const load = (extra) => {
+    const file = resolve(dir, "realm.json");
+    writeFileSync(file, JSON.stringify({ format: FORMAT, configVersion: 1, realm: { realm: "victual" }, clientScopes: [{ name: "s", ...extra }] }));
+    return loadConfig(file, {});
+  };
+  try {
+    load({});
+    load({ displayOnConsentScreen: true, consentScreenText: "Text" });
+    for (const [extra, message] of [
+      [{ displayOnConsentScreen: true }, /needs consentScreenText/],
+      [{ displayOnConsentScreen: true, consentScreenText: " " }, /needs consentScreenText/],
+      [{ consentScreenText: "Text" }, /needs displayOnConsentScreen/],
+      [{ displayOnConsentScreen: "true", consentScreenText: "Text" }, /must be true or false/],
+      [{ displayOnConsentScreen: true, consentScreenText: 1 }, /must be a string/],
+      [{ displayOnConsentScren: true }, /unknown keys: displayOnConsentScren/],
+    ]) assert.throws(() => load(extra), (e) => e instanceof ConfigError && message.test(e.message), JSON.stringify(extra));
+  } finally { rmSync(dir, { recursive: true }); }
 });
 
 test("the configuration holds no literal secret", () => {
