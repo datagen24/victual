@@ -1,0 +1,457 @@
+# ADR-0060 prerequisite 2, postgres:15 service container, job https://github.com/datagen24/victual/actions/runs/52213571762/job/161462876746
+# Spike at 1c8506ce, the pull request head; actions/checkout tested its merge with master, 233ecb38, which adds migration 0321.
+=== provisioning
+commit: 1c8506ce599b7903767236986e1d438c5c21f6d0
+NOTICE:  database "adr0060_spike" does not exist, skipping
+PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+max_connections = 100
+max_locks_per_transaction = 64
+max_prepared_transactions = 0
+roles.sql applied
+Database: adr0060_spike on 127.0.0.1:55432 (pgsql)
+Converted 15 stored timestamp(s) in 59 column(s) from UTC wall clocks to instants; 0 fell in a repeated hour and took the earlier instant.
+Schema is up to date at migration 321.
+bin/victual-migrate as victual_migrate: 3.60 s
+owner-roles.sql and setup.sql applied
+        rolname        | rolcanlogin | rolinherit | rolsuper | rolcreaterole 
+-----------------------+-------------+------------+----------+---------------
+ spike_access_owner    | f           | f          | f        | f
+ spike_auth_owner      | f           | f          | f        | f
+ spike_catalog_owner   | f           | f          | f        | f
+ spike_control_owner   | f           | f          | f        | f
+ spike_events_owner    | f           | f          | f        | f
+ spike_household_owner | f           | f          | f        | f
+ spike_intruder        | f           | f          | f        | f
+ spike_labels_owner    | f           | f          | f        | f
+ spike_stock_owner     | f           | f          | f        | f
+ victual_app           | t           | f          | f        | f
+ victual_migrate       | t           | f          | f        | f
+(11 rows)
+
+
+=== privileges each operation needs
+server 15.20 (Debian 15.20-1.pgdg13+1); victual_migrate rolinherit=false; owner spike_catalog_owner
+membership: victual_migrate in spike_household_owner: admin=false inherit=n/a (PostgreSQL 15) set=n/a (PostgreSQL 15)
+membership: victual_migrate in spike_catalog_owner: admin=false inherit=n/a (PostgreSQL 15) set=n/a (PostgreSQL 15)
+create as the owner (SET LOCAL ROLE)                                               | cfb=on  | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+create as the owner (SET LOCAL ROLE)                                               | cfb=on  | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+create as the owner (SET LOCAL ROLE)                                               | cfb=on  | owner holds CREATE        | 42501 ERROR:  permission denied for schema public
+create as the owner (SET LOCAL ROLE)                                               | cfb=on  | owner holds USAGE, CREATE | ok
+create as the owner (SET LOCAL ROLE)                                               | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+create as the owner (SET LOCAL ROLE)                                               | cfb=off | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+create as the owner (SET LOCAL ROLE)                                               | cfb=off | owner holds CREATE        | ok
+create as the owner (SET LOCAL ROLE)                                               | cfb=off | owner holds USAGE, CREATE | ok
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=on  | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=on  | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=on  | owner holds CREATE        | ok
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=on  | owner holds USAGE, CREATE | ok
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=off | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=off | owner holds CREATE        | ok
+create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) | cfb=off | owner holds USAGE, CREATE | ok
+replace as the owner (SET LOCAL ROLE)                                              | cfb=on  | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+replace as the owner (SET LOCAL ROLE)                                              | cfb=on  | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+replace as the owner (SET LOCAL ROLE)                                              | cfb=on  | owner holds CREATE        | 42501 ERROR:  permission denied for schema public
+replace as the owner (SET LOCAL ROLE)                                              | cfb=on  | owner holds USAGE, CREATE | ok
+replace as the owner (SET LOCAL ROLE)                                              | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+replace as the owner (SET LOCAL ROLE)                                              | cfb=off | owner holds USAGE         | 42501 ERROR:  permission denied for schema public
+replace as the owner (SET LOCAL ROLE)                                              | cfb=off | owner holds CREATE        | ok
+replace as the owner (SET LOCAL ROLE)                                              | cfb=off | owner holds USAGE, CREATE | ok
+replace as victual_migrate, without SET ROLE                                       | cfb=off | owner holds nothing       | 42501 ERROR:  must be owner of function spike_probe
+replace as victual_migrate, without SET ROLE                                       | cfb=off | owner holds USAGE         | 42501 ERROR:  must be owner of function spike_probe
+replace as victual_migrate, without SET ROLE                                       | cfb=off | owner holds CREATE        | 42501 ERROR:  must be owner of function spike_probe
+replace as victual_migrate, without SET ROLE                                       | cfb=off | owner holds USAGE, CREATE | 42501 ERROR:  must be owner of function spike_probe
+REVOKE and GRANT as the owner                                                      | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+REVOKE and GRANT as the owner                                                      | cfb=off | owner holds USAGE         | ok
+REVOKE and GRANT as the owner                                                      | cfb=off | owner holds CREATE        | 42501 ERROR:  permission denied for schema public
+REVOKE and GRANT as the owner                                                      | cfb=off | owner holds USAGE, CREATE | ok
+REVOKE as victual_migrate, without SET ROLE                                        | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for function spike_probe
+REVOKE as victual_migrate, without SET ROLE                                        | cfb=off | owner holds USAGE         | 42501 ERROR:  permission denied for function spike_probe
+REVOKE as victual_migrate, without SET ROLE                                        | cfb=off | owner holds CREATE        | 42501 ERROR:  permission denied for function spike_probe
+REVOKE as victual_migrate, without SET ROLE                                        | cfb=off | owner holds USAGE, CREATE | 42501 ERROR:  permission denied for function spike_probe
+drop as the owner (SET LOCAL ROLE)                                                 | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+drop as the owner (SET LOCAL ROLE)                                                 | cfb=off | owner holds USAGE         | ok
+drop as the owner (SET LOCAL ROLE)                                                 | cfb=off | owner holds CREATE        | 42501 ERROR:  permission denied for schema public
+drop as the owner (SET LOCAL ROLE)                                                 | cfb=off | owner holds USAGE, CREATE | ok
+drop as victual_migrate, without SET ROLE                                          | cfb=off | owner holds nothing       | ok
+drop as victual_migrate, without SET ROLE                                          | cfb=off | owner holds USAGE         | ok
+drop as victual_migrate, without SET ROLE                                          | cfb=off | owner holds CREATE        | ok
+drop as victual_migrate, without SET ROLE                                          | cfb=off | owner holds USAGE, CREATE | ok
+ALTER OWNER from the owner to another owner role, as the owner                     | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied for schema public
+ALTER OWNER from the owner to another owner role, as the owner                     | cfb=off | owner holds USAGE         | 42501 ERROR:  must be member of role "spike_household_owner"
+ALTER OWNER from the owner to another owner role, as the owner                     | cfb=off | owner holds CREATE        | 42501 ERROR:  permission denied for schema public
+ALTER OWNER from the owner to another owner role, as the owner                     | cfb=off | owner holds USAGE, CREATE | 42501 ERROR:  must be member of role "spike_household_owner"
+ALTER OWNER from the owner to another owner role, as victual_migrate               | cfb=off | owner holds nothing       | 42501 ERROR:  must be owner of function spike_probe
+ALTER OWNER from the owner to another owner role, as victual_migrate               | cfb=off | owner holds USAGE         | 42501 ERROR:  must be owner of function spike_probe
+ALTER OWNER from the owner to another owner role, as victual_migrate               | cfb=off | owner holds CREATE        | 42501 ERROR:  must be owner of function spike_probe
+ALTER OWNER from the owner to another owner role, as victual_migrate               | cfb=off | owner holds USAGE, CREATE | 42501 ERROR:  must be owner of function spike_probe
+SET ROLE to a role victual_migrate is not a member of                              | cfb=off | owner holds nothing       | 42501 ERROR:  permission denied to set role "spike_intruder"
+SET ROLE to a role victual_migrate is not a member of                              | cfb=off | owner holds USAGE         | 42501 ERROR:  permission denied to set role "spike_intruder"
+SET ROLE to a role victual_migrate is not a member of                              | cfb=off | owner holds CREATE        | 42501 ERROR:  permission denied to set role "spike_intruder"
+SET ROLE to a role victual_migrate is not a member of                              | cfb=off | owner holds USAGE, CREATE | 42501 ERROR:  permission denied to set role "spike_intruder"
+
+summary: the schema privileges each operation needed, on PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1)
+  create as the owner (SET LOCAL ROLE)                                               cfb=on  succeeds with: USAGE, CREATE
+  create as the owner (SET LOCAL ROLE)                                               cfb=off succeeds with: CREATE | USAGE, CREATE
+  create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) cfb=on  succeeds with: CREATE | USAGE, CREATE
+  create as victual_migrate, then ALTER ... OWNER TO the owner (ADR-0063 decision 5) cfb=off succeeds with: CREATE | USAGE, CREATE
+  replace as the owner (SET LOCAL ROLE)                                              cfb=on  succeeds with: USAGE, CREATE
+  replace as the owner (SET LOCAL ROLE)                                              cfb=off succeeds with: CREATE | USAGE, CREATE
+  replace as victual_migrate, without SET ROLE                                       cfb=off refused in every configuration
+  REVOKE and GRANT as the owner                                                      cfb=off succeeds with: USAGE | USAGE, CREATE
+  REVOKE as victual_migrate, without SET ROLE                                        cfb=off refused in every configuration
+  drop as the owner (SET LOCAL ROLE)                                                 cfb=off succeeds with: USAGE | USAGE, CREATE
+  drop as victual_migrate, without SET ROLE                                          cfb=off succeeds with: nothing | USAGE | CREATE | USAGE, CREATE
+  ALTER OWNER from the owner to another owner role, as the owner                     cfb=off refused in every configuration
+  ALTER OWNER from the owner to another owner role, as victual_migrate               cfb=off refused in every configuration
+  SET ROLE to a role victual_migrate is not a member of                              cfb=off refused in every configuration
+
+=== case: create: the pass creates the SECURITY DEFINER function as its owner role
+spike_stock_on_hand: apply: missing from the catalog; source hash not recorded
+spike_stock_on_hand:   [CREATE granted to the owner, function not yet replaced]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=n/a
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function not visible, PUBLIC EXECUTE=n/a
+spike_stock_on_hand:     victual_app calling it: refused: SQLSTATE 42883
+spike_stock_on_hand:   [function created, before the file's REVOKE and GRANT]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function not visible, PUBLIC EXECUTE=n/a
+spike_stock_on_hand:     victual_app calling it: refused: SQLSTATE 42883
+spike_stock_on_hand:   [file applied, CREATE revoked, not yet committed]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=false, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function not visible, PUBLIC EXECUTE=n/a
+spike_stock_on_hand:     victual_app calling it: refused: SQLSTATE 42883
+spike_stock_on_hand: created as spike_stock_owner and committed in 11.0 ms; 16 lock entries held at commit; catalog sha256 now 2316b8d07962a081250d41f6d162b002649e9f0536e799799728a547387a7a51
+spike_stock_on_hand [after-create]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-create]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-create]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: create: the pass creates the SECURITY DEFINER function as its owner role: exit 0, expected 0: PASS
+
+=== case: no-op: a second run with the same file applies nothing
+spike_stock_on_hand: unchanged, nothing applied (8 lock entries held: the advisory lock and the transaction's own)
+case: no-op: a second run with the same file applies nothing: exit 0, expected 0: PASS
+
+=== case: replace: a body change replaces the function in place
+spike_stock_on_hand: apply: source hash changed
+spike_stock_on_hand: ACL reset before replay: revoked from victual_app
+spike_stock_on_hand:   [CREATE granted to the owner, function not yet replaced]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand:   [function replaced, before the file's REVOKE and GRANT]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand:   [file applied, CREATE revoked, not yet committed]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=false, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand: replaced as spike_stock_owner and committed in 13.5 ms; 16 lock entries held at commit; catalog sha256 now 6d5e0691889c2302cde06ede9441351d3c7d8230289b27e176dfae6a431d1ec5
+spike_stock_on_hand [after-replace]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-replace]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-replace]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: replace: a body change replaces the function in place: exit 0, expected 0: PASS
+
+=== case: drop and recreate: a changed result type, and a file without REVOKE ... FROM PUBLIC
+spike_stock_on_hand: apply: source hash changed
+spike_stock_on_hand: ACL reset before replay: revoked from victual_app
+spike_stock_on_hand:   [CREATE granted to the owner, function not yet replaced]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand: CREATE OR REPLACE refused with SQLSTATE 42P13 (ERROR:  cannot change return type of existing function): dropping and recreating
+spike_stock_on_hand:   [function dropped and recreated, before the file's REVOKE and GRANT]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=true, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand:   [file applied, CREATE revoked, not yet committed]
+spike_stock_on_hand:     inside the transaction: owner CREATE on public=false, PUBLIC EXECUTE=false
+spike_stock_on_hand:     another session, committed catalog: owner CREATE on public=false, function visible, owned by spike_stock_owner, PUBLIC EXECUTE=false
+spike_stock_on_hand:     victual_app calling it: can call it
+spike_stock_on_hand: dropped and recreated as spike_stock_owner and committed in 13.8 ms; 18 lock entries held at commit; catalog sha256 now 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb
+spike_stock_on_hand [after-drop-and-recreate]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-drop-and-recreate]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-drop-and-recreate]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: drop and recreate: a changed result type, and a file without REVOKE ... FROM PUBLIC: exit 0, expected 0: PASS
+
+=== case: pgTAP draft for ADR-0059 3c requirement 6, after the drop and recreate
+/home/runner/work/victual/victual/.devtools/spikes/adr0060-source-files/tests/requirement6-privileges.sql .. 
+1..24
+ok 1 - the pass created public.spike_stock_on_hand(integer)
+ok 2 - a role with USAGE on the schema and no EXECUTE grant is refused
+ok 3 - victual_app, which holds the grant, can call it
+ok 4 - it returns what the owner role reads from public.stock
+ok 5 - without the owner role's SELECT on public.stock the call fails: the owner's privilege is what the function runs with
+ok 6 - victual_app cannot UPDATE public.stock once its write privileges are revoked
+ok 7 - the SECURITY DEFINER entry point still works for victual_app after the revoke
+ok 8 - PUBLIC cannot execute spike_stock_on_hand(integer)
+ok 9 - the function under test is version 2, which the pass dropped and recreated and whose file has no REVOKE
+ok 10 - no SECURITY DEFINER function outside the system schemas is executable by PUBLIC
+ok 11 - a global default revokes PUBLIC EXECUTE for victual_migrate and every owner role, so a recreated function starts closed
+ok 12 - every owner role is NOLOGIN NOINHERIT with no special attribute
+ok 13 - all seven owner roles exist
+ok 14 - no owner role is a member of any role
+ok 15 - no role but victual_migrate is a member of an owner role: no application login role can reach an owner's privileges
+ok 16 - the owner roles hold exactly the table and schema privileges their functions need
+ok 17 - no owner role holds CREATE, TEMP or CONNECT on the database
+ok 18 - every SECURITY DEFINER function sets search_path with pg_temp listed last
+ok 19 - no schema in a SECURITY DEFINER search_path but pg_temp lets victual_app or another application login role CREATE
+ok 20 - every schema a SECURITY DEFINER body names in a qualified reference is closed to CREATE by application login roles
+ok 21 - victual_app holds no TEMP on the database, so it cannot create a shadowing object at all
+ok 22 - with TEMP granted for this test only, victual_app creates a temporary table named stock
+ok 23 - the function still reads public.stock, not the caller's temporary stock
+ok 24 - victual_app cannot execute a household-domain function it holds no grant on
+ok
+All tests successful.
+Files=1, Tests=24,  0 wallclock secs ( 0.01 usr  0.00 sys +  0.02 cusr  0.00 csys =  0.03 CPU)
+Result: PASS
+case: pgTAP draft for ADR-0059 3c requirement 6, after the drop and recreate: exit 0, expected 0: PASS
+
+=== case: negative control: an owner without the global default revoke, and a file without REVOKE
+spike_control_on_hand: apply: missing from the catalog; source hash not recorded
+spike_control_on_hand: created as spike_control_owner and committed in 6.3 ms; 14 lock entries held at commit; catalog sha256 now 29d0219e4c081e8e5d608f2df8caca4068f3758c561d57cff35f96d56f9e7b63
+spike_control_on_hand [control]: committed state: spike_control_on_hand(integer) owned by spike_control_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_control_on_hand [control]: committed state: ACL PUBLIC=EXECUTE, spike_control_owner=EXECUTE, victual_app=EXECUTE
+spike_control_on_hand [control]: committed state: PUBLIC EXECUTE=true, victual_app EXECUTE=true, spike_intruder EXECUTE=true; owner roles with CREATE on public (of 8): none -> UNSAFE
+case: negative control: an owner without the global default revoke, and a file without REVOKE: exit 1, expected nonzero: PASS
+control function dropped by victual_migrate, the schema's owner
+
+=== drift: ACL changed out of band by the superuser
+granted EXECUTE to PUBLIC and spike_intruder
+
+=== case: negative control: the committed-state check reports the ACL drift as unsafe
+spike_stock_on_hand [acl-drift]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [acl-drift]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE, PUBLIC=EXECUTE, spike_intruder=EXECUTE
+spike_stock_on_hand [acl-drift]: committed state: PUBLIC EXECUTE=true, victual_app EXECUTE=true, spike_intruder EXECUTE=true; owner roles with CREATE on public (of 8): none -> UNSAFE
+case: negative control: the committed-state check reports the ACL drift as unsafe: exit 1, expected nonzero: PASS
+
+=== case: negative control: the pgTAP draft fails on the ACL drift
+/home/runner/work/victual/victual/.devtools/spikes/adr0060-source-files/tests/requirement6-privileges.sql .. 
+# Failed test 2: "a role with USAGE on the schema and no EXECUTE grant is refused"
+#       caught: no exception
+#       wanted: 42501
+# Failed test 8: "PUBLIC cannot execute spike_stock_on_hand(integer)"
+# Failed test 10: "no SECURITY DEFINER function outside the system schemas is executable by PUBLIC"
+#     Unexpected records:
+#         ("spike_stock_on_hand(integer)")
+# Looks like you failed 3 tests of 24
+Failed 3/24 subtests 
+
+Test Summary Report
+-------------------
+/home/runner/work/victual/victual/.devtools/spikes/adr0060-source-files/tests/requirement6-privileges.sql (Wstat: 0 Tests: 24 Failed: 3)
+  Failed tests:  2, 8, 10
+Files=1, Tests=24,  0 wallclock secs ( 0.01 usr  0.01 sys +  0.02 cusr  0.00 csys =  0.04 CPU)
+Result: FAIL
+case: negative control: the pgTAP draft fails on the ACL drift: exit 1, expected nonzero: PASS
+
+=== case: ACL drift: detected, reverted and recorded
+spike_stock_on_hand: apply: catalog hash differs from the recorded one (drift)
+spike_stock_on_hand: drift: recorded catalog sha256 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb, found 3fa969d8838f9e052a074808df6dc9f71a2135e8b60395c1a52d9690056cc9da, owner now spike_stock_owner
+spike_stock_on_hand: ACL reset before replay: revoked from PUBLIC, spike_intruder, victual_app
+spike_stock_on_hand: drift recorded in spike_schema_drift: ACL reset (revoked from PUBLIC, spike_intruder, victual_app); definition, owner and ACL replayed from the file
+spike_stock_on_hand: replaced as spike_stock_owner and committed in 8.6 ms; 18 lock entries held at commit; catalog sha256 now 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb
+spike_stock_on_hand [after-acl-revert]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-acl-revert]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-acl-revert]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: ACL drift: detected, reverted and recorded: exit 0, expected 0: PASS
+
+=== drift: owner changed out of band to another owner role
+owner set to spike_household_owner
+
+=== case: owner drift to another owner role: detected, reverted and recorded
+spike_stock_on_hand: apply: catalog hash differs from the recorded one (drift)
+spike_stock_on_hand: drift: recorded catalog sha256 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb, found 6b78dcc4142e5deec495ca9a81e9e72752f8323481dbe83778fd28233e481e30, owner now spike_household_owner
+spike_stock_on_hand: owner spike_household_owner is not the file's spike_stock_owner: dropped by victual_migrate as owner of schema public, to recreate as spike_stock_owner
+spike_stock_on_hand: drift recorded in spike_schema_drift: owner spike_household_owner -> spike_stock_owner (drop and recreate); definition, owner and ACL replayed from the file
+spike_stock_on_hand: created as spike_stock_owner and committed in 7.4 ms; 19 lock entries held at commit; catalog sha256 now 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb
+spike_stock_on_hand [after-owner-revert]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-owner-revert]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-owner-revert]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: owner drift to another owner role: detected, reverted and recorded: exit 0, expected 0: PASS
+
+=== drift: owner changed out of band to the superuser
+owner set to postgres
+
+=== case: owner drift to the superuser: detected, reverted and recorded
+spike_stock_on_hand: apply: catalog hash differs from the recorded one (drift)
+spike_stock_on_hand: drift: recorded catalog sha256 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb, found a6dbd16c05cd51f19b69e00ee1d60598c7053ba2b903e335a311e9deb82b697e, owner now postgres
+spike_stock_on_hand: owner postgres is not the file's spike_stock_owner: dropped by victual_migrate as owner of schema public, to recreate as spike_stock_owner
+spike_stock_on_hand: drift recorded in spike_schema_drift: owner postgres -> spike_stock_owner (drop and recreate); definition, owner and ACL replayed from the file
+spike_stock_on_hand: created as spike_stock_owner and committed in 7.3 ms; 19 lock entries held at commit; catalog sha256 now 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb
+spike_stock_on_hand [after-superuser-owner-revert]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-superuser-owner-revert]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-superuser-owner-revert]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: owner drift to the superuser: detected, reverted and recorded: exit 0, expected 0: PASS
+
+=== drift: definition replaced out of band by the superuser
+body replaced, search_path set to public, pg_temp
+
+=== case: definition drift: detected, reverted and recorded
+spike_stock_on_hand: apply: catalog hash differs from the recorded one (drift)
+spike_stock_on_hand: drift: recorded catalog sha256 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb, found 3c5a9edc964dff0afe9f01e5a376c39feca44ce8fe6425965c9528a903b45a2f, owner now spike_stock_owner
+spike_stock_on_hand: ACL reset before replay: revoked from victual_app
+spike_stock_on_hand: drift recorded in spike_schema_drift: ACL reset (revoked from victual_app); definition, owner and ACL replayed from the file
+spike_stock_on_hand: replaced as spike_stock_owner and committed in 8.1 ms; 18 lock entries held at commit; catalog sha256 now 740c8a53741a29455e605a3af1fd090c4727b13bb1d02ddcd55fd022179230eb
+spike_stock_on_hand [after-definition-revert]: committed state: spike_stock_on_hand(integer) owned by spike_stock_owner, SECURITY DEFINER=true, search_path=pg_catalog, pg_temp
+spike_stock_on_hand [after-definition-revert]: committed state: ACL spike_stock_owner=EXECUTE, victual_app=EXECUTE
+spike_stock_on_hand [after-definition-revert]: committed state: PUBLIC EXECUTE=false, victual_app EXECUTE=true, spike_intruder EXECUTE=false; owner roles with CREATE on public (of 8): none -> SAFE
+case: definition drift: detected, reverted and recorded: exit 0, expected 0: PASS
+
+=== case: pgTAP draft for ADR-0059 3c requirement 6, after the drift reverts
+/home/runner/work/victual/victual/.devtools/spikes/adr0060-source-files/tests/requirement6-privileges.sql .. 
+1..24
+ok 1 - the pass created public.spike_stock_on_hand(integer)
+ok 2 - a role with USAGE on the schema and no EXECUTE grant is refused
+ok 3 - victual_app, which holds the grant, can call it
+ok 4 - it returns what the owner role reads from public.stock
+ok 5 - without the owner role's SELECT on public.stock the call fails: the owner's privilege is what the function runs with
+ok 6 - victual_app cannot UPDATE public.stock once its write privileges are revoked
+ok 7 - the SECURITY DEFINER entry point still works for victual_app after the revoke
+ok 8 - PUBLIC cannot execute spike_stock_on_hand(integer)
+ok 9 - the function under test is version 2, which the pass dropped and recreated and whose file has no REVOKE
+ok 10 - no SECURITY DEFINER function outside the system schemas is executable by PUBLIC
+ok 11 - a global default revokes PUBLIC EXECUTE for victual_migrate and every owner role, so a recreated function starts closed
+ok 12 - every owner role is NOLOGIN NOINHERIT with no special attribute
+ok 13 - all seven owner roles exist
+ok 14 - no owner role is a member of any role
+ok 15 - no role but victual_migrate is a member of an owner role: no application login role can reach an owner's privileges
+ok 16 - the owner roles hold exactly the table and schema privileges their functions need
+ok 17 - no owner role holds CREATE, TEMP or CONNECT on the database
+ok 18 - every SECURITY DEFINER function sets search_path with pg_temp listed last
+ok 19 - no schema in a SECURITY DEFINER search_path but pg_temp lets victual_app or another application login role CREATE
+ok 20 - every schema a SECURITY DEFINER body names in a qualified reference is closed to CREATE by application login roles
+ok 21 - victual_app holds no TEMP on the database, so it cannot create a shadowing object at all
+ok 22 - with TEMP granted for this test only, victual_app creates a temporary table named stock
+ok 23 - the function still reads public.stock, not the caller's temporary stock
+ok 24 - victual_app cannot execute a household-domain function it holds no grant on
+ok
+All tests successful.
+Files=1, Tests=24,  1 wallclock secs ( 0.02 usr  0.00 sys +  0.02 cusr  0.01 csys =  0.05 CPU)
+Result: PASS
+case: pgTAP draft for ADR-0059 3c requirement 6, after the drift reverts: exit 0, expected 0: PASS
+
+=== case: consequence: with the global default revoke for victual_migrate, victual_app cannot read a view over a new plain function
+PUBLIC EXECUTE on the new function: false
+ERROR:  permission denied for function spike_plain_double
+case: consequence: with the global default revoke for victual_migrate, victual_app cannot read a view over a new plain function: exit 1, expected nonzero: PASS
+
+=== schema_drift
+ id |        name         |     recorded     |      found       |                                                        reverted                                                        
+----+---------------------+------------------+------------------+------------------------------------------------------------------------------------------------------------------------
+  1 | spike_stock_on_hand | 740c8a53741a2945 | 3fa969d8838f9e05 | ACL reset (revoked from PUBLIC, spike_intruder, victual_app); definition, owner and ACL replayed from the file
+  2 | spike_stock_on_hand | 740c8a53741a2945 | 6b78dcc4142e5dee | owner spike_household_owner -> spike_stock_owner (drop and recreate); definition, owner and ACL replayed from the file
+  3 | spike_stock_on_hand | 740c8a53741a2945 | a6dbd16c05cd51f1 | owner postgres -> spike_stock_owner (drop and recreate); definition, owner and ACL replayed from the file
+  4 | spike_stock_on_hand | 740c8a53741a2945 | 3c5a9edc964dff0a | ACL reset (revoked from victual_app); definition, owner and ACL replayed from the file
+(4 rows)
+
+   kind   |         name          |      source      |     catalog      |          applied_at           
+----------+-----------------------+------------------+------------------+-------------------------------
+ function | spike_control_on_hand | 98f0a2f737ae891b | 29d0219e4c081e8e | 2026-12-28 03:01:08.972982+00
+ function | spike_stock_on_hand   | 46f2a9d6d626ed58 | 740c8a53741a2945 | 2026-12-28 03:01:09.867566+00
+(2 rows)
+
+
+=== case: lock counts and row types on the migrated tree
+server: PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+  max_locks_per_transaction = 64
+  max_connections = 100
+  autovacuum_max_workers = 3
+  max_worker_processes = 8
+  max_wal_senders = 10
+  max_prepared_transactions = 0
+  decision4_budget = 6400
+  lock_table_slots = 7808
+tree: 108 functions, 50 views, 76 triggers in schema public
+tree: 0 constraint triggers (CREATE OR REPLACE does not apply to them)
+
+cut-over: dropped 50 views without CASCADE, replaced 108 functions, created 50 views, created or replaced 76 triggers in 111 ms
+cut-over: 511 lock entries held at the end of the transaction, 501 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false   261
+    object         AccessShareLock          fastpath=false    56
+    relation       AccessExclusiveLock      fastpath=false   100
+    relation       AccessShareLock          fastpath=false    54
+    relation       AccessShareLock          fastpath=true      5
+    relation       RowExclusiveLock         fastpath=true      4
+    relation       ShareRowExclusiveLock    fastpath=false    28
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+cut-over: decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 8.0% used. Shared lock table 7808 slots.
+
+release 'chores': @alters chores, chores_log; 5 dependent managed views dropped and recreated, 0 INSTEAD OF triggers recreated, 0 functions reapplied, 2 migration statements, 7 ms
+release 'chores': views: chores_assigned_users_resolved, chores_current, chores_execution_average_frequency, chores_execution_timeline, chores_execution_users_statistics
+release 'chores': 59 lock entries held at the end of the transaction, 44 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    15
+    object         AccessShareLock          fastpath=false    10
+    relation       AccessExclusiveLock      fastpath=false    12
+    relation       AccessShareLock          fastpath=false     5
+    relation       AccessShareLock          fastpath=true     12
+    relation       RowExclusiveLock         fastpath=true      2
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'chores': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 0.9% used. Shared lock table 7808 slots.
+
+release 'stock ledger': the data statement with the cache triggers enabled updated 0 rows
+release 'stock ledger': with stock_log_upd disabled by name, it updated 0 rows; the triggers were re-enabled in the same transaction
+
+release 'stock ledger': @alters stock, stock_log; 25 dependent managed views dropped and recreated, 3 INSTEAD OF triggers recreated, 3 functions reapplied, 2 migration statements, 62 ms
+release 'stock ledger': views: product_groups_missing, product_location_missing, product_substitutions_resolved, products_average_price, products_current_price, products_current_substitutions, products_last_purchased, products_price_history, products_volatile_status, recipes_missing_product_counts, recipes_pos_resolved, recipes_resolved, stock_average_product_shelf_life, stock_current, stock_current_location_content, stock_current_locations, stock_edited_entries, stock_missing_products, stock_next_use, stock_splits, uihelper_product_details, uihelper_stock_current_overview, uihelper_stock_entries, uihelper_stock_journal, uihelper_stock_journal_summary
+release 'stock ledger': 232 lock entries held at the end of the transaction, 215 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    81
+    object         AccessShareLock          fastpath=false    34
+    relation       AccessExclusiveLock      fastpath=false    52
+    relation       AccessShareLock          fastpath=false    42
+    relation       AccessShareLock          fastpath=true     10
+    relation       RowExclusiveLock         fastpath=false     2
+    relation       RowExclusiveLock         fastpath=true      6
+    relation       ShareRowExclusiveLock    fastpath=false     2
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'stock ledger': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 3.6% used. Shared lock table 7808 slots.
+
+release 'products': @alters products; 26 dependent managed views dropped and recreated, 3 INSTEAD OF triggers recreated, 1 functions reapplied, 1 migration statements, 61 ms
+release 'products': views: product_barcodes_comma_separated, product_barcodes_view, product_groups_missing, product_location_missing, product_qu_relations, product_substitutions_resolved, products_current_price, products_current_substitutions, products_resolved, products_view, products_volatile_status, quantity_unit_conversions_resolved, recipes_missing_product_counts, recipes_pos_resolved, recipes_resolved, stock_average_product_shelf_life, stock_current, stock_current_location_content, stock_missing_products, stock_next_use, uihelper_product_details, uihelper_shopping_list, uihelper_stock_current_overview, uihelper_stock_entries, uihelper_stock_journal, uihelper_stock_journal_summary
+release 'products': 221 lock entries held at the end of the transaction, 204 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    82
+    object         AccessShareLock          fastpath=false    35
+    relation       AccessExclusiveLock      fastpath=false    53
+    relation       AccessShareLock          fastpath=false    31
+    relation       AccessShareLock          fastpath=true     14
+    relation       RowExclusiveLock         fastpath=true      2
+    relation       ShareRowExclusiveLock    fastpath=false     1
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'products': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 3.5% used. Shared lock table 7808 slots.
+
+row types: objects that depend on a view in schema public, by catalog and dependency type
+    pg_type      deptype=i   50
+    pg_rewrite   deptype=i   50
+    pg_rewrite   deptype=n  235
+    pg_trigger   deptype=a    3
+row types: 0 functions take, return or depend on a view's row type or a view
+row types: 0 functions have a BEGIN ATOMIC or SQL-standard body (pg_proc.prosqlbody), which records pg_depend edges
+row types: 0 table or view columns have a view's row type
+row types: PASS: no function depends on a view, so DROP VIEW without CASCADE cannot fail for that reason
+cut-over: within the decision 4 budget
+case: lock counts and row types on the migrated tree: exit 0, expected 0: PASS
+
+=== summary
+PASS  create: the pass creates the SECURITY DEFINER function as its owner role
+PASS  no-op: a second run with the same file applies nothing
+PASS  replace: a body change replaces the function in place
+PASS  drop and recreate: a changed result type, and a file without REVOKE ... FROM PUBLIC
+PASS  pgTAP draft for ADR-0059 3c requirement 6, after the drop and recreate
+PASS  negative control: an owner without the global default revoke, and a file without REVOKE
+PASS  negative control: the committed-state check reports the ACL drift as unsafe
+PASS  negative control: the pgTAP draft fails on the ACL drift
+PASS  ACL drift: detected, reverted and recorded
+PASS  owner drift to another owner role: detected, reverted and recorded
+PASS  owner drift to the superuser: detected, reverted and recorded
+PASS  definition drift: detected, reverted and recorded
+PASS  pgTAP draft for ADR-0059 3c requirement 6, after the drift reverts
+PASS  consequence: with the global default revoke for victual_migrate, victual_app cannot read a view over a new plain function
+PASS  lock counts and row types on the migrated tree
+failures: 0

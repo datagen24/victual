@@ -673,6 +673,109 @@ objects that use it.
    cut-over pass, and those of a typical release (decision 4). It confirms that no function's
    row type depends on a managed view, so a drop without `CASCADE` cannot fail for that reason
    (decision 5). Finally, it shows owner and ACL drift detected and reverted (decision 3).
+
+   **Evidence, 2026-12-28.** The spike is
+   [`.devtools/spikes/adr0060-source-files/`](../../.devtools/spikes/adr0060-source-files/README.md),
+   at commit `1c8506ce`. The `pass` job of
+   [workflow run 52213571762](https://github.com/datagen24/victual/actions/runs/52213571762)
+   ran it against `postgres:15` (15.20) and `postgres:16` (16.16) with default settings, PHP
+   8.4.29, on the pull request's merge with `master` (`233ecb38`, which adds migration 0321).
+   All 15 cases gave their expected result on both versions. The output is in
+   [results-pg15.txt](../../.devtools/spikes/adr0060-source-files/results-pg15.txt) and
+   [results-pg16.txt](../../.devtools/spikes/adr0060-source-files/results-pg16.txt). The same
+   script passed against a local PostgreSQL 16.16 at `9620790` with PHP 8.3 and a `PDO\Pgsql`
+   shim.
+
+   `bin/victual-migrate` built each database as `victual_migrate`, with the two roles from
+   `roles.sql`. The superuser then ran the spike's `owner-roles.sql`. It creates the seven
+   owner roles of ADR-0063 decision 6 as `spike_<suffix>`, `NOLOGIN NOINHERIT`, with
+   `victual_migrate` a member that can `SET ROLE` and does not inherit. On 16 the grant is
+   `WITH INHERIT FALSE, SET TRUE`; on 15 it is a plain grant to the `NOINHERIT` role. It also
+   adds decision 6's global default revoke of `PUBLIC` `EXECUTE` for `victual_migrate` and each
+   owner role.
+
+   - **Privileges per operation.** `privileges.php` ran each operation on a `SECURITY DEFINER`
+     SQL function under four sets of schema privileges for the owner role, and rolled each
+     probe back. The results were the same on 15 and 16:
+
+     | Operation | What the owner role needs on schema `public` |
+     |---|---|
+     | Create as the owner, through `SET LOCAL ROLE` | `CREATE`. With `check_function_bodies` on, `USAGE` as well, because a SQL body is parsed at creation |
+     | Create as `victual_migrate`, then `ALTER FUNCTION ... OWNER TO` the owner (ADR-0063 decision 5) | `CREATE` |
+     | Replace as the owner | The same as create |
+     | `REVOKE` and `GRANT` as the owner | `USAGE`, to resolve the function's name |
+     | Drop as the owner | `USAGE` |
+     | Drop as `victual_migrate`, without `SET ROLE` | Nothing. The schema's owner can drop any object in it |
+     | Replace, or `REVOKE`, as `victual_migrate` without `SET ROLE` | Refused in every configuration: `must be owner of function` and `permission denied for function` |
+     | `ALTER FUNCTION ... OWNER TO` from one owner role to another | Refused in every configuration. As the old owner, 16 answers `must be able to SET ROLE` and 15 `must be member of role`; as `victual_migrate`, `must be owner of function` |
+
+     To run the function, the owner role also needs `USAGE` on `public` and `SELECT` on the
+     table it reads. pgTAP test 5 shows the call failing without the `SELECT`. The pass
+     therefore grants `CREATE` inside its transaction only, and the owner holds `USAGE`
+     permanently.
+   - **Create, replace, and drop and recreate.** The prototype pass applied three versions of
+     `spike_stock_on_hand(integer)`, owned by `spike_stock_owner`: version 1, a body change
+     (replaced in place), and a result-type change. For the last, `CREATE OR REPLACE` failed
+     with SQLSTATE `42P13`, the pass rolled back to a savepoint, dropped the function and
+     created it again. Each apply committed in under 10 ms holding 16 to 18 lock entries. A
+     second run with an unchanged file applied nothing.
+   - **No unsafe committed state.** After every commit, no owner role held `CREATE` on
+     `public`, `PUBLIC` could not execute the function, `victual_app` could, and
+     `spike_intruder` could not. While the pass's transaction was open, a second session read
+     the committed catalog: the owner's `CREATE` was false at every point. During the create,
+     the function was not visible and `victual_app` got `42883`. During the replace and the
+     drop and recreate, `victual_app` kept calling the committed version. The result-type
+     version's file has no `REVOKE ... FROM PUBLIC`, and after the drop and recreate `PUBLIC`
+     still could not execute it, because of the global default. The negative control used an
+     owner without that default and a file without the `REVOKE`. Its committed ACL was
+     `PUBLIC=EXECUTE`, and the check reported it unsafe.
+   - **Draft pgTAP tests.** `tests/requirement6-privileges.sql` has 24 tests for requirement
+     6's privilege items. They passed on both versions after the drop and recreate and again
+     after the drift cases. With the ACL drift in place they failed tests 2, 8 and 10. The
+     domain-scoped login roles of ADR-0059 decision 3d do not exist yet, so `victual_app`
+     stands in for them.
+   - **Lock counts**, against decision 4's budget on a default server:
+     `max_locks_per_transaction` × `max_connections` = 64 × 100 = 6,400. PostgreSQL's own
+     sizing of the shared lock table also counts worker and WAL-sender slots, which gives 7,808
+     with the default settings, so the budget is the smaller figure. Each count is the lock
+     entries one transaction held before it ended.
+
+     | Case | Objects | Lock entries, 15 and 16 | Share of 6,400 |
+     |---|---|---|---|
+     | Full cut-over: every view dropped without `CASCADE`, 108 functions replaced, 50 views created, 76 triggers created or replaced | 234 | 511 | 8.0% |
+     | Release `@alters chores, chores_log` | 5 views | 59 | 0.9% |
+     | Release `@alters stock, stock_log`, with 3 functions changed | 25 views, 3 `INSTEAD OF` triggers | 232 | 3.6% |
+     | Release `@alters products`, with 1 function changed | 26 views, 3 triggers | 221 | 3.5% |
+
+     Prerequisite 3 below records the whole upgrade from `v0.2.0-MVP` in one transaction.
+     On the upgraded rehearsal database, the `stock, stock_log` release's data statement failed
+     with `42P01`, `relation "products_average_price" does not exist`, while the views were
+     dropped. With `stock_log_upd` disabled by name it updated 10 rows. Decision 5 states both.
+   - **Row types.** No function takes, returns or depends on a view's row type or on a view,
+     no function has a `BEGIN ATOMIC` body, and no column has a view's row type. The only
+     `pg_depend` rows that reference a view are rewrite rules (`pg_rewrite`: 50 internal, and
+     185 normal on 16 and 235 on 15), its own row type (`pg_type`, 50), and the three
+     `INSTEAD OF` triggers on `stock_next_use` (`pg_trigger`, 3, auto). Every `DROP VIEW`
+     without `CASCADE` in the cut-over succeeded.
+   - **Drift.** The superuser changed the function out of band four times: `GRANT EXECUTE` to
+     `PUBLIC` and to `spike_intruder`, owner to `spike_household_owner`, owner to the
+     superuser, and a new body with `search_path = public, pg_temp`. Each time the pass
+     reported the catalog hash mismatch (recorded `740c8a53…`, found a different hash),
+     reverted the function to its file, and wrote a `spike_schema_drift` row. The revert needs
+     two steps that decision 3 does not state:
+     - `CREATE OR REPLACE` keeps an existing ACL, so replaying the file's `GRANT`s would leave
+       an out-of-band grant in place. The pass first revokes everything from every grantee in
+       the function's ACL other than its owner.
+     - An owner cannot be moved from one owner role to another (the table above). The pass
+       drops the function as `victual_migrate`, the schema's owner, and recreates it as the
+       file's owner. A function with a dependent trigger or view cannot be dropped that way
+       without `CASCADE`. That case was not exercised.
+   - **Default privileges for `victual_migrate`.** With decision 6's global revoke in place for
+     `victual_migrate`, a plain function that `victual_migrate` creates afterwards is not
+     executable by `PUBLIC`. A view over it answers `permission denied for function` to
+     `victual_app`. Decision 6's last paragraph keeps `PUBLIC` `EXECUTE` until issue 1179; the
+     default revoke removes it from every function created or recreated after `roles.sql`
+     changes.
 3. The upgrade rehearsal (`.devtools/pgsql/upgrade-rehearsal/rehearse.sh`) from `v0.2.0-MVP`,
    at a realistic ledger size, does the following:
    - it passes, and records its elapsed time and the mode decision 4 chose;
@@ -682,6 +785,107 @@ objects that use it.
      (decision 5), with the elapsed time of each.
 
    The record names each run.
+
+   **Evidence, 2026-12-28.** The scripts are the spike's
+   [`rehearsal.sh`](../../.devtools/spikes/adr0060-source-files/rehearsal.sh) and
+   [`run-rehearsal-pass.sh`](../../.devtools/spikes/adr0060-source-files/run-rehearsal-pass.sh).
+   The realistic size ran locally on PostgreSQL 16.16 with default settings, on this branch
+   over `master` at `9620790` (migrations up to 0320), with PHP 8.3.6 and a `PDO\Pgsql` shim.
+   It is too long for a pull request's CI: the unedited upgrade alone took 77.6 minutes. The
+   log is
+   [results-rehearsal-pg16-local.txt](../../.devtools/spikes/adr0060-source-files/results-rehearsal-pg16-local.txt).
+   The `rehearsal` job of
+   [workflow run 52213571762](https://github.com/datagen24/victual/actions/runs/52213571762)
+   ran the same scripts with a small ledger on `postgres:15` and `postgres:16`, at commit
+   `1c8506ce` merged with `master` (migrations up to 0321). Its output is in
+   [results-rehearsal-small-pg15.txt](../../.devtools/spikes/adr0060-source-files/results-rehearsal-small-pg15.txt)
+   and
+   [results-rehearsal-small-pg16.txt](../../.devtools/spikes/adr0060-source-files/results-rehearsal-small-pg16.txt).
+
+   The fixture is not `rehearse.sh`'s. That script needs Podman, which the machine that ran
+   this did not have, and its `generate.php` writes 225 ledger rows. `rehearsal.sh` runs the same
+   `generate.php` at `v0.2.0-MVP`, then grows the ledger with
+   `.devtools/pgsql/ledger-generator.php` run against the `v0.2.0-MVP` code: 80 more products
+   over 1,000 days. The source at migration 288 had 18,426 `stock_log` rows, 2,317 `stock` rows
+   and 90 products, all with ledger rows. Two adjustments were needed, and the script header
+   gives both:
+   - At migration 288, every booking reads 0267's quadratic `stock_edited_entries`, so the
+     generator does not finish at this size. The script replaced the view with 0302's
+     definition, which returns the same rows, for the 590 s the generator ran. It then restored
+     0267's text and confirmed the schema dump identical to the one before the swap. The price
+     caches were then refilled from the views under 0267's definition, in 61 s.
+   - At migration 288 a trigger on `products` makes `lastInsertId()` return another table's
+     id, so the copy of the generator reads ids with `RETURNING`.
+
+   - **The 0292 edit.** Two copies of the source were upgraded with `bin/victual-migrate`: one
+     with the tree's `migrations/0292.pgsql.sql`, and one from a worktree whose 0292 lacks the
+     line `SELECT reconcile_stock_log_cache();`. The script checks that the edit is that one
+     line, and that the edited worktree loads `DatabaseMigrationService` from itself.
+
+     | Ledger, PostgreSQL | Unedited upgrade | Edited upgrade |
+     |---|---|---|
+     | 18,426 rows, 16.16, local | 4,655.72 s | 4.93 s |
+     | 734 rows, 15.20, CI | 3.20 s | 0.71 s |
+     | 734 rows, 16.16, CI | 2.92 s | 0.67 s |
+
+     The ADR's estimate of about 53 minutes at the larger size was low: the reconcile took
+     about 77 minutes for 90 products. It finished because `statement_timeout` was at its
+     default of 0.
+
+     The two upgraded databases had identical normalised schema dumps (9,649 lines). All 89
+     tables were identical row for row, with two kinds of value normalised:
+     - Timestamps the upgrade itself stamps from the clock (32 in `migrations`, 1 in `roles`,
+       1 in `system_db_changed_time`).
+     - In the two price caches and `stock_booking_lots`, the identity `id`, and numbers to 12
+       significant digits, as the upgrade rehearsal's `verify.py` compares the caches.
+
+     Compared exactly, `cache__products_last_purchased` and `stock_booking_lots` (without its
+     `id`) were identical. Migration 0304 inserts `stock_booking_lots` without `ORDER BY`, so its
+     ids follow the plan. In `cache__products_average_price`, 61 of the 90 averages differed in
+     their last bits, with a largest relative difference of 7.6 × 10⁻¹⁶.
+
+     The edit does not cause that difference:
+     - Each database's `products_average_price` view returned identical prices, and the edited
+       database's cache matched its view.
+     - A copy of the unedited database with 0316's refill run again matched the edited
+       database exactly.
+     - On the small ledger in CI, every price was identical exactly, on both versions.
+
+     A negative control moved one cached price by 0.0001, and the comparison reported that
+     table.
+   - **Elapsed time and mode at that size.** `upgrade-one-txn.php` ran, in one transaction on a
+     fresh copy of the source with the 0292 edit: the 32 pending migrations, a cut-over pass
+     over 108 functions, 50 views and 76 triggers, and the two price-cache reconcilers. It took
+     5.4 s: 4.6 s of migrations (3.1 s of them 0304's lineage backfill), 0.10 s of pass and
+     0.75 s of reconcilers. It held 2,079 lock entries before commit, 32.5% of the budget of
+     6,400, so decision 4 chooses one transaction. The small ledger in CI held 2,131 entries on
+     15 and 2,079 on 16, one more migration included. The count depends on the objects and
+     not on the ledger's size. Without the edit, the reconcile's 77 minutes would run inside
+     the same transaction, with those locks held.
+   - **Batched mode, killed and resumed, with the prototype.** `batched.php` applied a
+     cut-over pass in 10 committed batches on a copy of the upgraded database. It first
+     committed a `spike_schema_release` row. It was killed with SIGKILL inside batch 5, the
+     views of dependency depth 2, while that batch's transaction was open and idle. The server
+     rolled that batch back, and no backend stayed in the transaction. 38 of 50 views were
+     present, the in-progress row named batch 4 as the last committed, and a read of
+     `products_last_purchased` failed with `relation "products_last_purchased" does not
+     exist`. The second run resumed at batch 5 and completed. The last batch ran the
+     reconcilers and deleted the row in one transaction. The schema dump afterwards matched
+     the dump before the release apart from the prototype's two tables, and the average-price
+     cache was identical by content. CI gave the same result on 15 and 16.
+
+   **What needs issue 1157's implementation.** Nothing above runs the real pass. The
+   following cannot be shown until issue 1157 exists:
+   - the rehearsal passing with `bin/victual-migrate` applying `db/pgsql/schema/` files and
+     `schema_objects`, and logging the mode it chose from its own budget check and margin;
+   - batched mode as decision 4 defines it, where each batch commits numbered migrations
+     together with the objects they affect. The prototype batches the managed objects only;
+   - `SchemaVersionMiddleware` answering 503 while the in-progress row is present. Today's
+     middleware compares migration numbers only, so with every migration recorded it does not
+     answer 503 for the prototype's row or for the 12 missing views.
+
+   The rehearsal's existing checks in `verify.py` were not run on this fixture: `rehearse.sh`
+   drives Podman containers.
 
 ## Answered questions
 

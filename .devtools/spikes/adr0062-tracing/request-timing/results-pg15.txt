@@ -1,0 +1,108 @@
+date: 2026-12-28T01:49:39Z
+commit: 48cd2970db8039e64cb91281d4a92ed71284471f (with prologue.patch applied for the run)
+php: 8.4.29, opcache: loaded
+host: Linux 7.0.0-1024-azure x86_64, 4 CPUs, AMD EPYC 7763 64-Core Processor
+server: PostgreSQL 15.20 (Debian 15.20-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+NOTICE:  database "victual_reqtiming" does not exist, skipping
+Victual: FILE_STORAGE_MAX_SIZE_MB is 64 MB, but PHP's upload_max_filesize (2M) is smaller, so uploads are limited to 2 MB. Raise upload_max_filesize in php.ini to use the configured value.
+
+=== generate the demo data, and check both instances render the overview
+instance 8095: /stockoverview -> 200
+instance 8096: /stockoverview -> 200
+
+=== 1. production mode: every request authenticates with an API key
+                            ?column?                             
+-----------------------------------------------------------------
+ users: 1=Demo User, 2=Demo User 2, 3=Demo User 3, 4=Demo User 4
+(1 row)
+
+                                                                          ?column?                                                                          
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+ api key for Demo User, permissions: ADMIN,CHORES_VIEW,MEALPLAN_VIEW,RECIPES_VIEW,SHOPPINGLIST_VIEW,STOCK_VIEW,TASKS_VIEW,USERENTITIES_READ,USERFIELDS_READ
+(1 row)
+
+instance 8095: GET /api/stock without a key -> 401, with the key -> 200
+instance 8096: GET /api/stock without a key -> 401, with the key -> 200
+per-request latency, ms (median of each round's median; paired ON - OFF per round):
+  GET /api/stock
+    off  median 44.183, min 43.579, max 45.776
+    on   median 44.270, min 43.947, max 44.726
+    diff median 0.100, min -1.674, max 0.543
+    %    median 0.22, min -3.66, max 1.23
+    noise of off, largest distance of a round from its median: 1.593
+  GET /api/objects/products
+    off  median 43.191, min 42.039, max 43.662
+    on   median 43.174, min 42.496, max 44.042
+    diff median -0.004, min -0.304, max 0.744
+    %    median -0.01, min -0.70, max 1.77
+    noise of off, largest distance of a round from its median: 1.152
+  GET /api/stock/products/1
+    off  median 69.948, min 67.572, max 71.699
+    on   median 69.650, min 67.228, max 72.007
+    diff median 0.115, min -0.699, max 0.405
+    %    median 0.16, min -1.00, max 0.57
+    noise of off, largest distance of a round from its median: 2.376
+  add + consume (2 requests)
+    off  median 201.097, min 174.084, max 220.010
+    on   median 198.888, min 180.161, max 223.882
+    diff median 3.872, min -3.317, max 6.127
+    %    median 1.76, min -1.53, max 3.49
+    noise of off, largest distance of a round from its median: 27.013
+transactions per request, and prologues sent, as the instances counted them:
+  off: GET /api/objects/products: 0 tx / 0 prologues x705
+  off: GET /api/stock: 0 tx / 0 prologues x706
+  off: GET /api/stock/products/{id}: 0 tx / 0 prologues x705
+  off: POST /api/stock/products/{id}/add: 1 tx / 0 prologues x705
+  off: POST /api/stock/products/{id}/consume: 1 tx / 0 prologues x705
+  on: GET /api/objects/products: 0 tx / 0 prologues x705
+  on: GET /api/stock: 0 tx / 0 prologues x705
+  on: GET /api/stock/products/{id}: 0 tx / 0 prologues x705
+  on: POST /api/stock/products/{id}/add: 1 tx / 1 prologues x705
+  on: POST /api/stock/products/{id}/consume: 1 tx / 1 prologues x705
+
+=== 2. demo mode: no authentication
+per-request latency, ms (median of each round's median; paired ON - OFF per round):
+  GET /api/stock
+    off  median 39.623, min 39.082, max 40.138
+    on   median 39.761, min 39.043, max 40.090
+    diff median -0.049, min -0.198, max 0.627
+    %    median -0.12, min -0.49, max 1.60
+    noise of off, largest distance of a round from its median: 0.540
+  GET /api/objects/products
+    off  median 38.601, min 37.717, max 39.018
+    on   median 38.526, min 37.833, max 39.571
+    diff median -0.158, min -0.419, max 0.788
+    %    median -0.41, min -1.09, max 2.08
+    noise of off, largest distance of a round from its median: 0.884
+  GET /api/stock/products/14
+    off  median 69.245, min 66.793, max 73.219
+    on   median 68.825, min 66.524, max 73.032
+    diff median -0.268, min -0.914, max 0.010
+    %    median -0.40, min -1.27, max 0.02
+    noise of off, largest distance of a round from its median: 3.973
+  add + consume (2 requests)
+    off  median 247.970, min 218.556, max 266.055
+    on   median 245.782, min 225.645, max 272.963
+    diff median 2.691, min -3.388, max 7.089
+    %    median 1.05, min -1.45, max 3.24
+    noise of off, largest distance of a round from its median: 29.414
+  GET /stockoverview (page)
+    off  median 935.325, min 932.881, max 940.031
+    on   median 936.032, min 932.408, max 941.301
+    diff median 0.473, min -4.197, max 5.976
+    %    median 0.05, min -0.45, max 0.64
+    noise of off, largest distance of a round from its median: 4.706
+transactions per request, and prologues sent, as the instances counted them:
+  off: GET /api/objects/products: 0 tx / 0 prologues x705
+  off: GET /api/stock: 0 tx / 0 prologues x706
+  off: GET /api/stock/products/{id}: 0 tx / 0 prologues x705
+  off: GET /stockoverview: 0 tx / 0 prologues x705
+  off: POST /api/stock/products/{id}/add: 1 tx / 0 prologues x705
+  off: POST /api/stock/products/{id}/consume: 1 tx / 0 prologues x705
+  on: GET /api/objects/products: 0 tx / 0 prologues x705
+  on: GET /api/stock: 0 tx / 0 prologues x705
+  on: GET /api/stock/products/{id}: 0 tx / 0 prologues x705
+  on: GET /stockoverview: 0 tx / 0 prologues x705
+  on: POST /api/stock/products/{id}/add: 1 tx / 1 prologues x705
+  on: POST /api/stock/products/{id}/consume: 1 tx / 1 prologues x705
+=== request timing done

@@ -80,7 +80,7 @@ class ReverseProxyAuthenticator extends Authenticator
 
 	private static function UsernameFromHeader(Request $request): string
 	{
-		$username = $request->getHeader(VICTUAL_REVERSE_PROXY_AUTH_HEADER);
+		$username = $request->getHeader(self::HeaderName());
 
 		if (count($username) !== 1 || strlen($username[0]) === 0)
 		{
@@ -89,6 +89,19 @@ class ReverseProxyAuthenticator extends Authenticator
 		}
 
 		return $username[0];
+	}
+
+	/**
+	 * VICTUAL_REVERSE_PROXY_AUTH_HEADER as an HTTP header name.
+	 *
+	 * The setting is spelled like a server variable ("REMOTE_USER", or "HTTP_REMOTE_USER"),
+	 * because USE_ENV mode reads $_SERVER with it. PHP-FPM reports the header behind that
+	 * variable as "Remote-User", and slim/psr7 matches header names case-insensitively and
+	 * otherwise exactly, so the setting is translated here.
+	 */
+	private static function HeaderName(): string
+	{
+		return preg_replace('/^HTTP-/i', '', str_replace('_', '-', VICTUAL_REVERSE_PROXY_AUTH_HEADER));
 	}
 
 	/**

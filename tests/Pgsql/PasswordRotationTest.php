@@ -1395,7 +1395,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 			'REVERSE_PROXY_AUTH_TRUSTED_PROXIES' => '10.0.0.0/24',
 		];
 		$proxyRequest = [
-			'headers' => ['REMOTE_USER' => 'rotation-reverse-proxy-admin'],
+			'headers' => ['Remote-User' => 'rotation-reverse-proxy-admin'],
 			'server' => ['REMOTE_ADDR' => '10.0.0.9'],
 		];
 
@@ -1454,7 +1454,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 		$create = self::request([
 			'method' => 'POST',
 			'path' => '/api/users',
-			'headers' => ['REMOTE_USER' => 'rotation-reverse-proxy-admin'],
+			'headers' => ['Remote-User' => 'rotation-reverse-proxy-admin'],
 			'server' => ['REMOTE_ADDR' => '10.0.0.9'],
 			'body' => ['username' => $newUsername],
 			// no password/password_base64 key at all - what the fixed view now sends.

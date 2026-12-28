@@ -189,6 +189,7 @@ Setting('AUTH_CLASS', 'Victual\Middleware\Auth\DefaultAuthMiddleware');
 
 // Options when using ReverseProxyAuthMiddleware
 Setting('REVERSE_PROXY_AUTH_HEADER', 'REMOTE_USER'); // The name of the HTTP header which your reverse proxy uses to pass the username (on successful authentication)
+// In header mode the name above is read as an HTTP header, with hyphens for underscores: REMOTE_USER is the header Remote-User
 Setting('REVERSE_PROXY_AUTH_USE_ENV', false); // Set to true if the username is passed as an environment variable
 // Which addresses may set the header above, as a comma separated list of IPs and/or CIDR
 // ranges, e.g. '10.42.0.0/16, 192.168.1.10'. Required in header mode: the header is

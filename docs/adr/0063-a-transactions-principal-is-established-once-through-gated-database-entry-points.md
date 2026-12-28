@@ -403,8 +403,9 @@ session or key for any user: directly while the host keeps write privileges on `
 **The later steps are a sequence** (answered question 5). None is designed here.
 
 1. **Hash session keys at rest**, as API keys already are
-   ([issue 1209](https://github.com/datagen24/victual/issues/1209)). Today
-   `sessions.session_key` holds the secret itself. This needs no record and comes first.
+   ([issue 1209](https://github.com/datagen24/victual/issues/1209)). Done 2026-12-28: since
+   migration 0321, `sessions.session_key` holds the SHA-256 of each session key. This needed
+   no record.
 2. **Database verification of presented Classic credentials.** The entry points take the
    session secret or the API key itself and verify it by hash with the built-in `sha256()`.
    Password verification can follow with `pgcrypto`, a trusted extension that handles bcrypt.

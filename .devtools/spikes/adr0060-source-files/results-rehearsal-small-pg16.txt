@@ -1,0 +1,182 @@
+# ADR-0060 prerequisite 3, small ledger, postgres:16 service container, job https://github.com/datagen24/victual/actions/runs/52213571762/job/161462876831
+# Spike at 1c8506ce, the pull request head; actions/checkout tested its merge with master, 233ecb38, which adds migration 0321.
+03:01:04 postgres: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+03:01:04 settings: max_connections=100 max_locks_per_transaction=64 statement_timeout=0
+03:01:04 source: v0.2.0-MVP ecc2944ae8544255ef4462890ea415bf02fd02cd
+03:01:04 target: 233ecb383d24aa4ec240485ecf8b06a7277f497d
+03:01:04 php: 8.4.29; ledger: 20 products, 120 days
+NOTICE:  database "adr0060_src" does not exist, skipping
+03:01:15 adr0060_src: generate.php fixture at migration 288, 225 stock_log rows
+stock_log=734 stock=180 stock_entry_origins=43 edits=24 undone=32 refused=0 caches=stale
+03:01:23 adr0060_src: ledger generated in 7.49 s
+03:01:23 adr0060_src: schema after restoring 0267's stock_edited_entries is identical to the schema before the swap
+03:01:23 adr0060_src: price caches refilled under 0267's stock_edited_entries in 0.22 s
+03:01:23 adr0060_src: stock_log=734 stock=180 products_with_ledger=30 products=30 cache_avg=30 cache_last=30
+03:01:24 edited tree: DatabaseMigrationService loads from /home/runner/work/_temp/rehearsal/tree-0292-edited/services/DatabaseMigrationService.php
+188:SELECT reconcile_stock_log_cache();
+ migrations/0292.pgsql.sql | 1 -
+ 1 file changed, 1 deletion(-)
+03:01:26 upgrade-clock cutoff: 2026-12-28 03:01:26+00
+NOTICE:  database "adr0060_unedited" does not exist, skipping
+03:01:29 unedited: bin/victual-migrate exit 0 in 2.92 s, now at migration 321
+NOTICE:  database "adr0060_edited" does not exist, skipping
+03:01:30 edited: bin/victual-migrate exit 0 in 0.67 s, now at migration 321
+03:01:30 catalog: normalised schema dumps identical (9650 lines)
+03:01:30 table cache__products_average_price (by content, id left out, numbers to 12 significant digits): identical, 30 rows, md5 d0073c4f8136a2051a3493cfed364a41
+03:01:30 table cache__products_last_purchased (by content, id left out, numbers to 12 significant digits): identical, 30 rows, md5 a36defa5765b12d5bfd196ce24c108e3
+03:01:32 table migrations: identical, 320 rows, 33 upgrade-clock values masked
+03:01:33 table roles: identical, 5 rows, 1 upgrade-clock values masked
+03:01:33 table stock_booking_lots (by content, id left out, numbers to 12 significant digits): identical, 727 rows, md5 7b62a1ccb663ffecd47eea979fdfee20
+03:01:33 table system_db_changed_time: identical, 1 rows, 1 upgrade-clock values masked
+03:01:34 tables: 89 identical, 0 differ
+03:01:34 exact: cache__products_average_price: 30 prices, 0 differ in their exact text, the same product ids: True, largest relative difference 0
+03:01:34 exact: cache__products_last_purchased: 30 prices, 0 differ in their exact text, the same product ids: True, largest relative difference 0
+03:01:34 exact: stock_booking_lots, every column but its identity id, numbers unrounded: identical, 727 rows
+03:01:34 exact: average prices that differ from the database's own products_average_price now: unedited 0, edited 0
+NOTICE:  database "adr0060_refilled" does not exist, skipping
+03:01:34 exact: a copy of the unedited database with 0316's refill run again: its average prices against the edited database's: identical
+03:01:34 negative control: moving one cache__products_average_price price by 0.0001 in adr0060_edited
+03:01:39 negative control: 1 table(s) reported as differing (expected 1)
+03:01:39 elapsed: unedited 2.92 s, edited 0.67 s
+03:01:39 0292 comparison PASSED
+03:01:39 one transaction: upgrade-one-txn.php against a copy of the source, with the 0292 edit
+server 16.16 (Debian 16.16-1.pgdg13+1); decision 4 budget 6400 (max_locks_per_transaction 64 x max_connections 100); lock table slots 7808
+ledger: stock_log=734 products=30
+pending: 33 numbered migrations, 0289 to 0321
+step 1: 33 migrations in 0.4 s; 1692 lock entries held after them
+step 2: cut-over pass over 108 functions, 50 views, 76 triggers in 0.09 s
+step 3: price-cache reconcilers in 0.02 s
+one-transaction release: 2079 lock entries held at the end of the transaction, 2060 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false   683
+    object         AccessShareLock          fastpath=false   246
+    relation       AccessExclusiveLock      fastpath=false   576
+    relation       AccessShareLock          fastpath=false   296
+    relation       AccessShareLock          fastpath=true     11
+    relation       RowExclusiveLock         fastpath=false    46
+    relation       RowExclusiveLock         fastpath=true      7
+    relation       RowShareLock             fastpath=false    18
+    relation       ShareLock                fastpath=false   108
+    relation       ShareRowExclusiveLock    fastpath=false    51
+    relation       ShareUpdateExclusiveLock fastpath=false    34
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+one-transaction release: decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 32.5% used. Shared lock table 7808 slots.
+decision 4 would choose: one transaction (within budget), on the measured footprint; the runner's margin is not decided yet
+rolled back
+total: 0.6 s
+03:01:39 locks.php on adr0060_edited, the upgraded rehearsal database
+server: PostgreSQL 16.16 (Debian 16.16-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+  max_locks_per_transaction = 64
+  max_connections = 100
+  autovacuum_max_workers = 3
+  max_worker_processes = 8
+  max_wal_senders = 10
+  max_prepared_transactions = 0
+  decision4_budget = 6400
+  lock_table_slots = 7808
+tree: 108 functions, 50 views, 76 triggers in schema public
+tree: 0 constraint triggers (CREATE OR REPLACE does not apply to them)
+
+cut-over: dropped 50 views without CASCADE, replaced 108 functions, created 50 views, created or replaced 76 triggers in 91 ms
+cut-over: 509 lock entries held at the end of the transaction, 499 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false   261
+    object         AccessShareLock          fastpath=false    54
+    relation       AccessExclusiveLock      fastpath=false   100
+    relation       AccessShareLock          fastpath=false    54
+    relation       AccessShareLock          fastpath=true      5
+    relation       RowExclusiveLock         fastpath=true      4
+    relation       ShareRowExclusiveLock    fastpath=false    28
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+cut-over: decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 8.0% used. Shared lock table 7808 slots.
+
+release 'chores': @alters chores, chores_log; 5 dependent managed views dropped and recreated, 0 INSTEAD OF triggers recreated, 0 functions reapplied, 2 migration statements, 5 ms
+release 'chores': views: chores_assigned_users_resolved, chores_current, chores_execution_average_frequency, chores_execution_timeline, chores_execution_users_statistics
+release 'chores': 57 lock entries held at the end of the transaction, 42 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    15
+    object         AccessShareLock          fastpath=false     8
+    relation       AccessExclusiveLock      fastpath=false    12
+    relation       AccessShareLock          fastpath=false     5
+    relation       AccessShareLock          fastpath=true     12
+    relation       RowExclusiveLock         fastpath=true      2
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'chores': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 0.9% used. Shared lock table 7808 slots.
+
+release 'stock ledger': the data statement with the cache triggers enabled failed: SQLSTATE 42P01, ERROR:  relation "products_average_price" does not exist
+release 'stock ledger': with stock_log_upd disabled by name, it updated 10 rows; the triggers were re-enabled in the same transaction
+
+release 'stock ledger': @alters stock, stock_log; 25 dependent managed views dropped and recreated, 3 INSTEAD OF triggers recreated, 3 functions reapplied, 2 migration statements, 54 ms
+release 'stock ledger': views: product_groups_missing, product_location_missing, product_substitutions_resolved, products_average_price, products_current_price, products_current_substitutions, products_last_purchased, products_price_history, products_volatile_status, recipes_missing_product_counts, recipes_pos_resolved, recipes_resolved, stock_average_product_shelf_life, stock_current, stock_current_location_content, stock_current_locations, stock_edited_entries, stock_missing_products, stock_next_use, stock_splits, uihelper_product_details, uihelper_stock_current_overview, uihelper_stock_entries, uihelper_stock_journal, uihelper_stock_journal_summary
+release 'stock ledger': 231 lock entries held at the end of the transaction, 214 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    81
+    object         AccessShareLock          fastpath=false    32
+    relation       AccessExclusiveLock      fastpath=false    52
+    relation       AccessShareLock          fastpath=false    42
+    relation       AccessShareLock          fastpath=true     10
+    relation       RowExclusiveLock         fastpath=false     2
+    relation       RowExclusiveLock         fastpath=true      6
+    relation       ShareRowExclusiveLock    fastpath=false     2
+    transactionid  ExclusiveLock            fastpath=false     2
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'stock ledger': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 3.6% used. Shared lock table 7808 slots.
+
+release 'products': @alters products; 26 dependent managed views dropped and recreated, 3 INSTEAD OF triggers recreated, 1 functions reapplied, 1 migration statements, 55 ms
+release 'products': views: product_barcodes_comma_separated, product_barcodes_view, product_groups_missing, product_location_missing, product_qu_relations, product_substitutions_resolved, products_current_price, products_current_substitutions, products_resolved, products_view, products_volatile_status, quantity_unit_conversions_resolved, recipes_missing_product_counts, recipes_pos_resolved, recipes_resolved, stock_average_product_shelf_life, stock_current, stock_current_location_content, stock_missing_products, stock_next_use, uihelper_product_details, uihelper_shopping_list, uihelper_stock_current_overview, uihelper_stock_entries, uihelper_stock_journal, uihelper_stock_journal_summary
+release 'products': 219 lock entries held at the end of the transaction, 202 of them outside the fast path
+    advisory       ExclusiveLock            fastpath=false     1
+    object         AccessExclusiveLock      fastpath=false    82
+    object         AccessShareLock          fastpath=false    33
+    relation       AccessExclusiveLock      fastpath=false    53
+    relation       AccessShareLock          fastpath=false    31
+    relation       AccessShareLock          fastpath=true     14
+    relation       RowExclusiveLock         fastpath=true      2
+    relation       ShareRowExclusiveLock    fastpath=false     1
+    transactionid  ExclusiveLock            fastpath=false     1
+    virtualxid     ExclusiveLock            fastpath=true      1
+release 'products': decision 4 budget max_locks_per_transaction x max_connections = 64 x 100 = 6400; 3.4% used. Shared lock table 7808 slots.
+
+row types: objects that depend on a view in schema public, by catalog and dependency type
+    pg_type      deptype=i   50
+    pg_rewrite   deptype=i   50
+    pg_rewrite   deptype=n  185
+    pg_trigger   deptype=a    3
+row types: 0 functions take, return or depend on a view's row type or a view
+row types: 0 functions have a BEGIN ATOMIC or SQL-standard body (pg_proc.prosqlbody), which records pg_depend edges
+row types: 0 table or view columns have a view's row type
+row types: PASS: no function depends on a view, so DROP VIEW without CASCADE cannot fail for that reason
+cut-over: within the decision 4 budget
+NOTICE:  database "adr0060_batched" does not exist, skipping
+snapshot: 108 functions, 50 views, 76 triggers -> /home/runner/work/_temp/rehearsal/managed-objects.json
+middleware (prototype): no release in progress: serve; 50 views present; migrations to 321
+middleware (today's SchemaVersionMiddleware): compares recorded migration numbers with the image's files only; at 321 with none missing it would serve, whatever the views
+03:01:40 batched: first run, killed inside batch 5
+batch 0: in-progress row for release spike-r1 committed
+batch 1 (drop every managed view): 50 views dropped; 211 lock entries; committed in 0.03 s
+batch 2 (replace every function): 108 of 108 functions applied; 125 lock entries; committed in 0.13 s
+batch 3 (create the views of depth 0): 24 of 24 views applied: batteries_current, chores_assigned_users_resolved, chores_execution_timeline, locations_resolved, meal_plan_internal_recipe_relation, permission_tree, product_barcodes_comma_separated, product_barcodes_view, product_groups_resolved, product_location_missing, products_resolved, products_view, quantity_unit_conversions_resolved, quantity_units_resolved, recipes_nestings_resolved, shopping_lists_view, stock_current_location_content, stock_current_locations, stock_edited_entries, stock_next_use, stock_splits, tasks_current, userfield_values_resolved, users_dto; 96 lock entries; committed in 0.05 s
+batch 4 (create the views of depth 1): 14 of 14 views applied: chores_execution_users_statistics, stock_current, uihelper_shopping_list, uihelper_stock_entries, user_permissions_resolved, chores_execution_average_frequency, product_groups_missing, product_qu_relations, products_average_price, products_current_price, products_price_history, stock_average_product_shelf_life, uihelper_stock_journal, uihelper_stock_journal_summary; 75 lock entries; committed in 0.04 s
+batch 5 (create the views of depth 2): 7 of 7 views applied: stock_missing_products, product_substitutions_resolved, products_current_substitutions, uihelper_product_details, uihelper_user_permissions, chores_current, products_last_purchased; 60 lock entries; KILL-POINT, waiting inside the open transaction
+03:01:40 batched: PHP process 4726 (php) killed with SIGKILL inside batch 5
+03:01:41 batched: after the kill: release row spike-r1 step 4; backends still in the killed transaction: 0
+middleware (prototype): release spike-r1 in progress since 2026-12-28 03:01:40.428233+00, batches up to 4 committed: answer 503; 38 views present
+middleware (today's SchemaVersionMiddleware): compares recorded migration numbers with the image's files only; at 321 with none missing it would serve, whatever the views
+03:01:41 batched: a read of products_last_purchased, a view of the killed batch, in the guarded state: ERROR:  relation "products_last_purchased" does not exist
+03:01:41 batched: second run, resuming
+resume: release spike-r1 is in progress; batches up to 4 committed, resuming at batch 5
+batch 5 (create the views of depth 2): 7 of 7 views applied: stock_missing_products, product_substitutions_resolved, products_current_substitutions, uihelper_product_details, uihelper_user_permissions, chores_current, products_last_purchased; 61 lock entries; committed in 0.03 s
+batch 6 (create the views of depth 3): 2 of 2 views applied: uihelper_stock_current_overview, products_volatile_status; 36 lock entries; committed in 0.01 s
+batch 7 (create the views of depth 4): 1 of 1 views applied: recipes_pos_resolved; 32 lock entries; committed in 0.01 s
+batch 8 (create the views of depth 5): 1 of 1 views applied: recipes_missing_product_counts; 20 lock entries; committed in 0.00 s
+batch 9 (create the views of depth 6): 1 of 1 views applied: recipes_resolved; 25 lock entries; committed in 0.00 s
+batch 10 (create or replace every trigger, run the reconcilers, clear the in-progress row): 76 triggers applied, reconcilers 0.02 s, in-progress row deleted; 140 lock entries; committed in 0.11 s
+release spike-r1 complete: 10 batches in 0.17 s
+middleware (prototype): no release in progress: serve; 50 views present; migrations to 321
+middleware (today's SchemaVersionMiddleware): compares recorded migration numbers with the image's files only; at 321 with none missing it would serve, whatever the views
+03:01:42 batched: normalised schema after the resumed release is identical to the schema before it, apart from the prototype's own tables
+03:01:42 batched: cache__products_average_price by content before e3f679fb9e35c369a1c5beac7a37e514, after e3f679fb9e35c369a1c5beac7a37e514
+03:01:42 rehearsal pass prototypes PASSED
