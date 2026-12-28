@@ -438,7 +438,7 @@ hash covers the substituted text, so renaming a role reapplies the files that na
 | Owned by a dedicated, non-login, least-privilege role, with separate owner roles by domain | The file names its owner role. The pass creates or replaces the function as that role (`SET LOCAL ROLE`), so `victual_migrate` needs `SET` membership in each owner role, granted by the operator in `roles.sql`. Application login roles get no such membership. |
 | Explicit `search_path`, `pg_temp` last, every other schema trusted | The function's own `SET search_path` clause, which the checker requires on every `SECURITY DEFINER` file. Schema `public` is owned by `victual_migrate`, and no application role holds `CREATE` on it (`roles.sql`). |
 | `EXECUTE` revoked from `PUBLIC` in the transaction that creates the function | The file's `REVOKE` runs in the pass's transaction. PostgreSQL does not show uncommitted catalog changes to other sessions, so no application connection can see the function before the `REVOKE`. |
-| Default privileges revoke `PUBLIC` `EXECUTE` for every role that creates functions, including after a drop and recreate | `roles.sql` gains a global `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` for `victual_migrate` and each owner role. Per-schema default privileges cannot remove a global grant, so it is global. Each owner role is listed because, under `SET LOCAL ROLE`, the owner role is the creating role. |
+| Default privileges revoke `PUBLIC` `EXECUTE` for every role that creates functions, including after a drop and recreate | `roles.sql` gains a global `ALTER DEFAULT PRIVILEGES FOR ROLE ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` for `victual_migrate` and each owner role. Per-schema default privileges cannot remove a global grant, so it is global. Each owner role is listed because, under `SET LOCAL ROLE`, the owner role is the creating role. For `victual_migrate` only, `roles.sql` also adds `GRANT EXECUTE ON FUNCTIONS TO` the application login role, so plain functions stay callable by the application ("Plain functions and the application role" after this table). |
 | `EXECUTE` granted only to the roles that need it | The file's `GRANT`s. |
 | pgTAP tests, including after a function is dropped and recreated | The pass's drop path (decisions 2 and 5) is exercised in the tests, with the requirement 6 privilege tests run afterwards. |
 
@@ -448,9 +448,34 @@ prerequisite 2 establishes this on both versions. Where the owner role needs `CR
 running as the schema owner `victual_migrate`, grants it and revokes it inside the same
 transaction, so the owner role holds no `CREATE` in any committed state.
 
-Revoking `PUBLIC` `EXECUTE` from every function is not part of this record. A view checks
-`EXECUTE` on the functions it calls as the user who reads the view, so `victual_app` needs
-explicit grants first. Issue 1179 and the units of issue 1182 decide that change.
+**Plain functions and the application role.** A view checks `EXECUTE` on the functions it
+calls as the user who reads the view. With the global revoke for `victual_migrate`, a plain
+function the pass creates or recreates would be closed to `victual_app`, and every view calling
+it would fail (acceptance prerequisite 2 showed this).
+
+So `roles.sql` also gives
+`victual_migrate` a default grant, `ALTER DEFAULT PRIVILEGES FOR ROLE victual_migrate GRANT
+EXECUTE ON FUNCTIONS TO` the application login role, written through ADR-0063 decision 7's role
+binding so it follows the configured name. A plain function is `SECURITY INVOKER`: `EXECUTE` on
+it gives the caller nothing beyond the caller's own privileges, so the grant is harmless.
+
+Each later login role that reads views, such as ADR-0059 decision 3d's domain-scoped roles, gets
+the same default grant, one line in the binding.
+
+Two rules keep that grant away from `SECURITY DEFINER` functions:
+
+- `victual_migrate` never owns a `SECURITY DEFINER` function. The checker already requires every
+  such file to name an owner role, and the pass creates it under `SET LOCAL ROLE`. A pgTAP test
+  asserts that no `prosecdef` function is owned by `victual_migrate`, and the drift check
+  (decision 3) reverts one that is.
+- The owner roles' defaults only revoke. A `SECURITY DEFINER` function gets `EXECUTE` only from
+  its file's explicit `GRANT`s.
+
+`PUBLIC` therefore loses `EXECUTE` on every function created after `roles.sql` runs, and on the
+existing ones when the cut-over recreates them. pgTAP checks that the application role can
+execute every plain managed function a managed view calls, and that `PUBLIC` can execute none.
+Issue 1179 and the units of issue 1182 still decide each domain's explicit grants on
+`SECURITY DEFINER` functions.
 
 ### Decision 7: Rollback
 
@@ -674,6 +699,9 @@ objects that use it.
    row type depends on a managed view, so a drop without `CASCADE` cannot fail for that reason
    (decision 5). Finally, it shows owner and ACL drift detected and reverted (decision 3).
 
+   **Met 2026-12-28.** Every case passed on 15 and 16. The one finding that changed the design,
+   the default revoke for `victual_migrate`, is resolved in decision 6.
+
    **Evidence, 2026-12-28.** The spike is
    [`.devtools/spikes/adr0060-source-files/`](../../.devtools/spikes/adr0060-source-files/README.md),
    at commit `1c8506ce`. The `pass` job of
@@ -773,9 +801,11 @@ objects that use it.
    - **Default privileges for `victual_migrate`.** With decision 6's global revoke in place for
      `victual_migrate`, a plain function that `victual_migrate` creates afterwards is not
      executable by `PUBLIC`. A view over it answers `permission denied for function` to
-     `victual_app`. Decision 6's last paragraph keeps `PUBLIC` `EXECUTE` until issue 1179; the
-     default revoke removes it from every function created or recreated after `roles.sql`
-     changes.
+     `victual_app`. Decision 6's last paragraph kept `PUBLIC` `EXECUTE` until issue 1179; the
+     default revoke removed it from every function created or recreated after `roles.sql`
+     changes. The maintainer decided on 2026-12-28 to keep the revoke and add a default grant
+     to the application role, with `victual_migrate` never owning a `SECURITY DEFINER`
+     function (decision 6, "Plain functions and the application role").
 3. The upgrade rehearsal (`.devtools/pgsql/upgrade-rehearsal/rehearse.sh`) from `v0.2.0-MVP`,
    at a realistic ledger size, does the following:
    - it passes, and records its elapsed time and the mode decision 4 chose;
@@ -785,6 +815,16 @@ objects that use it.
      (decision 5), with the elapsed time of each.
 
    The record names each run.
+
+   **Met 2026-12-28, as far as a prototype can show it; the rest is a merge gate on issue
+   1157.** The comparison with and without the 0292 edit is met in full. The mode decision and
+   batched kill-and-resume are met for the mechanism, by the prototypes below: the budget check
+   chose one transaction, and a batch killed with SIGKILL rolled back and resumed to an
+   identical schema.
+
+   The cases that test the implementation itself are listed under "What
+   needs issue 1157's implementation". A migration has no switch to leave off, so they gate the
+   merge rather than a release: issue 1157's implementation does not merge until they pass.
 
    **Evidence, 2026-12-28.** The scripts are the spike's
    [`rehearsal.sh`](../../.devtools/spikes/adr0060-source-files/rehearsal.sh) and
@@ -884,6 +924,19 @@ objects that use it.
      middleware compares migration numbers only, so with every migration recorded it does not
      answer 503 for the prototype's row or for the 12 missing views.
 
+   **The merge gate (maintainer, 2026-12-28).** Issue 1157's implementation pull request does
+   not merge until it shows all of the following:
+   - the rehearsal job runs the real pass in CI on PostgreSQL 15 and 16, from `v0.2.0-MVP`, and
+     logs the mode chosen by the pass's own budget check;
+   - a batched run is forced, with numbered migrations inside the batches, killed with SIGKILL
+     mid-batch and resumed, and its end state matches the one-transaction run;
+   - during the interruption, an HTTP probe against the running application gets 503 from
+     `SchemaVersionMiddleware` on every request, not only a check that the database row exists;
+   - a run at the realistic size is recorded in the pull request with its elapsed time, locally
+     if CI is too slow.
+
+   The rehearsal job stays in CI afterwards, so a later release that breaks resume fails CI.
+
    The rehearsal's existing checks in `verify.py` were not run on this fixture: `rehearse.sh`
    drives Podman containers.
 
@@ -905,7 +958,9 @@ The maintainer answered these on 2026-12-02. The decisions above carry each answ
    key with different files, is refused (decision 7).
 5. **Edit migration 0292 in place to drop its reconcile call?** Yes, under a written rule for
    editing a landed migration, proven by the upgrade rehearsal (decisions 5 and 8; prerequisite
-   3).
+   3). The maintainer decided on 2026-12-28 to make the edit ahead of issue 1157, in
+   [pull request 1223](https://github.com/datagen24/victual/pull/1223), with the rule in
+   `migrations/RESERVATIONS.md`.
 6. **Revert out-of-band changes, or refuse to start?** Revert, record and surface. Owner and ACL
    are covered, security-relevant drift is a security event, and an operator can pin an
    emergency fix until a release changes the object's file (decision 3).
