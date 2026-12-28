@@ -1,0 +1,181 @@
+# ADR-0060 acceptance prerequisites 2 and 3: the source-file spike in
+# .devtools/spikes/adr0060-source-files/, against postgres:15 and postgres:16 service containers.
+#
+# Evidence, not a gate on application code: it runs on demand and on pull requests that change
+# the spike. The superuser only provisions (roles.sql, the spike's owner roles) and makes the
+# out-of-band changes the drift cases revert; the pass runs as victual_migrate and the
+# privilege checks as victual_app. The rehearsal job runs as the superuser, as the upgrade
+# rehearsal it extends does.
+#
+# The rehearsal's ledger size is an input. A pull request runs a small ledger, which checks the
+# scripts and the 0292 comparison on both versions in minutes. The realistic size (80 products,
+# 1,000 days) needs about an hour for the unedited upgrade alone, and is a workflow_dispatch.
+
+name: spike-adr0060
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+    inputs:
+      ledger_products:
+        description: Products in the rehearsal's generated ledger
+        default: '20'
+      ledger_days:
+        description: Days in the rehearsal's generated ledger
+        default: '120'
+  pull_request:
+    paths:
+      - .devtools/spikes/adr0060-source-files/**
+      - .github/workflows/spike-adr0060.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  pass:
+    name: prerequisite 2 (postgres ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: spike
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, intl, mbstring
+          coverage: none
+
+      - name: Cache Composer packages
+        uses: actions/cache@v6
+        with:
+          path: packages
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      # roles.sql needs psql 15 or later. pg_prove is a Perl script on the runner; the pgtap
+      # extension installs into the service container.
+      - name: PostgreSQL client tools, pg_prove and pgtap
+        run: |
+          command -v psql >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libtap-parser-sourcehandler-pgtap-perl
+          docker exec ${{ job.services.postgres.id }} bash -c 'apt-get update && apt-get install -y --no-install-recommends postgresql-${{ matrix.postgres }}-pgtap'
+          psql --version
+
+      - name: Record the server image
+        run: docker inspect --format '{{.Config.Image}} {{.Image}}' ${{ job.services.postgres.id }}
+
+      - name: Run the spike
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 55432
+          SUPER_USER: postgres
+          SUPER_PASSWORD: spike
+          SPIKE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: .devtools/spikes/adr0060-source-files/run.sh 2>&1 | tee "$RUNNER_TEMP/spike-pg${{ matrix.postgres }}.txt"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-adr0060-pass-pg${{ matrix.postgres }}
+          path: ${{ runner.temp }}/spike-pg${{ matrix.postgres }}.txt
+
+  rehearsal:
+    name: prerequisite 3 (postgres ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: spike
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, intl, mbstring
+          coverage: none
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      - name: The v0.2.0-MVP tree
+        run: |
+          git fetch --tags --force origin
+          git worktree add "$RUNNER_TEMP/v020" v0.2.0-MVP
+          (cd "$RUNNER_TEMP/v020" && composer install --no-interaction --no-progress --no-scripts)
+
+      # pg_dump must be at least the server's version; the runner's client is 16.
+      - name: PostgreSQL client tools
+        run: |
+          command -v pg_dump >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client; }
+          pg_dump --version
+
+      - name: Rehearsal and the 0292 comparison
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 55432
+          SUPER_USER: postgres
+          SUPER_PASSWORD: spike
+          LEDGER_PRODUCTS: ${{ inputs.ledger_products || '20' }}
+          LEDGER_DAYS: ${{ inputs.ledger_days || '120' }}
+        shell: bash
+        run: .devtools/spikes/adr0060-source-files/rehearsal.sh "$RUNNER_TEMP/v020" "$RUNNER_TEMP/rehearsal"
+
+      - name: One-transaction and batched prototypes
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 55432
+          SUPER_USER: postgres
+          SUPER_PASSWORD: spike
+        shell: bash
+        run: .devtools/spikes/adr0060-source-files/run-rehearsal-pass.sh "$RUNNER_TEMP/rehearsal"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-adr0060-rehearsal-pg${{ matrix.postgres }}
+          path: |
+            ${{ runner.temp }}/rehearsal/*.log
+            ${{ runner.temp }}/rehearsal/*.txt
+            ${{ runner.temp }}/rehearsal/*.diff
