@@ -1,0 +1,350 @@
+# 47. OAuth access tokens from Keycloak: implementation
+
+Build what
+[ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
+decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's static keys.
+This plan orders the work, ties each piece to the record's gates A to H, and lists what the
+source and the accepted records do not yet settle.
+
+Status: draft, 2026-12-28; all seven open questions answered the same day. Nothing here
+is built. The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
+
+**Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
+[issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
+
+**Depends on:** ADR-0055, accepted 2026-12-28;
+[ADR-0044](../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md) and
+[plan 37](37-api-key-scoped-permissions.md) for the shared permission ceiling;
+[plan 42](42-permission-catalog.md) for the leaves behind each scope;
+[plan 43](43-keycloak-realm-configuration.md) for the realm;
+[plan 44](44-keycloak-licence-and-image.md) for the image. Pieces 2, 3 and 8 also need
+[ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
+accepted, and piece 6 needs
+[ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md). Both are
+Proposed.
+
+## Problem and outcome
+
+An MCP client or script reaches Victual today with a long-lived static key that somebody
+copied by hand. The key has no consent step, no short lifetime and no standard way to ask for more
+access.
+
+After the first OAuth release:
+
+- A household member adds Victual to Claude Code by URL, signs in at Keycloak, and approves
+  the bundles the client asked for. No key is copied.
+- The member sees that client on a page in Victual and can cut it off.
+- Every login, session and key that worked before the upgrade still works. An install that
+  configures no issuer sees no change.
+
+## Current state
+
+Read from `master` at `f0269b26` on 2026-12-28.
+
+| Fact | Evidence | Consequence |
+|---|---|---|
+| Authentication is a list of `Authenticator` objects chosen by `VICTUAL_AUTH_CLASS` | `middleware/Auth/BaseAuthMiddleware.php`, `DefaultAuthMiddleware.php` | A token authenticator joins the list for API routes. |
+| A refused API request gets a bare `401` | `BaseAuthMiddleware.php` | Clients need the `WWW-Authenticate` challenge. |
+| Permissions resolve in `User::GetPermissions()` and `ResolvedPermissionNames()`, with no ceiling for the credential | `controllers/Users/User.php`; plan 37 is not built | The ceiling path is new work, shared with plan 37. |
+| PHP keeps nothing between requests: `php-fpm` runs, and the image has no APCu | `nix/php.nix` | ADR-0055 decision 3's in-process key cache cannot work in Victual as worded (question 3). |
+| `users` has no disabled flag | `db/pgsql/baseline/01_tables.sql`, migration 0265 | Gate A tests a "disabled user", which Victual cannot represent (question 4). |
+| nginx refuses every path that contains `/.` | `nix/runtime/nginx-conf.nix` | `/.well-known/oauth-protected-resource` needs its own location. |
+| CORS allows `Content-Type`, `Idempotency-Key` and the API key header | `middleware/CorsMiddleware.php` | A browser client on another origin cannot send `Authorization`. |
+| The sidecar removes write tools from `tools/list` when the credential is read-only | `mcp/src/server.ts` (`visibleTools`) | A client with a read token never sees a write tool, so it never asks for more access. |
+| The sidecar resolves a credential synchronously, from a header | `mcp/src/auth/resolver.ts` | The resolver becomes asynchronous. Its seam stays where ADR-0052 decision 8 put it. |
+| No workload has a ServiceAccount of its own or a projected token | `deploy/helm/victual/templates/` | The realm expects `victual` and `victual-mcp` service accounts, so the chart must create them. |
+| Registered clients get the MCP audience only, with consent | `deploy/keycloak/adapter-recipe.json` | No client can obtain an `/api` token for a user directly (question 6). |
+| The realm's password form admits only accounts with the role `victual-local-login` | `deploy/keycloak/realm.json`; harness case N3a | With no upstream provider, an ordinary member cannot sign in to Keycloak at all. ADR-0067 decision 7 changes the realm. |
+| No PHP or sidecar dependency validates a JWT | `composer.json`, `mcp/package.json` | Each side needs one library (question 5). |
+
+## Scope
+
+The first OAuth release covers ADR-0055 decision 9's phase 1, tokens beside keys, for MCP
+clients. It uses Keycloak's own accounts or an identity a person has linked.
+
+Not in the first release:
+
+- Phase 2 (no new keys) and phase 3 (keys retire). Each needs decision 9's migration
+  conditions, and phase 3 also needs question 6's answer.
+- Upstream sign-in, SCIM, group mapping and the session poller (gate G, ADR-0058).
+- Remote connectors such as claude.ai (gate H, ADR-0052 stage 3).
+- Service accounts for the label workers and the move of their keys (plan 42 piece 12).
+- Leaf scopes for interactive clients, which ADR-0055 decision 5 defers.
+
+## Design
+
+### Configuration
+
+Victual and the sidecar each read the issuer URL, their own audience and an optional discovery
+URL. An empty issuer means Classic mode, with every new route answering `404`. A
+configuration whose discovery metadata names another issuer is refused.
+
+### Tables
+
+Piece 1 adds four tables. Migration numbers are claimed in
+[RESERVATIONS.md](../../migrations/RESERVATIONS.md) by the pull request that adds them.
+
+| Table | Holds | Notes |
+|---|---|---|
+| Identity links | `(issuer, subject)` to `users.id`, unique; who created the link, and when | ADR-0055 decision 4. Email is never read. |
+| OAuth clients | Client id, slot, name, redirect URIs, registered scopes, registration token, created, first used, freed | One row per registration. A partial unique index allows one live client per slot. |
+| OAuth grants | Client, user, scope ceiling, first and last used, revoked | One row per client and user, because two household members can use one registered client. |
+| Signing keys | Issuer, key set, fetched at | A cache; question 3. |
+
+The grant row is the one the Proposed
+[ADR-0063](../adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+passes to `establish_token(grant_id, scopes)`: it holds a stored ceiling, and scopes only
+narrow it. The generic objects API exposes none of the four tables.
+
+A first accepted token creates its grant row. Keycloak holds the consent, so Victual learns of a
+grant only from a token. The ceiling starts as the client's registered scopes. The owner can lower
+it, and a token's scopes narrow it further on each request.
+
+### Token checks on `/api`
+
+A request with `Authorization: Bearer` is decided by that token alone. A bad token is a `401`,
+never a fall back to a cookie or a key. A request carrying both a token and a key is refused.
+
+1. The algorithm is on a fixed list, and the signature verifies against the issuer's keys.
+   The algorithm is never taken from the token.
+2. `iss` equals the pinned issuer, and `aud` contains `/api`'s canonical URI.
+3. `exp` is present and `exp` and `nbf` hold within 60 seconds. The library this plan
+   recommends does not refuse a missing `exp`, so Victual checks for it.
+4. `(issuer, subject)` has a link to a user who exists and is not disabled.
+5. The client resolves to a grant that is not revoked. For an exchanged token, `azp` is the
+   sidecar and the `victual_client` claim names a slot, which names the client. A slot with no
+   live client is refused.
+6. The scopes expand to permissions, which are intersected with the grant's ceiling and the
+   user's own permissions through the shared ceiling path.
+
+Step 5 reads the grant for its ceiling, so refusing a revoked one costs nothing extra. That
+delivers the immediate check of ADR-0055 decision 6.
+[Issue 1141](https://github.com/datagen24/victual/issues/1141) keeps the housekeeping job that
+detects revocations made in Keycloak, and still blocks no release.
+
+A missing or bad token gets the `401` challenge, and a scope failure gets `403` with
+`insufficient_scope` and the scopes needed. A permission the user does not hold stays an ordinary
+`403`, because asking for more scope would not help. Protected-resource metadata is
+served at the RFC 9728 path for the resource (`/.well-known/oauth-protected-resource/api`) and
+at the root path ADR-0055 names.
+
+A token with no write scope counts as read-only for `ReadOnlyKeyRefusal`, as decision 5
+requires.
+
+### Scopes and the permission catalog
+
+ADR-0057 decision 9 defines a bundle scope as a named set of leaves. Most code still checks the
+older parent permissions, though, and a set of leaves does not satisfy a check on a parent. Until
+plan 42 pieces 3 to 9 move a check, the scope that covers it must contain the permission that is
+checked today. The expansion is therefore one table in code, tested against
+`permission_hierarchy`, and each of those pieces updates it with its own checks.
+
+This makes `victual:catalog` wider than its consent text. The text says "Create and edit
+master data", but `MASTER_DATA_EDIT` also permits deletion until plan 42 piece 3 lands. The
+sidecar has no delete tool, and in the first release only the sidecar obtains `/api` tokens.
+Piece 3 of plan 42 must land before any client can obtain one directly.
+
+### The sidecar
+
+The resolver keeps its static-key branch unchanged and adds a token branch:
+
+1. Validate the inbound token against the MCP audience, with the same checks as steps 1 to 3
+   above.
+2. Exchange it at Keycloak, authenticating with the pod's projected service-account token and
+   naming `/api` in `audience`.
+3. Check the returned token: audience, subject, `azp`, and no scope beyond the inbound token's
+   after expansion.
+4. Cache it in memory by a hash of the inbound token until it expires. Never forward or log
+   the inbound token.
+
+Two changes make step-up work. `tools/list` for a token lists the tools the user could reach
+with more scope, so `GET /api/user/capabilities` gains a field for the permissions the user
+holds. The sidecar compares a called tool with the token's scopes before it dispatches the call, and
+answers with an HTTP `403` and `insufficient_scope`. Returned as a tool error, the refusal would not
+start a step-up. The acceptance spike used a stub server, so it did not show this problem.
+
+`docs/mcp-interface-spec.md` section 4 is amended in the same pull request.
+
+### Registration
+
+Victual serves a public registration endpoint outside `/api`, following RFC 7591.
+`deploy/keycloak/adapter.mjs` is the reference for what the PHP adapter does.
+
+- **Requests.** Public clients only, HTTPS or loopback redirect URIs, and known scopes. A refused
+  request never reaches Keycloak.
+- **Slots.** Claimed by an insert under the partial unique index, so two requests cannot take
+  one slot. A freed slot waits out the recipe's 360 seconds.
+- **Limits.** Proposed: 10 registrations an hour for the install, and removal of a client not
+  used within an hour. The limit is per install because the application sees only the proxy's
+  address, as `LoginThrottleService` records. Unused registrations then hold at most 20 of the
+  32 slots, counting the quarantine. A stranger can still use up the hourly limit, which delays new
+  registrations and affects no existing client.
+- **Expiry.** Runs at the start of each registration, so it needs no scheduled job. "Used" means
+  Victual accepted a token for the client.
+- **Partial failure.** The slot is claimed before Keycloak is called, and a failed call
+  releases it into quarantine. If Victual loses the response, a client exists in Keycloak that
+  Victual cannot delete. The realm reconciler reports it.
+- **Registration token.** A copy can change that client's redirect URI, within the realm's
+  policies. It is stored encrypted (question 7).
+
+Keycloak must advertise this endpoint, which takes a server option that applies to every realm on
+that server. The operator documentation for an existing Keycloak must say so.
+
+A "Connected apps" page lists the signed-in user's grants, with scopes and last use, and
+revokes one. Revoking marks the grant row first, then removes the client in Keycloak when no
+other user has a live grant for it. The page shows which other grants end with it (ADR-0055
+question 19).
+
+### Linking and sign-in
+
+A signed-in user starts a link from their account page and confirms their password (ADR-0067
+question 1). Victual runs the authorization code flow
+with PKCE, checks `state`, `nonce` and the ID token, and stores the subject against the user who
+started it. The login password, the session and the permissions are untouched. An identity already
+linked to another user is refused.
+
+That is enough for phase 1. Browser login through Keycloak and limits on local passwords are piece
+8, under ADR-0067.
+
+### Keycloak in the deployment
+
+Keycloak runs as two pods on its own PostgreSQL database and role, from the Nix image plan 44
+reviewed. The chart gives the application and the sidecar their own service accounts and a
+600-second projected token whose audience is Keycloak. The existing `keycloakSetup` Job applies the
+realm. Keycloak has its own chart beside Victual's, under ADR-0068.
+
+An install without Kubernetes has no projected token, so the first release supports OAuth on
+Kubernetes only. Podman and compose installs stay in Classic mode.
+
+## Pieces
+
+Each piece is one or more pull requests. Pieces 1 to 5 merge without effect while no issuer is
+configured.
+
+| # | Piece | Depends on | Gate |
+|---|---|---|---|
+| 1 | The four tables, the disabled-user flag, and the credential ceiling in `User` shared with plan 37 | ADR-0067 for the flag | None; plan 37's tests cover the ceiling |
+| 2 | Token checks on `/api`, the challenge and metadata routes, the nginx location, CORS, the capabilities field, and the audit row for a token's first use | 1; ADR-0067 for the audit row | A, `/api` half |
+| 3 | The linking flow and its account page, and the realm version that opens the password form when there is no upstream | 1, 2; ADR-0067 | B |
+| 4 | The sidecar's token branch, metadata and step-up, with its service account in the chart | 2 | A, sidecar half; C |
+| 5 | The registration endpoint, slots, limits, expiry and the "Connected apps" page | 1, 2 | D |
+| 6 | Keycloak's own chart and the all-in-one pair of values files | ADR-0068 | E |
+| 7 | The Keycloak image in the flake and release workflow, with plan 44's licence texts and source for all seven images | Plan 44 | F |
+| 8 | Browser login through Keycloak, local-password limits and recovery behaviour | 3; ADR-0067 | B, extended |
+
+The rest of piece 1, and piece 7, can start now. Piece 6 can start once ADR-0068 is
+accepted. The release that first offers OAuth needs 1 to 5 and gates A to D. It can ship before 6 and 7, for an operator who already runs Keycloak. The
+all-in-one setup needs both.
+
+Later work, each with its own plan or issue: phases 2 and 3, direct `/api` clients (question 6),
+the housekeeping job (issue 1141), and gates G and H.
+
+## Verification
+
+A gate's evidence names the date, the image digests and the command that reproduces it.
+
+- **Gate A.** The realm harness in `.devtools/keycloak-config/` runs against the real
+  application and sidecar images. It covers every refusal gate A lists, plus: a token signed
+  with `none` or an HMAC algorithm, a missing `exp`, an ID token presented as an access token,
+  and an unknown `kid` sent repeatedly with at most one refetch a minute.
+- **Gate B.** The existing `AuthStackTest` and sidecar tests pass with an issuer configured. A
+  user's effective permissions are equal before and after linking. With Keycloak stopped, the
+  bootstrap administrator and a second `ADMIN` account log in.
+- **Gate C.** The sidecar is run against a stub that returns a wider token than requested, a
+  token for another subject and one for another audience, and refuses each. A capture of its
+  requests to Victual contains no inbound token.
+- **Gate D.** Claude Code registers through Victual, reads, steps up and writes. Concurrent
+  registrations never share a slot. The 33rd client, the hourly limit and the expiry of an
+  unused client are tested.
+- **Gate E.** The two-replica cases from `.devtools/spikes/oauth-keycloak/ha.mjs` pass on kind
+  with pods behind the Service, including the loss of one pod.
+- **Permissions.** For every bundle, a test compares the operations a token allows with the
+  consent text's claim, and lists each known difference. No scope reaches user, role, key or
+  client management.
+- **Coverage.** New PHP and sidecar code keeps the constitution's floor and the ratchet.
+
+## Open questions
+
+1. **What authorizes linking, browser login and the audit table?** ADR-0055 depends on linking
+   rules and an audit table that only the Proposed ADR-0056 defines and the Proposed
+   [ADR-0058](../adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)
+   restates. ADR-0058 cannot be accepted until an Entra ID tenant has been tested, which would hold
+   up installs that have no upstream.
+
+   Recommendation: write a short record holding the parts that need no upstream, and
+   accept it first. Those are Victual's sign-in client, linking by the user or an administrator,
+   recovery accounts and password limits, tokens for accounts with a forced password change,
+   and the audit table. ADR-0058 keeps upstream sign-in, SCIM, groups and the poller. The
+   alternative is to hold pieces 2, 3 and 8 until ADR-0058 is accepted.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended. The record is the Proposed
+   > [ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md).
+
+2. **Is Keycloak inside the Victual chart or beside it?** Two accepted records disagree. ADR-0055
+   decision 2 makes it an optional component of the Victual chart.
+   [ADR-0066](../adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md)
+   decision 2 says third-party software is deployed "beside the Victual chart, never
+   inside it". ADR-0055's acceptance pull request did not address this.
+
+   Recommendation: follow ADR-0066, with a package at `deploy/helm/keycloak/` that `up.sh`
+   installs before Victual. Keycloak then upgrades separately, and a Victual upgrade
+   cannot restart the login service. The all-in-one setup becomes a pair of values files, not one.
+   A short record supersedes that part of ADR-0055 decision 2. The alternative is a record that
+   exempts Keycloak from ADR-0066.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended. The record is the Proposed
+   > [ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md).
+
+3. **Where does Victual cache Keycloak's signing keys?** ADR-0055 says in process memory, which
+   PHP does not keep between requests. Without a cache, every request would fetch the keys from
+   Keycloak.
+
+   Recommendation: a database row. All workers share it, the once-a-minute limit holds across
+   them, and tokens keep validating through a Keycloak outage and a restart of Victual. It adds
+   no new trust, since whoever can write that table can already write sessions. The alternative is
+   to add APCu to the image, which loses the keys at each restart. The sidecar keeps its cache in
+   memory either way.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: a database row. ADR-0067
+   > decision 9 records it, because it changes a sentence of ADR-0055.
+
+4. **What is a disabled user?** ADR-0055, ADR-0063 and gate A all refuse one, but Victual can
+   only delete a user.
+
+   Recommendation: add a nullable `disabled_at` to `users` in piece 1, enforced for sessions,
+   keys and tokens alike, with a control on the user page. A disabled member then keeps their
+   history. The last enabled administrator cannot be disabled. The alternative is to read
+   "disabled" as deleted or unlinked, and to reword the gate.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: `disabled_at`. ADR-0067
+   > decision 6 records the rule.
+
+5. **Which JWT libraries?** Checking signatures by hand is the wrong place to avoid a
+   dependency.
+
+   Recommendation: `firebase/php-jwt` (7.3.1, BSD-3-Clause) for PHP and `jose` (6.3.1, MIT) for the
+   sidecar. Neither has a runtime package dependency, and PHP's `openssl` extension is already in the
+   image. The alternative `web-token/jwt-library` covers more of the standard, and requires four
+   further packages. Versions and licences were read from Packagist and npm on 2026-12-28.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: `firebase/php-jwt` and `jose`.
+
+6. **How does a script or app get an `/api` token directly?** ADR-0055 names the device flow and
+   client credentials for these callers. The realm has no client that offers either to a user,
+   and the registration recipe makes MCP clients only.
+
+   Recommendation: leave this out of the first release and keep static keys for scripts. Design it
+   before phase 2, because an install cannot stop issuing keys until scripts have a replacement.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: not in the first release.
+
+7. **How is a client's registration token stored?** Victual must send it back to Keycloak, so
+   it cannot be hashed like an API key.
+
+   Recommendation: encrypt it with a key from the application's Secret, using the `openssl`
+   extension. A database backup then does not expose it. If the key is lost, the realm administrator
+   can still delete the clients. The alternative is plain text, protected by the database role
+   alone.
+
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: encrypted, with a key from the
+   > application's Secret.

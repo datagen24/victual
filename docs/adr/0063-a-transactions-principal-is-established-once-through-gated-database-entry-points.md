@@ -23,9 +23,9 @@
   [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)'s
   service packages in the database, and changes neither. Keeps accepted
   [ADR-0014](0014-administering-a-user-is-a-subset-question.md) and
-  [ADR-0018](0018-role-grants-and-domain-reads.md) unchanged. Uses the Proposed
+  [ADR-0018](0018-role-grants-and-domain-reads.md) unchanged. Uses the accepted
   [ADR-0055](0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
-  and [ADR-0058](0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)
+  and the Proposed [ADR-0058](0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)
   only for entry points that exist once those records are accepted and implemented.
 - **Evidence:** the spike in
   [`.devtools/spikes/trusted-actor-context/`](../../.devtools/spikes/trusted-actor-context/README.md),
@@ -134,7 +134,7 @@ user id.
 |---|---|---|---|
 | `establish_session(session_id)` | `user_session` | none | First implementation |
 | `establish_api_key(api_key_id)` | `user_api_key` | The key's stored subset when scoped (ADR-0044 decision 1), none when unscoped; `read_only` from the key | First implementation; the subset once plan 37 adds it |
-| `establish_token(grant_id, scopes)` | `user_token` | The scopes' leaves intersected with the grant row's stored ceiling; `read_only` when no write scope (ADR-0055 decision 5) | When ADR-0055 is accepted and its grant table lands |
+| `establish_token(grant_id, scopes)` | `user_token` | The scopes' leaves intersected with the grant row's stored ceiling; `read_only` when no write scope (ADR-0055 decision 5) | When ADR-0055's grant table lands ([plan 47](../plans/47-oauth-implementation.md) piece 1) |
 | `establish_service(service_credential_id)` | `service` | The pinned package version's stored leaf set (ADR-0057 decision 7) | When ADR-0057's service accounts land |
 | `establish_special_key(api_key_id)` | `special_key` | The stored package version 0 of the key's type | First implementation; retired when each key type moves to a service account |
 

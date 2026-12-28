@@ -11,8 +11,9 @@ decision 11.
 Status: draft, 2026-11-27. The configuration, the reconciler and the harness are in the tree
 (`deploy/keycloak/`, `.devtools/keycloak-config/`). The Helm chart runs the reconciler as an
 opt-in hook Job from its own image; the chart does not run Keycloak itself yet (see
-[Executed](#executed)). ADR-0055 and ADR-0058 stay Proposed. Nothing here accepts or amends a
-record. All five open questions are answered (2026-11-27 and 2026-12-01).
+[Executed](#executed)). ADR-0055 was accepted 2026-12-28, and ADR-0058 stays
+Proposed. Nothing here accepts or amends a record. All five open questions are answered
+(2026-11-27 and 2026-12-01).
 
 ## Problem and outcome
 

@@ -35,7 +35,7 @@ the edges under "Holes to close".
 
 ADR-0044 authorizes scoped user-owned keys against the accepted permission catalog.
 This plan does not depend on selecting an OAuth authorization server. It does not implement
-the Proposed ADR-0055 or ADR-0056, or the accepted ADR-0057.
+the accepted ADR-0055 or ADR-0057, or the Proposed ADR-0056.
 
 The accepted [ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
 puts roles, key selections and OAuth scopes over one per-resource permission catalog.
@@ -49,13 +49,13 @@ catalog. A catalog migration must compare scoped keys' allowed operations before
 as well as users' access. ADR-0044 currently expands key grants through the hierarchy;
 this plan does not replace that rule with the frozen leaf sets ADR-0057 decision 7 sets for service packages.
 
-The Proposed [ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
-would retain static keys indefinitely on installs without an authorization server.
-On OAuth installs, the operator would move through coexistence, refusal of new keys and
+The accepted [ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
+retains static keys indefinitely on installs without an authorization server.
+On OAuth installs, the operator moves through coexistence, refusal of new keys and
 rotation, and retirement of existing user-issued keys. Scope replacement creates a new key,
-so it would also be refused in the second phase. Those lifecycle controls belong to the
-OAuth implementation. Token exchange, audience validation and exchange attribution do not
-change this plan's owner-permissions intersection.
+so it is also refused in the second phase. Those lifecycle controls belong to
+[plan 47](47-oauth-implementation.md), which shares this plan's ceiling path.
+Token exchange, audience validation and exchange attribution do not change this plan's owner-permissions intersection.
 
 ## Existing behavior (source review, 2026-10-10)
 
