@@ -693,11 +693,17 @@ through PgBouncer in transaction mode.
      values and established the principal, in either order. A rollback to a later savepoint kept
      both. A prologue naming an expired session failed whole and aborted the transaction.
 
-   Not met yet. The `record_integration_event()` case failed as decision 6 was written. The
+   The `record_integration_event()` case failed as decision 6 was first written. The
    maintainer decided on 2026-12-28 for one entry point per area, the spike's variant, which
-   passed (probes 112 to 115); probe 121 now shows the rejected design. What remains is a run
-   at the accepting commit, through `workflow_dispatch`, recorded by the accepting pull
-   request.
+   passed (probes 112 to 115); probe 121 now shows the rejected design.
+
+   **Met 2026-12-28.** The spike ran at the record's text as amended, `master` `f0269b2`, through
+   `workflow_dispatch`:
+   [workflow run 52355276800](https://github.com/datagen24/victual/actions/runs/52355276800).
+   On PostgreSQL 15.20 and 16.16, all 177 probes and every `run.sh` case passed, including the
+   pooling check. The spike does not build decision 2's `api_key_types` registry, decision 7's
+   resolved-name check on the login roles or decision 1's `subject_user_id`; it shows the
+   behaviour they guard, and decision 12's tests cover them in issue 1179.
 3. The requirement traceability table is checked against ADR-0059 decision 3c's text at the
    accepting commit.
 
