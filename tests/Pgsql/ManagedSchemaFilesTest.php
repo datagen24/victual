@@ -10,6 +10,7 @@ use Victual\Services\Database\Schema\ReleaseRunner;
 use Victual\Services\Database\Schema\RoleNames;
 use Victual\Services\Database\Schema\SchemaReleaseException;
 use Victual\Services\Database\Schema\SqlText;
+use Victual\Services\DatabaseMigrationService;
 use Victual\Tests\Support\Subprocess;
 
 /**
@@ -19,6 +20,9 @@ use Victual\Tests\Support\Subprocess;
 class ManagedSchemaFilesTest extends TestCase
 {
 	private string $Root;
+
+	/** The number after the last real migration, for the test's own */
+	private int $Next;
 
 	protected function setUp(): void
 	{
@@ -32,6 +36,9 @@ class ManagedSchemaFilesTest extends TestCase
 			symlink($file, $this->Root . '/migrations/' . basename($file));
 		}
 
+		$numbers = array_map(fn ($file) => (int)basename($file), glob(VICTUAL_ROOT_PATH . '/migrations/[0-9]*'));
+		$this->Next = 1 + max(array_diff($numbers, [DatabaseMigrationService::EMERGENCY_MIGRATION_ID, DatabaseMigrationService::DOALWAYS_MIGRATION_ID]));
+
 		$this->Write('db/pgsql/schema/functions/probe.sql', 'CREATE OR REPLACE FUNCTION probe() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;');
 	}
 
@@ -42,8 +49,16 @@ class ManagedSchemaFilesTest extends TestCase
 
 	private function Write(string $file, string $text): void
 	{
-		@mkdir(dirname($this->Root . '/' . $file), 0700, true);
-		file_put_contents($this->Root . '/' . $file, $text);
+		$path = $this->Root . '/' . $file;
+		@mkdir(dirname($path), 0700, true);
+
+		// The real migrations are linked here. Writing through a link would change the real file.
+		if (is_link($path))
+		{
+			unlink($path);
+		}
+
+		file_put_contents($path, $text);
 	}
 
 	/** @return array{0: int, 1: string} */
@@ -142,10 +157,9 @@ class ManagedSchemaFilesTest extends TestCase
 	{
 		$this->Write('db/pgsql/schema/views/probe_view.sql', 'CREATE OR REPLACE VIEW probe_view AS SELECT 1 AS one;');
 		$this->Write('db/pgsql/schema/triggers/t/x.sql', 'CREATE OR REPLACE TRIGGER x AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION probe();');
-		$this->Write('migrations/0323.pgsql.sql', "-- @engine-exclusive\n" . $sql);
+		$this->Write('migrations/0' . $this->Next . '.pgsql.sql', "-- @engine-exclusive\n" . $sql);
 		$reservations = file_get_contents($this->Root . '/migrations/RESERVATIONS.md');
-		unlink($this->Root . '/migrations/RESERVATIONS.md');
-		$this->Write('migrations/RESERVATIONS.md', $reservations . "\n| 0323 | a test | in this tree |\n");
+		$this->Write('migrations/RESERVATIONS.md', $reservations . "\n| 0{$this->Next} | a test | in this tree |\n");
 
 		[$exit, $output] = $this->Check('check-migrations.php');
 		$this->assertSame($message === null ? 0 : 1, $exit, $output);
@@ -159,11 +173,11 @@ class ManagedSchemaFilesTest extends TestCase
 		$this->Write('db/pgsql/schema/functions/reader.sql', 'CREATE OR REPLACE FUNCTION reader() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM probe_view; RETURN NEW; END $$;');
 		$this->Write('db/pgsql/schema/triggers/t/reads.sql', 'CREATE OR REPLACE TRIGGER reads AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION reader();');
 		$this->Write('db/pgsql/schema/triggers/t/guards.sql', 'CREATE OR REPLACE TRIGGER guards AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION probe();');
-		$this->Write('migrations/0323.pgsql.sql', "-- @alters t\nALTER TABLE t ADD COLUMN a integer;");
+		$this->Write('migrations/0' . $this->Next . '.pgsql.sql', "-- @alters t\nALTER TABLE t ADD COLUMN a integer;");
 		$this->Write('migrations/post-commit/0400.sql', 'VACUUM t;');
 
 		$output = $this->Check('check-migrations.php')[1];
-		$this->assertStringContainsString("NOTE 323: these triggers read a view this migration's \"@alters\" drops: t/reads. ", $output);
+		$this->assertStringContainsString("NOTE {$this->Next}: these triggers read a view this migration's \"@alters\" drops: t/reads. ", $output);
 		$this->assertStringContainsString('migrations/post-commit/0400.sql does not carry the number of a migration', $output);
 	}
 

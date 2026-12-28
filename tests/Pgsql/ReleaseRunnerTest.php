@@ -21,12 +21,12 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 	/** Views on a table a migration declares make way for it and come back; others are not touched. */
 	public function testAMigrationChangesAColumnThatViewsRead(): void
 	{
-		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
 		$untouched = $this->Scalar("SELECT 'stock_current'::regclass::oid::text");
 		$tasks = $this->Scalar("SELECT 'tasks_current'::regclass::oid::text");
 
 		$this->assertTrue($this->Release());
-		$this->assertSame(323, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame($this->Last + 1, $this->Scalar('SELECT max(migration) FROM migrations'));
 		$this->assertSame($untouched, $this->Scalar("SELECT 'stock_current'::regclass::oid::text"));
 		$this->assertNotSame($tasks, $this->Scalar("SELECT 'tasks_current'::regclass::oid::text"));
 		$this->AssertReported('mode: one transaction - the estimate is within the limit; 1 numbered migration(s)');
@@ -37,7 +37,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 	/** One transaction: a failure in the last step leaves the database at the previous release. */
 	public function testAFailureUndoesTheWholeRelease(): void
 	{
-		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe INTEGER;");
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe INTEGER;");
 		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $this->Read('functions/hierarchy_depth_limit.sql')));
 
 		try
@@ -50,7 +50,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			$this->assertSame('the last step failed', $ex->getMessage());
 		}
 
-		$this->assertSame(322, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame($this->Last, $this->Scalar('SELECT max(migration) FROM migrations'));
 		$this->assertSame(6, $this->Scalar('SELECT hierarchy_depth_limit()'));
 		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_attribute WHERE attrelid = 'tasks'::regclass AND attname = 'probe'"));
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
@@ -62,9 +62,9 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 	 */
 	public function testABatchedReleaseResumesAfterItsLastCommittedBatch(): void
 	{
-		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_a INTEGER;");
-		$this->Migration(324, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_b INTEGER;");
-		$this->Migration(325, "-- @alters none\nSELECT 1;");
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_a INTEGER;");
+		$this->Migration($this->Last + 2, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_b INTEGER;");
+		$this->Migration($this->Last + 3, "-- @alters none\nSELECT 1;");
 		$this->Write('views/probe_both.sql', 'CREATE OR REPLACE VIEW probe_both AS SELECT probe_a, probe_b FROM tasks;');
 
 		try
@@ -77,9 +77,9 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			$this->assertSame('interrupted', $ex->getMessage());
 		}
 
-		$this->AssertReported('batch committed: migration 323, 324 and the managed objects');
-		$this->AssertReported('batch committed: migration 325 and the managed objects');
-		$this->assertSame(325, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->AssertReported('batch committed: migration ' . ($this->Last + 1) . ', ' . ($this->Last + 2) . ' and the managed objects');
+		$this->AssertReported('batch committed: migration ' . ($this->Last + 3) . ' and the managed objects');
+		$this->assertSame($this->Last + 3, $this->Scalar('SELECT max(migration) FROM migrations'));
 		$this->assertSame('99.0.0', $this->Scalar('SELECT version FROM schema_release'));
 		$this->assertSame('99.0.0', SchemaState::ForRequest($this->Database->AsRole('app'))['release'], 'the application sees the release in progress');
 
@@ -99,7 +99,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			$tables .= "CREATE TABLE probe_$i (id INTEGER PRIMARY KEY);\n";
 		}
 
-		$this->Migration(323, "-- @alters *\n" . $tables . implode("\n", array_map(fn ($i) => "DROP TABLE probe_$i;", range(0, 499))));
+		$this->Migration($this->Last + 1, "-- @alters *\n" . $tables . implode("\n", array_map(fn ($i) => "DROP TABLE probe_$i;", range(0, 499))));
 		$this->Release();
 		$this->AssertReported('mode: guarded batches - the estimate is over the limit');
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
@@ -107,10 +107,10 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 
 	public function testAMigrationWithoutAHeaderIsRefused(): void
 	{
-		$this->Migration(323, 'ALTER TABLE tasks ADD COLUMN probe INTEGER;');
+		$this->Migration($this->Last + 1, 'ALTER TABLE tasks ADD COLUMN probe INTEGER;');
 
 		$this->expectException(SchemaReleaseException::class);
-		$this->expectExceptionMessage('Migration 323 has no "@alters" header');
+		$this->expectExceptionMessage('Migration ' . ($this->Last + 1) . ' has no "@alters" header');
 		$this->Release();
 	}
 
@@ -178,14 +178,14 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 	/** Statements that cannot run in a transaction run once, after the release has committed. */
 	public function testPostCommitStepsRunOnce(): void
 	{
-		$this->Migration(323, "-- @alters none\nSELECT 1;");
-		file_put_contents($this->Migrations . '/post-commit/0323.sql', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS probe_ix ON tasks (name);');
+		$this->Migration($this->Last + 1, "-- @alters none\nSELECT 1;");
+		file_put_contents($this->Migrations . '/post-commit/0' . ($this->Last + 1) . '.sql', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS probe_ix ON tasks (name);');
 		$this->Release();
 		$this->Release();
 
 		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM pg_indexes WHERE indexname = 'probe_ix'"));
-		$this->assertSame([323], $this->Column('SELECT step FROM schema_post_commit_steps'));
-		$this->assertCount(1, array_filter($this->Reports(), fn ($line) => $line === 'post-commit step 323 finished'));
+		$this->assertSame([$this->Last + 1], $this->Column('SELECT step FROM schema_post_commit_steps'));
+		$this->assertCount(1, array_filter($this->Reports(), fn ($line) => $line === 'post-commit step ' . ($this->Last + 1) . ' finished'));
 	}
 
 	/** A pin holds a fix through runs, and through a migration that needs the view out of the way, until its file changes. */
@@ -200,7 +200,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM tasks_current'));
 		$this->AssertReported('pinned, left as it is: view:tasks_current (wrong due dates)');
 
-		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
 		$this->Release();
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM tasks_current'));
 		$this->AssertReported('pinned, put back as it was: view:tasks_current');
