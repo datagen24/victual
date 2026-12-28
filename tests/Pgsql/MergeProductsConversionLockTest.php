@@ -62,7 +62,7 @@ class MergeProductsConversionLockTest extends PgsqlSchemaTestCase
 	private static function unit(string $name): int
 	{
 		$statement = self::$db->prepare('INSERT INTO quantity_units (name, name_plural) VALUES (?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), $name . 's ' . bin2hex(random_bytes(3))]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), $name . 's ' . bin2hex(random_bytes(8))]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -71,7 +71,7 @@ class MergeProductsConversionLockTest extends PgsqlSchemaTestCase
 	private static function product(string $name, int $stockUnit): int
 	{
 		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -98,7 +98,7 @@ class MergeProductsConversionLockTest extends PgsqlSchemaTestCase
 		self::conversion(self::$db, $box, $tablet, 30, $remove);
 		StockService::GetInstance()->AddProduct($keep, 100, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', null, self::$location);
 		StockService::GetInstance()->AddProduct($remove, 60, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', null, self::$location);
-		ConsumptionRecipeService::GetInstance()->CreateRecipe('MPCL recipe ' . bin2hex(random_bytes(3)), null, [['product_id' => $remove, 'amount' => 1, 'qu_id' => $box]], self::USER);
+		ConsumptionRecipeService::GetInstance()->CreateRecipe('MPCL recipe ' . bin2hex(random_bytes(8)), null, [['product_id' => $remove, 'amount' => 1, 'qu_id' => $box]], self::USER);
 
 		return [$keep, $remove, $box, $tablet];
 	}

@@ -67,7 +67,7 @@ class ConsumptionRefillRaceTest extends PgsqlSchemaTestCase
 	/** A recipe the owner holds and the editor may edit. */
 	private static function fixture(): int
 	{
-		$recipe = self::$recipes->CreateRecipe('Race refill ' . bin2hex(random_bytes(3)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$unit]], self::OWNER);
+		$recipe = self::$recipes->CreateRecipe('Race refill ' . bin2hex(random_bytes(8)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$unit]], self::OWNER);
 		self::$recipes->SetShare($recipe, self::EDITOR, ['edit' => true], self::OWNER);
 
 		return $recipe;

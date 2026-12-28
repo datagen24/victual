@@ -724,8 +724,8 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	 */
 	public function testConsumptionRefillsRendersAShellThatEmbedsNoRefillData(): void
 	{
-		$name = 'Refill page recipe ' . bin2hex(random_bytes(3));
-		$note = '<script>alert("refill-xss")</script> refill note ' . bin2hex(random_bytes(3));
+		$name = 'Refill page recipe ' . bin2hex(random_bytes(8));
+		$note = '<script>alert("refill-xss")</script> refill note ' . bin2hex(random_bytes(8));
 		$unit = (int)self::$db->query("INSERT INTO quantity_units (name) VALUES ('refill page tablet') RETURNING id")->fetchColumn();
 		$location = (int)self::$db->query("INSERT INTO locations (name) VALUES ('refill page cabinet') RETURNING id")->fetchColumn();
 		$product = (int)self::$db->query("INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES ('refill page pills', $location, $unit, $unit, $unit, $unit) RETURNING id")->fetchColumn();

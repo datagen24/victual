@@ -100,7 +100,7 @@ class ConsumptionMappingServiceTest extends PgsqlSchemaTestCase
 
 	private static function recipe(int $owner): int
 	{
-		return ConsumptionRecipeService::GetInstance()->CreateRecipe('CM recipe ' . bin2hex(random_bytes(3)), null,
+		return ConsumptionRecipeService::GetInstance()->CreateRecipe('CM recipe ' . bin2hex(random_bytes(8)), null,
 			[['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], $owner);
 	}
 

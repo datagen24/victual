@@ -128,7 +128,7 @@ class ConsumptionRecipeServiceTest extends PgsqlSchemaTestCase
 	/** Test fixture helper: recipe. */
 	private static function recipe(array $lines, string $name = 'Recipe', int $owner = self::OWNER): int
 	{
-		return self::$service->CreateRecipe($name . ' ' . bin2hex(random_bytes(3)), null, $lines, $owner);
+		return self::$service->CreateRecipe($name . ' ' . bin2hex(random_bytes(8)), null, $lines, $owner);
 	}
 
 	// --- Reading: absent means absent -------------------------------------------------------

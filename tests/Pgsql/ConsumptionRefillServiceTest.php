@@ -84,7 +84,7 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 	/** A recipe the owner holds, shared with the reader (read), the editor (edit) and the no-STOCK_VIEW member (edit). */
 	private static function recipe(string $name = 'Refill recipe'): int
 	{
-		$id = self::$recipes->CreateRecipe($name . ' ' . bin2hex(random_bytes(3)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
+		$id = self::$recipes->CreateRecipe($name . ' ' . bin2hex(random_bytes(8)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
 		self::$recipes->SetShare($id, self::READER, [], self::OWNER);
 		self::$recipes->SetShare($id, self::EDITOR, ['edit' => true], self::OWNER);
 		self::$recipes->SetShare($id, self::NO_STOCK_VIEW, ['edit' => true], self::OWNER);
@@ -791,7 +791,7 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 	public function testListsAndNoticesHoldOnlyTheRecipesTheCallerCanRead(): void
 	{
 		$shared = self::recipe('Shared');
-		$private = self::$recipes->CreateRecipe('Private ' . bin2hex(random_bytes(3)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
+		$private = self::$recipes->CreateRecipe('Private ' . bin2hex(random_bytes(8)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
 		self::fill($shared, '2026-01-01', 30);
 		self::fill($private, '2026-01-01', 30);
 
@@ -972,7 +972,7 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 	public function testAcknowledgementKeysAreValidatedAndMustNameAReadableRecipe(): void
 	{
 		$id = self::recipe();
-		$private = self::$recipes->CreateRecipe('Private ' . bin2hex(random_bytes(3)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
+		$private = self::$recipes->CreateRecipe('Private ' . bin2hex(random_bytes(8)), null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$tablet]], self::OWNER);
 		$rows = (int)self::$db->query('SELECT count(*) FROM consumption_refill_acks')->fetchColumn();
 
 		foreach (['not-a-real-key', '', $id . ':due', $id . ':overdue:2026-03-18', $id . ':due:2026-02-30', $id . ':due:2026-3-18', 'x:due:2026-03-18', ':due:2026-03-18',

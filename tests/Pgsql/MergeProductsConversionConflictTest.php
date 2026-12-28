@@ -56,7 +56,7 @@ class MergeProductsConversionConflictTest extends PgsqlSchemaTestCase
 	private static function unit(string $name): int
 	{
 		$statement = self::$db->prepare('INSERT INTO quantity_units (name, name_plural) VALUES (?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), $name . 's ' . bin2hex(random_bytes(3))]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), $name . 's ' . bin2hex(random_bytes(8))]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -64,7 +64,7 @@ class MergeProductsConversionConflictTest extends PgsqlSchemaTestCase
 	private static function product(string $name, int $stockUnit, ?int $parent = null): int
 	{
 		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price, parent_product_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit, $parent]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit, $parent]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -83,7 +83,7 @@ class MergeProductsConversionConflictTest extends PgsqlSchemaTestCase
 
 	private static function recipeLine(int $productId, float $amount, int $quId): int
 	{
-		return ConsumptionRecipeService::GetInstance()->CreateRecipe('MPCC recipe ' . bin2hex(random_bytes(3)), null, [['product_id' => $productId, 'amount' => $amount, 'qu_id' => $quId]], self::USER);
+		return ConsumptionRecipeService::GetInstance()->CreateRecipe('MPCC recipe ' . bin2hex(random_bytes(8)), null, [['product_id' => $productId, 'amount' => $amount, 'qu_id' => $quId]], self::USER);
 	}
 
 	private static function mapping(int $productId, ?int $quId): void
@@ -95,7 +95,7 @@ class MergeProductsConversionConflictTest extends PgsqlSchemaTestCase
 
 	private static function recipesPos(int $productId, float $amount, ?int $quId, int $onlyCheckSingleUnit): int
 	{
-		$recipeId = (int)self::$db->query("INSERT INTO recipes (name) VALUES ('MPCC pos " . bin2hex(random_bytes(3)) . "') RETURNING id")->fetchColumn();
+		$recipeId = (int)self::$db->query("INSERT INTO recipes (name) VALUES ('MPCC pos " . bin2hex(random_bytes(8)) . "') RETURNING id")->fetchColumn();
 		$statement = self::$db->prepare('INSERT INTO recipes_pos (recipe_id, product_id, amount, qu_id, only_check_single_unit_in_stock) VALUES (?, ?, ?, ?, ?)');
 		$statement->execute([$recipeId, $productId, $amount, $quId, $onlyCheckSingleUnit]);
 

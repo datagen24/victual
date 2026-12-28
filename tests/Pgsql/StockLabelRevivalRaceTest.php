@@ -133,7 +133,7 @@ class StockLabelRevivalRaceTest extends PgsqlSchemaTestCase
 	private static function consumedLabelledRow(string $name): array
 	{
 		$product = (int)self::$db->query('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock) VALUES ('
-			. self::$db->quote($name . ' ' . bin2hex(random_bytes(3))) . ', ' . self::$location . ', 2, 2) RETURNING id')->fetchColumn();
+			. self::$db->quote($name . ' ' . bin2hex(random_bytes(8))) . ', ' . self::$location . ', 2, 2) RETURNING id')->fetchColumn();
 		StockService::GetInstance()->AddProduct($product, 3, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', null, self::$location);
 		$row = (int)self::$db->query("SELECT max(id) FROM stock WHERE product_id = $product")->fetchColumn();
 		self::$db->beginTransaction();

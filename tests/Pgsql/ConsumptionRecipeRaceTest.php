@@ -64,7 +64,7 @@ class ConsumptionRecipeRaceTest extends PgsqlSchemaTestCase
 	private static function product(float $onHand): int
 	{
 		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute(['Race product ' . bin2hex(random_bytes(3)), self::$location, self::$unit, self::$unit, self::$unit, self::$unit]);
+		$statement->execute(['Race product ' . bin2hex(random_bytes(8)), self::$location, self::$unit, self::$unit, self::$unit, self::$unit]);
 		$id = (int)$statement->fetchColumn();
 		StockService::GetInstance()->AddProduct($id, $onHand, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', null, self::$location);
 
