@@ -117,13 +117,16 @@ Every case passed in all three. In brief:
   0.08 to 0.14 ms to a one-row transaction, the same as an extra `SELECT 1`. That is
   outside run-to-run noise.
 
+## Whole requests
+
+[request-timing/](request-timing/README.md) times whole HTTP requests with and without the
+prologue, with an API key and in demo mode.
+
 ## Limits
 
 - The stand-ins are small. A real trigger does more work than one assignment, so the trace
   point's share of a real trigger is smaller than its share here.
 - The prologue's cost is one extra round trip: 0.05 to 0.12 ms here, over TCP on one host.
   Across a network it grows with the network's round-trip time.
-- Issue 1158's bar, `run-tests.sh all` timing unchanged within noise, is measured on the
-  implementation. This spike measures the two components that implementation adds.
 - The spike reads the log through the server's standard error (`docker logs`) or the
   packaged log file. It does not exercise `jsonlog` or `logging_collector`.

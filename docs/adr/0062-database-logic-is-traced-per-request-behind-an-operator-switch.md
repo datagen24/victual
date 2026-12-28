@@ -507,9 +507,35 @@ error log and the host's per-request line are.
    `SELECT 1` costs about the same, so the cost is the extra round trip and not the
    `set_config()` work.
 
-   Whole requests, which issue 1158's `run-tests.sh all` bar measures, were not timed.
-   Open question 3's answer therefore applies: the maintainer records the tradeoff before
-   acceptance.
+   **Whole requests, 2026-12-28.** The measurement above times one transaction. Whole HTTP
+   requests were timed next, at `48cd297` in
+   [workflow run 52204801143](https://github.com/datagen24/victual/actions/runs/52204801143)
+   ([`request-timing/`](../../.devtools/spikes/adr0062-tracing/request-timing/README.md)).
+   - Method: two instances of the application from one checkout, PHP 8.4.29 with opcache,
+     `php -S`, one database. A patch applied for the run only makes `InTransaction()` send
+     the untraced prologue after `BEGIN` in one instance. Each scenario ran 100 requests per
+     instance per round, seven interleaved rounds; costs are medians of the paired
+     per-round differences of the per-round median latency.
+   - Modes: production mode with a hashed API key on every request, then demo mode, which
+     skips authentication.
+   - Machine: one runner per version, both an AMD EPYC 7763 with 4 CPUs.
+
+   | Request, API-key mode | PostgreSQL 15.20 | PostgreSQL 16.16 |
+   |---|---|---|
+   | `GET /api/stock` | 44.2 ms, +0.10 (−1.67 to 0.54) | 44.9 ms, −0.07 (−0.94 to 0.26) |
+   | `GET /api/objects/products` | 43.2 ms, −0.00 (−0.30 to 0.74) | 44.3 ms, −0.20 (−0.83 to 0.64) |
+   | `GET /api/stock/products/{id}` | 69.9 ms, +0.12 (−0.70 to 0.41) | 72.8 ms, −0.31 (−0.72 to 1.29) |
+   | Add then consume one unit, two requests | 201 ms, +3.9 (−3.3 to 6.1) | 208 ms, −0.7 (−27.6 to 5.0) |
+
+   Each cell is the median latency without the prologue, then the paired difference with
+   it in milliseconds. Run-to-run noise without the prologue was 1.2 to 4.5 ms for the
+   reads and 19 to 27 ms for the write pair. Demo mode gave the same picture, including the
+   `/stockoverview` page at 935 ms (+0.5) and 930 ms (+1.3).
+
+   Every read opened no transaction in either mode, so it sent no prologue. API-key
+   authentication opened none either. Each booking opened one transaction and sent one
+   prologue. At the request level the prologue's cost is within noise on both versions.
+   Whether that settles open question 3's tradeoff is the maintainer's decision.
 4. **Open questions 1 to 4** have the maintainer's answers recorded in this record. Met
    2026-12-01. Question 3's answer leaves one condition for prerequisite 3: if the
    measured overhead is material, the tradeoff is recorded before acceptance.
