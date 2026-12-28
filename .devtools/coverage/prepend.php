@@ -41,6 +41,16 @@ if (getenv('VICTUAL_COVERAGE_DIR') === false)
 
 	$filter = (require __DIR__ . '/filter.php')($root);
 
+	// An empty filter does not mean "nothing" to php-code-coverage, it means "everything":
+	// this process would then report Composer, PHPUnit and this very file. A root without
+	// application code is a tree that a test built, and there is nothing in it to measure.
+	if ($filter->isEmpty())
+	{
+		fwrite(STDERR, 'coverage requested but ' . $root . " holds no application code\n");
+
+		return;
+	}
+
 	try
 	{
 		$driver = (new \SebastianBergmann\CodeCoverage\Driver\Selector())->forLineCoverage($filter);

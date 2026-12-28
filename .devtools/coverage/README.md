@@ -136,6 +136,9 @@ including a disabled prepend path, an absent driver, prefix collisions, and inva
 thresholds. Missing-step checks run with another step's file already present.
 These checks run in CI before the ratchet.
 
+A process whose `VICTUAL_ROOT` holds no application code writes no coverage file. The
+library treats an empty filter as every file, so the report would include vendored code.
+
 Start each measurement with an empty directory. Label checks do not distinguish a fresh
 file from a stale file with the same label. The runner clears its coverage directory
 before collecting data.
