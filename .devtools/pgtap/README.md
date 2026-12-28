@@ -418,6 +418,7 @@ that baseline creates has a row below or `check-pgtap-coverage.php` fails the bu
 | `permission_snapshot_record` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_differences` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_assert` | function | 0320 | `042-permission-catalog.sql` |
+| `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0324 | `044-oauth-tables.sql` |
 
 ## Completeness
 

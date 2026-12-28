@@ -259,13 +259,29 @@ special case, since `product_group_id` and `parent_product_group_id` are indepen
 (ADR-0023 decision 6) — `Garlic` can be both a product's group and a subgroup's parent in the
 same row.
 
-**Identity & access (12)** — `users`, `user_settings`, `user_settings_defaults`,
+**Identity & access (16)** — `users`, `user_settings`, `user_settings_defaults`,
 `sessions`, `api_keys`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
-`roles`, `role_permissions`, `user_roles`, `login_attempts`.
+`roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
+`oauth_grants`, `oauth_signing_keys`.
 
 `permission_hierarchy` is a self-referencing tree: holding a parent permission grants every
 child. `permission_tree` expands it and `user_permissions_resolved` unions direct grants
 with grants inherited through roles, which is the view every authorisation check reads.
+
+Migration 0324 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
+access tokens need. No code uses them yet, and none is an exposed entity.
+
+- `user_identities` maps an identity provider's `(issuer, subject)` to a user. It is the only way
+  a token becomes a user.
+- `oauth_clients` holds one row per client registration. A slot has at most one live client, and a
+  freed row stays so that its slot can wait out the quarantine. The registration token is stored
+  encrypted.
+- `oauth_grants` holds what one user lets one client do: a list of scopes that a token can narrow
+  and never widen, and when the grant was revoked.
+- `oauth_signing_keys` caches each issuer's key set, with the time of the last fetch attempt.
+
+An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
+keeps the other two, which describe this installation's own identity provider.
 
 **Household (7)** — `chores`, `chores_log`, `tasks`, `task_categories`, `batteries`,
 `battery_charge_cycles`, `equipment`. `equipment` references nothing and is referenced by

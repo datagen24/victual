@@ -1,3 +1,5 @@
+-- @alters users
+--
 -- ADR-0067 decision 6, plan 47 piece 1: a user can be disabled.
 --
 -- disabled_at is when the user was disabled, or NULL for an enabled user. BaseAuthMiddleware

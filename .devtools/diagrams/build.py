@@ -327,7 +327,7 @@ def schema_map():
     b.append(label(310, 440, "PRODUCT_ID"))
     b.append(node(80, 80, 280, 88, "5 TABLES", "Recipes & meal plan", "recipes · recipes_pos · meal_plan"))
     b.append(node(460, 80, 280, 88, "7 TABLES", "Household", "chores · tasks · batteries · equipment"))
-    b.append(node(840, 80, 280, 88, "12 TABLES", "Identity & access", "users · roles · permissions · sessions"))
+    b.append(node(840, 80, 280, 88, "16 TABLES", "Identity & access", "users · roles · permissions · sessions"))
     b.append(node(80, 288, 200, 104, "4 TABLES", "Extensibility", "userfields · userentities", kind="optional"))
     b.append(node(340, 288, 400, 104, "17 TABLES", "Stock & products", "products · stock · stock_log · locations · storage_classes", kind="focal"))
     b.append(node(840, 288, 280, 104, "7 TABLES", "Caches & infrastructure", "cache__* · outbox · files · mqtt_*", kind="store"))
@@ -531,18 +531,44 @@ def erd_identity():
         ("# id", "int"), ("api_key", "text uq"), ("→ user_id", "int"),
         ("key_type", "text"), ("→ rotated_from_id", "int"), ("read_only", "0/1"),
         ("expires", "timestamp")]))
-    b.append(legend(560, 1200, [
+    # the tables of migration 0324; all their foreign keys are declared
+    b.append(rel("M 600,320 V 380", dashed=False))
+    b.append(card(612, 340, "1"))
+    b.append(card(612, 362, "N"))
+    b.append(rel("M 480,320 V 340 Q 480,348 472,348 H 408 Q 400,348 400,356 V 580 Q 400,588 392,588 H 320", dashed=False))
+    b.append(card(492, 340, "1"))
+    b.append(card(336, 568, "N"))
+    b.append(rel("M 880,450 H 760", dashed=False))
+    b.append(card(864, 430, "1"))
+    b.append(card(776, 430, "N"))
+    b.append(entity(40, 520, 280, "user_identities", [
+        ("# id", "int"), ("issuer", "text uq"), ("subject", "text uq"),
+        ("→ user_id", "int"), ("→ created_by_user_id", "int"), ("created_at", "timestamp")]))
+    b.append(entity(440, 380, 320, "oauth_grants", [
+        ("# id", "int"), ("→ oauth_client_id", "int uq"), ("→ user_id", "int uq"),
+        ("scope_ceiling", "text[]"), ("first_used_at", "timestamp"),
+        ("last_used_at", "timestamp"), ("revoked_at", "timestamp")]))
+    b.append(entity(880, 380, 280, "oauth_clients", [
+        ("# id", "int"), ("client_id", "text uq"), ("slot", "text uq live"),
+        ("name", "text"), ("redirect_uris", "text[]"), ("scopes", "text[]"),
+        ("registration_token", "text"), ("created_at", "timestamp"),
+        ("first_used_at", "timestamp"), ("freed_at", "timestamp")]))
+    b.append(entity(440, 620, 320, "oauth_signing_keys", [
+        ("# issuer", "text"), ("key_set", "jsonb"),
+        ("fetched_at", "timestamp"), ("attempted_at", "timestamp")]))
+    b.append(legend(800, 1200, [
         ("swatch", (ACC_04, ACCENT, "Hub entity")),
-        ("line", ("solid", "Declared FOREIGN KEY (api_keys.rotated_from_id, ON DELETE SET NULL)")),
+        ("line", ("solid", "Declared FOREIGN KEY")),
         ("line", ("dashed", "Convention only — no constraint")),
         ("glyph", ("#", "Primary key")),
     ]))
     write("erd-identity.html", page(
-        "erd-identity", "ER · VICTUAL", "Identity · users, sessions, API keys",
-        "0 0 1200 640",
+        "erd-identity", "ER · VICTUAL", "Identity · users, sessions, API keys, OAuth",
+        "0 0 1200 880",
         "Victual identity data model",
         "Users hold sessions, API keys and per-user settings by convention; an API key can record the "
-        "key it was rotated from, through a declared self-referencing foreign key. Which permissions a "
+        "key it was rotated from, through a declared self-referencing foreign key. The OAuth tables link "
+        "an identity provider's subjects to users, and record what each user lets a client do. Which permissions a "
         "user holds is a separate diagram.",
         "\n".join(b), min_width=1100))
 
