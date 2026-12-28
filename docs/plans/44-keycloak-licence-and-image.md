@@ -12,8 +12,9 @@ redistribution of everything the image contains.
 
 Status: draft, 2026-11-27. On the maintainer's 2026-11-27 decision (recommendation 2), the spike's
 `nix/image.nix` deletes the MySQL and MariaDB drivers. No production image, workflow or flake
-output is changed. ADR-0055 stays Proposed. Recommendations 3 to 7 need the maintainer's
-decision.
+output is changed. ADR-0055 stays Proposed. On 2026-12-28 the maintainer accepted
+recommendations 3 to 5 and ruled that the first Keycloak image waits for its source (question 1).
+None of the three is built yet. Recommendations 6 and 7 are not decided.
 
 ## Summary
 
@@ -319,13 +320,30 @@ only by `kc.sh build`, which has already run. That saving was not measured as an
    Keycloak's `LICENSE.txt`, a `NOTICE` aggregated from the jars' `META-INF/NOTICE` files,
    and each Nix store path's licence files. Build it in `nix/images/lib.nix`, so the six
    existing images gain it too.
+
+   > **Response:** datagen24, 2026-12-28: accepted, for all seven images.
 4. **Publish corresponding source with each release.** GPL-2.0 section 3 allows "equivalent
-   access to copy the source code from the same place". A release asset or OCI artifact,
-   built by Nix from the derivations' `src` attributes, would provide that for the JDK,
-   glibc, the GCC runtime and the copyleft jars. It applies equally to the six existing
-   images, so it needs its own decision. ADR-0030's scope is where to publish, not what.
+   access to copy the source code from the same place". A release asset or OCI artifact built
+   by Nix would provide that. It applies equally to the six existing images, so it needs its
+   own decision. ADR-0030's scope is where to publish, not what.
+
+   Corrected 2026-12-28: this recommendation first said that the derivations' `src` attributes
+   would be enough. They are not:
+
+   - The `src` of nixpkgs' `keycloak` is the prebuilt release zip. The source of the 14
+     copyleft-only jars must be collected separately, at the versions in the inventory TSV.
+   - For the JDK, glibc, the GCC runtime and the other Nix packages, the bundle also needs the
+     patches and build instructions that nixpkgs applies.
+
+   The size of the bundle has not been measured.
+
+   > **Response:** datagen24, 2026-12-28: accepted, for all seven images, with the correction
+   > above.
 5. **Correct the OCI licences label** to an SPDX expression for the main components, or point
    it at the SBOM. Plan 40's release workflow is where the SBOM link would come from.
+
+   > **Response:** datagen24, 2026-12-28: accepted. Use an SPDX expression for the main
+   > components, and link the SBOM once plan 40 provides it.
 6. **Use a `jlink` runtime** (`jre_minimal`) for the production image, recorded as a
    recommendation only in [Size](#size). Measure the module list against the core probe on both
    architectures before relying on it.
@@ -337,6 +355,10 @@ only by `kc.sh build`, which has already run. That saving was not measured as an
 1. **Does recommendation 4 (source with each release) block the first Keycloak image on
    GHCR?** The six existing images have the same gap. Closing it for Keycloak alone would be
    inconsistent, and closing it for all seven is work outside this plan.
+
+   > **Response:** datagen24, 2026-12-28: yes. The first Keycloak image is not published until
+   > its source is. The six published images stay up and gain their source in the next release.
+   > ADR-0055's acceptance does not wait for this work; its gate F does.
 2. **Should the drivers be removed (recommendation 2) before the probe runs again on the
    trimmed image?** The smoke test covers start-up and one token grant only.
 
@@ -349,8 +371,11 @@ only by `kc.sh build`, which has already run. That saving was not measured as an
 - Prerequisite 3's image half is met when a Nix-built image runs on each architecture as a
   non-root user on a read-only root with no shell. amd64 has that evidence
   ([amd64 build](#amd64-build)), and arm64 has finding 26 of the spike report.
-- The licence half is met when this review is recorded, which this plan does, and the
-  maintainer decides recommendations 3 to 5. Recommendation 2 was decided and applied on
-  2026-11-27.
+- The licence half is met: this plan records the review, and the maintainer decided
+  recommendations 3 to 5 and question 1 on 2026-12-28. Recommendation 2 was decided and
+  applied on 2026-11-27.
+- The rulings are applied when each image carries its licence texts and corrected label, and a
+  release publishes the matching source. ADR-0055 gate F needs this before the Keycloak image
+  is published.
 - A later Keycloak release repeats the inventory with the three scripts. A new copyleft-only
   row in `group.py`'s output needs review before the image is published.

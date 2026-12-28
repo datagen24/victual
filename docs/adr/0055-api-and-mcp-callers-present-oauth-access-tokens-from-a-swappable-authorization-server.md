@@ -10,8 +10,9 @@
   [acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) then met prerequisites
   5 and 9, and showed that question 30's answer cannot be built as worded. Question 32,
   answered the same day, replaces it. All 32 questions are answered or closed. The
-  committed realm and recipe 4 implement question 32 and meet prerequisite 12. Acceptance
-  waits on prerequisite 3.
+  committed realm and recipe 4 implement question 32 and meet prerequisite 12. The
+  maintainer's licence rulings of the same day complete prerequisite 3, so every acceptance
+  prerequisite has recorded evidence for the accepting pull request to confirm.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
@@ -519,7 +520,7 @@ request confirms each row.
 | No. | Required for acceptance | State, 2026-12-28 |
 |---|---|---|
 | 2 | Login, consent, refresh rotation, revocation and replica loss tested on two replicas sharing one PostgreSQL database | Met with containers, 2026-10-29 |
-| 3 | A Nix-built, non-root, read-only image, and a licence review with its rulings recorded | Image and review done. Open: plan 44 question 1 and recommendations 3 and 4 |
+| 3 | A Nix-built, non-root, read-only image, and a licence review with its rulings recorded | Met, 2026-12-28: image and review done 2026-11-27, and plan 44 records the rulings. Applying them is gate F |
 | 4 | RFC 8693 exchange with a refused widening and a signed exchanger identity | Met, 2026-10-26; question 29 accepts the two remaining gaps |
 | 5 | Claude Code connects to Keycloak through a stub registration adapter, steps up to a write scope and calls a tool | Met, 2026-12-28, and again with recipe 4 and the bundles on the consent screen |
 | 6 | Questions 1 and 4 answered | Met, 2026-10-24 |
@@ -666,9 +667,14 @@ preceded the split. The two tables above state what applies now.
    - [Plan 40](../plans/40-release-sboms.md)'s SBOMs do not cover the image.
 
    On the maintainer's decision the same day, the spike image deletes the unused MySQL and
-   MariaDB drivers, and the rebuilt image started and issued a token on amd64. Plan 44's other
-   recommendations (ship licence texts, publish source, trim the JDK) await the maintainer. Reproduce with the commands in plan 44 and
-   `.devtools/spikes/oauth-keycloak/licences/`.
+   MariaDB drivers, and the rebuilt image started and issued a token on amd64. Reproduce with the
+   commands in plan 44 and `.devtools/spikes/oauth-keycloak/licences/`.
+
+   **Licence rulings, 2026-12-28.** The maintainer accepted plan 44's recommendations 3 to 5:
+   ship licence texts in every image, publish the matching source with each release, and correct
+   the licence label. The first Keycloak image is not published until its source is (plan 44
+   question 1). None of this is built yet; gate F holds publication until it is. Trimming the JDK
+   is a size choice and is not decided.
 4. **Token exchange.** RFC 8693 exchange as decision 7 describes works against Hydra and
    against Authentik 2026.8 or later. If Hydra cannot do it, the candidate table is
    reopened before acceptance. Since 2026-10-25 it reads: against the built-in candidate
