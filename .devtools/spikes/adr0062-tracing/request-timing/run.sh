@@ -3,7 +3,7 @@
 # Applies prologue.patch to the checkout for the duration of the run and reverts it on
 # exit: the patch is never committed. Boots two demo instances from the same tree, one
 # with VICTUAL_SPIKE_PROLOGUE=1, both against one database, then runs bench.py: first in
-# demo mode (no authentication), then in production mode with an API key on every request.
+# production mode with an API key on every request, then in demo mode (no authentication).
 #
 # Needs PHP 8.4 with pdo_pgsql and opcache, composer dependencies installed, and
 # PGHOST/PGPORT/PGUSER/PGPASSWORD for a role that may create a database.
@@ -72,7 +72,7 @@ PY
 }
 
 echo
-echo "=== 1. demo mode: no authentication"
+echo "=== generate the demo data, and check both instances render the overview"
 start_instances demo
 # The first GET / generates the demo data; wait until the overview renders on both.
 curl -s -o /dev/null --max-time 600 http://127.0.0.1:8095/ || true
@@ -84,13 +84,9 @@ for port in 8095 8096; do
 	echo "instance $port: /stockoverview -> $code"
 	[ "$code" = 200 ] || { cat "$OUT"/php-demo-*.log; exit 1; }
 done
-: > "$OUT/tx-off.log"; : > "$OUT/tx-on.log"
-python3 "$HERE/bench.py" http://127.0.0.1:8095 http://127.0.0.1:8096 --rounds "${ROUNDS:-7}" --requests "${REQUESTS:-100}"
-tx_summary
 stop_instances
-
 echo
-echo "=== 2. production mode: every request authenticates with an API key"
+echo "=== 1. production mode: every request authenticates with an API key"
 # A regular key for a user holding ADMIN, stored the way
 # ApiKeyService::CreateApiKey() stores one: the SHA-256 of the key and its last four
 # characters. The demo data stays, so the same products are booked.
@@ -131,4 +127,12 @@ python3 "$HERE/bench.py" http://127.0.0.1:8095 http://127.0.0.1:8096 --rounds "$
 	--no-page --header "VICTUAL-API-KEY: $KEY"
 tx_summary
 stop_instances
+echo
+echo "=== 2. demo mode: no authentication"
+start_instances demo
+: > "$OUT/tx-off.log"; : > "$OUT/tx-on.log"
+python3 "$HERE/bench.py" http://127.0.0.1:8095 http://127.0.0.1:8096 --rounds "${ROUNDS:-7}" --requests "${REQUESTS:-100}"
+tx_summary
+stop_instances
+
 echo "=== request timing done"
