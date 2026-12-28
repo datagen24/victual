@@ -1,33 +1,13 @@
 # ADR-0055: API and MCP callers present OAuth 2.1 access tokens from a swappable authorization server
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. The maintainer answered all six open questions on 2026-10-24; the
-  answers are folded into the decisions and recorded under Open questions. Acceptance
-  prerequisites 1 to 5 are unmet as of 2026-10-24, and on 2026-10-25 the Hydra half of
-  prerequisite 4 failed (Hydra has no RFC 8693 token exchange), which reopens the
-  candidate table. The Authentik half of prerequisite 4 was met for the core exchange on
-  2026-10-25, with two gaps recorded under it; prerequisite 1 has Authentik-side evidence
-  and is not met. The maintainer answered the candidate-table question and open questions
-  7 to 9 on 2026-10-25: Hydra is no longer the provisional target, Keycloak is the next
-  candidate to evaluate, and Authentik stays the required external compatibility target
-  (decisions 2, 3 and 7). The 2026-10-25 clarification assigns ordinary identity
-  ownership to the provider and preserves Classic mode during migration (question 10).
-  On 2026-10-26 the maintainer answered questions 11 to 14 from the server comparison
-  (decisions 3, 6, 7 and 8); their evidence requirements are prerequisites 8 to 11. After
-  the follow-up spikes, the maintainer answered questions 15 to 20 the same day, which
-  narrow what counts as supported configuration and as revocation evidence. The
-  2026-10-28 spikes tested those answers. Keycloak's generated objects meet question 18;
-  prerequisites 8 to 10 remain unmet. The spikes raised questions 21 to 25. On 2026-10-29
-  the Keycloak spike added evidence for prerequisites 2 and 3, and the Keycloak halves of
-  prerequisites 4 and 11 were recorded; none of the four is met. The maintainer's
-  2026-10-29 clarification (question 26) makes Keycloak the authorization server that
-  issues every token, with a lab identity provider or Entra ID federating into it as an
-  upstream identity source. Questions 21 to 23 are moot under it; questions 27 and 28 are
-  open.
-  On 2026-11-27 the maintainer closed questions 21 to 23 and answered questions 24, 25,
-  27 and 28. The stated worst case is six minutes (decision 6). The measured delay is
-  enough for acceptance. One chart carries an all-in-one and a distributed values file
-  (decision 2). The standard-surface contract is a preference (decision 3).
+  separate pull request. Amended 2026-12-28, at the maintainer's request, to separate
+  [acceptance prerequisites](#acceptance-prerequisites) from
+  [implementation gates](#implementation-gates): some earlier prerequisites needed Victual
+  code that only acceptance authorizes. The same amendment removes text that predates the
+  choice of Keycloak on 2026-10-29 (question 26). Questions 1 to 28 are answered or closed.
+  Questions 29 to 31, raised by the amendment, are open. Acceptance waits on prerequisites
+  3, 4, 5 and 9 and on those three questions.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
@@ -35,7 +15,7 @@
 - **Referenced by:** [issue 770](https://github.com/datagen24/victual/issues/770);
   [ADR-0056](0056-an-external-identity-provider-replaces-the-built-in-authorization-server.md),
   which depends on this record and must not be accepted before it.
-- **Reconciled by:** the Proposed [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md) (2026-10-25): its decision 9 derives
+- **Reconciled by:** [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md) (Accepted 2026-11-27): its decision 9 derives
   the leaf and bundle scopes of decision 5 from its catalog, and makes an
   administrator-registered client-credentials client a service credential.
 - **Relationship:** builds on accepted [ADR-0007](0007-auth-state-outlives-the-process.md),
@@ -43,9 +23,9 @@
   [ADR-0018](0018-role-grants-and-domain-reads.md), [ADR-0024](0024-the-fork-writes-its-own-clients.md),
   [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) and
   [ADR-0052](0052-the-mcp-sidecar-builds-the-catalog-and-the-chart-exposes-it.md); amends none.
-  Reuses the intersection rule of the Proposed
-  [ADR-0044](0044-api-keys-carry-a-subset-of-their-owners-permissions.md) without treating it
-  as accepted (decision 5). Sits beside the Proposed
+  Reuses the intersection rule of
+  [ADR-0044](0044-api-keys-carry-a-subset-of-their-owners-permissions.md), accepted
+  2026-10-25 (decision 5). Sits beside the Proposed
   [ADR-0039](0039-the-mcp-sidecar-reads-its-configuration-from-victual.md). Answers
   ADR-0052 decision 7's stage 3 question. Its implementation would amend
   [`docs/mcp-interface-spec.md`](../mcp-interface-spec.md) section 4; this record does not
@@ -67,6 +47,9 @@ user credential Victual can verify, because those connectors authenticate with O
 cannot send a static key.
 
 ### Maintainer decision on the authorization server
+
+This was the starting position. Question 26 (2026-10-29) replaced the swappable server with
+Keycloak as the only issuer, and question 28 made the swap a preference.
 
 The maintainer chose option 3 of issue 770 in a comment on that issue: a built-in
 authorization server for standalone installs, replaceable by an external one through
@@ -134,11 +117,11 @@ requirements that shape this record:
 
 ### 1. Victual never issues tokens
 
-In OAuth mode, one authorization server per install issues every access token. It is
-either the built-in server or an external one. Since 2026-10-29 it is Keycloak (question
-26): an external identity provider federates into it as an upstream identity source and
-issues no token Victual or the sidecar accepts. The identity provider owns ordinary user
-identities, credentials, authentication and identity lifecycle in either deployment.
+In OAuth mode, one authorization server per install issues every access token: Keycloak
+(question 26). An external identity provider federates into it as an upstream identity
+source and issues no token Victual or the sidecar accepts. Ordinary user identities,
+credentials, authentication and identity lifecycle belong to Keycloak or to that upstream
+provider.
 Victual is an OIDC relying party for ordinary browser login and a resource server for
 `/api`. The MCP sidecar is a second resource server.
 
@@ -158,40 +141,28 @@ in OAuth mode does not remove ordinary local login from Classic mode.
 
 ### 2. Keycloak is the authorization server
 
-Since 2026-10-29 (question 26), Keycloak is the authorization server. It handles logins
-between the service containers and token handling. The lab identity provider (Authentik,
-per ADR-0056 answer 1) or Entra ID signs people in as an upstream identity source
-federated into Keycloak.
-The chart ships it as a component that an all-in-one values file turns on with OAuth mode;
-a distributed values file points Victual at an external Keycloak instead (question 27).
-The rest of this decision records how the choice was reached; its "next candidate" wording
-predates the clarification.
+Keycloak is the authorization server (question 26, 2026-10-29). It handles logins between
+the service containers and token handling. Entra ID or another identity provider signs people
+in as an upstream identity source federated into Keycloak
+([ADR-0058](0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md),
+Proposed). Authentik is not a compatibility target, neither as issuer nor as upstream
+(ADR-0056 answer 10).
 
-No built-in authorization server is selected. Ory Hydra was the provisional target and is
-removed: v26.2.0 has no RFC 8693 token exchange (prerequisite 4), which decision 7
-requires. Keycloak is the next candidate to evaluate, not a selected replacement. The
-maintainer's reading of its documentation (2026-10-25) is that standard token exchange is
-supported and its delegation feature is a Preview. Its exchange must meet this gate:
+- **Workload.** Keycloak runs under ADR-0010 as its own container with its own PostgreSQL
+  database and role (ADR-0008 permits no other engine), at two replicas.
+- **Chart.** It is an optional component of the Helm chart (ADR-0038), off by default, so an
+  upgrade adds no workload (question 5). The all-in-one values file turns it on with OAuth
+  mode. The distributed values file points Victual at a Keycloak the operator already runs
+  (question 27).
+- **Features.** Nothing decision 7 requires may rely on a Keycloak Preview feature.
+- **Identities.** Keycloak need not delegate login back to Victual. Migration links provider
+  identities to the correct application records and preserves their access, and local
+  bootstrap and break-glass recovery stay.
 
-- Token exchange that meets decision 7, including the scope ceiling and the exchanger
-  identity, without relying on a Preview feature for anything decision 7 requires.
-The provider owning ordinary identities is expected. Keycloak need not delegate login
-back to Victual. Neither a Victual upstream OIDC provider nor a user-storage integration
-that keeps ordinary passwords in Victual is an acceptance gate. Migration must instead
-link provider identities to the correct application records and preserve their access,
-while retaining local bootstrap and break-glass recovery.
-
-Authentik is not a compatibility target, neither as issuer nor as upstream (ADR-0056
-answer 10, 2026-11-27). The Authentik evidence in this record is history. An earlier
-version of this paragraph made Authentik the required external compatibility target.
-
-Whatever is chosen runs as its own workload under ADR-0010: its own container, its own
-PostgreSQL database and role (ADR-0008 permits no other engine), an optional component of
-the Helm chart (ADR-0038) that is off by default, two replicas. The all-in-one values file
-turns it on with OAuth mode (question 27). An upgrade therefore adds
-no workload until an operator turns the component on (open question 5). The rest of this
-record does not depend on which server is chosen, except through decision 7's exchange
-and decision 8's registration adapter.
+Ory Hydra, the first provisional target, was removed because v26.2.0 has no RFC 8693 token
+exchange. Authentik was compared as an issuer and excluded because it has no atomic
+refresh-token family revocation (questions 21 to 23). Their evidence stays in this record as
+history.
 
 ### 3. The resource-server contract uses standard surface only
 
@@ -216,8 +187,7 @@ maintainer approved it on 2026-10-25.
 configuration (question 11), on three conditions: each uses a supported provider
 interface, is versioned with the deployment configuration, and passes positive and
 negative tests. The Victual and sidecar images stay unchanged between authorization
-servers. The swap test runs with the exact policies and mappings installed
-(prerequisite 1).
+servers. Gate A runs with the exact policies and mappings installed.
 
 A supported expression editor does not make everything written in it supported
 (question 15). An expression that imports the provider's internal models, or mutates the
@@ -294,9 +264,9 @@ asks for is hidden from the user approving it.
 A request made with a token holds the permissions that are in both the owner's resolved
 set (ADR-0018) and the set the token's scopes expand to. This is ADR-0044 decision 2's
 intersection, applied at the same place, ADR-0044 decision 3's seam:
-`User::GetPermissions()` and `ResolvedPermissionNames()` for the acting credential only. If
-ADR-0044 is accepted first, tokens reuse its resolution code. If it is not, this record
-carries the same rule on its own.
+`User::GetPermissions()` and `ResolvedPermissionNames()` for the acting credential only.
+Tokens and keys share one resolution code path. ADR-0044 is accepted but not built as of
+2026-12-28, so whichever lands first adds that path.
 
 - No scope confers user administration, role management, key management or client
   management, and no leaf scope exists for `ADMIN` or the `USERS_*` leaves. Those stay
@@ -364,15 +334,18 @@ using it. Both comparisons expand bundle scopes into leaves first. Victual then 
 the result with the user's current permissions and the registered grant's ceiling
 (decisions 5 and 6).
 
-On Authentik, the scope-ceiling policy the compatibility report's case N11b demonstrates
-is required, tested deployment configuration: without it, a read-only token was exchanged
-for a write token.
+On Keycloak, the `downscope-assertion-grant-enforcer` client policy enforces the
+authorization server's half. It is required, tested deployment configuration: without it, a
+read-only token was exchanged for a write token (case N11). Keycloak compares scope names and
+does not expand a bundle into its leaves (case N11c), so the sidecar requests scopes the
+subject token names. Question 29 asks for a ruling on that limit.
 
 The exchanger is identified by a claim the authorization server signs, derived from the
-exchanging client's authentication, which no caller can set or override (open question
-8). `act` is preferred. A documented alternative claim is permitted if the server derives
-it the same way. `azp` is not used: on Authentik it names the target API, not the
-exchanger. The token also keeps enough of the authenticated grant's identity for
+exchanging client's authentication, which no caller can set or override (question 8). `act`
+is preferred, but on Keycloak it needs the delegation Preview, which decision 2 rules out.
+The claim is therefore `azp`, which on Keycloak names the authenticated exchanging client
+(cases P7b and X1 to X4). That reading holds for Keycloak only: on Authentik `azp` named the
+target API. The token also keeps enough of the authenticated grant's identity for
 decision 6's per-client revocation to work on exchanged tokens.
 
 Victual records the first use of each exchanged token in the authentication audit table
@@ -381,11 +354,6 @@ may cache an
 exchanged token in memory, keyed by a hash of the inbound token, until it expires; that is
 a pure cache. The resolver seam ADR-0052 decision 8 names (`mcp/src/auth/resolver.ts`)
 is where this change lands, and no tool changes.
-
-Authentik 2026.8.5 performs the exchange (prerequisite 4), but sets `act` only for an
-Authentik Actor that the open-source edition cannot create through its API. Whether it
-can provide an alternative exchanger claim through supported configuration is a gate.
-Hydra v26.2.0 does not implement RFC 8693 (prerequisite 4).
 
 Rejected: forwarding the user's token with the sidecar's own credential beside it, and
 Victual accepting the MCP audience only when that credential is present. It is less work,
@@ -406,6 +374,12 @@ The adapter also binds every registered MCP client to the dedicated MCP resource
 a client scope or a scope mapping, depending on the server. A client cannot select an
 audience it is not bound to, tokens of unrelated clients are refused at the sidecar, and
 the sidecar's exchanged tokens target only `/api` (prerequisite 11).
+
+Two parts of this decision have no Keycloak evidence yet. No recorded test shows Keycloak's
+discovery metadata naming Victual's registration endpoint (prerequisite 5). The endpoint is
+also reachable before a client has any credential, while the adapter behind it creates
+clients and client scopes through Keycloak's admin API. Question 30 asks what bounds that
+credential.
 
 Clients obtain a client id by dynamic registration through that policy endpoint
 (open question 4). Client ID Metadata Documents are not supported, although the
@@ -484,7 +458,7 @@ keychain, and keep sending their per-device Access service token as before.
 - **Dex, Zitadel.** Dex is a federation proxy and does not fit local users with device and
   client-credential grants. Zitadel carries its own user model; that is not a conflict with Victual's
   application authorization records. Both are from the issue 770 table and general knowledge; neither was tested.
-  Keycloak, from the same table, is now the next candidate (decision 2).
+  Keycloak, from the same table, is the choice (decision 2).
 
 ## Consequences
 
@@ -508,6 +482,71 @@ keychain, and keep sending their per-device Access service token as before.
   posture and its `404` for protected-resource metadata no longer hold.
 
 ## Acceptance prerequisites
+
+Acceptance needs evidence that Keycloak can meet the decisions. It does not need Victual or
+sidecar code, because a Proposed record authorizes none. The
+[implementation gates](#implementation-gates) hold every check that needs that code. The
+numbers are those of the [evidence record](#evidence-by-prerequisite), so earlier references
+keep their meaning.
+
+The state column is this amendment's reading of the recorded evidence. The accepting pull
+request confirms each row.
+
+| No. | Required for acceptance | State, 2026-12-28 |
+|---|---|---|
+| 2 | Login, consent, refresh rotation, revocation and replica loss tested on two replicas sharing one PostgreSQL database | Met with containers, 2026-10-29 |
+| 3 | A Nix-built, non-root, read-only image, and a licence review with its rulings recorded | Image and review done. Open: plan 44 question 1 and recommendations 3 and 4 |
+| 4 | RFC 8693 exchange with a refused widening and a signed exchanger identity | Core exchange met. Open: question 29 |
+| 5 | Claude Code connects to Keycloak through a stub registration adapter, steps up to a write scope and calls a tool | Not tested |
+| 6 | Questions 1 and 4 answered | Met, 2026-10-24 |
+| 8 | The realm configuration is versioned, reapplied without loss, and has positive and negative tests | Met by plan 43, 2026-11-27 |
+| 9 | Reuse of a refresh token revokes its family, including under concurrent refresh | Sequential reuse met (cases P10, N16). Concurrent refresh not tested on Keycloak |
+| 10 | A signed claim identifies the originating grant, and the delay for an issued token is measured | Met; question 25 accepts the measured delay |
+| 11 | A client cannot select an unauthorized audience, and exchanged tokens target only `/api` | Met with the simulated adapter |
+
+Prerequisites 1 and 7 need Victual code and are implementation gates only.
+
+The three tests still to run are:
+
+- **Prerequisite 5, registration.** Keycloak's discovery metadata must name the stub adapter's
+  registration endpoint, by supported configuration. Claude Code must follow that metadata
+  unaided. If Keycloak cannot do this, decision 8 changes before acceptance.
+- **Prerequisite 5, step-up.** A first connection must hold the read scope only. A `403` with
+  `insufficient_scope` must lead to a token with the write scope and a completed tool call,
+  against a stub resource server.
+- **Prerequisite 9, concurrency.** Parallel refreshes with one refresh token must leave no
+  second live family, on one replica and with the requests spread across two. Question 17
+  grants no exception. The run repeats often enough to report a count of races, and records
+  whether a well-behaved client that retries a refresh loses its session.
+
+## Implementation gates
+
+These gates bind the implementation after acceptance. Each names what may not be released
+until its evidence is recorded. Implementation code waits for acceptance; spikes and
+deployment configuration under test do not.
+
+| Gate | Evidence | Blocks |
+|---|---|---|
+| A. Token checks with the real images (prerequisites 1 and 8) | With the versioned realm installed, `/api` and the sidecar accept a valid token for their own audience. They refuse an empty, wrong or foreign audience, an expired token, an unmapped subject and a disabled user | Any release that offers OAuth mode |
+| B. Classic transition and recovery (prerequisite 7) | Existing logins, sessions, keys and static-key MCP access keep working with OAuth on. Linking keeps effective access. Bootstrap and break-glass accounts log in with Keycloak stopped | Any release that offers OAuth mode |
+| C. Sidecar exchange (prerequisites 4 and 10) | The real sidecar exchanges a user's token, refuses a returned token wider than it asked for, and never forwards the inbound token | OAuth access through the sidecar |
+| D. Registration adapter (prerequisites 5 and 11) | Claude Code registers through Victual's endpoint. Prerequisite 11's audience tests pass against the real adapter. The limits question 30 sets are tested | The registration endpoint |
+| E. Keycloak in the chart (prerequisite 2) | Prerequisite 2's cases pass with two pods behind the chart's Service, including loss of a pod | The all-in-one values file |
+| F. Image publication (prerequisite 3) | The core probe passes against the trimmed image on amd64 and arm64, and plan 44's rulings are applied | Publishing the Keycloak image |
+| G. Upstream sign-in (prerequisite 1, question 26) | The same images accept a user who signed in through an upstream source, with ADR-0058's linking, group and outage behaviour | Offering upstream sign-in |
+| H. Remote connectors (prerequisite 5) | A claude.ai custom connector completes connection and a tool call | Offering remote connectors; needs ADR-0052 stage 3's route |
+
+Gate G does not hold back an OAuth release that uses Keycloak's own accounts. Moving an
+install to decision 9's phases 2 or 3 also needs that decision's migration conditions.
+Victual's immediate grant-revocation check stays in
+[issue 1141](https://github.com/datagen24/victual/issues/1141) and blocks no release
+(question 25).
+
+## Evidence by prerequisite
+
+This record keeps the original wording of each prerequisite and the evidence gathered against
+it. "Met" and "not met" below are judgements of their dates, against the wording that
+preceded the split. The two tables above state what applies now.
 
 1. **The swap test.** The same Victual and sidecar images, pointed at the built-in
    authorization server and then at Authentik, pass the same checks with configuration
@@ -1139,3 +1178,48 @@ issuer again. Questions 24 and 25 concern Keycloak and still stand.
     > **Response:** datagen24, 2026-11-27: a preference. Victual can be tested only against the
     > project's own infrastructure and designs. Decision 3's standard-surface contract stays
     > the way it is written, but no issuer other than Keycloak is a test target.
+
+### Separating the gates, 2026-12-28
+
+29. **Are Keycloak's two remaining exchange gaps acceptable?** Prerequisite 4 records them,
+    and both are Keycloak behaviour that configuration did not change.
+
+    - `resource` is ignored on exchange, not refused (case N5). Proposed: accept. The
+      sidecar selects the target with `audience`, Keycloak refused an unavailable audience,
+      and decision 3 checks `aud` at the resource server.
+    - A bundle cannot be exchanged for one of its leaves (case N11c). Proposed: accept. The
+      sidecar requests the bundle the subject token holds. The exchanged token can then be
+      wider than the call needs, although never wider than the user's grant. This relaxes
+      answer 7's "requests only the needed subset" to the scope names the token holds.
+
+    (Decision 7; prerequisite 4.)
+
+30. **What bounds the registration adapter's Keycloak credential?** Decision 8 puts a
+    caller with no credential in front of an adapter that creates clients and client scopes
+    through the admin API. A credential that manages every client in the realm could also
+    change Victual's and the sidecar's own clients. ADR-0058 rejected a SCIM endpoint on
+    Victual partly because Victual would hold Keycloak admin credentials on a public route.
+    The options are:
+
+    - Proposed: Keycloak's fine-grained admin permissions limit the credential to objects the
+      adapter creates. Whether Keycloak 26.8.1 can express that is untested, and the spike
+      plan 43 question 3 asks for could test it too.
+    - The adapter runs as a separate workload that holds the credential, and Victual calls it.
+    - An administrator approves each registration before the client is created.
+
+    Each option also needs a registration rate limit, stored outside the process (ADR-0007),
+    and expiry of clients that never complete a login. Is an answer enough for acceptance, or
+    must the chosen limit be demonstrated first? (Decision 8; gate D.)
+
+31. **Who draws decision 5's consent screen?** Decision 5 describes bundles by default, an
+    advanced view of leaf scopes, and a user who may untick some. That was written when
+    Victual was to serve consent for Hydra. Keycloak now shows its own consent screen, and no
+    recorded case shows a user refusing one scope while granting another. The options are:
+
+    - Proposed: use Keycloak's screen with the four bundles, where the user accepts or refuses
+      the request as a whole. Leaf scopes and the advanced view wait. Step-up keeps a first
+      connection read-only.
+    - A custom Keycloak theme or extension that adds the advanced view, which the project
+      would maintain across Keycloak upgrades.
+
+    The first option amends answer 1. (Decision 5.)
