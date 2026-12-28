@@ -84,20 +84,27 @@ a rehearsed restore, and its chart versions with upstream Paperless-ngx, not wit
 ### Components
 
 Paperless-ngx runs a web server, a task worker, a scheduler and a document consumer. The
-official image supervises all four in one container. The Nix image runs each as its own
-container process instead, so each has its own probe and resource limits, and no supervisor
-or shell is needed:
+official image supervises all four in one container. Here they run as four containers in one
+pod (question 7), each running one command from the same image, so each has its own probe and
+resource limits, and no supervisor or shell is needed:
 
-| Container | Runs | Replicas |
+| Container | Runs | Probe |
 |---|---|---|
-| web | the web application and API | 1 |
-| worker | the task queue's worker, which does OCR | 1 |
-| scheduler | periodic tasks | 1 |
-| consumer | watches the consume folder, by polling | 1 |
+| web | the web application and API | HTTP |
+| worker | the Celery worker, which does OCR and indexing | Celery ping |
+| scheduler | Celery beat, the periodic tasks | process liveness |
+| consumer | watches the consume folder, by polling | process liveness |
 
-Splitting them is a design choice to verify in the spike. If a component misbehaves outside
-Paperless-ngx's own supervision, the fallback is one container with a supervisor, as
-upstream ships.
+- **One pod, one replica.** The pod belongs to a single-replica Deployment with the `Recreate`
+  strategy, so a rollout never runs a second scheduler and scheduled tasks never run twice.
+- **Shared volumes.** The four containers share the pod's data and media volumes, so
+  ReadWriteOnce claims suffice: the worker writes the search index and the web server reads it
+  on the same node. Only the consume volume is ReadWriteMany, for the NAS share.
+- **Migrations first.** An init container runs `manage.py migrate` before the four start.
+- **Fallback.** If the spike finds a process that misbehaves outside upstream's supervision, the
+  fallback is one container with a supervisor, as upstream ships. Separate Deployments per
+  process are not used: they would need data and media shared across pods and nodes, and a
+  search index written over NFS by several pods.
 
 Office documents are out of the first deployment (question 4). Without Apache Tika and
 Gotenberg, Paperless-ngx consumes PDFs, images and plain text, and refuses Word, spreadsheet
@@ -265,6 +272,9 @@ used, before any publication.
 11. A multi-page scan sent to the NAS's SMB share is consumed once, complete, after the scanner
     finishes writing; a file copied in slowly is not consumed while still growing. A document
     uploaded through the web interface is stored without passing through the consume folder.
+12. Killing the worker container restarts only it, and a document queued meanwhile is still
+    processed once. A rollout of a new chart revision never shows two scheduler containers
+    running at once. The init container's migration runs before the web container starts.
 
 ## Open questions
 
@@ -321,3 +331,6 @@ used, before any publication.
 7. Is the web, worker, scheduler and consumer split right, or should the first deployment run
    upstream's single supervised container shape? Recommendation: try the split in the spike and
    fall back if a component misbehaves. Engineering decision.
+
+   > **Response:** The maintainer answered on 2026-12-28: four containers in one pod, with one
+   > supervised container as the fallback.
