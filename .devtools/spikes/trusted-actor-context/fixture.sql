@@ -28,4 +28,4 @@ INSERT INTO public.service_credentials VALUES (41, 7, 31, false), (42, 7, 31, tr
 INSERT INTO victual_events.event_types VALUES ('stock.note_added', 1, 'stock'), ('labels.artifact_attached', 1, 'labels');
 -- Rows for the read-path benchmark.
 INSERT INTO public.notes (body, by_user) SELECT 'bench ' || g, 1 FROM generate_series(1, 1000) AS g;
-ANALYZE;
+ANALYZE public.notes;
