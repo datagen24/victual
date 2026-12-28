@@ -42,6 +42,11 @@ log "one transaction: upgrade-one-txn.php against a copy of the source, with the
 VICTUAL_DATAPATH="$OUT/data-${DBP}txn" php_run "$HERE/upgrade-one-txn.php" --app="$OUT/tree-0292-edited" | tee -a "$OUT/rehearsal-pass.log"
 dropdb ${DBP}txn
 
+# --- Lock counts on the upgraded rehearsal database, where stock_log has rows ----------------
+
+log "locks.php on ${DBP}edited, the upgraded rehearsal database"
+SPIKE_DB=${DBP}edited SPIKE_CONNECT_AS=super php_run "$HERE/locks.php" | tee -a "$OUT/rehearsal-pass.log"
+
 # --- Decision 4, guarded batches, killed and resumed ------------------------------------------
 
 dropdb --if-exists ${DBP}batched

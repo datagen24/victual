@@ -2,7 +2,7 @@
 
 // ADR-0060 acceptance prerequisite 2: lock counts on a server with default settings, and the
 // row-type check of decision 5. Runs as victual_migrate against a database bin/victual-migrate
-// built from this tree. Every case rolls back: the database is left as it was.
+// built from this tree, or as the superuser on a rehearsal database (SPIKE_CONNECT_AS=super). Every case rolls back: the database is left as it was.
 //
 //   SPIKE_DB=... MIGRATE_PASSWORD=... php locks.php
 //
@@ -21,7 +21,9 @@ declare(strict_types=1);
 
 require __DIR__ . '/lib.php';
 
-$db = spike_migrate();
+// The rehearsal databases belong to the superuser that built them, so run-rehearsal-pass.sh
+// sets SPIKE_CONNECT_AS=super to measure there.
+$db = getenv('SPIKE_CONNECT_AS') === 'super' ? spike_super() : spike_migrate();
 $budget = spike_lock_budget($db);
 printf("server: %s\n", $db->query('SELECT version()')->fetchColumn());
 foreach ($budget as $k => $v)
