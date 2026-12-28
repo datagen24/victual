@@ -173,7 +173,7 @@ jobs:
       # The two passwords are made up per run rather than written here: they protect a database
       # that lives for the length of this job, and a literal in a workflow is what a secret
       # scanner is right to flag whatever it protects.
-      - name: Create the two database roles
+      - name: Create the database roles
         run: |
           migrate_pw=$(openssl rand -hex 16)
           app_pw=$(openssl rand -hex 16)

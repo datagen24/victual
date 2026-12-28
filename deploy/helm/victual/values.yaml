@@ -36,7 +36,7 @@ ingress:
 
 # --- The database: your PostgreSQL server ------------------------------------------------
 # Not in this chart (ADR-0010): where PostgreSQL lives is the operator's decision. Create
-# the two roles with deploy/postgres/roles.sql before the first install (ADR-0038
+# the nine roles with deploy/postgres/roles.sql before the first install (ADR-0038
 # decision 10).
 database:
   host: replace-me-postgres.example.internal
@@ -45,6 +45,12 @@ database:
   # libpq sslmode: disable, allow, prefer, require, verify-ca or verify-full. Empty uses
   # libpq's default (prefer).
   sslmode: ""
+  # The nine database roles, by the names deploy/postgres/roles.sql gave them: <rolePrefix>migrate,
+  # <rolePrefix>app, <rolePrefix>stock_owner and so on. Change the prefix when something else on
+  # the server already uses it, and give roles.sql the same one with `-v role_prefix=`. `roles`
+  # names single roles that do not follow the prefix, e.g. `app: grocery_web`.
+  rolePrefix: victual_
+  roles: {}
 
 # --- Home Assistant over MQTT (optional) ---------------------------------------------------
 # docs/manual/operator/home-assistant-mqtt.md says what is published.

@@ -83,7 +83,59 @@ control() {
 }
 control 'a function body' "CREATE OR REPLACE FUNCTION public.label_current_import_epoch() RETURNS bigint LANGUAGE sql STABLE AS 'SELECT 1::bigint'"
 control 'a view owner' "ALTER VIEW public.stock_current OWNER TO \"$PGUSER\""
-control 'a function privilege' 'REVOKE EXECUTE ON FUNCTION public.victual_user_setting(text) FROM PUBLIC'
+control 'a function privilege' 'REVOKE EXECUTE ON FUNCTION public.victual_user_setting(text) FROM victual_app'
+
+# --- Backup and restore, with the commands docs/manual/operator/backup-restore.md gives ----------
+
+RESTORED=rehearsal1157_restored
+PGPASSWORD=$MIGRATE_PASSWORD pg_dump -Fc -U victual_migrate $UPGRADED > "$OUT/victual.dump"
+fresh $RESTORED
+pg_restore -l "$OUT/victual.dump" | grep -v ' DEFAULT ACL ' > "$OUT/restore-list.txt"
+if PGPASSWORD=$MIGRATE_PASSWORD pg_restore --exit-on-error -L "$OUT/restore-list.txt" -U victual_migrate -d $RESTORED "$OUT/victual.dump"; then
+	log 'restore: victual_migrate restored its own dump'
+else
+	log 'restore FAILED'
+	status=1
+fi
+php_at "$TARGET" $RESTORED bin/victual-migrate > "$OUT/migrate-restored.txt" 2>&1 || { cat "$OUT/migrate-restored.txt"; status=1; }
+schema_dump $RESTORED "$OUT/schema-restored.sql"
+if diff -u "$OUT/schema-upgraded.sql" "$OUT/schema-restored.sql" > "$OUT/restored.diff"; then
+	log 'restore: after one run of the migrator the schema, owners and privileges are the source'"'"'s'
+else
+	head -40 "$OUT/restored.diff"
+	log 'restore: the schema DIFFERS from the source'
+	status=1
+fi
+rm -f "$OUT/victual.dump"
+
+# --- The runner's own record, the managed files' headers and the @alters headers ----------------
+
+log "upgrade: $(grep '^mode:' "$OUT/migrate-upgrade.txt" || echo 'NO MODE LOGGED'); $(grep '^locks held' "$OUT/migrate-upgrade.txt" || true)"
+files=$(find "$TARGET/db/pgsql/schema" -name '*.sql' | wc -l)
+for db in $UPGRADED $FRESH; do
+	recorded=$(q $db 'SELECT count(*) FROM schema_objects')
+	if [ "$recorded" = "$files" ]; then log "$db: schema_objects records all $files files"; else log "$db: schema_objects records $recorded of $files files"; status=1; fi
+done
+if PGDATABASE=$FRESH php "$TARGET/.devtools/pgsql/check-schema-files.php" --database=$FRESH > "$OUT/check-files.txt"; then
+	log "check-schema-files.php: $(head -1 "$OUT/check-files.txt")"
+else
+	cat "$OUT/check-files.txt"
+	status=1
+fi
+if "$HERE/check-alters.sh" "$TARGET" "$OUT/alters" > "$OUT/alters.txt"; then log "$(cat "$OUT/alters.txt")"; else cat "$OUT/alters.txt"; status=1; fi
+
+# The same check on a tree that has such migrations, first as declared and then with one wrong.
+rm -rf "$OUT/alters-tree"
+"$HERE/next-release.sh" "$OUT/alters-tree"
+if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then log "the invented next release: $(cat "$OUT/alters.txt")"; else cat "$OUT/alters.txt"; status=1; fi
+sed -i 's/@alters stock$/@alters products/' "$OUT/alters-tree/migrations/0323.pgsql.sql"
+if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then
+	log 'negative control NOT detected: a wrong @alters header'
+	status=1
+else
+	log "negative control detected: a wrong @alters header"
+fi
+rm -rf "$OUT/alters-tree"
 
 log "schema rehearsal $([ $status -eq 0 ] && echo PASSED || echo FAILED)"
 exit $status

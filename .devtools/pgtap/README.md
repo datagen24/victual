@@ -3,7 +3,7 @@
 Tier 2 (ADR-0025): SQL logic tested where it lives, in PostgreSQL, with
 [pgTAP](https://pgtap.org/) run by `pg_prove`. pcov measures PHP lines and nothing else,
 so this tier's measure is not a percentage: it is completeness, a named list of every
-function and trigger the fork's migrations create, each paired with the test file that
+function and trigger the fork wrote, each paired with the test file that
 exercises it.
 
 ```sh
@@ -75,6 +75,11 @@ check that the insert, update and delete triggers refuse, with SQLSTATE VQ952, a
 outside it, a chain that overflows, a chain that underflows to a subnormal, and a delete that lets a
 longer out-of-range path win. The API's message for the refusal is PHP, in
 `tests/Pgsql/ConversionChainRangeTest.php`.
+
+The [managed schema privilege tests](043-managed-schema-privileges.sql) cover migration 0322
+(issue #1157, ADR-0060). They read who owns and who may execute or read each view, function and
+record of the migration runner, and what a function created from now on gets. Their database is
+migrated by the role `deploy/postgres/roles.sql` makes, under names that are not the defaults.
 
 The [barcode canonicalisation tests](041-barcode-canonicalize.sql) cover migration 0319 (issue #1104),
 [ADR-0031](../../docs/adr/0031-barcode-identity-is-canonical-and-reserved.md) acceptance prerequisite 1. Nothing
@@ -342,8 +347,14 @@ Migrations 0001-0255 are SQLite-only history that PostgreSQL never runs (it load
 squashed baseline in `db/pgsql/baseline/` instead, per
 [ADR-0004](../../docs/adr/0004-engine-specific-migrations.md) and
 [ADR-0008](../../docs/adr/0008-postgresql-only-runtime-engine.md)), so they are out of
-scope here the same way `check-migrations.php` treats them. Everything a migration above
-that baseline creates has a row below or `check-pgtap-coverage.php` fails the build.
+scope here the same way `check-migrations.php` treats them.
+
+Since migration 0322 ([ADR-0060](../../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md))
+each function and trigger has a file under `db/pgsql/schema/`, and the names come from there. A
+function or trigger has a row below, or `check-pgtap-coverage.php` fails the build. The exception is
+one whose file still says word for word what the baseline says: that is upstream's logic, ported.
+Changing it brings it under the rule. Rows are keyed by name, and the Migration column of an object
+that is new or changed since 0322 names the issue instead.
 
 | Name | Kind | Migration | Test file |
 |---|---|---|---|
@@ -372,6 +383,7 @@ that baseline creates has a row below or `check-pgtap-coverage.php` fails the bu
 | `chores_current` (yearly leap-day anchor, weekly undone filter) | view | 0289 | `018-audit-view-corrections.sql` |
 | `rebuild_stock_log_cache_for_product` | function | 0292 | `019-stock-log-cache-rebuild.sql` |
 | `reconcile_stock_log_cache` | function | 0292 | `019-stock-log-cache-rebuild.sql` |
+| `trg_stock_log_INS` (runs with `jit = off`) | function | baseline, altered 0302 | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
 | `trg_stock_log_UPD` (trigger `stock_log_UPD`) | function + trigger | 0292, statement-level 0309 | `019-stock-log-cache-rebuild.sql`, `034-audit1012-unit-change.sql` |
 | `trg_stock_log_DEL` (trigger `stock_log_DEL`) | function + trigger | 0292, statement-level 0309 | `019-stock-log-cache-rebuild.sql`, `034-audit1012-unit-change.sql` |
 | `product_groups_missing` (member join rolled up through `product_groups_resolved`) | view | 0293 | `020-product-group-rollup.sql` |
@@ -421,8 +433,7 @@ that baseline creates has a row below or `check-pgtap-coverage.php` fails the bu
 
 ## Completeness
 
-Every function and trigger the fork's migrations create above the SQLite baseline now
-has a row above, and `check-pgtap-coverage.php` passes against this tree. The sixteen
+Every function and trigger the fork wrote has a row above, and `check-pgtap-coverage.php` passes against this tree. The sixteen
 names ADR-0025 spike 4 left as future work (issue 192's ratchet-then-gate shape) are
 covered by files `011` through `016`.
 
@@ -438,8 +449,8 @@ tests a nesting check that only ever inspected one direction before migration 02
 (see "Running the checker directly" below) now that the list has nothing left unnamed.
 
 File `018` covers three views migration 0289 recreates, not a function or trigger. That is
-why `check-pgtap-coverage.php` does not require it: that check reads
-`CREATE FUNCTION`/`CREATE TRIGGER`, not `CREATE VIEW`. It is listed here anyway, per this
+why `check-pgtap-coverage.php` does not require it: that check reads functions and
+triggers, not views. It is listed here anyway, per this
 file's own rule above that a view carrying logic is listed "where it carries logic". Each of
 the three cases qualifies: a view whose own SQL previously produced a wrong value or an
 uncatchable error for a real input, not merely a projection of other tables.
@@ -605,8 +616,8 @@ php .devtools/pgtap/check-pgtap-coverage.php
 php .devtools/pgtap/check-pgtap-coverage.php --database=victual_pgtap
 ```
 
-Reads this file's tables and every migration above the baseline. It fails naming any
-function or trigger a migration creates that "The list" does not name, and any hot object
+Reads this file's tables, `db/pgsql/schema/`, and the migrations between the baseline and the
+cut-over at 0322. It fails naming any function or trigger of the fork's that "The list" does not name, and any hot object
 whose row names no test file, or a file without a `pg_temp.scales_linearly()` case for it.
 
 With `--database` it also reads the migrated schema through the `PG*` environment

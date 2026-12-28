@@ -1,0 +1,5 @@
+-- Before the cut-over at 0322: 0303.
+CREATE OR REPLACE FUNCTION stock_amounts_equal(a DOUBLE PRECISION, b DOUBLE PRECISION) RETURNS BOOLEAN
+LANGUAGE sql IMMUTABLE STRICT AS $$
+	SELECT abs(a - b) <= GREATEST(1e-9, 1e-12 * GREATEST(abs(a), abs(b)))
+$$;

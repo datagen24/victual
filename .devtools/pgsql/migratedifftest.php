@@ -79,6 +79,8 @@ const ENGINE_EXCLUSIVE_TABLES = ['files', 'roles', 'role_permissions', 'user_rol
  // ADR-0037, migration 0303. Same freeze: label retirement history exists only where labels
  // do, and its trigger and revival are PostgreSQL code checked by pgTAP 029 and PHPUnit.
  'stock_label_retirements',
+	// The migration runner's record of the managed schema files (ADR-0060, migration 0322).
+	'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps',
  // ADR-0036, migration 0304. Same freeze: lot contributions and allocations are written by
  // PostgreSQL-only writers (StockLineageService does nothing on the SQLite side) and checked by
  // pgTAP 030 and PHPUnit.

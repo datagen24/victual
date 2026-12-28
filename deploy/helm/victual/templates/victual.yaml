@@ -29,7 +29,7 @@
 # workloads need and the operator decides where they run (ADR-0010's boundary, and
 # deploy/README.md). Before applying:
 #
-#   1. Create the two database roles with deploy/postgres/roles.sql.
+#   1. Create the database roles with deploy/postgres/roles.sql.
 #   2. Put their passwords in the two database Secrets below, and the database's address
 #      in the ConfigMap. The values in this file are placeholders and will not connect.
 #      The first administrator's password has a Secret of its own, blank here; the MQTT

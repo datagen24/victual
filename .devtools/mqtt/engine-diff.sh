@@ -81,6 +81,7 @@ foreach (array_filter(array_map("trim", explode(";\n", $sql))) as $statement)
 echo "== PostgreSQL: recreate $PGDB =="
 psql -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS $PGDB" > /dev/null
 psql -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $PGDB" > /dev/null
+"$ROOT/.devtools/pgsql/provision-roles.sh"
 
 cat > "$PGSQL_DATA/config.php" <<PHPCONF
 <?php

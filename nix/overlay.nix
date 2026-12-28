@@ -47,6 +47,11 @@ in
   victual = lib.makeScope final.newScope (self: {
     inherit version hashes sources;
 
+    # Which commit is being built. flake.nix sets it; a consumer who adds this overlay without
+    # it gets an image that says it is older than any other of its version, so it never replaces
+    # a later build's database objects unasked.
+    buildSource = final.victualBuildSource or { revision = ""; commitTime = 0; };
+
     # PHP 8.5 with exactly the extensions the application asks for and nothing else.
     # The serving images get no pdo_sqlite: plan 10 made the prerequisite check
     # driver-aware, so a PostgreSQL deployment no longer loads it to satisfy a check.

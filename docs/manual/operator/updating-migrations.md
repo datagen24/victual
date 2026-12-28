@@ -35,7 +35,8 @@ pods) rather than leaving it to whoever loads the page first.
 
 ## Rolling back a Helm release
 
-`helm rollback` is a recovery only for a release that added no migration. After an
+`helm rollback` is a recovery only for a release that added no migration and, from migration 322
+on, changed no [view, function or trigger](#views-functions-and-triggers). After an
 upgrade that migrated the database, rolling back does not return the instance to the
 older version. Migrations only move forward, and the Helm chart has no step that undoes
 one.
@@ -73,6 +74,93 @@ following:
 - Restore the `pg_dump` backup taken before the upgrade into an empty database and run
   the older version against it ([Backup and restore](backup-restore.md)). Bookings made
   after the upgrade are not in that backup.
+
+## Views, functions and triggers {: #views-functions-and-triggers }
+
+From migration 322 on, a release brings its views, functions and triggers as files, and
+`bin/victual-migrate` puts those that differ in place after the numbered migrations
+([ADR-0060](../../adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
+The application compares the files with the ones it was built with, as well as the migration
+number, and answers 503 while either differs.
+
+`php bin/victual-migrate --status` reports the state and changes nothing: whether the files match,
+a release in progress, pinned objects and the last 20 changes that were put back. Run it as the
+migrating role.
+
+### Before upgrading to migration 322
+
+1. **Run [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql) again**, as a PostgreSQL
+   superuser. The upgrade needs seven more roles, which nobody can log in as. Without them
+   `bin/victual-migrate` stops before it changes anything and names what is missing. If something
+   else on the server uses names that start with `victual_`, choose another prefix
+   ([Configuration](../configuration.md#database)).
+2. **Take backups as `victual_migrate`**, not as `victual_app`
+   ([Backup and restore](backup-restore.md)). A backup job that uses `victual_app` fails after
+   the upgrade.
+3. **Look for grants and objects of your own**, such as a reporting role or a view for a dashboard.
+   The next two sections say what happens to them.
+
+### Your own roles and grants
+
+- A grant on a **table** stays.
+- A grant on one of Victual's **views or functions** is removed by the next run, and logged as a
+  security event. Make the role a member of the application role instead, or repeat the grant after
+  each release.
+- **No role may execute a function by default** any more, except the application role. A role of
+  your own that runs a maintenance command needs `EXECUTE` on the functions that command uses. The
+  header of `bin/victual-compact-stock` lists them for that command.
+
+### Your own views, functions and triggers
+
+Keep them in a schema of their own. A view, function or trigger that is not Victual's, in Victual's
+schema (`public`) or on one of its tables, stops the run. The message names each one, and nothing
+is changed. Move or drop it and run the migration again. Objects that an extension
+created are not counted.
+
+A view in your own schema still stops a release that has to drop or replace something it reads.
+Drop your view, run the migration, and create the view again.
+
+### A change made by hand
+
+A view, function or trigger that was changed outside `bin/victual-migrate`, in `psql` for example,
+is put back at the next run. That includes its owner and grants. The change is recorded, and
+`--status` lists it.
+
+To keep an emergency fix, pin the object:
+
+```
+php bin/victual-migrate --pin function:stock_amounts_equal --reason "wrong rounding, issue 1234"
+```
+
+The pin holds the object as it is now, and ends when a release changes that object's file.
+`--unpin function:stock_amounts_equal` ends it earlier. A trigger's name is
+`trigger:<table>/<trigger>`.
+
+### One transaction or several
+
+A release normally commits as one transaction. If any step fails, the database is as it was, and
+the previous version can go on serving it.
+
+A release that would need more than half of the server's lock table
+(`max_locks_per_transaction` × `max_connections`) commits in batches instead. The log line that
+starts with `mode:` says which was chosen and why. From the first batch to the last, the
+application answers every request with 503. **An interrupted release in batches cannot go back.**
+Correct the cause and run `bin/victual-migrate` again: it continues after the last batch that was
+committed. To return to the previous version instead, restore the backup.
+
+### Going back to an earlier build
+
+- **The later build added a migration:** the earlier one does nothing to the database and does not
+  serve it. Restore a backup, as [Rolling back a Helm release](#rolling-back-a-helm-release) says.
+- **The later build changed only views, functions or triggers:** the earlier build's
+  `bin/victual-migrate` leaves them alone and exits 0, and its application answers 503. To put the
+  earlier ones back, run the earlier build once with `--allow-object-downgrade`. Stop the later
+  build first, because it answers 503 from then on.
+
+### Renamed roles
+
+`bin/victual-migrate` records the role names and stops if the configured ones differ. After
+renaming a role, or creating it under another name, run it once with `--rebind-roles`.
 
 ## Moving from SQLite
 

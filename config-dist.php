@@ -35,6 +35,21 @@ Setting('DB_USER', 'victual');
 Setting('DB_PASSWORD', '');
 Setting('DB_SSLMODE', ''); // One of disable, allow, prefer, require, verify-ca, verify-full - leave empty for the libpq default
 
+// The nine database roles, which deploy/postgres/roles.sql creates. Role names belong to the
+// whole PostgreSQL server, so on a server shared with something else the prefix, or any single
+// name, may have to differ. Give roles.sql and bin/victual-migrate the same values.
+// Each empty setting means "the prefix followed by the role's purpose", e.g. victual_stock_owner
+Setting('DB_ROLE_PREFIX', 'victual_');
+Setting('DB_ROLE_MIGRATE', ''); // The login bin/victual-migrate connects as
+Setting('DB_ROLE_APP', ''); // The login the application connects as
+Setting('DB_ROLE_AUTH_OWNER', '');
+Setting('DB_ROLE_ACCESS_OWNER', '');
+Setting('DB_ROLE_STOCK_OWNER', '');
+Setting('DB_ROLE_HOUSEHOLD_OWNER', '');
+Setting('DB_ROLE_CATALOG_OWNER', '');
+Setting('DB_ROLE_LABELS_OWNER', '');
+Setting('DB_ROLE_EVENTS_OWNER', '');
+
 // Where the compiled Blade templates, the route cache and the HTMLPurifier definition
 // cache go. Everything here is derived from the source tree and can be thrown away and
 // rebuilt at any time - nothing in it is data.

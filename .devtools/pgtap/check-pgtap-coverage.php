@@ -7,12 +7,15 @@
 // ADR-0025 decision 5: tier 2 (pgTAP) is measured by completeness rather than by a
 // percentage, since pcov measures PHP lines and nothing else and cannot see a trigger.
 // The rule is a named list, kept in this directory's README, of every function and
-// trigger the fork's migrations create; this is the enforcement of it, the shape of
+// trigger the fork wrote; this is the enforcement of it, the shape of
 // .devtools/pgsql/check-migrations.php.
 //
-// Migrations up to the SQLite baseline (0001-0255) are out of scope for the same reason
-// check-migrations.php excludes them from its own per-engine check: PostgreSQL never
-// runs them, it loads the squashed baseline in db/pgsql/baseline/ instead.
+// The names come from db/pgsql/schema/, one file per object (ADR-0060). Up to the cut-over
+// the numbered migrations defined them too, and those are still read, with the files a PHP
+// migration loads its SQL from.
+//
+// An object of the squashed baseline in db/pgsql/baseline/ is upstream's logic, ported, and
+// needs no row while its file still says what the baseline says. Its first change makes it ours.
 //
 // The README's "Hot objects" list is the second rule (issue #1159, ADR-0059 decision 7):
 // every hot view or function has a scaling bound. Without a database the check reads the
@@ -25,16 +28,21 @@
 
 require_once (getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2)) . '/packages/autoload.php';
 
+use Victual\Services\Database\Schema\ManagedObject;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\SqlText;
 use Victual\Services\DatabaseMigrationService;
 
-$migrationsPath = (getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2)) . '/migrations';
+$root = getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2);
+$migrationsPath = $root . '/migrations';
 $readmePath = __DIR__ . '/README.md';
 
 $options = getopt('', ['database:']);
 $database = $options['database'] ?? null;
 
 /**
- * Every function or trigger name a migration creates, as name => [migration => file].
+ * Every function or trigger name a migration up to the cut-over creates, as
+ * name => [migration => file].
  *
  * A line is only counted when the CREATE keyword actually starts the statement, not
  * when it appears inside a comment describing one - migrations/0279.pgsql.sql has both
@@ -59,7 +67,7 @@ function CreatedByMigrations(string $migrationsPath): array
 
 		$number = (int)$matches[1];
 
-		if ($number <= DatabaseMigrationService::BASELINE_MIGRATION_ID)
+		if ($number <= DatabaseMigrationService::BASELINE_MIGRATION_ID || $number > DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID)
 		{
 			continue;
 		}
@@ -105,6 +113,39 @@ function CreatedByMigrations(string $migrationsPath): array
 const MIGRATION_HELPER_SOURCES = [
 	'services/Database/TimestampMigration.php' => 301
 ];
+
+/**
+ * The managed functions and triggers that are not word for word the baseline's, as name => file.
+ *
+ * @return array<string, string>
+ */
+function ManagedOfOurOwn(string $root): array
+{
+	// Keywords and unquoted names in any case, spacing, comments and OR REPLACE make no difference.
+	$normalize = fn (string $statement) => preg_replace(['/\s+/', '/^create or replace /'], [' ', 'create '], strtolower(trim(SqlText::WithoutComments($statement))));
+	$baseline = [];
+
+	foreach (glob($root . '/db/pgsql/baseline/*.sql') as $file)
+	{
+		foreach (SqlText::Statements(file_get_contents($file)) as $statement)
+		{
+			$baseline[$normalize($statement)] = true;
+		}
+	}
+
+	$own = [];
+	$schema = new ManagedSchema($root . '/db/pgsql/schema');
+
+	foreach ([...$schema->Objects(ManagedObject::FUNCTION), ...$schema->Objects(ManagedObject::TRIGGER)] as $object)
+	{
+		if (!isset($baseline[$normalize(SqlText::Statements($object->Text)[0])]))
+		{
+			$own[basename($object->Path, '.sql')] = $object->Path;
+		}
+	}
+
+	return $own;
+}
 
 /**
  * The table rows under one heading of the README, up to the next heading of the same or a
@@ -386,6 +427,7 @@ function ReadsGrowth(string $name, array $edges, array $growth, array &$memo): b
 }
 
 $created = CreatedByMigrations($migrationsPath);
+$own = ManagedOfOurOwn($root);
 $listed = ListedNames($readmePath);
 
 $problems = [];
@@ -401,8 +443,21 @@ foreach ($created as $name => $where)
 	}
 }
 
-echo 'Checked ' . count($created) . ' function/trigger definition(s) above the baseline ('
-	. DatabaseMigrationService::BASELINE_MIGRATION_ID . ') against ' . count($listed) . ' listed name(s).' . PHP_EOL;
+// An unquoted name folds to lower case, and rows written before the files existed spell some otherwise.
+$listedFolded = array_change_key_case($listed);
+
+foreach ($own as $name => $file)
+{
+	if (!isset($listed[$name]) && !isset($listedFolded[$name]))
+	{
+		$problems[] = $file . ' defines "' . $name . '", which .devtools/pgtap/README.md\'s list does not name. Add a row naming '
+			. 'the pgTAP file that exercises it.';
+	}
+}
+
+echo 'Checked ' . count($own) . ' managed function(s) and trigger(s) that differ from the baseline, and ' . count($created)
+	. ' definition(s) in migrations up to the cut-over (' . DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID . '), against '
+	. count($listed) . ' listed name(s).' . PHP_EOL;
 
 // --- Hot objects (issue #1159) ---------------------------------------------------------
 

@@ -65,6 +65,9 @@ log "target: $(git -C "$TARGET" rev-parse HEAD)$(git -C "$TARGET" diff --quiet H
 log "zone: $ZONE; image: $IMAGE ($(podman image inspect "$IMAGE" --format '{{.Id}}' | cut -c1-12))"
 status=0
 
+# The database roles bin/victual-migrate requires.
+PSQL="podman exec -i $PG psql -U victual" "$TARGET/.devtools/pgsql/provision-roles.sh"
+
 # The valid fixture, upgraded twice.
 source_fixture rehearsal650_valid manifest-valid.json
 podman exec "$PG" pg_dump -U victual -Fc rehearsal650_valid > "$OUT/source-valid.dump"

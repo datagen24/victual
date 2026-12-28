@@ -1,0 +1,41 @@
+#!/usr/bin/env php
+<?php
+
+// Writes build-info.php next to version.json: which commit an image was built from, and the digest
+// of its managed schema files.
+//
+//   php bin/victual-build-info --revision <revision or ""> --commit-time <unix time>
+//
+// The image build runs it (nix/app.nix). The migration runner orders two builds of the same
+// version by their commit time, and refuses to let the older one replace the newer one's views,
+// functions and triggers (ADR-0060 decision 7). The request-time check compares the digest with
+// the database's, and has it here so that no request has to read the files.
+
+use Victual\Services\Database\Schema\ManagedSchema;
+
+if (PHP_SAPI !== 'cli')
+{
+	exit('This is a command line script');
+}
+
+require_once __DIR__ . '/../packages/autoload.php';
+
+$options = getopt('', ['revision:', 'commit-time:']);
+
+if (!isset($options['revision'], $options['commit-time']) || !ctype_digit($options['commit-time']))
+{
+	fwrite(STDERR, 'Usage: php bin/victual-build-info --revision <revision or ""> --commit-time <unix time>' . PHP_EOL);
+	exit(2);
+}
+
+$info = [
+	'revision' => $options['revision'] === '' ? null : $options['revision'],
+	'commit_time' => (int)$options['commit-time'],
+	'schema_digest' => ManagedSchema::Load()->Digest()
+];
+
+if (file_put_contents(__DIR__ . '/../build-info.php', "<?php\n\nreturn " . var_export($info, true) . ";\n") === false)
+{
+	fwrite(STDERR, 'Could not write build-info.php' . PHP_EOL);
+	exit(1);
+}

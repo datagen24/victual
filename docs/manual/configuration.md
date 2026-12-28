@@ -38,6 +38,11 @@ setting's allowed values or cross-setting requirements matter, they are noted be
 | `DB_USER` | `victual` | Required. |
 | `DB_PASSWORD` | *(empty)* | |
 | `DB_SSLMODE` | *(empty)* | One of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`, or empty for libpq's own default. |
+| `DB_ROLE_PREFIX` | `victual_` | The start of the names of the nine database roles, e.g. `victual_app`. [`roles.sql`](../../deploy/postgres/roles.sql) creates the roles; give it the same value with `-v role_prefix=`. Change it when something else on the PostgreSQL server already uses these names. |
+| `DB_ROLE_MIGRATE`, `DB_ROLE_APP`, `DB_ROLE_AUTH_OWNER`, `DB_ROLE_ACCESS_OWNER`, `DB_ROLE_STOCK_OWNER`, `DB_ROLE_HOUSEHOLD_OWNER`, `DB_ROLE_CATALOG_OWNER`, `DB_ROLE_LABELS_OWNER`, `DB_ROLE_EVENTS_OWNER` | *(empty)* | The name of one role that does not follow the prefix. Empty means the prefix and the purpose, e.g. `victual_stock_owner`. |
+
+Only `bin/victual-migrate` and `bin/victual-db-import` read the role settings. They name the roles
+and do not log in with them: `DB_USER` is still the login.
 
 ## View cache {: #view-cache }
 

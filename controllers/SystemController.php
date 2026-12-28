@@ -53,7 +53,14 @@ class SystemController extends BaseController
 	{
 		if (VICTUAL_MIGRATE_ON_ROOT_REQUEST)
 		{
-			DatabaseMigrationService::GetInstance()->MigrateDatabase();
+			$migrated = DatabaseMigrationService::GetInstance()->MigrateDatabase();
+
+			// Another build's database, left as it was. This route skipped the check that refuses to
+			// serve one, and the page it redirects to does not.
+			if (!$migrated)
+			{
+				return $response->withRedirect($this->AppContainer->get('UrlManager')->ConstructUrl($this->GetEntryPageRelative()));
+			}
 		}
 
 		if (VICTUAL_MODE === 'dev' || VICTUAL_MODE === 'demo' || VICTUAL_MODE === 'prerelease')

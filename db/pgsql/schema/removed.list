@@ -1,0 +1,8 @@
+# Managed objects that a release removed (ADR-0060 decision 9). One line per object:
+#
+#   <kind>:<name> <release>
+#
+# <kind> is function, view, trigger or reconciler, and a trigger's name is <table>/<trigger>.
+# The release that deletes an object's file adds its line here, and the migrate step then drops the
+# object. A file deleted without a line stops the build and the migrate step. A line may go
+# once its release is older than the oldest one the upgrade path supports.
