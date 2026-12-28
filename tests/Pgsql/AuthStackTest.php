@@ -267,6 +267,12 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		return (int)$statement->fetchColumn();
 	}
 
+	/** Returns the number of rows in the login_attempts table, whatever their username. */
+	private static function allLoginAttemptsCount(): int
+	{
+		return (int)self::$db->query('SELECT count(*) FROM login_attempts')->fetchColumn();
+	}
+
 	// --- SchemaVersionMiddleware -------------------------------------------------------
 
 	/** Every migration number this engine requires, ascending. */
@@ -1838,6 +1844,40 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		}
 
 		self::assertSame(0, self::loginAttemptCount('x'));
+	}
+
+	/**
+	 * A username that is not valid UTF-8 is a failed login, refused before the throttle and
+	 * the database are asked about it: PostgreSQL rejects a query carrying one. The body is
+	 * raw because JSON cannot carry the invalid bytes.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('usernamesThatAreNotUtf8')]
+	public function testAUsernameThatIsNotUtf8IsAnsweredInvalid(string $encodedUsername): void
+	{
+		$sessions = self::sessionCount();
+		$attempts = self::allLoginAttemptsCount();
+
+		$response = self::send('POST', '/login', [
+			'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'],
+			'rawBody' => 'username=' . $encodedUsername . '&password=' . rawurlencode(self::PASSWORD)
+		]);
+
+		self::assertSame(302, $response['status'], $response['body']);
+		self::assertStringEndsWith('/login?invalid=true', self::header($response, 'Location'));
+		self::assertSame($sessions, self::sessionCount());
+		self::assertSame($attempts, self::allLoginAttemptsCount());
+	}
+
+	/** Percent-encoded usernames whose decoded bytes are not valid UTF-8. */
+	public static function usernamesThatAreNotUtf8(): array
+	{
+		return [
+			'lone 0xFF' => ['%ff'],
+			'truncated sequence' => ['%c3'],
+			'overlong encoding' => ['%c0%af'],
+			'surrogate' => ['%ed%a0%80'],
+			'invalid byte after a real username' => [rawurlencode(self::PASSWORD_USER) . '%ff']
+		];
 	}
 
 	/**
