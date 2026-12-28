@@ -1,13 +1,10 @@
 # ADR-0062: Database logic is traced per request behind an operator switch, and plan capture and statement statistics are optional
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. Issue 1158 is not implemented before that acceptance. Amended
-  2026-12-27: decision 2 defines the transaction prologue shared with ADR-0063 and records
-  issue 1183's outcome, and decision 3 uses `pg_current_xact_id_if_assigned()`. Amended
-  2026-12-28 with the spike's results: the prologue's measured tradeoff (question 3), the
-  log entries every trace line brings (decision 3), the wrappers' second duty (decision 5),
-  an operator note (decision 7) and a release rule for the credential cases (prerequisite 2).
-  Acceptance prerequisites 1 to 4 are met.
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `278b7c0`, with all four
+  acceptance prerequisites met; the accepting pull request records the evidence. Issue 1158
+  implements it. No release offers `DB_TRACE=request` or `DB_TRACE=all` until prerequisite
+  2's credential cases pass against the real services. The trace helpers land through issue
+  1157's source-file model, which the Proposed ADR-0060 governs.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
