@@ -1,7 +1,7 @@
 # ADR-0067: Victual signs people in through Keycloak, links accounts explicitly and keeps local recovery
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. If accepted, it supersedes in part
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `49c9aeb1`, with all three acceptance
+  prerequisites met; the accepting pull request states the evidence. Supersedes in part
   [ADR-0055](0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
   decision 3: the sentence that caches the signing keys in process memory, for Victual only.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
