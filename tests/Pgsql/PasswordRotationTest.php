@@ -248,7 +248,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	private static function createSession(string $sessionKey, int $userId): void
 	{
 		$statement = self::$db->prepare("INSERT INTO sessions(session_key, user_id, expires) VALUES (?, ?, now() + interval '1 day')");
-		$statement->execute([$sessionKey, $userId]);
+		$statement->execute([SessionService::HashKey($sessionKey), $userId]);
 	}
 
 	/**
@@ -368,13 +368,16 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	private static function sessionExists(string $sessionKey): bool
 	{
 		$statement = self::$db->prepare('SELECT count(*) FROM sessions WHERE session_key = ?');
-		$statement->execute([$sessionKey]);
+		$statement->execute([SessionService::HashKey($sessionKey)]);
 
 		return (int)$statement->fetchColumn() > 0;
 	}
 
-	/** The one remaining session key for a user expected to hold exactly one. */
-	private static function soleSessionKey(int $userId): string
+	/**
+	 * What the sessions table stores for the one remaining session of a user expected to
+	 * hold exactly one: the key's SHA-256 (issue #1209), not a key a client can present.
+	 */
+	private static function soleStoredSessionKey(int $userId): string
 	{
 		$statement = self::$db->prepare('SELECT session_key FROM sessions WHERE user_id = ?');
 		$statement->execute([$userId]);
@@ -608,14 +611,17 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 
 		// Exactly one session remains: the fresh one minted in the same response, the way
 		// a new login would. It authenticates like any other session.
-		$newSessionKey = self::soleSessionKey(self::SELF_ROTATE_FLAGGED);
-		self::assertNotSame('rotation-flagged-acting-session', $newSessionKey);
+		$storedKey = self::soleStoredSessionKey(self::SELF_ROTATE_FLAGGED);
 
 		// The database row existing is not, by itself, evidence that the browser was ever
 		// told about it - only the response's own Set-Cookie header is (validator round 3:
 		// a test asserting only the database row would still pass even if
-		// SessionCookie::Set() were never called at all).
-		self::assertSame($newSessionKey, self::sessionCookieValue($change), 'the response names the fresh session in a Set-Cookie header: ' . json_encode($change['cookies'] ?? []));
+		// SessionCookie::Set() were never called at all). The table holds the key's hash,
+		// so the cookie is also the only place the test can learn the key from.
+		$newSessionKey = self::sessionCookieValue($change);
+		self::assertNotNull($newSessionKey, 'the response names the fresh session in a Set-Cookie header: ' . json_encode($change['cookies'] ?? []));
+		self::assertSame(SessionService::HashKey($newSessionKey), $storedKey, 'and the cookie is the one session left');
+		self::assertNotSame('rotation-flagged-acting-session', $newSessionKey);
 
 		$oldCookieRefused = self::request(['method' => 'GET', 'path' => '/api/user', 'cookie' => 'rotation-flagged-acting-session']);
 		self::assertSame(401, $oldCookieRefused['status'], 'the old session key answers 401 afterwards');
@@ -725,7 +731,9 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 		$oldCookieRefused = self::request(['method' => 'GET', 'path' => '/api/user', 'cookie' => 'rotation-forced-zero-grant-session']);
 		self::assertSame(401, $oldCookieRefused['status'], 'the old session key answers 401 afterwards');
 
-		$newSessionKey = self::soleSessionKey(self::FORCED_ZERO_GRANT);
+		$newSessionKey = self::sessionCookieValue($change);
+		self::assertNotNull($newSessionKey, 'the response sets the fresh session cookie');
+		self::assertSame(SessionService::HashKey($newSessionKey), self::soleStoredSessionKey(self::FORCED_ZERO_GRANT));
 		$newCookieWorks = self::request(['method' => 'GET', 'path' => '/api/user', 'cookie' => $newSessionKey]);
 		self::assertSame(200, $newCookieWorks['status'], $newCookieWorks['body']);
 	}

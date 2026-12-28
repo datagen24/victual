@@ -171,12 +171,12 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		return $key;
 	}
 
-	/** Creates a sessions row directly and returns its key. */
+	/** Creates a sessions row directly, storing the key's hash as SessionService does, and returns the key. */
 	private static function issueSession(int $userId, string $expiryOffset): string
 	{
 		$key = bin2hex(random_bytes(25));
 		$statement = self::$db->prepare('INSERT INTO sessions (session_key, user_id, expires) VALUES (?, ?, ?)');
-		$statement->execute([$key, $userId, date('Y-m-d H:i:s', strtotime($expiryOffset))]);
+		$statement->execute([SessionService::HashKey($key), $userId, date('Y-m-d H:i:s', strtotime($expiryOffset))]);
 
 		return $key;
 	}
@@ -872,7 +872,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertSame($sessionsBefore, self::sessionCount(), 'a refused session must not be renewed or replaced');
 
 		$statement = self::$db->prepare('SELECT last_used FROM sessions WHERE session_key = ?');
-		$statement->execute([$expired]);
+		$statement->execute([SessionService::HashKey($expired)]);
 		self::assertNull($statement->fetchColumn(), 'a refused session must not be stamped');
 	}
 
@@ -943,11 +943,11 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertSame(200, $first['status'], 'a session created just now authenticates: ' . $first['body']);
 
 		$statement = self::$db->prepare('SELECT last_used FROM sessions WHERE session_key = ?');
-		$statement->execute([$key]);
+		$statement->execute([SessionService::HashKey($key)]);
 		self::assertNotNull($statement->fetchColumn(), 'the session row was read and stamped by the request');
 
 		// Revoked in the database alone - nothing tells the application
-		self::$db->prepare('DELETE FROM sessions WHERE session_key = ?')->execute([$key]);
+		self::$db->prepare('DELETE FROM sessions WHERE session_key = ?')->execute([SessionService::HashKey($key)]);
 
 		$second = self::send('GET', '/api/user', ['cookie' => $key]);
 		self::assertSame(401, $second['status'], 'a session deleted in the database stops working immediately');
@@ -967,7 +967,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertSame(302, $response['status'], $response['body']);
 
 		$statement = self::$db->prepare('SELECT count(*) FROM sessions WHERE session_key = ?');
-		$statement->execute([$key]);
+		$statement->execute([SessionService::HashKey($key)]);
 		self::assertSame(0, (int)$statement->fetchColumn(), 'the session row is gone');
 
 		$afterwards = self::send('GET', '/api/user', ['cookie' => $key]);
@@ -1655,8 +1655,13 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		$session = $statement->fetch(PDO::FETCH_ASSOC);
 		self::assertNotFalse($session, 'the session belongs to the account that logged in');
 
+		// The cookie carries the key and the row its hash (issue #1209)
+		$cookies = array_values(array_filter($response['cookies'], fn ($cookie) => $cookie['name'] === SessionService::SESSION_COOKIE_NAME));
+		self::assertCount(1, $cookies, 'the login set the session cookie once');
+		self::assertSame(SessionService::HashKey($cookies[0]['value']), $session['session_key'], 'the row stores the hash of the cookie\'s key');
+
 		// And it is a working credential, which is what the login was for
-		$authenticated = self::send('GET', '/api/user', ['cookie' => $session['session_key']]);
+		$authenticated = self::send('GET', '/api/user', ['cookie' => $cookies[0]['value']]);
 		self::assertSame(200, $authenticated['status'], $authenticated['body']);
 	}
 
@@ -1866,11 +1871,11 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertStringEndsWith('/', self::header($response, 'Location'), $response['body']);
 
 		$statement = self::$db->prepare('SELECT count(*) FROM sessions WHERE session_key = ?');
-		$statement->execute([$stale]);
+		$statement->execute([SessionService::HashKey($stale)]);
 		self::assertSame(0, (int)$statement->fetchColumn(), 'the expired session was pruned');
 
 		// And a live one was not
-		$statement->execute([self::$sessionKey]);
+		$statement->execute([SessionService::HashKey(self::$sessionKey)]);
 		self::assertSame(1, (int)$statement->fetchColumn(), 'a valid session is left alone');
 	}
 

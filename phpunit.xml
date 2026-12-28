@@ -125,6 +125,9 @@
 			<file>tests/Pgsql/AuthStackTest.php</file>
 			<file>tests/Pgsql/ReverseProxyAutoProvisionPasswordTest.php</file>
 			<file>tests/Pgsql/AdminPasswordResetSessionRevocationTest.php</file>
+			<file>tests/Pgsql/SessionLifecycleTest.php</file>
+			<file>tests/Pgsql/SessionKeyAtRestTest.php</file>
+			<file>tests/Pgsql/SessionKeyImportTest.php</file>
 		</testsuite>
 		<testsuite name="helperunits">
 			<file>tests/Pgsql/HelperUnitsTest.php</file>

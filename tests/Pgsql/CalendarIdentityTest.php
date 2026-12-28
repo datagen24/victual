@@ -54,7 +54,7 @@ class CalendarIdentityTest extends PgsqlSchemaTestCase
 		// Create a session for the test user
 		self::$sessionKey = 'calendar-test-session-' . uniqid();
 		$stmt = self::$db->prepare("INSERT INTO sessions (session_key, user_id, expires) VALUES (?, 9600, now() + interval '1 day')");
-		$stmt->execute([self::$sessionKey]);
+		$stmt->execute([\Victual\Services\SessionService::HashKey(self::$sessionKey)]);
 
 		// Create a test location (required for stock entries)
 		self::$db->exec("INSERT INTO locations (name) VALUES ('Test Location')");

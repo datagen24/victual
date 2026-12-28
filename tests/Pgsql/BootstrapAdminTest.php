@@ -74,9 +74,9 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 		}
 
 		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES
-			('bootstrap-flagged', " . self::FLAGGED . ", now() + interval '1 day'),
-			('bootstrap-clear', " . self::CLEAR . ", now() + interval '1 day'),
-			('bootstrap-changes', " . self::CHANGES . ", now() + interval '1 day')");
+			('" . \Victual\Services\SessionService::HashKey('bootstrap-flagged') . "', " . self::FLAGGED . ", now() + interval '1 day'),
+			('" . \Victual\Services\SessionService::HashKey('bootstrap-clear') . "', " . self::CLEAR . ", now() + interval '1 day'),
+			('" . \Victual\Services\SessionService::HashKey('bootstrap-changes') . "', " . self::CHANGES . ", now() + interval '1 day')");
 
 		self::$flaggedApiKey = ApiKeyService::GetInstance()->CreateApiKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'bootstrap test', null, null, self::FLAGGED);
 	}
@@ -84,7 +84,7 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 	/**
 	 * One request through the helper, against $schema (default: this class's).
 	 *
-	 * @return array{status: int, location: string, body: string}
+	 * @return array{status: int, location: string, body: string, cookies: array}
 	 */
 	private static function request(array $spec, ?string $schema = null): array
 	{
@@ -108,6 +108,22 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 		self::assertIsArray($decoded, "The helper printed no JSON (exit $exit). stdout: $output stderr: $errors");
 
 		return $decoded;
+	}
+
+	/** The value of the session cookie the response set, or null when it set none. */
+	private static function sessionCookieOf(array $response): ?string
+	{
+		$value = null;
+
+		foreach ($response['cookies'] ?? [] as $cookie)
+		{
+			if ($cookie['name'] === \Victual\Services\SessionService::SESSION_COOKIE_NAME)
+			{
+				$value = $cookie['value'];
+			}
+		}
+
+		return $value;
 	}
 
 	/**
@@ -220,8 +236,13 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 			self::assertSame('http://localhost/', $login['location'], 'the generated password logs in');
 			self::assertSame(1, self::flag((int)$admin['id'], $schema), 'logging in with the generated password does not lift the forced change');
 
-			$session = $pdo->query('SELECT session_key FROM sessions WHERE user_id = ' . (int)$admin['id'])->fetchColumn();
-			self::assertNotFalse($session, 'the login created a session');
+			$session = self::sessionCookieOf($login);
+			self::assertNotNull($session, 'the login set a session cookie');
+			self::assertSame(
+				\Victual\Services\SessionService::HashKey($session),
+				$pdo->query('SELECT session_key FROM sessions WHERE user_id = ' . (int)$admin['id'])->fetchColumn(),
+				'the login created the session its cookie names'
+			);
 			$api = self::request(['method' => 'POST', 'path' => '/api/users', 'cookie' => $session, 'json' => ['username' => 'planted', 'password' => 'planted-password-1']], $schema);
 			self::assertSame(403, $api['status'], 'the session cannot create a second administrator before the password is changed');
 			self::assertSame(0, (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'planted'")->fetchColumn());
@@ -348,9 +369,14 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 		// not survive its own rotation either: revoked, with a fresh session minted in the
 		// same response to replace it (issue #513, validator round 2).
 		self::assertSame(401, self::request(['method' => 'GET', 'path' => '/api/objects/products', 'cookie' => 'bootstrap-changes'])['status'], 'the session that made the change is opened under a flagged credential and does not outlive it');
-		$newSessionKey = self::$db->query('SELECT session_key FROM sessions WHERE user_id = ' . self::CHANGES)->fetchColumn();
-		self::assertNotFalse($newSessionKey, 'a fresh session replaces the one just revoked');
+		$newSessionKey = self::sessionCookieOf($change);
+		self::assertNotNull($newSessionKey, 'a fresh session replaces the one just revoked');
 		self::assertNotSame('bootstrap-changes', $newSessionKey);
+		self::assertSame(
+			\Victual\Services\SessionService::HashKey($newSessionKey),
+			self::$db->query('SELECT session_key FROM sessions WHERE user_id = ' . self::CHANGES)->fetchColumn(),
+			'and it is the one session the account has'
+		);
 		self::assertSame(200, self::request(['method' => 'GET', 'path' => '/api/objects/products', 'cookie' => $newSessionKey])['status'], 'and the fresh session is what the account uses from here on');
 	}
 }

@@ -78,7 +78,7 @@ class Adr0035GenericReadsTest extends PgsqlSchemaTestCase
 			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT $id, id FROM permission_hierarchy WHERE name = '$permission'");
 		}
 		self::$sessions[$id] = bin2hex(random_bytes(25));
-		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . self::$sessions[$id] . "', $id, now() + interval '1 day')");
+		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . \Victual\Services\SessionService::HashKey(self::$sessions[$id]) . "', $id, now() + interval '1 day')");
 	}
 
 	/**

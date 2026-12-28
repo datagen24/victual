@@ -95,8 +95,8 @@ class HttpBootTest extends PgsqlSchemaTestCase
 		]);
 
 		self::$db->exec('INSERT INTO sessions(session_key, user_id, expires) VALUES '
-			. "('" . self::ADMIN_SESSION_KEY . "', " . self::ADMIN_USER_ID . ", now() + interval '1 day'), "
-			. "('" . self::RESTRICTED_SESSION_KEY . "', " . self::RESTRICTED_USER_ID . ", now() + interval '1 day')");
+			. "('" . \Victual\Services\SessionService::HashKey(self::ADMIN_SESSION_KEY) . "', " . self::ADMIN_USER_ID . ", now() + interval '1 day'), "
+			. "('" . \Victual\Services\SessionService::HashKey(self::RESTRICTED_SESSION_KEY) . "', " . self::RESTRICTED_USER_ID . ", now() + interval '1 day')");
 
 		$server = self::StartServer();
 
