@@ -1,0 +1,12 @@
+diff --git a/services/DatabaseService.php b/services/DatabaseService.php
+index 8b16bed..725ba72 100644
+--- a/services/DatabaseService.php
++++ b/services/DatabaseService.php
+@@ -329,6 +329,7 @@ class DatabaseService
+ 		$pendingChangeBeforeTransaction = $dialect->CapturePendingChangeState();
+ 
+ 		$pdo->beginTransaction();
++		\SpikePrologue::Run($pdo); // ADR-0062 request-timing spike only
+ 
+ 		try
+ 		{
