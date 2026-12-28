@@ -73,11 +73,11 @@ class MergeProductsChoreLockOrderTest extends PgsqlSchemaTestCase
 	/** @return array{0: int, 1: int, 2: int} kept product, removed product (with stock), chore consuming the removed product */
 	private static function fixture(): array
 	{
-		$keep = self::product('MPL keep ' . bin2hex(random_bytes(3)));
-		$remove = self::product('MPL remove ' . bin2hex(random_bytes(3)));
+		$keep = self::product('MPL keep ' . bin2hex(random_bytes(8)));
+		$remove = self::product('MPL remove ' . bin2hex(random_bytes(8)));
 		StockService::GetInstance()->AddProduct($keep, 5, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', 1.0, self::$location);
 		StockService::GetInstance()->AddProduct($remove, 10, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-01-01', 2.0, self::$location);
-		$chore = (int)self::$db->query("INSERT INTO chores (name, period_type, consume_product_on_execution, product_id, product_amount) VALUES ('MPL chore " . bin2hex(random_bytes(3)) . "', 'manually', 1, $remove, 3) RETURNING id")->fetchColumn();
+		$chore = (int)self::$db->query("INSERT INTO chores (name, period_type, consume_product_on_execution, product_id, product_amount) VALUES ('MPL chore " . bin2hex(random_bytes(8)) . "', 'manually', 1, $remove, 3) RETURNING id")->fetchColumn();
 
 		return [$keep, $remove, $chore];
 	}

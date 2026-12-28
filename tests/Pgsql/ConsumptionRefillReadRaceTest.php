@@ -80,7 +80,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 	/** A recipe the owner holds and the reader may read, whose last fill makes it due on AS_OF. */
 	private static function fixture(): array
 	{
-		$name = 'Read race ' . bin2hex(random_bytes(3));
+		$name = 'Read race ' . bin2hex(random_bytes(8));
 		$recipe = self::$recipes->CreateRecipe($name, null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$unit]], self::OWNER);
 		self::$recipes->SetShare($recipe, self::READER, [], self::OWNER);
 		self::$service->RecordFill($recipe, ['filled_on' => '2026-01-01', 'supplied_days' => 30], self::AS_OF, self::OWNER);

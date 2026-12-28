@@ -90,7 +90,7 @@ class SubprocessReadGuardTest extends TestCase
 	 */
 	public function testThePatternFiresOnEachShapeOfHandReadAndOnNothingElse(): void
 	{
-		$directory = sys_get_temp_dir() . '/subprocess-guard-' . getmypid() . '-' . bin2hex(random_bytes(3));
+		$directory = sys_get_temp_dir() . '/subprocess-guard-' . getmypid() . '-' . bin2hex(random_bytes(8));
 		mkdir($directory . '/Support', 0700, true);
 		$this->plantedDirectories = [$directory, $directory . '/Support'];
 

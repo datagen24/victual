@@ -108,7 +108,7 @@ class OrganizerWorkflowTest extends PgsqlSchemaTestCase
 
 	private static function recipe(int $product, float $amount, ?int $unit = null): int
 	{
-		return self::$recipes->CreateRecipe('Organizer recipe ' . bin2hex(random_bytes(3)), null, [['product_id' => $product, 'amount' => $amount, 'qu_id' => $unit ?? (int)self::$db->query("SELECT qu_id_stock FROM products WHERE id = $product")->fetchColumn()]]);
+		return self::$recipes->CreateRecipe('Organizer recipe ' . bin2hex(random_bytes(8)), null, [['product_id' => $product, 'amount' => $amount, 'qu_id' => $unit ?? (int)self::$db->query("SELECT qu_id_stock FROM products WHERE id = $product")->fetchColumn()]]);
 	}
 
 	public function testThreeOrganizersFilledConsumedFromAndEmptiedBackKeepTheHouseholdTotal(): void

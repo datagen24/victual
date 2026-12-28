@@ -95,7 +95,7 @@ class StockLabelRevivalTest extends PgsqlSchemaTestCase
 	private static function product(string $name): int
 	{
 		return self::insertRow('products', [
-			'name' => $name . ' ' . bin2hex(random_bytes(3)),
+			'name' => $name . ' ' . bin2hex(random_bytes(8)),
 			'location_id' => self::$location,
 			'qu_id_purchase' => 2,
 			'qu_id_stock' => 2,
@@ -719,7 +719,7 @@ class StockLabelRevivalTest extends PgsqlSchemaTestCase
 	public function testE14ARefusedUndoChangesNothing(): void
 	{
 		$product = self::product('E14');
-		$cellar = self::insertRow('locations', ['name' => 'Label revival doomed shelf ' . bin2hex(random_bytes(3))]);
+		$cellar = self::insertRow('locations', ['name' => 'Label revival doomed shelf ' . bin2hex(random_bytes(8))]);
 		$row = self::purchase($product, 3, '2999-12-31', $cellar);
 		self::label($row);
 		[, $bookings] = self::consume($product, 3);
@@ -794,7 +794,7 @@ class StockLabelRevivalTest extends PgsqlSchemaTestCase
 	public function testARefusedUndoNeverReportsARevival(): void
 	{
 		$product = self::product('Header refused');
-		$cellar = self::insertRow('locations', ['name' => 'Label revival header doomed shelf ' . bin2hex(random_bytes(3))]);
+		$cellar = self::insertRow('locations', ['name' => 'Label revival header doomed shelf ' . bin2hex(random_bytes(8))]);
 		$row = self::purchase($product, 3, '2999-12-31', $cellar);
 		$uid = self::label($row);
 		[, $bookings] = self::consume($product, 3);
@@ -816,7 +816,7 @@ class StockLabelRevivalTest extends PgsqlSchemaTestCase
 		$product = self::product('Chore');
 		$row = self::purchase($product, 1);
 		$uid = self::label($row);
-		$chore = self::insertRow('chores', ['name' => 'Label revival chore ' . bin2hex(random_bytes(3)), 'period_type' => ChoresService::CHORE_PERIOD_TYPE_MANUALLY,
+		$chore = self::insertRow('chores', ['name' => 'Label revival chore ' . bin2hex(random_bytes(8)), 'period_type' => ChoresService::CHORE_PERIOD_TYPE_MANUALLY,
 			'consume_product_on_execution' => 1, 'product_id' => $product, 'product_amount' => 1]);
 		$execution = ChoresService::GetInstance()->TrackChore($chore, '2026-10-06 09:00:00');
 		self::assertNotNull(self::labelRow($uid)['retired_at'], 'Precondition: the chore consumed the labelled row whole');

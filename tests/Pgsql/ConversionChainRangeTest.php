@@ -44,7 +44,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 	private static function unit(string $name): int
 	{
 		$statement = self::$db->prepare('INSERT INTO quantity_units (name, name_plural) VALUES (?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), $name . 's ' . bin2hex(random_bytes(3))]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), $name . 's ' . bin2hex(random_bytes(8))]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -176,7 +176,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		// resolve A→C. Every unit of it is C: a purchase unit of A would give it a direct A→C of 1
 		// of its own, which wins over the chain
 		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute(['CCR boundary product ' . bin2hex(random_bytes(3)), self::$locationId, $c, $c, $c, $c]);
+		$statement->execute(['CCR boundary product ' . bin2hex(random_bytes(8)), self::$locationId, $c, $c, $c, $c]);
 		$product = (int)$statement->fetchColumn();
 		self::conversion($b, $c, 2.0 ** 511);
 		self::conversion($a, $b, 2.0 ** 511);
@@ -215,7 +215,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$far = self::unit('CCR far');
 		self::conversion($stock, $far, 1e10);
 
-		$class = 'ConversionChainRangePlugin' . bin2hex(random_bytes(3));
+		$class = 'ConversionChainRangePlugin' . bin2hex(random_bytes(8));
 		$directory = getenv('VICTUAL_DATAPATH') . '/plugins';
 		@mkdir($directory, 0777, true);
 		$location = self::$locationId;

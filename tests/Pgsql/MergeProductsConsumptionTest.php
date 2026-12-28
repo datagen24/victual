@@ -60,7 +60,7 @@ class MergeProductsConsumptionTest extends PgsqlSchemaTestCase
 	private static function product(string $name, int $stockUnit): int
 	{
 		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute([$name . ' ' . bin2hex(random_bytes(3)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit]);
+		$statement->execute([$name . ' ' . bin2hex(random_bytes(8)), self::$location, $stockUnit, $stockUnit, $stockUnit, $stockUnit]);
 
 		return (int)$statement->fetchColumn();
 	}
@@ -78,14 +78,14 @@ class MergeProductsConsumptionTest extends PgsqlSchemaTestCase
 
 	private static function recipe(array $lines): int
 	{
-		return ConsumptionRecipeService::GetInstance()->CreateRecipe('MPC recipe ' . bin2hex(random_bytes(3)), null, $lines, self::USER);
+		return ConsumptionRecipeService::GetInstance()->CreateRecipe('MPC recipe ' . bin2hex(random_bytes(8)), null, $lines, self::USER);
 	}
 
 	private static function mapping(string $ref, int $productId, ?int $quId, float $factor): int
 	{
 		$statement = self::$db->prepare("INSERT INTO consumption_mappings (user_id, source_system, medication_ref, target_type, product_id, qu_id, quantity_factor, location_mode, effective_from)
 			VALUES (?, 'mpc', ?, 'product', ?, ?, ?, 'single', now()) RETURNING id");
-		$statement->execute([self::USER, $ref . bin2hex(random_bytes(3)), $productId, $quId, $factor]);
+		$statement->execute([self::USER, $ref . bin2hex(random_bytes(8)), $productId, $quId, $factor]);
 
 		return (int)$statement->fetchColumn();
 	}
