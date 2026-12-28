@@ -1925,7 +1925,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		$usersBefore = (int)self::$db->query('SELECT count(*) FROM users')->fetchColumn();
 
 		$ungated = self::send('GET', '/api/user', [
-			'headers' => ['REMOTE_USER' => 'authstack-proxy'],
+			'headers' => ['Remote-User' => 'authstack-proxy'],
 			'server' => ['REMOTE_ADDR' => '10.0.0.7'],
 			'settings' => self::proxySettings()
 		]);
@@ -1935,7 +1935,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertBodyDescribesNoDeploymentDetail($ungated['body']);
 
 		$fromElsewhere = self::send('GET', '/api/user', [
-			'headers' => ['REMOTE_USER' => 'authstack-proxy'],
+			'headers' => ['Remote-User' => 'authstack-proxy'],
 			'server' => ['REMOTE_ADDR' => '203.0.113.9'],
 			'settings' => self::proxySettings(['REVERSE_PROXY_AUTH_TRUSTED_PROXIES' => '10.0.0.0/24'])
 		]);
@@ -1945,7 +1945,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertBodyDescribesNoDeploymentDetail($fromElsewhere['body'], ['10.0.0.0/24', '203.0.113.9']);
 
 		$fromTheProxy = self::send('GET', '/api/user', [
-			'headers' => ['REMOTE_USER' => 'authstack-proxy'],
+			'headers' => ['Remote-User' => 'authstack-proxy'],
 			'server' => ['REMOTE_ADDR' => '10.0.0.7'],
 			'settings' => self::proxySettings(['REVERSE_PROXY_AUTH_TRUSTED_PROXIES' => '10.0.0.0/24'])
 		]);
@@ -1959,9 +1959,34 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	}
 
 	/**
+	 * The setting is spelled like a server variable and the request carries a header, so
+	 * "REMOTE_USER", "HTTP_REMOTE_USER" and "Remote-User" all name the header PHP-FPM
+	 * reports as Remote-User. A header sent under another name is not that header.
+	 */
+	public function testTheProxyHeaderSettingNamesTheHyphenatedHeader(): void
+	{
+		$usersBefore = (int)self::$db->query('SELECT count(*) FROM users')->fetchColumn();
+		$server = ['REMOTE_ADDR' => '10.0.0.7'];
+
+		foreach (['REMOTE_USER', 'HTTP_REMOTE_USER', 'Remote-User'] as $configured)
+		{
+			$settings = self::proxySettings(['REVERSE_PROXY_AUTH_HEADER' => $configured, 'REVERSE_PROXY_AUTH_TRUSTED_PROXIES' => '10.0.0.0/24']);
+
+			$accepted = self::send('GET', '/api/user', ['headers' => ['Remote-User' => 'authstack-proxy'], 'server' => $server, 'settings' => $settings]);
+			self::assertSame(200, $accepted['status'], $configured . ': ' . $accepted['body']);
+			self::assertSame('authstack-proxy', json_decode($accepted['body'], true)[0]['username'] ?? null, $accepted['body']);
+
+			$refused = self::send('GET', '/api/user', ['headers' => ['REMOTE_USER' => 'authstack-proxy'], 'server' => $server, 'settings' => $settings]);
+			self::assertSame(401, $refused['status'], $configured . ': ' . $refused['body']);
+		}
+
+		self::assertSame($usersBefore, (int)self::$db->query('SELECT count(*) FROM users')->fetchColumn(), 'no request created an account');
+	}
+
+	/**
 	 * A missing or ambiguous header is a misconfigured proxy rather than an anonymous
 	 * caller, and the authenticator says so instead of creating a user for it - with a 401,
-	 * since none of the four proves who the request is, and a body that says only that,
+	 * since none of the five proves who the request is, and a body that says only that,
 	 * without naming the header or the environment variable it read.
 	 */
 	public function testAnAbsentOrAmbiguousProxyHeaderCreatesNobody(): void
@@ -1975,12 +2000,20 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertBodyDescribesNoDeploymentDetail($absent['body']);
 
 		$empty = self::send('GET', '/api/user', [
-			'headers' => ['REMOTE_USER' => ''],
+			'headers' => ['Remote-User' => ''],
 			'server' => $server,
 			'settings' => $settings
 		]);
 		self::assertSame(401, $empty['status'], $empty['body']);
 		self::assertBodyDescribesNoDeploymentDetail($empty['body']);
+
+		$ambiguous = self::send('GET', '/api/user', [
+			'headers' => ['Remote-User' => ['authstack-proxy', 'authstack-admin']],
+			'server' => $server,
+			'settings' => $settings
+		]);
+		self::assertSame(401, $ambiguous['status'], $ambiguous['body']);
+		self::assertBodyDescribesNoDeploymentDetail($ambiguous['body']);
 
 		$missingEnv = self::send('GET', '/api/user', [
 			'settings' => self::proxySettings(['REVERSE_PROXY_AUTH_USE_ENV' => 'true'])
@@ -1996,7 +2029,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertBodyDescribesNoDeploymentDetail($emptyEnv['body']);
 
 		self::assertSame($usersBefore, (int)self::$db->query('SELECT count(*) FROM users')->fetchColumn(),
-			'none of the four refusals created an account');
+			'none of the five refusals created an account');
 	}
 
 	/**
@@ -2036,7 +2069,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		try
 		{
 			$first = self::send('GET', '/api/user', [
-				'headers' => ['REMOTE_USER' => $username],
+				'headers' => ['Remote-User' => $username],
 				'server' => ['REMOTE_ADDR' => '10.0.0.7'],
 				'settings' => $settings
 			]);
@@ -2057,7 +2090,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 			// Authenticated is not authorised: with no permissions the household data is
 			// still closed
 			$refused = self::send('GET', '/api/objects/products', [
-				'headers' => ['REMOTE_USER' => $username],
+				'headers' => ['Remote-User' => $username],
 				'server' => ['REMOTE_ADDR' => '10.0.0.7'],
 				'settings' => $settings
 			]);
@@ -2065,7 +2098,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 
 			// A second request reuses the account rather than creating another
 			$second = self::send('GET', '/api/user', [
-				'headers' => ['REMOTE_USER' => $username],
+				'headers' => ['Remote-User' => $username],
 				'server' => ['REMOTE_ADDR' => '10.0.0.7'],
 				'settings' => $settings
 			]);
