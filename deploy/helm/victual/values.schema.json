@@ -2,6 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$comment": "render.py's refusals, ported (ADR-0038 decision 6). Every string refuses the CHANGE-ME placeholder, wherever it is; a section a deployment does not use leaves its strings empty rather than CHANGE-ME. Memory limits are deliberately not required here: check_deploy_manifest.py refuses a rendering without one, and the lint job's values matrix proves it does.",
   "$defs": {
+    "roleName": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.@-]{0,62}$"
+    },
     "text": {
       "type": "string",
       "not": {
@@ -119,6 +123,43 @@
             "verify-ca",
             "verify-full"
           ]
+        },
+        "rolePrefix": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.@-]{0,47}$"
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "migrate": {
+              "$ref": "#/$defs/roleName"
+            },
+            "app": {
+              "$ref": "#/$defs/roleName"
+            },
+            "auth_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "access_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "stock_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "household_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "catalog_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "labels_owner": {
+              "$ref": "#/$defs/roleName"
+            },
+            "events_owner": {
+              "$ref": "#/$defs/roleName"
+            }
+          }
         }
       },
       "required": [

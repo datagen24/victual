@@ -11,11 +11,14 @@ before relying on it for a household's data.
   there. An ordinary `pg_dump` captures all of it in one consistent snapshot:
 
   ```
-  pg_dump -Fc -h <DB_HOST> -p <DB_PORT> -U <DB_USER> <DB_NAME> > victual.dump
+  pg_dump -Fc -h <DB_HOST> -p <DB_PORT> -U victual_migrate <DB_NAME> > victual.dump
   ```
 
-  In the [two-role deployment](../../../deploy/README.md#two-database-roles), the application
-  role `victual_app` can take this dump: it reads every table and sequence.
+  Take it as `victual_migrate`, the [role that owns the schema](../../../deploy/README.md#database-roles).
+  The application role `victual_app` could take it up to migration 321. From migration 322 on
+  it cannot: the dump stops with "permission denied for schema victual_auth". **Change a backup
+  job that uses `victual_app` before you upgrade past 321**, and check that the first backup
+  after the upgrade succeeded.
 
   This is the reason [Configuration](../configuration.md#file-storage) recommends
   `FILE_STORAGE` `database` for a deployment that wants one backup stream rather than two
@@ -40,7 +43,7 @@ database directly: it claims jobs and reports outcomes over Victual's HTTP API, 
 application performs the writes. Stopping the application is what stops the writes, and
 stopping the workers is what stops them retrying against one that has gone away.
 
-Create an empty target database, then prepare it for the two roles before restoring.
+Create an empty target database, then prepare it for the database roles before restoring.
 Roles belong to the PostgreSQL server, not to a database, so a dump does not carry them,
 and the dump includes a statement that gives the `public` schema to `victual_migrate`. Run
 [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql) against the new database
@@ -50,8 +53,10 @@ as a superuser, with the passwords in psql's environment as its header describes
 MIGRATE_PASSWORD=... APP_PASSWORD=... psql -v ON_ERROR_STOP=1 -h <DB_HOST> -p <DB_PORT> -U <superuser> -d <DB_NAME> -v db=<DB_NAME> -f deploy/postgres/roles.sql
 ```
 
-It creates either role if the server does not have it yet, makes `victual_migrate` the owner
-of the `public` schema, and gives `victual_app` its grants.
+It creates each of the nine roles that the server does not have yet, makes `victual_migrate` the
+owner of the `public` schema, and gives `victual_app` its grants. If the deployment uses other
+role names, give the script the same ones ([Configuration](../configuration.md#database)). A
+dump names the roles, so they must be the ones the dump was made with.
 
 Restore as `victual_migrate`, the role that owns the schema. The application role cannot do
 it, because it may not create objects in `public`. Do not run the migrator before restoring:
@@ -59,19 +64,26 @@ the custom-format dump contains the schema, so pre-created tables cause "relatio
 exists" errors.
 
 ```
-pg_restore --exit-on-error -h <DB_HOST> -p <DB_PORT> -U victual_migrate -d <DB_NAME> victual.dump
+pg_restore -l victual.dump | grep -v ' DEFAULT ACL ' > restore-list.txt
+pg_restore --exit-on-error -L restore-list.txt -h <DB_HOST> -p <DB_PORT> -U victual_migrate -d <DB_NAME> victual.dump
 ```
+
+The first command leaves out the dump's default privileges, which `roles.sql` has already set.
+PostgreSQL 16 does not let `victual_migrate` set them for the other roles, and without the list the
+restore stops with "permission denied to change default privileges".
 
 Without `roles.sql`, the restore stops with "must be owner of schema
 public". As `victual_app`, it stops with "permission denied for schema public". The
-[0.5.0 restore drill](../../releases/0.5.0-restore-drill.md) observed all three.
+[0.5.0 restore drill](../../releases/0.5.0-restore-drill.md) observed all three. That drill took its
+dump as `victual_app`, which worked in 0.5.0.
 
 Restore the storage directory (if used) to `<data path>/storage`, then apply any migrations
 required by the installed version. Run the migrator as `victual_migrate`: from a source
 install with `php bin/victual-migrate`, or in the container deployment by starting the pod,
 whose `migrate` initContainer runs the same command from the `victual-migrate` image. On a
-restore of the same version it changes nothing and prints `Schema is up to date at
-migration <n>.`
+restore of the same version it prints `Schema is up to date at migration <n>.` It also logs once
+that the application role could change the migration runner's records. A restore gives the role
+those permissions, and this run takes them back, so do not skip it.
 
 ```
 php bin/victual-migrate

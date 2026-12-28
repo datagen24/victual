@@ -86,6 +86,14 @@ stringData:
 {{- end -}}
 
 {{- /*
+The database role for one purpose: its own name if values.yaml gives one, else the prefix and
+the purpose. Called with (dict "root" $ "purpose" "migrate").
+*/ -}}
+{{- define "victual.role" -}}
+{{- with .root.Values.database }}{{ index (.roles | default dict) $.purpose | default (print (.rolePrefix | default "victual_") $.purpose) }}{{ end -}}
+{{- end -}}
+
+{{- /*
 The data of the victual-config ConfigMap. A define so that the Deployment can hash exactly
 what the ConfigMap holds: a change here must roll the pods, because envFrom is read once, at
 container start (issue #852).
@@ -100,6 +108,12 @@ VICTUAL_DB_PORT: {{ .Values.database.port | toString | quote }}
 VICTUAL_DB_NAME: {{ .Values.database.name | quote }}
 {{- with .Values.database.sslmode }}
 VICTUAL_DB_SSLMODE: {{ . | quote }}
+{{- end }}
+{{- if ne (.Values.database.rolePrefix | default "victual_") "victual_" }}
+VICTUAL_DB_ROLE_PREFIX: {{ .Values.database.rolePrefix | quote }}
+{{- end }}
+{{- range $purpose, $name := .Values.database.roles }}
+{{ printf "VICTUAL_DB_ROLE_%s" (upper $purpose) }}: {{ $name | quote }}
 {{- end }}
 # There is nothing writable mounted, so the default `filesystem` backend has nowhere to
 # write; see deploy/README.md.
@@ -147,12 +161,12 @@ a `---`. A define so that the Deployment can hash exactly what the Secrets hold 
 ---
 # The role that owns the schema: held by the migrate initContainer and by nothing else.
 {{ include "victual.secretBody" (dict "root" . "key" "migrate" "labels" true "data" (dict
-    "VICTUAL_DB_USER" "victual_migrate"
+    "VICTUAL_DB_USER" (include "victual.role" (dict "root" . "purpose" "migrate"))
     "VICTUAL_DB_PASSWORD" (ternary (.Values.secrets.inline.migratePassword | default "") "replace-me-with-the-migrate-role-password" $inline))) }}
 ---
 # The role that reads and writes rows and cannot change structure: held by php-fpm.
 {{ include "victual.secretBody" (dict "root" . "key" "app" "labels" true "data" (dict
-    "VICTUAL_DB_USER" "victual_app"
+    "VICTUAL_DB_USER" (include "victual.role" (dict "root" . "purpose" "app"))
     "VICTUAL_DB_PASSWORD" (ternary (.Values.secrets.inline.appPassword | default "") "replace-me-with-the-app-role-password" $inline))) }}
 ---
 # The first administrator's password, read once by the migrate initContainer when it creates

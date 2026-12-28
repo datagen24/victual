@@ -279,6 +279,13 @@ The three `cache__*` tables are maintained entirely by triggers, and are read by
 file storage ([plan 01](plans/landed/01-file-storage.md)); `outbox` carries MQTT and InfluxDB
 events out of the request transaction ([plan 18](plans/18-mqtt-state-publication.md)).
 
+**Migration runner (7)** — `schema_objects`, `schema_image`, `schema_drift`, `schema_pins`,
+`schema_post_commit_steps` and `schema_release` in `public`, and `role_binding` in the schema
+`victual_auth`. Migration 0322
+([ADR-0060](adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
+They record which views, functions and triggers `bin/victual-migrate` put in place, and with which
+database roles. The application reads the first six and writes none of them.
+
 **Private consumption (11)** — `consumption_recipes`, `consumption_recipe_lines`,
 `consumption_recipe_shares`, `consumption_events`, `consumption_event_lines`,
 `consumption_mappings`, `consumption_refill_settings`, `consumption_refill_fills`,

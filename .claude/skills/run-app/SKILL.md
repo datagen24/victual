@@ -42,6 +42,7 @@ pg_ctlcluster 16 main start          # or: service postgresql start
 su postgres -c "psql -c \"CREATE ROLE victual LOGIN SUPERUSER PASSWORD 'victual'\""
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=victual PGPASSWORD=victual
 createdb victual_demo
+.devtools/pgsql/provision-roles.sh      # the database roles bin/victual-migrate requires
 ```
 
 `pg_isready` says whether the cluster came up. If PostgreSQL is not
