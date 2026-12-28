@@ -18,10 +18,10 @@ realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md)
 [plan 42](42-permission-catalog.md) for the leaves behind each scope;
 [plan 43](43-keycloak-realm-configuration.md) for the realm;
 [plan 44](44-keycloak-licence-and-image.md) for the image. Pieces 2, 3 and 8 also need
-[ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
-accepted, and piece 6 needs
-[ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md). Both are
-Proposed.
+[ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md),
+and piece 6 needs
+[ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md). Both were
+accepted 2026-12-28.
 
 ## Problem and outcome
 
@@ -232,8 +232,7 @@ configured.
 | 7 | The Keycloak image in the flake and release workflow, with plan 44's licence texts and source for all seven images | Plan 44 | F |
 | 8 | Browser login through Keycloak, local-password limits and recovery behaviour | 3; ADR-0067 | B, extended |
 
-The rest of piece 1, and piece 7, can start now. Piece 6 can start once ADR-0068 is
-accepted. The release that first offers OAuth needs 1 to 5 and gates A to D. It can ship before 6 and 7, for an operator who already runs Keycloak. The
+ADR-0067 and ADR-0068 were accepted 2026-12-28, so pieces 1, 6 and 7 can start now. The release that first offers OAuth needs 1 to 5 and gates A to D. It can ship before 6 and 7, for an operator who already runs Keycloak. The
 all-in-one setup needs both.
 
 Later work, each with its own plan or issue: phases 2 and 3, direct `/api` clients (question 6),

@@ -15,11 +15,12 @@
 - **Referenced by:** [issue 771](https://github.com/datagen24/victual/issues/771),
   [issue 1111](https://github.com/datagen24/victual/issues/1111),
   [issue 1141](https://github.com/datagen24/victual/issues/1141).
-- **Relationship:** the Proposed
-  [ADR-0067](0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
-  restates the parts of decisions 2, 3, 7 and 13 that need no upstream provider. If it is accepted
-  first, it governs them.
-- **Builds on:** ADR-0055 (Keycloak issues every token), the Proposed
+- **Relationship:**
+  [ADR-0067](0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md),
+  accepted 2026-12-28, restates the parts of decisions 2, 3, 7 and 13 that need no upstream
+  provider, and governs them. This record keeps upstream providers, SCIM, groups and the session
+  poller.
+- **Builds on:** ADR-0055 (Keycloak issues every token), the accepted
   [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
   (provider groups map to local groups; service credentials are Keycloak clients),
   [ADR-0014](0014-administering-a-user-is-a-subset-question.md),
