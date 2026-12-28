@@ -16,8 +16,8 @@ with `--allow-version-mismatch`.
 |---|---|
 | [`realm.json`](realm.json) | The realm: settings, roles, client scopes, flows, identity providers, clients, client policies, registration policies and the user-profile attribute. Holds no secret: every `${NAME}` comes from the environment |
 | [`identity-providers/entra-id.json`](identity-providers/entra-id.json) | The Entra ID identity provider as a template. Included only when `ENTRA_TENANT_ID` is set. No tenant has been tested |
-| [`adapter-recipe.json`](adapter-recipe.json) | The registration adapter's pinned recipe (ADR-0055 decision 8 and question 18), version 3 |
-| [`adapter.mjs`](adapter.mjs) | The recipe's reference implementation: register, deregister and reconcile the clients and grant scopes the adapter generates |
+| [`adapter-recipe.json`](adapter-recipe.json) | The registration adapter's pinned recipe (ADR-0055 decision 8, questions 18 and 32), version 4 |
+| [`adapter.mjs`](adapter.mjs) | The recipe's reference implementation: pick a slot, register and delete a client with the adapter's credential, and reconcile slots and clients with the administrator's |
 | [`reconcile.mjs`](reconcile.mjs) | The reconciler, with `lib/` (admin REST client, configuration loader, flow builder) |
 | [`example.env`](example.env) | Every variable the configuration and the reconciler read, set to `CHANGE-ME` |
 
@@ -43,7 +43,7 @@ The output is one JSON report on stdout. Progress lines go to stderr, with secre
 | 1 | The configuration was refused before any write (unset variable, `CHANGE-ME`, unknown key), or Keycloak refused a write; the report names the call |
 | 2 | `--check` found drift |
 | 3 | An apply finished but the read-back still differs; the report lists what was not applied |
-| 4 | Refused before any write: an unowned object holds a declared name, the Keycloak version differs from the pin, or the adapter recipe lists a scope the realm forbids |
+| 4 | Refused before any write: an unowned object holds a declared name, the Keycloak version differs from the pin, or the adapter recipe lists a scope the realm forbids or drops a slot that a client holds |
 
 Every run starts with a check pass, so a refusal with code 4 writes nothing. `--adopt` takes
 over an unowned object that holds a declared name, which is how a realm configured by hand is
@@ -74,13 +74,49 @@ Some rules apply to objects nobody owns, because the configuration states them r
 - `flowBindings` and `clientRegistrationPolicies`: the realm's flow bindings and the two
   anonymous registration policies Keycloak creates are set to the declared values.
 
-Objects the registration adapter generates are stamped `victual.owner =
-victual-registration-adapter` and reconciled to the pinned recipe by `adapter.mjs`. The realm
-reconciler leaves their grant scopes out of the sidecar's scope list when it compares it.
+The grant-scope slots and the clients the registration adapter registers are stamped
+`victual.owner = victual-registration-adapter` and reconciled to the pinned recipe by
+`adapter.mjs`. The realm reconciler leaves the slots out of the sidecar's scope list when it
+compares it. The next section describes both.
 
 A secret Keycloak masks on read (an identity provider's client secret) is compared through a
 SHA-256 digest stored beside it. Client secrets are compared through the admin API's
 client-secret endpoint.
+
+## Registration adapter
+
+Victual registers MCP clients with the credential `victual-registration-adapter`. The credential
+holds Keycloak's `create-client` role and nothing else (ADR-0055 question 32). It cannot read or
+change any client, scope, user or realm setting, its own registrations included (case G4). It
+calls Keycloak's registration endpoint, where three controls apply:
+
+- **Scopes and mappers.** The registration policy "Allowed Client Scopes" admits only the scopes
+  in `adapter-recipe.json`, which the reconciler writes there. No protocol mapper is allowed, so a
+  client cannot carry a forged claim (case G5).
+- **Client settings.** The client policy `victual-registration-adapter` forces consent and PKCE,
+  turns off full scope and the password and implicit grants, and refuses a redirect that is not
+  HTTPS or loopback. It applies to the service account through the realm role `victual-registrar`,
+  which grants nothing. `victual-registration-token` applies the same limits to later changes made
+  with a registration token (cases G6, G7).
+- **Slots.** The reconciler creates the grant scopes `victual-grant:slot-01` to
+  `victual-grant:slot-32` and links them to the sidecar. A client holds one slot, and the
+  `victual_client` claim in an exchanged token names it.
+
+Victual's adapter code does not exist yet. When it is built, it must:
+
+- store each client's id, slot and registration token. Keycloak returns the token once, and only
+  the token can delete the client (case G10);
+- allow one client per slot. Keycloak does not enforce this;
+- leave a freed slot unused for the recipe's `slotQuarantineSeconds`, and refuse a registration
+  when no slot is free (cases G12, G13).
+
+To allow more registrations, raise `slots` in the recipe and apply. Lowering it is refused while a
+client holds a slot that would go (case G9).
+
+Clients find Victual's endpoint through Keycloak's discovery document. That needs a server option,
+which `realm.json` cannot set: `openid-configuration-override` on the `openid-configuration` and
+`oauth-authorization-server` well-known providers. The
+[acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) shows it in use.
 
 ## Consent screen
 
@@ -111,7 +147,7 @@ Keycloak lists only what the user has not yet approved for that client. The firs
 lists "Email address" and "User profile", which are Keycloak's own scopes. A later request for a
 write bundle shows a screen that names the bundle, even when the user is already logged in.
 
-Applying configuration version 3 to a realm at version 2 updates the scopes in place. A user who
+Applying configuration version 3 or later to a realm at version 2 updates the scopes in place. A user who
 connected a client before the upgrade is asked to approve its bundles at the client's next
 authorization. Texts and flags changed by hand are reported as drift and repaired.
 

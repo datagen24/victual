@@ -6,6 +6,8 @@
 // Usage: node claude.mjs committed   the committed realm, the adapter using an administrator's credential
 //        node claude.mjs proposed    the four bundles shown on the consent screen, and the adapter using
 //                                    a create-client credential at Keycloak's registration endpoint
+//        node claude.mjs recipe4     the committed realm and adapter from recipe 4 on (question 32), unchanged.
+//                                    The two variants above need deploy/keycloak as it was at a7e86c9
 // Claude Code runs with its own empty configuration directory under .work/.
 import http from "node:http";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
@@ -13,12 +15,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { ENV, ISSUER, KC, Jar, assertion, claims, kc, startSaIssuer, tokenCall } from "../../keycloak-config/lib.mjs";
-import { loadRecipe, registerMcpClient } from "../../../deploy/keycloak/adapter.mjs";
+import { loadRecipe, pickSlot, registerMcpClient } from "../../../deploy/keycloak/adapter.mjs";
 import { PASSWORD, clientByName, limitAdapterToRegistration, rebuild, scopeByName } from "./common.mjs";
 
 const variant = process.argv[2] ?? "committed";
 const sa = startSaIssuer();
 let slot = null;
+const held = [];
 const RS = "http://localhost:3000", MCP = ENV.VICTUAL_MCP_AUDIENCE, PRM = `${RS}/.well-known/oauth-protected-resource/mcp`;
 const recipe = loadRecipe(new URL("../../../deploy/keycloak/adapter-recipe.json", import.meta.url).pathname);
 const events = [], rows = [];
@@ -52,7 +55,11 @@ http.createServer(async (req, res) => {
     const ok = (m.redirect_uris ?? []).length === 1 && /^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)/.test(m.redirect_uris[0]) && (m.token_endpoint_auth_method ?? "none") === "none";
     if (!ok) return send(400, { error: "invalid_client_metadata" });
     const id = `mcp-${randomBytes(6).toString("hex")}`;
-    if (variant === "committed") await registerMcpClient(kc, recipe, id, { redirect: m.redirect_uris[0], sidecarId: (await clientByName("victual-mcp")).id });
+    if (variant === "recipe4") {
+      const t = await tokenCall({ grant_type: "client_credentials", client_id: "victual-registration-adapter", ...assertion(sa.mint("system:serviceaccount:victual:victual")) });
+      await registerMcpClient(ISSUER, t.body.access_token, recipe, { clientId: id, redirectUris: m.redirect_uris, slot: pickSlot(recipe, held) });
+      held.push({ slot: pickSlot(recipe, held), freedAt: null });
+    } else if (variant === "committed") await registerMcpClient(kc, recipe, id, { redirect: m.redirect_uris[0], sidecarId: (await clientByName("victual-mcp")).id });
     else {
       const t = await tokenCall({ grant_type: "client_credentials", client_id: "victual-registration-adapter", ...assertion(sa.mint("system:serviceaccount:victual:victual")) });
       const v = recipe.versions[recipe.version];
@@ -177,7 +184,7 @@ try {
   row("C1", "Claude Code finds the endpoint from Keycloak's metadata and registers", JSON.stringify(reg ?? null), !!reg);
   row("C2", "the first authorization requests the read scope only", `scope="${a.req?.scope}" resource=${a.req?.resource} pkce=${a.req?.code_challenge_method}`, /victual:read/.test(a.req?.scope ?? "") && !/victual:(stock|shopping|catalog)/.test(a.req?.scope ?? ""));
   row("C3", "login completes", `exit ${a.code} ${a.problem ?? ""} ${a.out.trim().split("\n").at(-1)}; `, a.code === 0 && !a.problem);
-  row("C3c", "the consent screen names the read permission", JSON.stringify(a.consent), !!a.consent?.some((x) => /victual:read|Read your household/.test(x)));
+  row("C3c", "the consent screen names the read permission", JSON.stringify(a.consent), !!a.consent?.some((x) => /victual:read|Read your household|View the household/.test(x)));
   const b = await prompt("list_stock");
   row("C4", "a read tool call completes with a read-only token", `${JSON.stringify(b.ev.filter((e) => e.tool))}; exit ${b.code}`, b.ev.some((e) => e.what === "called" && e.tool === "list_stock"));
   const c = await prompt("consume_stock");
@@ -185,7 +192,7 @@ try {
   row("C5o", "observation: what the model was told", JSON.stringify(seen.at(-1)), null);
   const e = await login();
   row("C6", "authenticating again asks for the write scope", `scope="${e.req?.scope}" client ${e.req?.client_id === a.req?.client_id ? "same" : "different"}; exit ${e.code} ${e.problem ?? ""}`, /victual:stock/.test(e.req?.scope ?? "") && e.code === 0);
-  row("C6c", "the person is asked before the write scope is granted", `consent screen: ${JSON.stringify(e.consent)}`, !!e.consent?.some((x) => /victual:stock|Book stock/.test(x)));
+  row("C6c", "the person is asked before the write scope is granted", `consent screen: ${JSON.stringify(e.consent)}`, !!e.consent?.some((x) => /victual:stock|Book stock|Record stock/.test(x)));
   const f = await prompt("consume_stock");
   row("C7", "the write tool call completes", JSON.stringify(f.ev.filter((x) => x.tool)), f.ev.some((x) => x.what === "called" && x.tool === "consume_stock"));
   if (process.env.VERBOSE) console.log(a.out, "\n----\n", c.out, "\n----\n", e.out);

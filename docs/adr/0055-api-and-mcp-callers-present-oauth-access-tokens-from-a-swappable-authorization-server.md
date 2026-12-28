@@ -9,8 +9,9 @@
   raised by the amendment, the same day. The
   [acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) then met prerequisites
   5 and 9, and showed that question 30's answer cannot be built as worded. Question 32,
-  answered the same day, replaces it. All 32 questions are answered or closed. Acceptance
-  waits on prerequisites 3 and 12.
+  answered the same day, replaces it. All 32 questions are answered or closed. The
+  committed realm and recipe 4 implement question 32 and meet prerequisite 12. Acceptance
+  waits on prerequisite 3.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
@@ -520,13 +521,13 @@ request confirms each row.
 | 2 | Login, consent, refresh rotation, revocation and replica loss tested on two replicas sharing one PostgreSQL database | Met with containers, 2026-10-29 |
 | 3 | A Nix-built, non-root, read-only image, and a licence review with its rulings recorded | Image and review done. Open: plan 44 question 1 and recommendations 3 and 4 |
 | 4 | RFC 8693 exchange with a refused widening and a signed exchanger identity | Met, 2026-10-26; question 29 accepts the two remaining gaps |
-| 5 | Claude Code connects to Keycloak through a stub registration adapter, steps up to a write scope and calls a tool | Met, 2026-12-28; the committed realm's consent screen does not meet decision 5 |
+| 5 | Claude Code connects to Keycloak through a stub registration adapter, steps up to a write scope and calls a tool | Met, 2026-12-28, and again with recipe 4 and the bundles on the consent screen |
 | 6 | Questions 1 and 4 answered | Met, 2026-10-24 |
 | 8 | The realm configuration is versioned, reapplied without loss, and has positive and negative tests | Met by plan 43, 2026-11-27 |
 | 9 | Reuse of a refresh token revokes its family, including under concurrent refresh | Met: sequential reuse (cases P10, N16), and concurrent refresh on one and two replicas, 2026-12-28 |
 | 10 | A signed claim identifies the originating grant, and the delay for an issued token is measured | Met; question 25 accepts the measured delay |
 | 11 | A client cannot select an unauthorized audience, and exchanged tokens target only `/api` | Met with the simulated adapter |
-| 12 | The registration adapter's Keycloak credential reaches only the objects the adapter creates | Not met by question 30's design. Question 32's replacement passed the refusals, 2026-12-28. Open: the pinned recipe does not implement it |
+| 12 | The registration adapter's Keycloak credential reaches only the objects the adapter creates | Not met by question 30's design. Met, 2026-12-28: recipe 4 implements question 32 and passes the harness's G cases |
 
 Prerequisites 1 and 7 need Victual code and are implementation gates only.
 
@@ -550,8 +551,8 @@ results:
   list of optional scopes, so the run must show how that step works without general write
   access to the sidecar client. If Keycloak cannot express the limit, question 30 reopens.
 
-Prerequisite 12 stays open until the pinned recipe and realm configuration implement question
-32's design and pass this test. The run must also cover deletion with the stored registration
+Question 32 replaced that limit, so the pinned recipe and realm configuration had to implement
+its design and pass this test. The run also had to cover deletion with the stored registration
 token, reuse of a freed slot, refusal when no slot is free, and bringing an existing
 registration to a later recipe version.
 
@@ -742,6 +743,9 @@ preceded the split. The two tables above state what applies now.
    the consent screen named neither scope and the step-up showed no screen, because every scope
    sets `display.on.consent.screen` to `false`. With the four bundles set to display, both
    screens named the requested bundle.
+
+   Configuration version 3 displays the bundles, and version 4 adds recipe 4's adapter. Claude
+   Code passed every case against version 4 the same day (`claude.mjs recipe4`).
 6. **Open questions 1 and 4 answered.** Met 2026-10-24: the maintainer answered all six.
 
 7. **Classic transition and local recovery.** Demonstrate that existing local logins,
@@ -916,11 +920,29 @@ preceded the split. The two tables above state what applies now.
     naming another user (R10). Excluding the sidecar from the credential also blocked the
     recipe's link to it (P1).
 
-    **The committed realm is weaker.** Its adapter credential holds `manage-clients`. It changed
+    **The realm before configuration version 4 was weaker.** Its adapter credential held
+    `manage-clients`. It changed
     Victual's and the sidecar's clients (R1, R2) and read the SCIM sender's secret (R3). A token
     obtained with that secret created a user (R3x). No deployed code uses this credential yet.
 
     Of two replacement designs, one passed every refusal. Question 32 describes them.
+
+    **Met by question 32's design, 2026-12-28.** Configuration version 4 and adapter recipe 4
+    implement it in [`deploy/keycloak/`](../../deploy/keycloak/README.md). The
+    [realm harness](../../.devtools/keycloak-config/README.md) tests the committed files:
+
+    - The recipe registers a client with the `create-client` credential, and the exchanged token
+      names its slot (G1, G2). The credential is refused 13 other calls, including every one
+      listed above (G4).
+    - A registration outside the recipe is refused, and unsafe settings are corrected (G5, G6). A
+      registration token cannot widen its client or reach another (G7).
+    - A registered client moves to a later recipe version and keeps its session (G8). The stored
+      registration token still deletes it afterwards (G10).
+    - A freed slot is not offered during its quarantine and is reused after it (G12). An exhausted
+      pool offers none (G13).
+
+    The slot rules are tested in the recipe's reference implementation. Victual's own adapter must
+    enforce them, with one client per slot, under gate D.
 
 ## Open questions and maintainer responses
 

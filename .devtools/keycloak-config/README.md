@@ -45,7 +45,7 @@ the start of each run. No credential is in the repository or in `results/`.
 | `run.sh` | Starts and stops Keycloak and its PostgreSQL cluster, and runs `kc.sh import` for phase I |
 | `env.sh` | The reconciler's environment for this instance |
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
-| `test.mjs` | The cases, in phases U, M, D, N, F and I |
+| `test.mjs` | The cases, in phases U, M, D, N, G, F and I |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
 | `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |
 | `results/` | The last recorded run: `results.md` (the table), `results.json`, and the reconciler's change lists for the upgrade and the drift repair |

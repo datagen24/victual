@@ -9,6 +9,10 @@ Run on 2026-12-28 on x86-64 Linux with Keycloak 26.8.1 on PostgreSQL 16, Node.js
 Code 2.1.358. The realm came from [`deploy/keycloak/`](../../../deploy/keycloak/) at `d0591f4`.
 The raw rows are in [`results/`](results/).
 
+The configuration has since changed to meet the findings. `credential.mjs`, `concurrent.mjs` and
+the first two variants of `claude.mjs` need `deploy/keycloak/` as it was at `a7e86c9`. The
+`recipe4` variant runs against the current files.
+
 ## Reproduce
 
 The instance is a local throwaway: every script deletes and rebuilds its `victual` realm.
@@ -33,6 +37,10 @@ The next two need the discovery override. `run.sh override` restarts Keycloak wi
 
 ```bash
 node .devtools/spikes/oauth-acceptance/claude.mjs proposed
+```
+
+```bash
+node .devtools/spikes/oauth-acceptance/claude.mjs recipe4
 ```
 
 The two-replica run needs port 8180 for its stand-in Service, so stop the single instance first.
@@ -75,6 +83,9 @@ described below.
    consent screen listed only "Email address" and "User profile". The step-up granted
    `victual:stock` with no screen at all, because the person already had a Keycloak session. This
    does not meet decision 5.
+
+Configuration version 4 fixes both failures. The `recipe4` variant uses the committed realm and
+adapter unchanged, and passed every case above on 2026-12-28.
 
 Not tested: the loopback browser callback, a claude.ai connector, and tool search, which was off
 because the stub model does not implement it.
