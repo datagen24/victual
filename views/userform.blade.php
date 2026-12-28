@@ -189,6 +189,26 @@
 				class="btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
+
+		@if($mode == 'edit' && $canChangeState)
+		<hr class="my-4">
+
+		<h4>{{ $__t('Access') }}</h4>
+		@if($user->disabled_at === null)
+		<p class="text-muted">{{ $__t('A disabled user cannot log in, and their API keys, calendar link and label workers stop working. Everything they recorded stays.') }}</p>
+		<button id="change-user-state-button"
+			type="button"
+			class="btn btn-danger"
+			data-action="disable"
+			data-confirm="{{ $__t('Are you sure you want to disable this user?') }}">{{ $__t('Disable user') }}</button>
+		@else
+		<p class="text-muted">{{ $__t('This user is disabled. Enabling them lets them log in again, and their API keys, calendar link and label workers work again.') }}</p>
+		<button id="change-user-state-button"
+			type="button"
+			class="btn btn-success"
+			data-action="enable">{{ $__t('Enable user') }}</button>
+		@endif
+		@endif
 	</div>
 
 	<div class="col-lg-6 col-12">

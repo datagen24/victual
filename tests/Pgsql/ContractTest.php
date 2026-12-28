@@ -863,6 +863,9 @@ class ContractTest extends PgsqlSchemaTestCase
 		self::invokeAdmin('GET /api/users/{userId}/permissions', fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]));
 		self::invokeAdmin('POST /api/users/{userId}/permissions', fn() => $users->AddPermission(self::request('POST', ['permission_id' => 1]), new Response(), ['userId' => self::$ids['user']]));
 
+		self::invokeAdmin('POST /api/users/{userId}/disable', fn() => $users->DisableUser(self::request('POST'), new Response(), ['userId' => self::$ids['user']]));
+		self::invokeAdmin('POST /api/users/{userId}/enable', fn() => $users->EnableUser(self::request('POST'), new Response(), ['userId' => self::$ids['user']]));
+
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
 		self::invokeAdmin('GET /api/users/{userId}/roles', fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]));

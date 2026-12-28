@@ -87,6 +87,9 @@
 					</td>
 					<td>
 						{{ $user->username }}
+						@if($user->disabled_at !== null)
+						<span class="badge badge-secondary">{{ $__t('Disabled') }}</span>
+						@endif
 					</td>
 					<td>
 						{{ $user->first_name }}

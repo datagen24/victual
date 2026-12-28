@@ -212,6 +212,8 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/users', [UsersApiController::class, 'CreateUser']);
 	$group->put('/users/{userId}', [UsersApiController::class, 'EditUser']);
 	$group->delete('/users/{userId}', [UsersApiController::class, 'DeleteUser']);
+	$group->post('/users/{userId}/disable', [UsersApiController::class, 'DisableUser']);
+	$group->post('/users/{userId}/enable', [UsersApiController::class, 'EnableUser']);
 	$group->get('/users/{userId}/permissions', [UsersApiController::class, 'ListPermissions']);
 	$group->post('/users/{userId}/permissions', [UsersApiController::class, 'AddPermission']);
 	$group->put('/users/{userId}/permissions', [UsersApiController::class, 'SetPermissions']);

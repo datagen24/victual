@@ -524,7 +524,8 @@ def erd_identity():
         ("# id", "int"), ("→ user_id", "int"), ("key", "text"), ("value", "text")]))
     b.append(entity(440, 96, 320, "users", [
         ("# id", "int"), ("username", "text uq"), ("password", "text"),
-        ("first_name", "text"), ("last_name", "text"), ("must_change_password", "0/1")],
+        ("first_name", "text"), ("last_name", "text"), ("must_change_password", "0/1"),
+        ("disabled_at", "timestamp"), ("password_unusable", "0/1")],
         tag="ENTITY · HUB", focal=True))
     b.append(entity(880, 96, 280, "api_keys", [
         ("# id", "int"), ("api_key", "text uq"), ("→ user_id", "int"),
