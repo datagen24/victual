@@ -6,8 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Nothing here
-is built. The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. Only the
+realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md), configuration version 5). The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -54,7 +54,7 @@ Read from `master` at `f0269b26` on 2026-12-28.
 | The sidecar resolves a credential synchronously, from a header | `mcp/src/auth/resolver.ts` | The resolver becomes asynchronous. Its seam stays where ADR-0052 decision 8 put it. |
 | No workload has a ServiceAccount of its own or a projected token | `deploy/helm/victual/templates/` | The realm expects `victual` and `victual-mcp` service accounts, so the chart must create them. |
 | Registered clients get the MCP audience only, with consent | `deploy/keycloak/adapter-recipe.json` | No client can obtain an `/api` token for a user directly (question 6). |
-| The realm's password form admits only accounts with the role `victual-local-login` | `deploy/keycloak/realm.json`; harness case N3a | With no upstream provider, an ordinary member cannot sign in to Keycloak at all. ADR-0067 decision 7 changes the realm. |
+| The realm's password form admits every account when no upstream is configured, and only `victual-local-login` accounts when one is | `deploy/keycloak/realm.json` version 5; harness cases N3a, W1, W2 | Done 2026-12-28 for ADR-0067 decision 7. Before version 5, an ordinary member could not sign in to Keycloak without an upstream. |
 | No PHP or sidecar dependency validates a JWT | `composer.json`, `mcp/package.json` | Each side needs one library (question 5). |
 
 ## Scope

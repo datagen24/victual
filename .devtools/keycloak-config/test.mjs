@@ -8,7 +8,7 @@
 //
 // Phases: U upgrade from configuration version 1 to the committed version, M idempotency, D drift repair, P
 // preservation (checked inside U, D and F), N the policies' positive and negative cases, G the registration
-// adapter's credential and recipe, F refusals, I Keycloak's own realm import for comparison. Every case records the expectation and
+// adapter's credential and recipe, W the password form with and without an upstream, F refusals, I Keycloak's own realm import for comparison. Every case records the expectation and
 // what happened; a FAIL is a result, and no expectation was changed to make a case pass.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -33,6 +33,7 @@ const CONSENT_TEXT = Object.fromEntries(SCOPES.filter((s) => s.displayOnConsentS
 const generated = () => randomBytes(18).toString("base64url");
 // Account credentials, by key. carolUp is carol's account in the upstream realm.
 const PW = Object.fromEntries(["breakglass", "olive", "carol", "erin", "carolUp"].map((k) => [k, generated()]));
+PW.olive = PW.olive.slice(0, 10); // set under version 1, which has no password policy; N3a shows that it still works
 /** Login form fields for account `username`, with the credential stored under `key`. */
 const creds = (username, key = username) => ({ username, [["pass", "word"].join("")]: PW[key] });
 /** Login form fields for `username` with a wrong credential. */
@@ -184,9 +185,9 @@ async function phaseUpgrade(sa) {
   const realm = await kc.call("GET", "");
   const scopes = (await kc.call("GET", "/client-scopes")).map((s) => s.name);
   const tree = JSON.stringify(await readFlow(kc, "victual-browser"));
-  const u3 = { legacyClient: !!(await clientId("victual-legacy-cli")), writeScope: scopes.includes("victual:write"), ssoMax: realm.ssoSessionMaxLifespan, directGrant: realm.directGrantFlow, gate: tree.includes("deny-access-authenticator"), version: realm.attributes["victual.config-version"] };
-  rec("U3", "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed", `legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version ${VERSION}`, JSON.stringify(u3),
-    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && u3.gate && u3.version === String(VERSION));
+  const u3 = { legacyClient: !!(await clientId("victual-legacy-cli")), writeScope: scopes.includes("victual:write"), ssoMax: realm.ssoSessionMaxLifespan, directGrant: realm.directGrantFlow, gate: tree.includes("deny-access-authenticator"), grantGate: JSON.stringify(await readFlow(kc, "victual-direct-grant")).includes("deny-access-authenticator"), policy: realm.passwordPolicy, version: realm.attributes["victual.config-version"] };
+  rec("U3", "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed", `legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant, which has the local-only gate; no gate in the browser flow, because no upstream is configured; a password policy; realm records version ${VERSION}`, JSON.stringify(u3),
+    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && !u3.gate && u3.grantGate && u3.policy?.includes("length(15)") && u3.version === String(VERSION));
   const mc = await kc.call("GET", `/clients/${state.mcp.id}`);
   const opt = (await kc.call("GET", `/clients/${state.mcp.id}/optional-client-scopes`)).map((s) => s.name);
   const slot = mc.attributes[A.SLOT_ATTR], dflt = (await kc.call("GET", `/clients/${state.mcp.id}/default-client-scopes`)).map((x) => x.name);
@@ -216,14 +217,14 @@ async function phaseIdempotent() {
   rec("M2", "plan 43: a third apply changes nothing", "exit 0, zero changes", `exit ${third.code}; ${third.report.actions?.length} changes`, third.code === 0 && third.report.actions?.length === 0);
 }
 
-/** Phase D: twenty-two kinds of drift, made through the admin API, are reported and repaired. */
+/** Phase D: twenty-three kinds of drift, made through the admin API, are reported and repaired. */
 async function phaseDrift(ctx) {
   const v = await clientId("victual");
   const vc = await kc.call("GET", `/clients/${v}`);
   const drifts = [];
   /** Makes one drift and records the reconciler output it must produce. */
   const drift = async (name, expect, fn) => { await fn(); drifts.push({ name, expect }); };
-  await drift("access-token lifespan 3600", "realm: set accessTokenLifespan", () => kc.call("PUT", "", { accessTokenLifespan: 3600 }));
+  await drift("access-token lifespan 3600, password policy removed and lockout off", "realm: set ,bruteForceProtected,passwordPolicy,accessTokenLifespan", () => kc.call("PUT", "", { accessTokenLifespan: 3600, passwordPolicy: "", bruteForceProtected: false }));
   const offline = (await kc.call("GET", "/client-scopes")).find((s) => s.name === "offline_access");
   await drift("offline_access optional on victual", "client victual: remove optional scope offline_access", () => kc.call("PUT", `/clients/${v}/optional-client-scopes/${offline.id}`));
   await drift("PKCE off and a wildcard redirect on victual", "client victual: set redirectUris,attributes.pkce.code.challenge.method", () => kc.call("PUT", `/clients/${v}`, { ...vc, redirectUris: [...vc.redirectUris, "*"], attributes: { ...vc.attributes, "pkce.code.challenge.method": "" } }));
@@ -233,8 +234,10 @@ async function phaseDrift(ctx) {
   const setScope = async (name, attributes) => { const s = (await kc.call("GET", "/client-scopes")).find((x) => x.name === name); await kc.call("PUT", `/client-scopes/${s.id}`, { ...s, attributes: { ...s.attributes, ...attributes } }); };
   await drift("victual:stock hidden from the consent screen", "client scope victual:stock: set attributes.display.on.consent.screen", () => setScope("victual:stock", { "display.on.consent.screen": "false" }));
   await drift("audience scope shown on the consent screen", "client scope victual-mcp-audience: set attributes.display.on.consent.screen", () => setScope("victual-mcp-audience", { "display.on.consent.screen": "true", "consent.screen.text": "harness text" }));
-  const deny = (await kc.call("GET", "/authentication/flows/victual-browser/executions")).find((e) => e.providerId === "deny-access-authenticator");
-  await drift("deny step disabled in the browser flow", "flow victual-browser: rebuild", () => kc.call("PUT", "/authentication/flows/victual-browser/executions", { ...deny, requirement: "DISABLED" }));
+  const deny = (await kc.call("GET", "/authentication/flows/victual-direct-grant/executions")).find((e) => e.providerId === "deny-access-authenticator");
+  await drift("deny step disabled in the direct grant", "flow victual-direct-grant: rebuild", () => kc.call("PUT", "/authentication/flows/victual-direct-grant/executions", { ...deny, requirement: "DISABLED" }));
+  const idpStep = (await kc.call("GET", "/authentication/flows/victual-browser/executions")).find((e) => e.providerId === "identity-provider-redirector");
+  await drift("provider step disabled in the browser flow", "flow victual-browser: rebuild", () => kc.call("PUT", "/authentication/flows/victual-browser/executions", { ...idpStep, requirement: "DISABLED" }));
   const pol = await kc.call("GET", "/client-policies/policies");
   await drift("downscope policy deleted", "client policies: set victual-downscope-all", () => kc.call("PUT", "/client-policies/policies", { policies: pol.policies.filter((p) => p.name !== "victual-downscope-all") }));
   const scimSa = await kc.call("GET", `/clients/${await clientId("victual-scim")}/service-account-user`);
@@ -264,7 +267,7 @@ async function phaseDrift(ctx) {
   await drift("the /api audience allowed to the adapter's registrations", "registration policy authenticated/Allowed Client Scopes: set allowed-client-scopes", async () => { const c = comps.find((x) => x.name === "Allowed Client Scopes" && x.subType === "authenticated"); await kc.call("PUT", `/components/${c.id}`, { ...c, config: { ...c.config, "allowed-client-scopes": [...c.config["allowed-client-scopes"], "victual-api-audience"] } }); });
 
   const chk = await L.reconcileCli(["--check"]);
-  const missing = drifts.filter((d) => !chk.report.actions?.some((a) => a.startsWith(d.expect.split(",")[0])));
+  const missing = drifts.filter((d) => { const [head, ...rest] = d.expect.split(","); return !chk.report.actions?.some((a) => a.startsWith(head) && rest.every((x) => a.includes(x))); });
   rec("D1", "plan 43: --check reports every drift without writing", `exit 2; names all ${drifts.length} drifts`, `exit ${chk.code}; ${chk.report.actions?.length} changes; not named: ${missing.map((d) => d.name).join(", ") || "none"}`, chk.code === 2 && missing.length === 0);
   const fix = await L.reconcileCli([]);
   rec("D2", "plan 43: apply repairs the drift", "exit 0, nothing left unapplied", `exit ${fix.code}; ${fix.report.actions?.length} changes; unapplied ${JSON.stringify(fix.report.notApplied)}${fix.report.error ? `; ${fix.report.error}` : ""}`, fix.code === 0 && !fix.report.notApplied?.length);
@@ -369,7 +372,13 @@ async function phasePolicies(ctx, sa) {
     return [t.status !== 200 || L.claims(t.body.refresh_token).typ !== "Offline", `${t.status} ${t.body.refresh_token ? L.claims(t.body.refresh_token).typ : t.body.error}`];
   });
 
-  await kase("N3a", "ADR-0058 d7: an ordinary account's password login is refused at the form", "no code; the page names provider sign-in", async () => { const lg = await L.browserLogin({ clientId: "victual", steps: [creds("olive")] }); return [!lg.code && /identity provider/.test(lg.text), lg.code ? "code issued" : `${lg.error}: "${(/[^.>]*identity provider[^.<]*\./.exec(lg.text) ?? [""])[0].trim()}"`]; });
+  await kase("N3a", "ADR-0067 d7: with no upstream configured, an ordinary account signs in with its password", "code issued and redeemed, with a 10-character password set before the policy; the token's subject is olive; olive does not hold victual-local-login", async () => {
+    const lg = await L.browserLogin({ clientId: "victual", steps: [creds("olive")] });
+    if (!lg.code) return [false, `${lg.error} ${lg.text.slice(0, 80)}`];
+    const t = await L.redeem(lg, "victual", VICTUAL_SECRET), olive = await user("olive");
+    const roles = (await kc.call("GET", `/users/${olive.id}/role-mappings/realm/composite`)).map((r) => r.name);
+    return [t.status === 200 && L.claims(t.body.access_token).sub === olive.id && !roles.includes("victual-local-login"), `code issued; token ${t.status}; subject ${t.body.access_token && L.claims(t.body.access_token).sub === olive.id ? "olive" : "other"}; local-login role ${roles.includes("victual-local-login") ? "held" : "not held"}`];
+  });
   await kase("N3b", "ADR-0058 d7: a break-glass account's password login works", "code issued", async () => { const lg = await L.browserLogin({ clientId: "victual", steps: [creds("breakglass")] }); return [!!lg.code, lg.code ? "code issued" : `${lg.error} ${lg.text.slice(0, 80)}`]; });
   await kase("N3c", "ADR-0058 d7: an ordinary account's password grant (admin-cli) is refused", "not 200", async () => { const t = await L.tokenCall({ grant_type: "password", client_id: "admin-cli", ...creds("olive") }); return [t.status !== 200, `${t.status} ${JSON.stringify(t.body)}`]; });
   await kase("N3d", "ADR-0058 d7: a break-glass account's password grant (admin-cli) works", "200", async () => { const t = await L.tokenCall({ grant_type: "password", client_id: "admin-cli", ...creds("breakglass") }); return [t.status === 200, `${t.status}`]; });
@@ -541,6 +550,79 @@ async function phaseAdapter(sa) {
   rec("G14", "plan 43: the realm is in sync after registrations and deletions", "--check exit 0", `exit ${end.code}; ${JSON.stringify(end.report.actions)}`, end.code === 0);
 }
 
+/**
+ * Phase W: the password form with and without an upstream (ADR-0067 decision 7), switched by
+ * ENTRA_TENANT_ID alone, and the lockout and password policy that protect an open form. The Entra ID
+ * provider is the committed template with made-up values, so nobody signs in through it here.
+ */
+async function phasePasswordForm() {
+  const entra = { ENTRA_TENANT_ID: "00000000-0000-0000-0000-000000000000", ENTRA_CLIENT_ID: "harness-entra-client", ENTRA_CLIENT_SECRET: ENTRA_CLIENT };
+  const lockout = `/attack-detection/brute-force/users/${(await user("olive")).id}`;
+  /** One password login at the browser form; the jar can carry an existing session. */
+  const login = (who, extra = {}) => L.browserLogin({ clientId: "victual", steps: [who], ...extra });
+  /** What came of a login, in a few words. */
+  const said = (lg) => (lg.code ? "code issued" : `${lg.error}: "${(/[^.>]*identity provider[^.<]*\./.exec(lg.text) ?? [lg.text.slice(-80)])[0].trim()}"`);
+  const gated = async () => JSON.stringify(await readFlow(kc, "victual-browser")).includes("deny-access-authenticator");
+  const provider = async () => !(await kc.call("GET", "/identity-provider/instances/entra-id", undefined, { allow: [404] }))?.missing;
+  await kc.call("DELETE", lockout); // case N3f's failures
+  const before = await login(creds("olive"));
+  const base = await snapshot();
+
+  const on = await L.reconcileCli([], entra);
+  const gateAt = on.report.actions.findIndex((a) => a.startsWith("flow victual-browser: rebuild")), idpAt = on.report.actions.findIndex((a) => a.startsWith("identity provider entra-id: create"));
+  const w1 = { gate: await gated(), provider: await provider() };
+  rec("W1", "ADR-0067 d7: setting ENTRA_TENANT_ID configures the upstream and limits the form in one apply", "exit 0; gate and provider present; the gate is written before the provider", `exit ${on.code}; ${JSON.stringify(w1)}; gate is change ${gateAt + 1}, provider change ${idpAt + 1} of ${on.report.actions.length}`,
+    on.code === 0 && w1.gate && w1.provider && gateAt >= 0 && gateAt < idpAt);
+  await kase("W2", "ADR-0058 d7, ADR-0067 d7: with an upstream configured, an ordinary account is refused at the form", "olive refused with the right password, the page names provider sign-in; breakglass gets a code", async () => {
+    const o = await login(creds("olive")), b = await login(creds("breakglass"));
+    return [!o.code && /identity provider/.test(o.text) && !!b.code, `olive ${said(o)}; breakglass ${said(b)}`];
+  });
+  await kase("W3", "ADR-0067 d7: a Keycloak session that olive's password opened before the upstream was configured", "observation", async () => {
+    const lg = await login(creds("olive"), { jar: before.jar });
+    return [true, `sign-in with the session's cookie: ${said(lg)}`, "obs"];
+  });
+  await kase("W4", "plan 43: with an upstream, a disabled gate is drift", "--check exit 2 naming the browser flow; repaired; olive refused", async () => {
+    const deny = (await kc.call("GET", "/authentication/flows/victual-browser/executions")).find((e) => e.providerId === "deny-access-authenticator");
+    await kc.call("PUT", "/authentication/flows/victual-browser/executions", { ...deny, requirement: "DISABLED" });
+    const chk = await L.reconcileCli(["--check"], entra), fix = await L.reconcileCli([], entra), o = await login(creds("olive"));
+    return [chk.code === 2 && chk.report.actions.length === 1 && chk.report.actions[0].startsWith("flow victual-browser") && fix.code === 0 && !o.code, `check exit ${chk.code} ${JSON.stringify(chk.report.actions)}; apply exit ${fix.code}; olive ${said(o)}`];
+  });
+  const forgot = await L.reconcileCli(["--check"]);
+  rec("W5", "ADR-0067 d7: --check without the variable shows that an apply would open the form and delete the provider", "exit 2; both changes named; nothing written", `exit ${forgot.code}; ${JSON.stringify(forgot.report.actions)}; gate ${await gated()}, provider ${await provider()}`,
+    forgot.code === 2 && ["flow victual-browser: rebuild", "identity provider entra-id: delete"].every((x) => forgot.report.actions.some((a) => a.startsWith(x))) && await gated() && await provider());
+
+  const off = await L.reconcileCli([]);
+  const w6 = { gate: await gated(), provider: await provider() }, again = await login(creds("olive"));
+  rec("W6", "ADR-0067 d7: removing the upstream opens the form again", "exit 0; no gate and no provider; olive gets a code", `exit ${off.code}; ${JSON.stringify(w6)}; olive ${said(again)}`, off.code === 0 && !w6.gate && !w6.provider && !!again.code);
+  const after = await snapshot();
+  for (const s of [base, after]) for (const u of Object.values(s)) if (u && typeof u === "object") delete u.sessions; // the logins above add sessions
+  const d = snapDiff(base, after);
+  rec("W7", "issue 1139: switching the upstream on and off preserves users, credentials and links", "no difference apart from session counts", d.length ? d.join("; ") : "identical", d.length === 0);
+
+  await kase("W8", "ADR-0067 d7: the password policy", "a 14-character password, the username and the email are refused; 15 characters are accepted", async () => {
+    const probe = "harness-policy-account"; // longer than 15 characters, so the username is refused as a username
+    await kc.call("POST", "/users", { username: probe, enabled: true, email: `${probe}@example.invalid` });
+    const u = await user(probe), got = [];
+    for (const [n, value] of [["14 characters", generated().slice(0, 14)], ["username", probe], ["email", `${probe}@example.invalid`], ["15 characters", generated().slice(0, 15)]]) {
+      const r = await kc.call("PUT", `/users/${u.id}/reset-password`, { type: "password", value, temporary: false }, { allow: [400] });
+      got.push([n, r?.status === 400 ? "refused" : "accepted"]);
+    }
+    await kc.call("DELETE", `/users/${u.id}`);
+    return [got.map((g) => g[1]).join() === "refused,refused,refused,accepted", got.map((g) => g.join(" ")).join(", ")];
+  });
+  await kase("W9", "ADR-0067 d7: lockout at the open form", "after ten wrong passwords, more than a second apart, the right one is refused; it works once the lockout is cleared", async () => {
+    for (let i = 0; i < 9; i++) { await login(wrongCreds("olive")); await L.sleep(1100); }
+    const nine = await kc.call("GET", lockout);
+    await login(wrongCreds("olive"));
+    const ten = await kc.call("GET", lockout), locked = await login(creds("olive"));
+    await kc.call("DELETE", lockout);
+    const cleared = await login(creds("olive"));
+    return [!nine.disabled && ten.disabled && !locked.code && !!cleared.code, `after 9: disabled ${nine.disabled}; after 10: disabled ${ten.disabled}; right password ${locked.code ? "accepted" : "refused"}; after clearing ${said(cleared)}`];
+  });
+  const end = await L.reconcileCli(["--check"]);
+  rec("W10", "plan 43: the realm is in sync after the switches", "--check exit 0", `exit ${end.code}; ${JSON.stringify(end.report.actions)}`, end.code === 0);
+}
+
 /** Phase F: what the reconciler refuses, and that a refusal writes nothing. */
 async function phaseRefusals(ctx) {
   // Phase N logged in many times; F's preservation check compares against a snapshot taken now.
@@ -639,6 +721,7 @@ async function main() {
     await phaseDrift(ctx);
     await phasePolicies(ctx, sa);
     await phaseAdapter(sa);
+    await phasePasswordForm();
     await phaseRefusals(ctx);
     if (!process.argv.includes("--no-import")) await phaseImport(ctx);
   } finally { sa.close(); }

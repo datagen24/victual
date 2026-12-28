@@ -7,7 +7,10 @@
 //
 // An entry of `identityProviders` (or any other list) may be `{ "$include": "<file>", "$when": "VAR" }`.
 // The file is loaded relative to the configuration and included only when VAR is set and non-empty;
-// otherwise it is left out, and the reconciler prunes the object if it owns one.
+// otherwise it is left out, and the reconciler prunes the object if it owns one. An entry written in
+// place may carry `$when` too, with the same meaning. The browser flow's local-only gate and the
+// upstream provider share one variable that way (ADR-0067 decision 7). Any other key that starts with
+// `$`, and a `$when` outside a list, is refused, so a misplaced condition is never ignored.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -26,7 +29,14 @@ export const FORMAT = "victual-keycloak-realm/1";
 /** Error for a configuration the reconciler refuses before writing anything. */
 export class ConfigError extends Error {}
 
-/** Expands `$include` entries in every list of `node`, loading files relative to `dir`. */
+/** True when `item` is a list entry whose `$when` names a variable that is unset or empty. Refuses a `$when` that names none. */
+function leftOut(item, env) {
+  if (!("$when" in item)) return false;
+  if (typeof item.$when !== "string" || !/^[A-Z][A-Z0-9_]*$/.test(item.$when)) throw new ConfigError(`$when must name a variable, got ${JSON.stringify(item.$when)}`);
+  return !env[item.$when];
+}
+
+/** Expands `$include` and `$when` entries in every list of `node`, loading files relative to `dir`. */
 function expandIncludes(node, dir, env, included) {
   if (Array.isArray(node)) {
     const out = [];
@@ -34,15 +44,20 @@ function expandIncludes(node, dir, env, included) {
       if (item && typeof item === "object" && "$include" in item) {
         const extra = Object.keys(item).filter((k) => !["$include", "$when", "$comment"].includes(k));
         if (extra.length) throw new ConfigError(`$include entry has unknown keys: ${extra.join(", ")}`);
-        if (item.$when && !env[item.$when]) { included.push({ file: item.$include, included: false, when: item.$when }); continue; }
+        if (leftOut(item, env)) { included.push({ file: item.$include, included: false, when: item.$when }); continue; }
         const path = resolve(dir, item.$include);
         included.push({ file: item.$include, included: true, when: item.$when ?? null });
         out.push(expandIncludes(JSON.parse(readFileSync(path, "utf8")), dirname(path), env, included));
+      } else if (item && typeof item === "object" && "$when" in item) {
+        const { $when, ...entry } = item;
+        if (!leftOut(item, env)) out.push(expandIncludes(entry, dir, env, included));
       } else out.push(expandIncludes(item, dir, env, included));
     }
     return out;
   }
   if (node && typeof node === "object") {
+    const stray = Object.keys(node).filter((k) => k.startsWith("$") && k !== "$comment");
+    if (stray.length) throw new ConfigError(`${stray.join(", ")} is not allowed here`);
     return Object.fromEntries(Object.entries(node).filter(([k]) => k !== "$comment").map(([k, v]) => [k, expandIncludes(v, dir, env, included)]));
   }
   return node;

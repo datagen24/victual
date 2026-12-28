@@ -1,10 +1,10 @@
 {
   "meta": {
-    "started": "2026-12-28T15:06:12.029Z",
-    "finished": "2026-12-28T15:08:09.460Z",
+    "started": "2026-12-28T19:22:56.585Z",
+    "finished": "2026-12-28T19:25:39.804Z",
     "keycloak": "26.8.1",
     "node": "v22.24.0",
-    "base": "fec5afe3 (with uncommitted changes)"
+    "base": "01384991"
   },
   "results": [
     {
@@ -23,14 +23,14 @@
     },
     {
       "id": "U1",
-      "clause": "ADR-0055 q18: upgrade version 1 to version 4",
+      "clause": "ADR-0055 q18: upgrade version 1 to version 5",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 111 changes in 1819 ms, including the read-back pass; unapplied []",
+      "observed": "exit 0; 112 changes in 2904 ms, including the read-back pass; unapplied []",
       "verdict": "pass"
     },
     {
       "id": "U2",
-      "clause": "plan 43: version 4 holds after the upgrade",
+      "clause": "plan 43: version 5 holds after the upgrade",
       "expected": "--check exit 0, no changes",
       "observed": "exit 0; 0 changes",
       "verdict": "pass"
@@ -38,8 +38,8 @@
     {
       "id": "U3",
       "clause": "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed",
-      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 4",
-      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":true,\"version\":\"4\"}",
+      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant, which has the local-only gate; no gate in the browser flow, because no upstream is configured; a password policy; realm records version 5",
+      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":false,\"grantGate\":true,\"policy\":\"length(15) and notUsername(undefined) and notEmail(undefined)\",\"version\":\"5\"}",
       "verdict": "pass"
     },
     {
@@ -67,14 +67,14 @@
       "id": "U7",
       "clause": "ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen",
       "expected": "version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it",
-      "observed": "version 1: [\"User profile\",\"Email address\"]; version 4: [\"View the household data you can see in Victual, without changing it\"]",
+      "observed": "version 1: [\"User profile\",\"Email address\"]; version 5: [\"View the household data you can see in Victual, without changing it\"]",
       "verdict": "pass"
     },
     {
       "id": "M1",
       "clause": "plan 43: a second apply changes nothing",
       "expected": "exit 0, zero changes, Keycloak's partial export unchanged",
-      "observed": "exit 0; 0 changes; export 8a139e404b188bce -> 8a139e404b188bce",
+      "observed": "exit 0; 0 changes; export 354cd64d5fdac98a -> 354cd64d5fdac98a",
       "verdict": "pass"
     },
     {
@@ -87,15 +87,15 @@
     {
       "id": "D1",
       "clause": "plan 43: --check reports every drift without writing",
-      "expected": "exit 2; names all 22 drifts",
-      "observed": "exit 2; 23 changes; not named: none",
+      "expected": "exit 2; names all 23 drifts",
+      "observed": "exit 2; 24 changes; not named: none",
       "verdict": "pass"
     },
     {
       "id": "D2",
       "clause": "plan 43: apply repairs the drift",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 24 changes; unapplied []",
+      "observed": "exit 0; 25 changes; unapplied []",
       "verdict": "pass"
     },
     {
@@ -177,9 +177,9 @@
     },
     {
       "id": "N3a",
-      "clause": "ADR-0058 d7: an ordinary account's password login is refused at the form",
-      "expected": "no code; the page names provider sign-in",
-      "observed": "stopped at 401: \"Sign in with your organisation&#39;s identity provider.\"",
+      "clause": "ADR-0067 d7: with no upstream configured, an ordinary account signs in with its password",
+      "expected": "code issued and redeemed, with a 10-character password set before the policy; the token's subject is olive; olive does not hold victual-local-login",
+      "observed": "code issued; token 200; subject olive; local-login role not held",
       "verdict": "pass"
     },
     {
@@ -444,6 +444,76 @@
     {
       "id": "G14",
       "clause": "plan 43: the realm is in sync after registrations and deletions",
+      "expected": "--check exit 0",
+      "observed": "exit 0; []",
+      "verdict": "pass"
+    },
+    {
+      "id": "W1",
+      "clause": "ADR-0067 d7: setting ENTRA_TENANT_ID configures the upstream and limits the form in one apply",
+      "expected": "exit 0; gate and provider present; the gate is written before the provider",
+      "observed": "exit 0; {\"gate\":true,\"provider\":true}; gate is change 1, provider change 2 of 3",
+      "verdict": "pass"
+    },
+    {
+      "id": "W2",
+      "clause": "ADR-0058 d7, ADR-0067 d7: with an upstream configured, an ordinary account is refused at the form",
+      "expected": "olive refused with the right password, the page names provider sign-in; breakglass gets a code",
+      "observed": "olive stopped at 401: \"Sign in with your organisation&#39;s identity provider.\"; breakglass code issued",
+      "verdict": "pass"
+    },
+    {
+      "id": "W3",
+      "clause": "ADR-0067 d7: a Keycloak session that olive's password opened before the upstream was configured",
+      "expected": "observation",
+      "observed": "sign-in with the session's cookie: code issued",
+      "verdict": "obs"
+    },
+    {
+      "id": "W4",
+      "clause": "plan 43: with an upstream, a disabled gate is drift",
+      "expected": "--check exit 2 naming the browser flow; repaired; olive refused",
+      "observed": "check exit 2 [\"flow victual-browser: rebuild (tree or description differs)\"]; apply exit 0; olive stopped at 401: \"Sign in with your organisation&#39;s identity provider.\"",
+      "verdict": "pass"
+    },
+    {
+      "id": "W5",
+      "clause": "ADR-0067 d7: --check without the variable shows that an apply would open the form and delete the provider",
+      "expected": "exit 2; both changes named; nothing written",
+      "observed": "exit 2; [\"flow victual-browser: rebuild (tree or description differs)\",\"identity provider entra-id: delete (no longer declared)\",\"realm: record victual.config-digest\"]; gate true, provider true",
+      "verdict": "pass"
+    },
+    {
+      "id": "W6",
+      "clause": "ADR-0067 d7: removing the upstream opens the form again",
+      "expected": "exit 0; no gate and no provider; olive gets a code",
+      "observed": "exit 0; {\"gate\":false,\"provider\":false}; olive code issued",
+      "verdict": "pass"
+    },
+    {
+      "id": "W7",
+      "clause": "issue 1139: switching the upstream on and off preserves users, credentials and links",
+      "expected": "no difference apart from session counts",
+      "observed": "identical",
+      "verdict": "pass"
+    },
+    {
+      "id": "W8",
+      "clause": "ADR-0067 d7: the password policy",
+      "expected": "a 14-character password, the username and the email are refused; 15 characters are accepted",
+      "observed": "14 characters refused, username refused, email refused, 15 characters accepted",
+      "verdict": "pass"
+    },
+    {
+      "id": "W9",
+      "clause": "ADR-0067 d7: lockout at the open form",
+      "expected": "after ten wrong passwords, more than a second apart, the right one is refused; it works once the lockout is cleared",
+      "observed": "after 9: disabled false; after 10: disabled true; right password refused; after clearing code issued",
+      "verdict": "pass"
+    },
+    {
+      "id": "W10",
+      "clause": "plan 43: the realm is in sync after the switches",
       "expected": "--check exit 0",
       "observed": "exit 0; []",
       "verdict": "pass"

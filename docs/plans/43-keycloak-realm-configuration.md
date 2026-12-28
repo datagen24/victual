@@ -76,7 +76,9 @@ Each item names its source clause and the harness cases that test it. Case resul
 | Client policies `victual-registration-adapter` and `victual-registration-token`; registration policies for authenticated clients | ADR-0055 d8, q32 | G1, G6 | G5, G7 |
 | Anonymous registration policies: no trusted host, empty allowed-scope list | ADR-0055 d8, prerequisite 11 (K2g, K2h) | — | N7, D1 |
 | Flow `victual-first-broker-login`: one step, "Create User If Unique" | ADR-0058 d3 | B1 | N4a |
-| Flows `victual-browser` and `victual-direct-grant`: password login for `victual-local-login` accounts only | ADR-0058 d7 | N3b, N3d | N3a, N3c |
+| Flow `victual-browser`: password form for every account with no upstream, for `victual-local-login` accounts only with one | ADR-0058 d7, ADR-0067 d7 (Proposed) | N3a, N3b, W6 | W2, W4 |
+| Flow `victual-direct-grant`: password grant for `victual-local-login` accounts only | ADR-0058 d7 | N3d | N3c |
+| Lockout values and password policy | ADR-0067 d7 (Proposed) | N3a, W8 | W8, W9, D1 |
 | Entra ID identity provider, template only | ADR-0058 d1, open questions 1 and 2 | F11 | F11 (pruned when unset) |
 | Adapter recipe version 4: 32 grant-scope slots | ADR-0055 d8, q18, q32 | U4, G1, G8, G10, G12 | F10, G5, G7, G9, G13 |
 
@@ -194,10 +196,11 @@ both are fixed, and drift case D1 covers the scope mapping.
 ### Password login
 
 ADR-0058 decision 7 asks that Keycloak's password login be limited to bootstrap and break-glass
-accounts. Keycloak can enforce this by configuration: the browser and direct-grant flows deny,
+accounts. Since [configuration version 5](#configuration-version-5-the-password-form-without-an-upstream-2026-12-28)
+the browser flow does so only when an upstream is configured. Keycloak can enforce the limit by configuration: the browser and direct-grant flows deny,
 after the password check, every account without the realm role `victual-local-login`. Both
 flows need it, because Keycloak's built-in `admin-cli` client has the password grant on in
-every realm (N3a to N3d).
+every realm (N3b to N3d, W2).
 
 Keycloak cannot enforce three things:
 
@@ -214,7 +217,7 @@ Keycloak cannot enforce three things:
 
 | Path | Contents |
 |---|---|
-| `deploy/keycloak/realm.json` | The realm configuration, version 2 |
+| `deploy/keycloak/realm.json` | The realm configuration |
 | `deploy/keycloak/identity-providers/entra-id.json` | The Entra ID template, included when `ENTRA_TENANT_ID` is set |
 | `deploy/keycloak/adapter-recipe.json`, `adapter.mjs` | The adapter's pinned recipe and its reference implementation |
 | `deploy/keycloak/reconcile.mjs`, `lib/` | The reconciler |
@@ -465,3 +468,38 @@ pass or fail cases passed and six cases are observations; only READMEs were unco
 [`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run. The
 version 3 results are in commit `cb7f29a`. Claude Code 2.1.358 also connected, stepped up and
 called a write tool against version 4.
+
+### Configuration version 5: the password form without an upstream, 2026-12-28
+
+Up to version 4 the browser flow refused every account without `victual-local-login`, so a
+household with no upstream identity provider could not sign its members in. Version 5 implements
+[ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
+decision 7. That record is Proposed, and this change does not accept it.
+
+What shipped:
+
+- The browser flow's deny step exists only when `ENTRA_TENANT_ID` is set, the variable that also
+  configures the Entra ID provider. When the variable is set, the reconciler limits the form
+  before it creates the provider.
+- `$when` works on any list entry of the configuration. The loader refuses it anywhere else, and
+  refuses other keys that start with `$`, because an ignored condition would be a silent change of
+  policy.
+- The realm states its lockout values. They equal what the realm already had: `failureFactor` 10,
+  and Keycloak's defaults for the rest.
+- A password policy: at least 15 characters, and neither the username nor the email address. It
+  applies when a password is set, so existing passwords keep working.
+- The direct grant stays limited in both settings. No Victual client uses it.
+- Harness phase W (W1 to W10). N3a now shows an ordinary account signing in. D1 to D3 gained a
+  drift, for 23 in total.
+
+Applying version 5 to a realm without `ENTRA_TENANT_ID` opens the form to every enabled account
+that has a password. An identity provider added by hand does not limit it.
+
+A Keycloak session that a password opened before an upstream was configured keeps working after
+the switch (W3, an observation). It ends at the 8-hour session maximum at the latest.
+
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven
+cases are observations. [`results.md`](../../.devtools/keycloak-config/results/results.md) now
+holds this run; the version 4 results are in commit `e6f49bdf`. No Entra ID tenant was used: phase
+W applies the template with made-up values, and nobody signs in through it.

@@ -39,11 +39,11 @@ Three facts found while preparing plan 47 also need a decision:
 
 - **Victual cannot disable a user.** `users` has no such flag. ADR-0055 decision 4 and its gate A
   both refuse a disabled user.
-- **The committed realm shuts out ordinary accounts when there is no upstream.** Keycloak's
-  password form admits only accounts with the role `victual-local-login`
-  (`deploy/keycloak/realm.json`, case N3a). ADR-0058 decision 7 set that rule so that people use
-  their upstream. With no upstream, a household member has no way to sign in to Keycloak,
-  so they cannot approve an MCP client either.
+- **The realm shut out ordinary accounts when there was no upstream.** Up to realm configuration
+  version 4, Keycloak's password form admitted only accounts with the role `victual-local-login`
+  (`deploy/keycloak/realm.json`). Version 5 changes that for decision 7. ADR-0058 decision 7 set that rule so that people use
+  their upstream. With no upstream, a household member had no way to sign in to Keycloak,
+  so they could not approve an MCP client either.
 - **PHP keeps nothing in memory between requests.** ADR-0055 decision 3 caches Keycloak's signing
   keys in process memory. Under php-fpm that would fetch them on every request.
 
@@ -125,7 +125,9 @@ upstream, so the two cannot disagree.
 
 Keycloak's brute-force detection and password policy then protect ordinary accounts, so the
 implementing change states the values the realm sets for both. The committed realm turns on
-brute-force detection and sets no password policy.
+brute-force detection and sets no password policy. Realm configuration version 5 (2026-12-28)
+states them: ten failures start a lockout of 60 seconds, which grows to 15 minutes at most, and a
+password has at least 15 characters and is neither the username nor the email address.
 
 ### 8. Authentication events go to one append-only table
 
@@ -172,6 +174,9 @@ as ADR-0055 says.
   Keycloak's, until the operator requires provider sign-in.
 - Every authentication path must check `disabled_at`, including the calendar key's.
 - The realm configuration needs a new version for decision 7, with cases for both settings.
+  Version 5 is that version.
+- A Keycloak session that a password opened before an upstream is configured lasts until it
+  expires, at most 8 hours (harness case W3).
 - If this record is accepted, ADR-0058 needs an edit that removes the restated decisions or points
   here. Both records are Proposed today, so that is an ordinary change and not a supersession.
 
@@ -181,7 +186,11 @@ as ADR-0055 says.
 2. **The superseded sentence is named.** Met: the Status line names it. The acceptance pull request
    adds the forward pointer to ADR-0055.
 3. **The realm supports decision 7.** The realm harness shows an ordinary account signing in with a
-   password when no upstream is configured, and refused when one is.
+   password when no upstream is configured, and refused when one is. Met 2026-12-28 on Keycloak
+   26.8.1 by realm configuration version 5, from commit `01384991`: cases N3a and W1 to W7 of
+   `node test.mjs` in `.devtools/keycloak-config/`
+   ([results](../../.devtools/keycloak-config/results/results.md)). The upstream was the Entra ID
+   template with made-up values, not a tenant.
 
 Gate B of ADR-0055 tests linking and recovery against the real images after implementation.
 

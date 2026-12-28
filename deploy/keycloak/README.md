@@ -153,14 +153,45 @@ authorization. Texts and flags changed by hand are reported as drift and repaire
 
 ## Password login
 
-ADR-0058 decision 7 limits Keycloak's password login to bootstrap and break-glass accounts.
-The configuration enforces it with the realm role `victual-local-login`:
+Who may use Keycloak's password form depends on `ENTRA_TENANT_ID`, the variable that configures
+the upstream identity provider (ADR-0067 decision 7, Proposed):
 
-- the browser flow `victual-browser` keeps the password form, and a conditional subflow denies
-  every account without the role after the password is checked;
-- the direct-grant flow `victual-direct-grant` does the same, because Keycloak's built-in
-  `admin-cli` client has the password grant on in every realm;
-- every Victual client has the password grant off.
+| `ENTRA_TENANT_ID` | Password form (`victual-browser`) | Password grant (`victual-direct-grant`) |
+|---|---|---|
+| Unset or empty | Every enabled account that has a password | Accounts with the realm role `victual-local-login` |
+| Set | Accounts with the realm role `victual-local-login` | The same |
+
+A conditional subflow denies an account without the role after its password is checked. In the
+browser flow that subflow carries `"$when": "ENTRA_TENANT_ID"`. The password grant stays limited
+in both settings, because Keycloak's built-in `admin-cli` client has the grant on in every realm.
+Every Victual client has the grant off.
+
+Points for the operator:
+
+- **Set the variable on every run.** Without it, the reconciler deletes the Entra ID provider and
+  opens the form. `--check` names both changes and writes nothing (case W5).
+- **Only this variable counts.** An identity provider added by hand does not limit the form.
+- **Sessions outlive the switch.** A Keycloak session that a password opened before the upstream
+  was configured keeps working (case W3), for at most the 8-hour session maximum. End those
+  sessions in Keycloak's admin console if that is too long.
+
+### Lockout and password policy
+
+These protect every account that can use the form, and the realm states each value:
+
+| Setting | Value |
+|---|---|
+| Failures before lockout (`failureFactor`) | 10 |
+| Lockout time (`waitIncrementSeconds`, `maxFailureWaitSeconds`, strategy `MULTIPLE`) | Starts at 60 seconds and grows with further failures, up to 15 minutes. Never permanent |
+| Failure count reset (`maxDeltaTimeSeconds`) | 12 hours after the last failure |
+| Two failures within one second (`quickLoginCheckMilliSeconds`, `minimumQuickLoginWaitSeconds`) | 60-second lockout |
+| Password policy (`passwordPolicy`) | At least 15 characters; not the username or the email address |
+
+The lockout values are Keycloak's defaults except `failureFactor`, whose default is 30. Anyone who knows a username can
+keep that account locked out by sending wrong passwords.
+
+The 15-character minimum follows NIST SP 800-63B-4 for a password used without a second factor.
+The policy applies when a password is set. An older, shorter password keeps working (case N3a).
 
 Keycloak cannot enforce the rest by configuration:
 
@@ -168,8 +199,8 @@ Keycloak cannot enforce the rest by configuration:
   holding `manage-users` can grant the role or set a password. The SCIM sender and the session
   poller hold `manage-users`, so their credentials can create a break-glass account.
   Keycloak's fine-grained admin permissions might narrow this; that is untested.
-- The password of an ordinary account is still verified, and failures still count towards
-  brute-force lockout, before the account is denied (case N3f).
+- With an upstream configured, the password of an ordinary account is still verified, and failures
+  still count towards lockout, before the account is denied (case N3f).
 - Victual's own rule, that OAuth mode allows password login only for the bootstrap
   administrator and `ADMIN` accounts, is Victual code; Keycloak has no part in it.
 
