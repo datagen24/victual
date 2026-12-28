@@ -1,10 +1,9 @@
 # ADR-0066: Supporting services are deployed beside the Victual chart, each in its own package
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. When accepted, it supersedes in part
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `9620790e`, with all three acceptance
+  prerequisites met; the accepting pull request records the evidence. Supersedes in part
   [ADR-0010](0010-workload-standard.md): the sentence that applies the workload standard to
-  "every workload this repository ships". The forward pointer on ADR-0010 is that acceptance
-  pull request's bookkeeping.
+  "every workload this repository ships".
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-27, against `master` at `035616e0`. Design only: it changes no code,
