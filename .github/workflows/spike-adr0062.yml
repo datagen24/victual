@@ -83,3 +83,68 @@ jobs:
         with:
           name: spike-adr0062-pg${{ matrix.postgres }}
           path: ${{ runner.temp }}/spike-out
+
+  # Whole HTTP requests with and without decision 2's prologue: two demo instances from one
+  # checkout, the prologue switched on in one of them by request-timing/prologue.patch,
+  # which run.sh applies for the run and reverts. The patch is never committed.
+  requests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: victual
+          POSTGRES_PASSWORD: victual
+          POSTGRES_DB: victual
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U victual"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        env:
+          update: true
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype, opcache
+          coverage: none
+
+      - name: Cache Composer packages
+        uses: actions/cache@v6
+        with:
+          path: packages
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      - name: Time requests
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: victual
+          PGPASSWORD: victual
+          OUT: ${{ runner.temp }}/requests-out
+          SPIKE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        shell: bash
+        run: .devtools/spikes/adr0062-tracing/request-timing/run.sh 2>&1 | tee "$RUNNER_TEMP/requests-pg${{ matrix.postgres }}.txt"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-adr0062-requests-pg${{ matrix.postgres }}
+          path: |
+            ${{ runner.temp }}/requests-out
+            ${{ runner.temp }}/requests-pg${{ matrix.postgres }}.txt
