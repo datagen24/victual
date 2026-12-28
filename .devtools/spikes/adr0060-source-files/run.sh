@@ -144,6 +144,20 @@ case_run "definition drift: detected, reverted and recorded" 0 \
 
 case_run "pgTAP draft for ADR-0059 3c requirement 6, after the drift reverts" 0 pgtap -v
 
+# Decision 6 adds the global default revoke for victual_migrate as well as the owner roles. A
+# view checks EXECUTE on the functions it calls as the role reading the view, so a function the
+# migrating role creates (or drops and recreates) after that default is closed to victual_app.
+consequence() {
+	migrate_psql -c "CREATE FUNCTION public.spike_plain_double(x INTEGER) RETURNS INTEGER LANGUAGE sql IMMUTABLE AS \$\$ SELECT x * 2 \$\$" \
+		-c "CREATE VIEW public.spike_plain_view AS SELECT public.spike_plain_double(21) AS d" || return 2
+	super -At -c "SELECT 'PUBLIC EXECUTE on the new function: ' || has_function_privilege('public', 'public.spike_plain_double(integer)', 'EXECUTE')"
+	local rc=0
+	PGPASSWORD=$APP_PASSWORD psql -U victual_app -d "$SPIKE_DB" -v ON_ERROR_STOP=1 -At -c 'SELECT d FROM public.spike_plain_view' 2>&1 || rc=$?
+	migrate_psql -c 'DROP VIEW public.spike_plain_view' -c 'DROP FUNCTION public.spike_plain_double(integer)'
+	return $rc
+}
+case_run "consequence: with the global default revoke for victual_migrate, victual_app cannot read a view over a new plain function" nonzero consequence
+
 section "schema_drift"
 super -c "SELECT id, name, left(recorded_catalog_sha256, 16) AS recorded, left(found_catalog_sha256, 16) AS found, reverted FROM spike_schema_drift ORDER BY id"
 super -c "SELECT kind, name, left(source_sha256, 16) AS source, left(catalog_sha256, 16) AS catalog, applied_at FROM spike_schema_objects"
