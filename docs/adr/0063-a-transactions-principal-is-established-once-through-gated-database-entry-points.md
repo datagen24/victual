@@ -1,7 +1,9 @@
 # ADR-0063: A transaction's principal is established once, through gated database entry points, into a row only their owner can write
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. The acceptance prerequisites below are unmet as of 2026-12-01.
+  separate pull request. The maintainer answered open questions 1 to 6 on 2026-12-27; the
+  decisions below carry the answers, and "Answered questions" records each one. Acceptance
+  prerequisites 2 and 3 remain open.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `25ff4489`. Design and a spike only: it changes
@@ -92,14 +94,14 @@ The principal lives in one table, `victual_auth.principal_context`:
 |---|---|
 | `xact_id xid8` | Primary key. The top-level transaction the row belongs to. |
 | `backend_pid` | The server process that wrote it. Used for cleanup and as a second match. |
-| `principal_type` | `user_session`, `user_api_key`, `user_token` or `service`. |
+| `principal_type` | `user_session`, `user_api_key`, `user_token`, `service` or `special_key`. |
 | `user_id` | The acting user. Set for the three delegated types, null for `service`. |
 | `service_account_id` | Set for `service`, null otherwise. |
 | `credential_id` | The session, key, grant or service credential row the principal came from. |
 | `ceiling_kind`, `ceiling` | `none` with a null ceiling, or `leaves` with the ceiling's leaf names. |
 | `read_only` | The credential may not write, whatever leaves it holds. |
 
-Check constraints refuse a `service` row with a user, a delegated row without one, and a
+Check constraints refuse a `service` or `special_key` row with a user, a delegated row without one, and a
 `ceiling_kind` that disagrees with `ceiling`. The table is `UNLOGGED`: its rows mean nothing
 after their transaction ends, so losing them in a crash loses nothing.
 
@@ -122,6 +124,7 @@ user id.
 | `establish_api_key(api_key_id)` | `user_api_key` | The key's stored subset when scoped (ADR-0044 decision 1), none when unscoped; `read_only` from the key | First implementation; the subset once plan 37 adds it |
 | `establish_token(grant_id, scopes)` | `user_token` | The scopes' leaves intersected with the grant row's stored ceiling; `read_only` when no write scope (ADR-0055 decision 5) | When ADR-0055 is accepted and its grant table lands |
 | `establish_service(service_credential_id)` | `service` | The pinned package version's stored leaf set (ADR-0057 decision 7) | When ADR-0057's service accounts land |
+| `establish_special_key(api_key_id)` | `special_key` | The stored package version 0 of the key's type | First implementation; retired when each key type moves to a service account |
 
 `establish_token` is the one entry point that takes caller-supplied restrictions. The scopes
 come from a token the host validated, so the host can narrow below the grant's ceiling and
@@ -129,10 +132,28 @@ cannot widen above it. A token the MCP sidecar obtained by exchange is the user'
 (ADR-0057 decision 7) and establishes `user_token` against its originating grant (ADR-0055
 decision 6).
 
-The calendar-sharing, label worker, verifier and renderer keys have no entry point. A request
-made with one establishes no principal, and every operation that enforces authorization in the
-database refuses it. Their routes keep their host checks until ADR-0057 decision 7 moves each to
-a service account (open question 2).
+**The special-purpose keys get an interim principal** (answered question 2). The calendar-sharing,
+label worker, verifier and renderer keys establish a `special_key` principal through
+`establish_special_key(api_key_id)`. Like the other entry points, it derives everything from
+stored data and refuses a key that is missing, expired or revoked. Its ceiling is a fixed leaf
+set per key type, stored as a versioned package in ADR-0057's shape, "package version 0":
+
+| Key type | Package version 0 |
+|---|---|
+| Calendar sharing | Read-only calendar leaves |
+| Label worker | Claim, heartbeat and report on print jobs |
+| Label verifier | Read print evidence |
+| Label renderer | Read render requests and attach artifacts |
+
+No package holds `ADMIN` or any write outside its purpose. A characterization test shows that each
+package grants exactly what today's host checks allow on that key type's routes, and no more.
+Without this principal, the renderer's artifact attachment (unit L1, issue 1186) and the
+calendar feed's reads (unit R7, issue 1180) would be refused once those units enforce in the
+database, and ADR-0057's service accounts depend on records that are still Proposed.
+
+When ADR-0057's service accounts land, each key type becomes a service account whose package
+version 1 is the same leaf set, so the move changes credentials and not permissions. The entry
+point is then retired with a tombstone under ADR-0060.
 
 ### 3. Establishment is gated, set once and refused inside a savepoint
 
@@ -164,8 +185,17 @@ assignment. A rollback of the whole transaction removes the row together with ev
 done under it.
 
 `EXECUTE` on the entry points is granted to the application login roles alone. The host
-calls one entry point immediately after `BEGIN`, before any other statement (ADR-0059
-decision 8), and treats any error from it as fatal for the request. A request with no
+calls one entry point in the transaction prologue that ADR-0062 decision 2 defines: the single
+statement sent immediately after `BEGIN`, before any other statement (ADR-0059 decision 8). The
+entry point and ADR-0062's settings share that `SELECT`, and their order inside it does not
+matter. The host treats any error from the prologue as fatal for the request.
+
+**No setting turns step 1 off** (answered question 3), not even for development. A
+configuration in which the checks run and enforce nothing is not offered. The host also checks
+its own session role once at start, with step 1's conditions. When the check fails, the host
+does not become ready, and names the cause: the wrong role, a superuser or `BYPASSRLS`. An
+operator connected as a hosting provider's administrative role sees that at start, not as a
+refusal on every request. A request with no
 authenticated caller establishes nothing.
 
 ### 4. One reader, failing closed, and effective permissions evaluated live
@@ -223,7 +253,7 @@ PUBLIC`, without `IN SCHEMA`). A function dropped and recreated by a later migra
 source-file reapply under issue 1157, starts with no `PUBLIC` `EXECUTE` even if the migration
 omits step 2.
 
-### 6. Six owner roles, split by domain area and provisioned once
+### 6. Seven owner roles: six by domain area and one for the outbox, provisioned once
 
 Owner roles are `NOLOGIN NOINHERIT`, hold no special attribute and are members of no role.
 Each holds write privileges on its own area's tables only. A cross-domain operation calls the
@@ -238,6 +268,7 @@ write access to the other area's tables (ADR-0059 decision 3d).
 | `household_owner` | Shopping lists, chores, tasks, batteries, recipes and meal plans | 1167, 1168, 1170 |
 | `catalog_owner` | Products, locations, units and conversions, product groups, barcodes and userfields | 1188 |
 | `labels_owner` | Labels, label print jobs and retirement events | 1186 |
+| `events_owner` | The integration-event outbox only | 1171, 1178 |
 
 The split weighs two costs. A finer split, one owner per unit, gives about twelve roles and
 narrows what one flawed function can write, but each new unit then needs the operator to
@@ -245,11 +276,23 @@ provision a role before the upgrade. A coarser split, such as one owner for all 
 tables, violates ADR-0059 requirement 5.
 
 Six areas follow the domain boundaries of ADR-0059 decision 3d, and each write unit listed in
-issue 1173 has one primary area. A table that
-several areas write, such as the integration-event outbox (issue 1171), belongs to the area of
-the unit that introduces it, and the other areas reach it through an entry point. All six roles
-are provisioned by `deploy/postgres/roles.sql` before the first unit, so units add no operator
-step.
+issue 1173 has one primary area. A table that several areas write belongs to the area of the
+unit that introduces it, and the other areas reach it through an entry point, unless it is
+cross-cutting infrastructure, which gets its own owner (answered question 1).
+
+The integration-event outbox is the one such table. Under ADR-0059 decision 3e any domain
+operation may record an integration event, so giving the outbox to `stock_owner` would make
+every other area call into stock to record one. `events_owner` writes only the outbox, through
+one entry point, `record_integration_event(type, version, payload)`:
+
+- Every area owner is granted `EXECUTE` on it, and no area owner can write the table.
+- It checks the event type against a registered list that names the owning area, so an area
+  cannot record another area's events.
+- It requires the event version that ADR-0059 decision 3e and issue 1178 require.
+- The outbox drain keeps updating delivery state through its own infrastructure path.
+
+All seven owner roles are provisioned by `deploy/postgres/roles.sql` before the first unit, so
+units add no operator step.
 
 A later owner role is an operator step at upgrade. The migration that needs it checks the
 role binding first (decision 7) and stops with a message naming the missing role.
@@ -258,11 +301,18 @@ role binding first (decision 7) and stops with a message naming the missing role
 
 Role names are global to a PostgreSQL server, and the server may be shared (ADR-0059
 decision 5). Every role name is a configured prefix followed by a fixed suffix: `migrate`,
-`app`, and the six owner suffixes. The prefix defaults to `victual_`, which reproduces
+`app`, and the seven owner suffixes, nine roles in all. The prefix defaults to `victual_`, which reproduces
 today's two names. The login roles' names are the database user names the deployment already
 configures; the migration checks that they match the prefix.
 
-- `deploy/postgres/roles.sql` takes the prefix as a `psql` variable and creates the eight roles.
+- `deploy/postgres/roles.sql` takes the prefix as a `psql` variable and creates the nine roles.
+- **A name per role is optional** (answered question 4). `DB_ROLE_PREFIX` defaults to `victual_`.
+  A per-role setting, such as `DB_ROLE_STOCK_OWNER`, names that one role, and every other role
+  keeps the prefix. `roles.sql` accepts the same variables. The runner refuses to migrate when a
+  name is not a valid identifier, or when two purposes resolve to the same role.
+- **A rename is deliberate.** When a configured name differs from the name recorded in
+  `role_binding`, the runner stops. The binding changes only through an explicit runner flag,
+  after the operator has renamed or created the role.
 - The migration runner records the names it was given in `victual_auth.role_binding`
   (purpose, role name). Before any migration runs, it checks each bound role in `pg_roles`.
   A missing role, a login-capable owner role, or any role with `SUPERUSER`, `BYPASSRLS`,
@@ -297,7 +347,23 @@ Establishment writes a row, so:
   assigned a transaction id;
 - a `READ ONLY` transaction cannot establish one (`25006`), so application connections do not
   open request transactions as read-only;
-- a hot standby cannot serve a request that needs a principal.
+- a hot standby cannot serve a request that needs a principal, and it is not a supported
+  target for that traffic (answered question 6).
+
+Two costs follow, and are accepted at household scale:
+
+- **Reads write.** After unit R7 (issue 1180), the read-policy function needs the principal,
+  so every API read is a read-write transaction that inserts a principal row, and the
+  backend's next transaction deletes it. The table is unlogged, so no WAL is written.
+  Acceptance prerequisite 2 measures this cost on a read path.
+- **Transaction ids.** Every such request consumes a transaction id, so the server freezes
+  old ids more often. This is the first cost to revisit if request volume grows by orders of
+  magnitude.
+
+A future need for read-only request transactions or a read replica gets its own record. It
+would build on database verification of presented credentials (decision 11), which can derive
+the principal from stored rows without writing, and not on a setting or a temporary object,
+which requirement 1 and decision 12's shadowing tests rule out.
 
 ### 9. The custom setting stays only as a convenience
 
@@ -333,10 +399,25 @@ session or key for any user: directly while the host keeps write privileges on `
 `api_keys`, and through the login operation afterwards, because the host creates sessions
 (ADR-0059 decision 3a). The entry points' checks stop host bugs, not a compromised host.
 
-The later step that removes this trust is database verification of the caller's OAuth access
-token (ADR-0055). The database would check the token's signature against keys a separate
-workload installs, and derive the user and scopes from the verified claims. That step is not
-designed here, and three facts bound it:
+**The later steps are a sequence** (answered question 5). None is designed here.
+
+1. **Hash session keys at rest**, as API keys already are
+   ([issue 1209](https://github.com/datagen24/victual/issues/1209)). Today
+   `sessions.session_key` holds the secret itself. This needs no record and comes first.
+2. **Database verification of presented Classic credentials.** The entry points take the
+   session secret or the API key itself and verify it by hash with the built-in `sha256()`.
+   Password verification can follow with `pgcrypto`, a trusted extension that handles bcrypt.
+   This covers Classic and OAuth installs. It needs its own record, superseding the
+   authentication part of ADR-0059 decision 3a.
+3. **Database verification of OAuth access tokens** (ADR-0055), if OAuth-only installs become
+   the norm, once RS256 in PL/pgSQL has been measured.
+
+None of these removes trust in a compromised host for credentials that pass through it while
+it is compromised. Verification narrows impersonation from any user at any time to the users
+whose credentials reached the host during the compromise. Token lifetimes bound the third step
+further.
+
+The third step is bounded by three facts:
 
 - PostgreSQL ships no signature verification. `sha256()` is built in and `numeric`
   arithmetic is exact, so RS256 verification in PL/pgSQL is possible in principle and has not
@@ -388,6 +469,10 @@ through PgBouncer in transaction mode.
 | 3c.6 privileges | The login roles are members of no owner role and cannot `SET ROLE` to one. |
 | 3c.6 privileges | A domain-scoped login role cannot execute another domain's entry points without an explicit grant (once a second login role exists). |
 | Decision 3 | A superuser session and the migrating role are refused at establishment. |
+| Decision 3 | The host's start check refuses readiness for a superuser or `BYPASSRLS` login, and names the cause. |
+| Decision 2 | Each special-purpose key type's package version 0 grants exactly what today's host checks allow on its routes. A special key holds no leaf outside its package and no `ADMIN`. |
+| Decision 6 | `record_integration_event()` refuses an event type registered to another area, and an event without a version. No area owner can write the outbox directly. |
+| Decision 7 | Two purposes bound to one role, and a configured name that differs from the recorded binding, both stop the runner. |
 
 ## Requirement traceability
 
@@ -415,13 +500,18 @@ through PgBouncer in transaction mode.
   household instance the transaction-id consumption is far below what autovacuum's
   wraparound protection handles. The table holds about one row per server backend, plus the
   rows of exited backends until the sweep runs.
-- **Development and test setups that connect as a superuser cannot establish a principal.**
+- **Development and test setups provision real roles.** Under answered question 3, no setting
+  disables the refusal. The suite, the development compose file, the demo and `run-app`
+  flow, and CI run `roles.sql` or an equivalent fixture, and connect the application as the
+  application login role. The superuser is used for setup only. Setups that connect as a
+  superuser cannot establish a principal.
   `run-tests.sh` and the PHPUnit phases it runs connect as `PGUSER`, which defaults to
   `victual`, and CI's `postgres` service creates that user as its superuser
   (`POSTGRES_USER` in `.github/workflows/tests.yml`). Every phase that exercises a unit
   enforcing authorization in the database must connect as a provisioned login role, which
   issue 1179's completion criteria already require of the suite.
-- **The operator provisions eight roles instead of two,** once, with a prefix. A deployment
+- **The operator provisions nine roles instead of two,** once, with a prefix and optional
+  per-role names. A deployment
   that already ran `roles.sql` re-runs it before the first upgrade that needs the new roles,
   and the migration stops with a named role until it does.
 - **Read-only transactions and standbys cannot carry a principal.** A future read replica for
@@ -429,8 +519,9 @@ through PgBouncer in transaction mode.
 - **Tooling has no principal.** Migrations, `bin/` commands, the outbox drainer and the state
   publisher run without one, are authorized by their database role, and cannot call an
   entry point that requires a principal (ADR-0059 decision 4, readers outside the API).
-- **The special-purpose keys keep host-side checks** until ADR-0057 decision 7 moves them, so
-  their routes cannot reach a unit that enforces in the database before then.
+- **The special-purpose keys get an interim principal** with a fixed package per key type
+  (decision 2). The move to service accounts later changes their credentials, not their
+  permissions.
 - **Audit records can name the credential.** The principal row carries `credential_id`, so a
   write function can record which key, grant or service credential acted.
 
@@ -455,44 +546,51 @@ through PgBouncer in transaction mode.
   requirement 7.
 - **Freezing the effective leaf set at establishment.** Cheaper per check, but it would read
   permissions before ADR-0018's lock is taken (decision 4). Rejected.
-- **Database verification of the OAuth access token now.** Recorded as the later step in
-  decision 11. Classic mode has no token, and signature verification in the database is
+- **Database verification of the OAuth access token now.** Not chosen now. It is the third
+  later step in decision 11. Classic mode has no token, and signature verification in the database is
   unmeasured.
-- **Database verification of Classic credentials.** The host would pass the presented session
+- **Database verification of Classic credentials now.** Not chosen now. It is the second later
+  step in decision 11. The host would pass the presented session
   secret or API key, and the database would hash it and look it up. That limits the host to
   principals whose secrets pass through it or that it creates at login. It moves credential lookup out of
   the host, which ADR-0059 decision 3a assigns to the host, so it needs a superseding decision.
-  Session secrets would first need hashing at rest (open question 5).
+  Session secrets would first need hashing at rest (answered question 5, issue 1209).
 
 ## Acceptance prerequisites
 
-1. The maintainer answers open questions 1 to 6.
+1. The maintainer answers open questions 1 to 6. Met 2026-12-27; see "Answered questions".
 2. The spike passes on PostgreSQL 15 and 16 at the accepting commit
    (`.devtools/spikes/trusted-actor-context/run.sh`), and the accepting pull request records
-   the run.
+   the run. The run also covers the answers' additions:
+   - the cost of establishing a principal on a read path, measured next to ADR-0062's
+     off-cost figures;
+   - `establish_special_key()` with one package;
+   - `record_integration_event()` refusing another area's event type;
+   - the start check refusing a superuser login;
+   - per-role name overrides.
 3. The requirement traceability table is checked against ADR-0059 decision 3c's text at the
    accepting commit.
 
 Implementation is issue 1179's remaining work and is not a prerequisite. Its completion
 criteria are in that issue.
 
-## Open questions
+## Answered questions
 
-1. **How many owner roles?** Decision 6 proposes six, provisioned once. The alternatives are
-   one per unit (about twelve, narrower) or three (fewer roles, each writing more tables).
-2. **Do the special-purpose keys wait for service accounts?** Decision 2 gives them no
-   principal until ADR-0057 decision 7 moves each. The alternative is an interim principal
-   type with a fixed leaf set per key type.
-3. **Is refusing a superuser or `BYPASSRLS` session right?** Decision 3 step 1 makes
-   development and test setups connect as provisioned roles. The alternative is to allow it
-   with a warning, which leaves a configuration where checks run and enforce nothing.
-4. **One prefix, or a name per role?** Decision 7 uses one prefix. Some managed services
-   impose naming rules that a per-role setting would accommodate, at the cost of eight
-   settings.
-5. **Which later step removes the host's trust?** Decision 11 names OAuth token verification
-   in the database, which helps OAuth-only installs. Database verification of Classic
-   credentials would cover Classic mode too, but needs a decision superseding part of ADR-0059
-   decision 3a. Either way, `sessions.session_key` holds the secret itself, and hashing it at
-   rest is a prerequisite.
-6. **Are read-only request transactions needed?** Decision 8 excludes them. If a read replica
-   or `READ ONLY` request transactions are wanted, the storage needs another design.
+The maintainer answered these on 2026-12-27. The decisions above carry each answer.
+
+1. **How many owner roles?** Seven: the six domain owners, and `events_owner` for the
+   integration-event outbox, written only through `record_integration_event()` (decision 6).
+2. **Do the special-purpose keys wait for service accounts?** No. They get an interim
+   `special_key` principal with a fixed package per key type. That package becomes version 1
+   of the service account's package when ADR-0057's service accounts land (decision 2).
+3. **Is refusing a superuser or `BYPASSRLS` session right?** Yes, with no override.
+   Development, test and CI environments provision and use real roles, and the host checks its
+   role at start (decision 3).
+4. **One prefix, or a name per role?** The prefix by default, with an optional name per role,
+   strict validation, and a deliberate rename step (decision 7).
+5. **Which later step removes the host's trust?** A sequence: hash session keys at rest
+   (issue 1209), then database verification of presented Classic credentials, then of OAuth
+   tokens. None is designed here (decision 11).
+6. **Are read-only request transactions needed?** No. Request transactions stay read-write,
+   and a hot standby is not a supported target for them. The costs are stated and measured,
+   and a future need gets its own record (decision 8).
