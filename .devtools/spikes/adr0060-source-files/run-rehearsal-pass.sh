@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 #
 # ADR-0060 acceptance prerequisite 3, the prototype passes over the rehearsal databases that
-# rehearsal.sh left: decision 4's one-transaction mode on a fresh restore of the source, and
+# rehearsal.sh left: decision 4's one-transaction mode on a fresh copy of the source, and
 # its guarded batches killed and resumed on a copy of the upgraded database. Spike only.
 #
 #   SUPER_USER=postgres SUPER_PASSWORD=... PGHOST=... PGPORT=... \
 #     .devtools/spikes/adr0060-source-files/run-rehearsal-pass.sh <rehearsal out dir>
 #
-# Needs <out dir>/source.dump and <out dir>/tree-0292-edited from rehearsal.sh, and the
-# database adr0060_edited it upgraded. Creates and drops adr0060_txn and adr0060_batched.
+# Needs <out dir>/tree-0292-edited from rehearsal.sh, and the databases it left: adr0060_src,
+# the source at migration 288, and adr0060_edited, upgraded with the 0292 edit. Creates and drops adr0060_txn and adr0060_batched.
 
 set -euo pipefail
 
@@ -27,8 +27,7 @@ php_run() { php ${PHP_PREPEND:+-d auto_prepend_file="$PHP_PREPEND"} -d date.time
 # --- Decision 4, one transaction: the whole upgrade from 0288 and the cut-over pass ----------
 
 dropdb --if-exists ${DBP}txn
-createdb ${DBP}txn
-pg_restore -d ${DBP}txn "$OUT/source.dump"
+createdb -T ${DBP}src ${DBP}txn
 mkdir -p "$OUT/data-${DBP}txn"
 cat > "$OUT/data-${DBP}txn/config.php" <<PHPCONFIG
 <?php
@@ -39,7 +38,7 @@ Setting('DB_NAME', '${DBP}txn');
 Setting('DB_USER', '$PGUSER');
 Setting('DB_PASSWORD', getenv('PGPASSWORD'));
 PHPCONFIG
-log "one transaction: upgrade-one-txn.php against a restore of the source, with the 0292 edit"
+log "one transaction: upgrade-one-txn.php against a copy of the source, with the 0292 edit"
 VICTUAL_DATAPATH="$OUT/data-${DBP}txn" php_run "$HERE/upgrade-one-txn.php" --app="$OUT/tree-0292-edited" | tee -a "$OUT/rehearsal-pass.log"
 dropdb ${DBP}txn
 

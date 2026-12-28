@@ -1,7 +1,7 @@
 <?php
 
 // ADR-0060 acceptance prerequisite 3: a prototype of decision 4's within-budget mode, against a
-// restore of the rehearsal's source database. Not issue 1157's runner.
+// copy of the rehearsal's source database. Not issue 1157's runner.
 //
 //   VICTUAL_DATAPATH=<dir with config.php> php -d date.timezone=America/New_York \
 //     upgrade-one-txn.php --app=<target tree> [--commit]

@@ -70,11 +70,11 @@ of the check they control.
 runs the upgrade rehearsal's own
 [generate.php](../../pgsql/upgrade-rehearsal/generate.php) first, then grows the ledger with
 [ledger-generator.php](../../pgsql/ledger-generator.php) run against the `v0.2.0-MVP` code. The
-script header explains the two adjustments that needs. It then upgrades two restores, one
-with and one without the 0292 edit. It compares the schema dumps, the price caches by
+script header explains the two adjustments that needs. It then upgrades two copies of the
+source, one with and one without the 0292 edit. It compares the schema dumps, the price caches by
 content and every other table row by row, and runs a negative control.
 
-`run-rehearsal-pass.sh` runs [upgrade-one-txn.php](upgrade-one-txn.php) on a fresh restore
+`run-rehearsal-pass.sh` runs [upgrade-one-txn.php](upgrade-one-txn.php) on a fresh copy
 of the source. That is every pending migration, a cut-over pass and the reconcilers in one
 transaction, with the lock count before commit. It then runs [batched.php](batched.php) on a
 copy of the upgraded database. That is a cut-over pass in committed batches behind a

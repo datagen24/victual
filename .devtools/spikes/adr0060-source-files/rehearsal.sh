@@ -29,7 +29,7 @@
 #      products inserts into another table, so lastInsertId() returns that table's id. The
 #      copy run against v0.2.0-MVP reads ids with RETURNING instead. The copy is in the out
 #      directory.
-# 2. Upgrades two restores of the source with bin/victual-migrate: the tree as it is, and a
+# 2. Upgrades two copies of the source with bin/victual-migrate: the tree as it is, and a
 #    copy whose migrations/0292.pgsql.sql lacks the line `SELECT reconcile_stock_log_cache();`
 #    (ADR-0060 decision 5, answered question 5). Times each.
 # 3. Compares the two upgraded databases: the normalised schema dump, the two price caches by
@@ -162,7 +162,9 @@ psql -d $SRC -v ON_ERROR_STOP=1 -q <<-'SQL'
 SQL
 log "$SRC: price caches refilled under 0267's stock_edited_entries in $(since "$start") s"
 log "$SRC: $(q $SRC "SELECT format('stock_log=%s stock=%s products_with_ledger=%s products=%s cache_avg=%s cache_last=%s', (SELECT count(*) FROM stock_log), (SELECT count(*) FROM stock), (SELECT count(DISTINCT product_id) FROM stock_log), (SELECT count(*) FROM products), (SELECT count(*) FROM cache__products_average_price), (SELECT count(*) FROM cache__products_last_purchased))")"
-pg_dump -Fc $SRC > "$OUT/source.dump"
+# The upgrades start from template copies of the source. A dump and restore would need a
+# pg_dump no newer than the server: pg_dump 17 writes SET transaction_timeout, which 15 and 16
+# refuse.
 
 # --- 2. The two upgrades ------------------------------------------------------------------
 
@@ -183,8 +185,8 @@ for variant in unedited edited; do
 	db=adr0060_$variant
 	tree=$TARGET
 	[ $variant = edited ] && tree=$EDITED
-	fresh $db
-	pg_restore -d $db "$OUT/source.dump"
+	dropdb --if-exists $db
+	createdb -T $SRC $db
 	set +e
 	start=$(now)
 	php_at "$tree" $db bin/victual-migrate > "$OUT/migrate-$variant.txt" 2>&1
