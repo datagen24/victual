@@ -39,9 +39,9 @@ Setting('DB_NAME', '$DB');
 Setting('DB_USER', '$PGUSER');
 Setting('DB_PASSWORD', '$PGPASSWORD');
 PHPCONFIG
-VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php bin/victual-migrate --quiet
-
+# Every PHP process of this checkout needs the prepend while the patch is applied.
 PHPOPTS=(-d opcache.enable_cli=1 -d opcache.validate_timestamps=0 -d auto_prepend_file="$HERE/prepend.php")
+VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php -d auto_prepend_file="$HERE/prepend.php" bin/victual-migrate --quiet
 : > "$OUT/tx-off.log"; : > "$OUT/tx-on.log"
 VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" VICTUAL_SPIKE_PROLOGUE=0 VICTUAL_SPIKE_TXLOG="$OUT/tx-off.log" \
 	php "${PHPOPTS[@]}" -S 127.0.0.1:8095 -t public > "$OUT/php-off.log" 2>&1 &
