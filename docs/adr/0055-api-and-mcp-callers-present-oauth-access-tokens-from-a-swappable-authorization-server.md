@@ -5,6 +5,9 @@
   the evidence for each. The [implementation gates](#implementation-gates) still hold: no
   release offers OAuth mode until gates A and B pass, and the Keycloak image is not published
   until gate F does.
+- **Partly superseded:** [ADR-0067](0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md),
+  2026-12-28, replaces decision 3's sentence that caches the signing keys in process memory, for
+  Victual only. The sidecar keeps that rule.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
