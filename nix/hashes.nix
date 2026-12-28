@@ -26,7 +26,10 @@
   # point: the vendor hash follows both Composer files, not the lockfile alone. Taken from
   # the `flake` job's fixed-output failure on 74d3b1a and 4c85722, which reported the same
   # value, per nix/README.md's "Bootstrapping the hashes"; this sandbox has no nix.
-  composerVendor = "sha256-TBtOYvgrfSD4i5ojyDH234ICRupjOYNW0QFTyn5rITA=";
+  #
+  # Moved 2026-12-28 for the nesbot/carbon 3.13.1 -> 3.15.2 bump (PR 1203), from the "got:"
+  # value of that PR's failing `flake` check.
+  composerVendor = "sha256-mesxtRp/EFBWFgpfDxK4H1lTpb27GfjtjQmWOLpdw4k=";
 
   # Hash of the yarn offline mirror built from yarn.lock.
   #
@@ -35,7 +38,12 @@
   # `flake` CI job's fixed-output-derivation failure report the real value, per
   # nix/README.md's "Bootstrapping the hashes" - the same "got:" value a local
   # `nix build .#frontend` would have produced.
-  yarnOfflineCache = "sha256-x2XMm2WiivWFi9x0cirAEHwSFbjwnWUWDKDH/1kjglc=";
+  #
+  # Moved 2026-12-28 for the ws 8.21.3 -> 8.23.1 (PR 1197) and semver 7.8.5 -> 7.8.6
+  # (PR 1210) bumps together. Computed on the merged yarn.lock with
+  # `prefetch-yarn-deps --builder` and `nix hash path`, which reproduce the previous value
+  # on the previous lockfile and the "got:" value of each PR's failing `flake` check.
+  yarnOfflineCache = "sha256-szulkIAlR4NVarbiUSSOu0vWivp/zHmU5aOA+jFLK9E=";
 
   # Hash of the npm dependency tree for mcp/, built from mcp/package-lock.json.
   #
@@ -58,5 +66,8 @@
   #
   # Moved 2026-12-01 for the cross-spawn 7.0.6 -> 7.1.2 bump (PR 1177), from the "got:" value
   # of that PR's failing `flake` check.
-  mcpNpmDeps = "sha256-fPL6g1lQNdRv4t/AqHrzFr//WWOXJNdZ6PncYSN/oTg=";
+  #
+  # Moved 2026-12-28 for the hono 4.13.18 -> 4.13.28 bump (PR 1204), from the "got:" value of
+  # that PR's failing `flake` check.
+  mcpNpmDeps = "sha256-uGkEyiEdUzBNJLPzPEfyLyJE/pf+HBe7Ks8NJl+aKMI=";
 }
