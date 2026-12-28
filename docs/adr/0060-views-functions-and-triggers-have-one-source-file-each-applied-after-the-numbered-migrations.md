@@ -699,6 +699,9 @@ objects that use it.
    row type depends on a managed view, so a drop without `CASCADE` cannot fail for that reason
    (decision 5). Finally, it shows owner and ACL drift detected and reverted (decision 3).
 
+   **Met 2026-12-28.** Every case passed on 15 and 16. The one finding that changed the design,
+   the default revoke for `victual_migrate`, is resolved in decision 6.
+
    **Evidence, 2026-12-28.** The spike is
    [`.devtools/spikes/adr0060-source-files/`](../../.devtools/spikes/adr0060-source-files/README.md),
    at commit `1c8506ce`. The `pass` job of
