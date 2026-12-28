@@ -28,7 +28,8 @@
   only for entry points that exist once those records are accepted and implemented.
 - **Evidence:** the spike in
   [`.devtools/spikes/trusted-actor-context/`](../../.devtools/spikes/trusted-actor-context/README.md),
-  run on PostgreSQL 15.20 and 16.16 on 2026-12-01.
+  run on PostgreSQL 15.20 and 16.16 on 2026-12-01, and again, extended for the answered
+  questions, on 2026-12-28 (acceptance prerequisite 2).
 
 ## Context
 
@@ -481,15 +482,15 @@ through PgBouncer in transaction mode.
 | ADR-0059 3c requirement | How this record meets it | Spike evidence |
 |---|---|---|
 | 1. Not a custom setting | Decision 1: a table row; decision 9: no check reads a setting | Probes 33, 34 |
-| 2. The actor cannot be replaced | Decisions 1, 3 and 5: set once, top level only, writable only by the owner role, names resolved in `pg_catalog`, failing closed | Probes 4 to 32 |
+| 2. The actor cannot be replaced | Decisions 1, 3 and 5: set once, top level only, writable only by the owner role, names resolved in `pg_catalog`, failing closed | Probes 4 to 32, 88 to 92 and 102 to 104 |
 | 3. Interim trust documented | Decision 11 | Not applicable |
-| 4. No direct writes once migrated | Decision 6 gives each area an owner and keeps login roles out of owner roles. Revocation stays per unit (issue 1182). | Probes 56, 75 to 78 |
-| 5. `SECURITY DEFINER` safeguards | Decisions 5 and 6 | Probes 57 to 74, 79 to 86; recreate check |
+| 4. No direct writes once migrated | Decision 6 gives each area an owner; decision 7 keeps login roles out of owner roles. Revocation stays per unit (issue 1182). | Probes 56, 76 to 79, 130 to 137 |
+| 5. `SECURITY DEFINER` safeguards | Decisions 5 and 6 | Probes 57 to 75, 80 to 87, 122 to 129, 138 to 177; recreate check |
 | 6. Security tests | Decision 12 | The spike probes are the prototype |
-| 7. Database-level privileges only | No setting, library, extension or untrusted language. `roles.sql` needs a role that can create roles; no other step needs more than ordinary database privileges. | All migrate and probe steps ran as non-superusers |
-| 8. Configurable role names | Decision 7 | Two prefixes on one server |
+| 7. Database-level privileges only | No setting, library, extension or untrusted language. `roles.sql` is the operator's provisioning step, and today it refuses any role but a superuser, because it switches off statement logging before it sends the passwords. No migration or runtime step needs more than privileges inside the database. | All migrate and probe steps ran as non-superusers |
+| 8. Configurable role names | Decision 6 weighs the split and records it; decision 7 makes the names configurable | Two prefixes on one server, two owner roles named one by one, and the runner's refusals |
 | 9. Safe under pooling | Decision 8 | Probes 35, 36; PgBouncer check |
-| 10. Credential restrictions | Decisions 1, 2 and 4 | Probes 38 to 51 |
+| 10. Credential restrictions | Decisions 1, 2 and 4 | Probes 38 to 51, 96 to 109 |
 
 ## Consequences
 
@@ -570,8 +571,94 @@ through PgBouncer in transaction mode.
    - `record_integration_event()` refusing another area's event type;
    - the start check refusing a superuser login;
    - per-role name overrides.
+
+   **Evidence, 2026-12-28.** The spike is
+   [`.devtools/spikes/trusted-actor-context/`](../../.devtools/spikes/trusted-actor-context/README.md)
+   at `c9c2b2f`, run by the
+   [`spike-adr0063` workflow](../../.github/workflows/spike-adr0063.yml) in
+   [workflow run 52322259342](https://github.com/datagen24/victual/actions/runs/52322259342).
+   The run checked out that branch merged with `master` at `2793afa`, as merge commit `f95cb6a`.
+   It ran against `postgres:15` (15.20) and `postgres:16` (16.16), each on its own
+   GitHub-hosted runner with 4 CPUs, with `psql` and `pgbench` 18.7, and PgBouncer 1.26.1.
+
+   Every case passed on both versions, in both databases: 177 probes as the application login
+   role, 19 cases in `run.sh`, and the pooling check. The 2026-12-01 probes passed again. The
+   spike README lists each case with its probe number, and the full output is in the spike
+   directory. A second run in a cloud development container, PostgreSQL 15.20 and 16.16 on 4
+   CPUs, passed the same cases.
+   - **Read-path cost.** ADR-0062's method: `pgbench -n -M prepared -c 1 -j 1 -T 10` as
+     `victual_app` over TCP, seven interleaved rounds, medians of the paired per-round
+     differences with minimum and maximum. Each transaction reads one row by primary key.
+
+     | Measure | PostgreSQL 15.20 | PostgreSQL 16.16 |
+     |---|---|---|
+     | ADR-0062's prologue, as recorded in ADR-0062 (a one-row `INSERT`, other runners) | +0.137 ms | +0.081 ms |
+     | ADR-0062's prologue on this read, this run | +0.121 ms (0.116 to 0.123) | +0.087 ms (0.078 to 0.092) |
+     | Establishing a principal inside that prologue | +0.175 ms (0.171 to 0.183) | +0.184 ms (0.181 to 0.191) |
+     | The joint prologue in all, over a read of 0.350 ms and 0.232 ms | +0.297 ms, +86% | +0.271 ms, +116% |
+     | Establishing as a second statement instead | +0.248 ms more | +0.216 ms more |
+     | One `holds()` call in the read | +0.224 ms | +0.237 ms |
+
+     The principal costs 1.4 to 2.1 times what ADR-0062's prologue costs. Sharing the prologue's
+     statement saves 0.22 to 0.25 ms over a separate statement, which is more than one round
+     trip (+0.079 to +0.105 ms). With one `holds()`, a read costs about 0.5 ms more than
+     today's on both versions.
+   - **`establish_special_key()`** with the label renderer's package version 0: it records a
+     `special_key` principal with no user and no service account, holds the package's two
+     leaves and none of its owner's, `ADMIN` included, and ignores a version 1 that holds
+     `ADMIN`. An expired key, a key type without version 0, a user-issued key and a missing key
+     are refused with `VC004`. The spike's `establish_api_key()` also refuses a special-purpose
+     key (probe 109). Decision 2 does not say that it must; without it, a special key would
+     establish a `user_api_key` principal with its owner's whole permission set.
+   - **`record_integration_event()`**, owned by `events_owner`: the events owner holds `INSERT`
+     on the outbox and `SELECT` on the registry and nothing else, and no area owner can write
+     the outbox. An event with no version, an unregistered version or an unregistered type is
+     refused. As decision 6 writes it, one function for every area, it does **not** refuse
+     another area's event type: from the stock owner it accepted a labels event (probe 121).
+     Inside a `SECURITY DEFINER` function `current_user` is the events owner and
+     `session_user` the login role, so the function cannot tell which area called. The spike's
+     variant, one entry point per area whose `EXECUTE` only that area's owner holds, refused it
+     (probes 112 to 115).
+   - **The start check** reported `ready` for the application login role and refused readiness
+     with a named cause for a superuser, a `BYPASSRLS` login, the migrating role, an
+     unrelated login role and a login role holding `INSERT` on the context table. Establishment
+     refused the same roles with `VC005`.
+   - **Per-role names.** `spike_b` ran with `DB_ROLE_PREFIX=hh2_victual_` and two owner roles
+     named one by one. The nine roles were bound, and the install took every name from the
+     binding. The runner stand-in stopped, leaving the binding unchanged, on an invalid name,
+     two purposes on one role, an owner role that could log in or had `INHERIT`, a renamed
+     role, and the new name without the rebind flag. With the flag it recorded the new name.
+   - **The joint prologue.** One bound-parameter `SELECT` right after `BEGIN` set ADR-0062's two
+     values and established the principal, in either order. A rollback to a later savepoint kept
+     both. A prologue naming an expired session failed whole and aborted the transaction.
+
+   Not met. The `record_integration_event()` case fails as decision 6 is written, and
+   decision 6 needs a maintainer decision before it can pass. The run is at this branch's
+   merge commit, not at the accepting commit. Once the workflow is on `master`, it can be run
+   at the accepting commit with `workflow_dispatch`.
 3. The requirement traceability table is checked against ADR-0059 decision 3c's text at the
    accepting commit.
+
+   **Evidence, 2026-12-28.** Checked against ADR-0059 decision 3c at `master` `2793afa`, where
+   ADR-0059 last changed in `53fefba`, its acceptance. Each row was read against every bullet
+   of its requirement and against the decisions it cites.
+
+   | Requirement | Result | Note |
+   |---|---|---|
+   | 1. Not a custom setting | Matches | Decisions 1 and 9; probes 33 and 34. |
+   | 2. The actor cannot be replaced | Matches | Every bullet and the closing sentence are met by decisions 1, 3 and 5. The evidence column now adds the joint-prologue and special-key probes. |
+   | 3. Interim trust documented | Matches, with a question | Decision 11 records that a compromised host credential can impersonate any user and claim any ceiling. 3c.3 asks for "the later step that removes that trust", and gives database verification of the OAuth token as its example. Decision 11 names three steps and states that none of them removes the trust for credentials that pass through a compromised host. |
+   | 4. No direct writes once migrated | Stale, fixed | The row said decision 6 keeps login roles out of owner roles. Decision 6 says owner roles are members of no role; decision 7 says no application login role is a member of any role. The row now cites both. Probe numbers updated. |
+   | 5. `SECURITY DEFINER` safeguards | Matches | Each bullet is met by decision 5 or 6, and the `EXECUTE` bullet also by decision 3. Probe numbers updated. |
+   | 6. Security tests | Matches | Every privilege, context-integrity and credential-restriction bullet has a row in decision 12's table. |
+   | 7. Database-level privileges only | Stale, fixed | The row said `roles.sql` needs a role that can create roles. Today's `deploy/postgres/roles.sql` refuses any role but a superuser. 3c.7 constrains the mechanism and the functions, which need no more than privileges inside the database, so the requirement still holds. |
+   | 8. Configurable role names | Missing, fixed | 3c.8 also requires the record to weigh the owner-role split against the number of roles and record the choice. That is decision 6, which the row did not cite. |
+   | 9. Safe under pooling | Matches | Decision 8; probes 35 and 36 and the PgBouncer check. |
+   | 10. Credential restrictions | Matches, with a question | Decisions 1, 2 and 4 meet every bullet for the two kinds 3c.10 names: a user through a delegated credential, a service account through a service credential. Decision 2's `special_key` is neither; its permissions follow the service rule (probes 96 to 109). The row does not say how it fits 3c.10. |
+
+   The fixes change the table only. The two questions are for the maintainer: whether decision
+   11's steps meet 3c.3's "removes", and whether the interim `special_key` principal is within
+   3c.10. The prerequisite stays open until the maintainer answers them.
 
 Implementation is issue 1179's remaining work and is not a prerequisite. Its completion
 criteria are in that issue.

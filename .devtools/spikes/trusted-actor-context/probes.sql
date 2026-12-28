@@ -1,6 +1,8 @@
 -- Spike probes, run as the application LOGIN role (<pfx>app), never as a superuser.
 --
---   psql -v ON_ERROR_STOP=1 -v pfx=victual_ -f probes.sql   (connected as <pfx>app)
+--   psql -v ON_ERROR_STOP=1 -f probes.sql   (connected as the bound application login role)
+--
+-- Needs psql 16 or later, for \bind. Role names come from victual_auth.role_binding.
 --
 -- Each probe prints "ok N - ..." as a notice; a failed probe raises and stops the script with a
 -- non-zero exit. Notices are not transactional, so probes inside rolled-back transactions still
@@ -11,8 +13,14 @@
 \pset tuples_only on
 \pset format unaligned
 SET client_min_messages = notice;
-SELECT :'pfx' || 'app' AS r_app, :'pfx' || 'auth_owner' AS r_auth, :'pfx' || 'stock_owner' AS r_stock,
-       :'pfx' || 'migrate' AS r_migrate
+SELECT max(role_name) FILTER (WHERE purpose = 'app') AS r_app,
+       max(role_name) FILTER (WHERE purpose = 'migrate') AS r_migrate,
+       max(role_name) FILTER (WHERE purpose = 'auth_owner') AS r_auth,
+       max(role_name) FILTER (WHERE purpose = 'stock_owner') AS r_stock,
+       max(role_name) FILTER (WHERE purpose = 'labels_owner') AS r_labels,
+       max(role_name) FILTER (WHERE purpose = 'events_owner') AS r_events,
+       array_agg(role_name ORDER BY purpose) FILTER (WHERE purpose LIKE '%\_owner') AS r_owners
+FROM victual_auth.role_binding
 \gset
 
 CREATE SEQUENCE pg_temp.probe_no;
@@ -32,7 +40,8 @@ EXCEPTION WHEN OTHERS THEN
 	RAISE NOTICE 'ok % - % [%]', nextval('pg_temp.probe_no'), label, SQLSTATE;
 END $$;
 CREATE FUNCTION pg_temp.actor() RETURNS TEXT LANGUAGE sql AS $$
-	SELECT p.principal_type || ':' || COALESCE(p.user_id::TEXT, 'svc' || p.service_account_id) FROM victual_auth.current_principal() p
+	SELECT p.principal_type || ':' || COALESCE(p.user_id::TEXT, 'svc' || p.service_account_id, 'key' || p.credential_id)
+	FROM victual_auth.current_principal() p
 $$;
 
 \echo '# connection'
@@ -218,6 +227,138 @@ SELECT pg_temp.ok(
 	 FROM pg_class c, aclexplode(c.relacl) a WHERE a.grantee = :'r_auth'::regrole AND a.privilege_type <> 'SELECT')
 	= ARRAY['victual_auth.principal_context:DELETE', 'victual_auth.principal_context:INSERT'],
 	'the auth owner writes nothing but the context table');
+
+\echo '# joint prologue with ADR-0062: one bound-parameter SELECT right after BEGIN'
+\set rid 'req-0123456789abcdef'
+\set app 'victual/req-0123456789abcdef'
+BEGIN;
+SELECT set_config('victual.request_id', $1, true) AS request_id, set_config('application_name', $2, true) AS application_name,
+       victual_auth.establish_session($3) AS principal \bind :rid :app 11 \g /dev/null
+SELECT pg_temp.ok(current_setting('victual.request_id') = :'rid' AND current_setting('application_name') = :'app',
+	'the one statement set ADR-0062''s request_id and application_name');
+SELECT pg_temp.ok(pg_temp.actor() = 'user_session:1', 'and established session 11''s principal');
+SAVEPOINT s;
+SELECT set_config('victual.request_id', 'inner', true) \g /dev/null
+ROLLBACK TO SAVEPOINT s;
+SELECT pg_temp.ok(current_setting('victual.request_id') = :'rid' AND pg_temp.actor() = 'user_session:1',
+	'ROLLBACK TO a later savepoint keeps both the settings and the principal');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_session(12)$$, 'VC002', 'a second establishment after the joint prologue is refused');
+COMMIT;
+BEGIN;
+SELECT victual_auth.establish_api_key($3) AS principal, set_config('application_name', $2, true) AS application_name,
+       set_config('victual.request_id', $1, true) AS request_id \bind :rid :app 22 \g /dev/null
+SELECT pg_temp.ok(current_setting('victual.request_id') = :'rid' AND pg_temp.actor() = 'user_api_key:1'
+	AND victual_auth.holds('NOTES_CREATE') AND NOT victual_auth.holds('NOTES_READ'),
+	'the order inside the statement does not matter: establishment first gives the same result');
+COMMIT;
+BEGIN;
+\set ON_ERROR_STOP off
+SELECT set_config('victual.request_id', $1, true) AS request_id, set_config('application_name', $2, true) AS application_name,
+       victual_auth.establish_session($3) AS principal \bind :rid :app 14 \g /dev/null
+\set joint_failed :LAST_ERROR_SQLSTATE
+SELECT 1;
+\set after_failed :LAST_ERROR_SQLSTATE
+\set ON_ERROR_STOP on
+ROLLBACK;
+SELECT pg_temp.ok(:'joint_failed' = 'VC004', 'a joint prologue naming an expired session fails as a whole [' || :'joint_failed' || ']');
+SELECT pg_temp.ok(:'after_failed' = '25P02', 'and the transaction is aborted, so the request cannot continue without a principal [' || :'after_failed' || ']');
+SELECT pg_temp.ok(coalesce(current_setting('victual.request_id', true), '') = '', 'nothing of the failed prologue survives the rollback');
+
+\echo '# decision 2: the special-purpose key principal, package version 0'
+BEGIN;
+SELECT victual_auth.establish_special_key(26);
+SELECT pg_temp.ok(pg_temp.actor() = 'special_key:key26', 'label-renderer key 26 establishes a special_key principal with no acting user');
+SELECT pg_temp.ok((SELECT user_id IS NULL AND service_account_id IS NULL AND credential_id = 26 AND ceiling_kind = 'leaves'
+	FROM victual_auth.current_principal()), 'the row names the key and no user or service account');
+SELECT pg_temp.ok(victual_auth.holds('LABEL_ARTIFACTS_ATTACH') AND victual_auth.holds('LABEL_RENDER_REQUESTS_READ'),
+	'it holds its key type''s package version 0');
+SELECT pg_temp.ok(NOT victual_auth.holds('ADMIN') AND NOT victual_auth.holds('NOTES_CREATE') AND NOT victual_auth.holds('PRICES_VIEW'),
+	'and none of its owner''s leaves (user 1 holds ADMIN, NOTES_CREATE, PRICES_VIEW), nor version 1''s ADMIN');
+SELECT public.attach_render_artifact(5, 'png') AS artifact \gset
+SELECT pg_temp.ok((SELECT by_credential = 26 FROM public.label_artifacts WHERE id = :artifact), 'it attaches an artifact, attributed to the key');
+SELECT pg_temp.throws($$SELECT public.add_note('renderer')$$, '42501', 'it cannot write outside its package');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_session(11)$$, 'VC002', 'it cannot be replaced by a session');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(26)$$, 'VC002', 'nor established twice');
+COMMIT;
+BEGIN;
+SELECT victual_auth.establish_session(11);
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(26)$$, 'VC002', 'a session cannot be replaced by a special key');
+COMMIT;
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(27)$$, 'VC004', 'an expired special key is refused');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(28)$$, 'VC004', 'a key type with no package version 0 is refused');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(21)$$, 'VC004', 'a user-issued key is refused by the special-key entry point');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_special_key(99)$$, 'VC004', 'a missing key is refused');
+SELECT pg_temp.throws($$SELECT victual_auth.establish_api_key(26)$$, 'VC004',
+	'a special key is refused by establish_api_key, so it cannot take its owner''s leaves (spike choice)');
+
+\echo '# decision 6: record_integration_event and the events owner'
+BEGIN;
+SELECT victual_auth.establish_special_key(26);
+SELECT public.attach_render_artifact(6, 'png') AS artifact \gset
+COMMIT;
+SELECT pg_temp.ok((SELECT recorded_for_area = 'labels' AND seen_current_user = :'r_events' FROM victual_events.outbox
+	WHERE event_type = 'labels.artifact_attached' AND payload->>'artifact' = :'artifact'),
+	'a labels operation records its own event through the labels entry point, written as ' || :'r_events');
+SELECT public.stock_flawed($$SELECT victual_events.record_stock_event('stock.note_added', 1, '{}')$$);
+SELECT pg_temp.ok(EXISTS (SELECT 1 FROM victual_events.outbox WHERE event_type = 'stock.note_added' AND recorded_for_area = 'stock'),
+	'the stock owner records a stock event through the stock entry point');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_stock_event('labels.artifact_attached', 1, '{}')$q$)$$,
+	'42501', 'per-area entry point: the stock owner cannot record a labels event');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_labels_event('labels.artifact_attached', 1, '{}')$q$)$$,
+	'42501', 'nor call the labels entry point');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.append('labels', 'labels.artifact_attached', 1, '{}')$q$)$$,
+	'42501', 'nor the internal append()');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$INSERT INTO victual_events.outbox (event_type, version, payload, recorded_for_area,
+	seen_current_user, seen_session_user) VALUES ('labels.artifact_attached', 1, '{}', 'labels', 'x', 'x')$q$)$$,
+	'42501', 'nor write the outbox directly');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_stock_event('stock.note_added', NULL, '{}')$q$)$$,
+	'22023', 'an event without a version is refused');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_stock_event('stock.note_added', 2, '{}')$q$)$$,
+	'22023', 'an unregistered version is refused');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_stock_event('stock.unknown', 1, '{}')$q$)$$,
+	'22023', 'an unregistered event type is refused');
+SELECT pg_temp.throws($$SELECT victual_events.record_stock_event('stock.note_added', 1, '{}')$$, '42501',
+	'the login role cannot call an event entry point');
+SELECT pg_temp.throws($$SELECT public.stock_flawed($q$SELECT victual_events.record_integration_event('stock.note_added', NULL, '{}')$q$)$$,
+	'22023', 'the single entry point as written also refuses an event without a version');
+SELECT public.stock_flawed($$SELECT victual_events.record_integration_event('labels.artifact_attached', 1, '{"forged": true}')$$);
+SELECT pg_temp.ok((SELECT seen_current_user = :'r_events' AND seen_session_user = :'r_app' FROM victual_events.outbox
+	WHERE payload->>'forged' = 'true'),
+	'GAP: the single entry point as written accepted a labels event from the stock owner; inside it current_user is '
+	|| :'r_events' || ' and session_user ' || :'r_app' || ', and neither names the calling area');
+
+\echo '# decisions 5 and 6: all seven owner roles'
+SELECT pg_temp.ok(cardinality(:'r_owners'::NAME[]) = 7, 'seven owner roles are bound: ' || array_to_string(:'r_owners'::NAME[], ', '));
+SELECT pg_temp.ok(NOT r.rolcanlogin AND NOT r.rolinherit AND NOT r.rolsuper AND NOT r.rolbypassrls AND NOT r.rolcreaterole,
+	r.rolname || ' is NOLOGIN, NOINHERIT, no special attribute')
+FROM pg_roles r WHERE r.rolname = ANY (:'r_owners'::NAME[]) ORDER BY r.rolname;
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.member WHERE r.rolname = ANY (:'r_owners'::NAME[])),
+	'no owner role is a member of any role');
+SELECT pg_temp.ok(NOT pg_has_role(:'r_app', o, 'USAGE') AND NOT pg_has_role(:'r_app', o, 'MEMBER'), 'the login role cannot reach ' || o)
+FROM unnest(:'r_owners'::NAME[]) o ORDER BY o;
+SELECT pg_temp.ok(NOT has_schema_privilege(r, s, 'CREATE'), r || ' cannot CREATE in ' || s)
+FROM unnest(:'r_owners'::NAME[] || :'r_app'::NAME) r, unnest(ARRAY['public', 'victual_auth', 'victual_events']) s ORDER BY r, s;
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_proc p, aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+	WHERE p.pronamespace = 'victual_events'::regnamespace AND a.grantee = 0 AND a.privilege_type = 'EXECUTE'),
+	'no function in victual_events is executable by PUBLIC');
+SELECT pg_temp.ok(p.prosecdef AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'],
+	p.oid::regprocedure::TEXT || ' is SECURITY DEFINER with search_path pg_catalog, pg_temp')
+FROM pg_proc p WHERE p.pronamespace = 'victual_events'::regnamespace
+	OR p.oid IN ('public.attach_render_artifact(integer, text)'::regprocedure, 'public.stock_flawed(text)'::regprocedure)
+ORDER BY p.oid::regprocedure::TEXT;
+SELECT pg_temp.ok(COALESCE((SELECT array_agg(c.oid::regclass::TEXT || ':' || a.privilege_type ORDER BY c.oid::regclass::TEXT, a.privilege_type)
+	 FROM pg_class c, aclexplode(c.relacl) a WHERE a.grantee = :'r_events'::regrole), '{}')
+	= ARRAY['victual_events.event_types:SELECT', 'victual_events.outbox:INSERT'],
+	'the events owner reads the registry and inserts into the outbox, and holds nothing else');
+SELECT pg_temp.ok(COALESCE((SELECT array_agg(c.oid::regclass::TEXT || ':' || a.privilege_type ORDER BY c.oid::regclass::TEXT, a.privilege_type)
+	 FROM pg_class c, aclexplode(c.relacl) a WHERE a.grantee = :'r_labels'::regrole), '{}')
+	= ARRAY['label_artifacts:INSERT', 'label_artifacts:SELECT'],
+	'the labels owner''s table privileges are exactly INSERT and SELECT on label_artifacts');
+SELECT pg_temp.ok(NOT has_table_privilege(o, 'victual_events.outbox', 'INSERT,UPDATE,DELETE,TRUNCATE'), o || ' cannot write the outbox')
+FROM unnest(:'r_owners'::NAME[]) o WHERE o <> :'r_events' ORDER BY o;
+SELECT pg_temp.ok(NOT EXISTS (SELECT 1 FROM pg_class c, aclexplode(c.relacl) a, pg_roles r
+	WHERE a.grantee = r.oid AND r.rolname = ANY (:'r_owners'::NAME[]) AND r.rolname NOT IN (:'r_auth', :'r_stock', :'r_labels', :'r_events')),
+	'the access, household and catalog owners hold no table privilege yet: no unit of theirs exists in the spike');
 
 \echo '# done'
 SELECT nextval('pg_temp.probe_no') - 1 AS probes_passed \gset

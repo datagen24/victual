@@ -1,0 +1,65 @@
+# ADR-0063 acceptance prerequisite 2: the trusted actor context spike in
+# .devtools/spikes/trusted-actor-context/, against postgres:15 and postgres:16.
+#
+# Evidence, not a gate on application code: it runs on demand and on pull requests that change
+# the spike. run.sh starts its own server and PgBouncer containers with Docker, because the
+# pooling case needs PgBouncer on the server's network; the matrix gives each version its own
+# runner. The superuser only provisions and makes a role unsafe on purpose for the refusal
+# cases; every probe runs as the application login role. The read-path pgbench measurement
+# runs in the same job, so method and machine are the ones recorded in its output.
+
+name: spike-adr0063
+
+permissions:
+  contents: read
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .devtools/spikes/trusted-actor-context/**
+      - .github/workflows/spike-adr0063.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  spike:
+    name: trusted actor context (postgres ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # The probes need psql 16 for \bind. pgbench ships in Ubuntu's server package, which is
+      # installed only for its client binaries here.
+      - name: PostgreSQL client tools
+        run: |
+          command -v pgbench >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-16; }
+          psql --version
+          pgbench --version
+
+      - name: Run the spike
+        env:
+          VERSIONS: ${{ matrix.postgres }}
+          OUT: ${{ runner.temp }}/spike-out
+          # On a pull request github.sha is the branch merged with the base branch, which is what
+          # the checkout holds; the branch head is recorded beside it.
+          SPIKE_COMMIT: ${{ github.sha }}
+          SPIKE_HEAD: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          mkdir -p "$OUT"
+          .devtools/spikes/trusted-actor-context/run.sh 2>&1 | tee "$OUT/spike-pg${{ matrix.postgres }}.txt"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: spike-adr0063-pg${{ matrix.postgres }}
+          path: ${{ runner.temp }}/spike-out
