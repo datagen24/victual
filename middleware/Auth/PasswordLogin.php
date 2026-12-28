@@ -42,7 +42,9 @@ class PasswordLogin
 		$inputPassword = $postParams['password'] ?? '';
 		$stayLoggedInPermanently = ($postParams['stay_logged_in'] ?? '') == 'on';
 
-		if (empty($username) || empty($inputPassword))
+		// The client chooses the types: `username[]=x` or a JSON body can make either field an
+		// array, a number or a boolean, and the login form sends neither as anything but a string
+		if (!is_string($username) || !is_string($inputPassword) || empty($username) || empty($inputPassword))
 		{
 			return false;
 		}
