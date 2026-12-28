@@ -31,6 +31,10 @@
   # refuses to start, naming the cache directory. Serving under a sub-path is therefore a
   # rebuild, not an environment variable.
   basePath ? "",
+
+  # The commit this tree is, from the flake: { revision; commitTime; }. The migration runner
+  # orders two builds of one version by the commit time (ADR-0060 decision 7).
+  buildSource,
 }:
 
 php.buildComposerProject2 (finalAttrs: {
@@ -104,6 +108,12 @@ php.buildComposerProject2 (finalAttrs: {
     # somebody opens that page. Failing the build is the same information, delivered when
     # it can still be acted on.
     php "$root/bin/victual-warm-cache" --quiet
+
+    # Before the tree becomes read-only: which commit this is, and the digest of the managed
+    # schema files, which the request-time check compares with the database's.
+    php "$root/bin/victual-build-info" \
+      --revision "${toString buildSource.revision}" \
+      --commit-time "${toString buildSource.commitTime}"
 
     # Nothing writes here at runtime.
     chmod -R a-w "$VICTUAL_VIEWCACHE_PATH"

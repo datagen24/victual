@@ -36,6 +36,13 @@ range is history and the differential suite still replays it.
 that number is spent even if the migration is later reverted — some database somewhere may
 have recorded it.
 
+**From 0322 on a number is for tables and data.** Claim one for a change to a table, a column, an
+index, a constraint, or data, and for a function a table's own definition uses. A change to a view,
+a function or a trigger alone needs no number: edit its file under
+[`db/pgsql/schema/`](../db/pgsql/README.md) (ADR-0060). A migration above 0322 names the tables it
+changes in an `@alters` header, and uses no view, function or trigger that has a file there.
+`check-migrations.php` refuses one that does not keep to this.
+
 **A landed migration is edited only to remove work a later migration redoes.** A file that
 has landed in `master` is history: some database has run it, and every database that has not
 will run the file as it is now. An edit is allowed only when it removes work that a later
@@ -124,11 +131,11 @@ answered question 5).
 | 0319 | issue [#1104](https://github.com/datagen24/victual/issues/1104) ([ADR-0031](../docs/adr/0031-barcode-identity-is-canonical-and-reserved.md), Proposed, acceptance prerequisite 1; [plan 34](../docs/plans/34-barcode-identity-and-scan-resolution.md) delivery piece 1) — `victual_barcode_canonicalize(code, carrier, patterns)`, `IMMUTABLE` and table-free, and its helper `victual_gs1_check_digit`. No schema change and no caller | claimed (issue #1104) |
 | 0320 | [ADR-0057](../docs/adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md) piece 1, [issue 1111](https://github.com/datagen24/victual/issues/1111), [plan 42](../docs/plans/42-permission-catalog.md) — the permission catalog (180 resource leaves, 9 action leaves, `LABELS_ADMIN`), the `HOUSEHOLD_MANAGER` role, the open `USERFIELDS_READ`/`USERENTITIES_READ` grants, and the before-and-after check of decision 2 (`permission_snapshot_record()`, `permission_upgrade_differences()`, `permission_upgrade_assert()`), which aborts with SQLSTATE VP057 on a change not on plan 42's intentional-change list | claimed (issue #1111) |
 | 0321 | [issue #1209](https://github.com/datagen24/victual/issues/1209) — every `sessions.session_key` replaced in place by its SHA-256, with migration 0264's already-hashed guard, so active sessions survive; `StoredSessionKeyHasher` does the same for imported rows | claimed (issue #1209) |
-| 0322 | [ADR-0060](../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 9, issue [#1157](https://github.com/datagen24/victual/issues/1157) — the cut-over to one source file per view, function and trigger: `schema_objects`, `schema_drift`, `schema_pins`, `schema_release` and `victual_auth.role_binding` | claimed (issue #1157) |
+| 0322 | [ADR-0060](../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 9, issue [#1157](https://github.com/datagen24/victual/issues/1157) — the cut-over to one source file per view, function and trigger: `schema_objects`, `schema_image`, `schema_drift`, `schema_pins`, `schema_release`, `schema_post_commit_steps` and `victual_auth.role_binding` | in this tree |
 | 0323 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 6, [plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `users.disabled_at`, and `users.password_unusable` for the rule about the last administrator | claimed (plan 47) |
 
 Updated on 2026-12-28: plan 47's disabled-user flag takes the next free number, **0323**. No other
-claim moves. It merges after 0322. The next unclaimed number is **0324**.
+claim moves. The next unclaimed number is **0324**.
 
 Updated on 2026-12-28: issue #1157's cut-over (ADR-0060 decision 9) takes the next free number,
 **0322**. No other claim moves. The next unclaimed number is **0323**.

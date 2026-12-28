@@ -55,6 +55,10 @@ use Victual\Tests\Support\Subprocess;
  * writes (StockLineageService::EnsureTracked()). The fixture exercises that path so each of the
  * new grants is shown to be necessary, not assumed.
  *
+ * ADR-0060 (migration 0322) closes every function to PUBLIC, so the list gains EXECUTE on the five
+ * functions a merge calls. Trigger functions need no grant: PostgreSQL checks EXECUTE on them
+ * when the trigger is created, not when it fires.
+ *
  * Sufficiency: a role holding exactly the corrected list runs a real merge end to end AND the
  * same shutdown changed-time flush the real command's process exit runs afterwards, asserting
  * changed_time actually advanced rather than only that nothing threw.
@@ -83,6 +87,11 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 		['GRANT SELECT ON %SCHEMA%.products TO %ROLE%', 'products'],
 		['GRANT SELECT ON %SCHEMA%.stock_splits TO %ROLE%', 'stock_splits (view)'],
 		['GRANT SELECT, UPDATE ON %SCHEMA%.system_db_changed_time TO %ROLE%', 'system_db_changed_time'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_lineage_backfill TO %ROLE%', 'stock_lineage_backfill (function)'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_lineage_families TO %ROLE%', 'stock_lineage_families (function)'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_log_is_addition TO %ROLE%', 'stock_log_is_addition (function)'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_log_lineage_delta TO %ROLE%', 'stock_log_lineage_delta (function)'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_amounts_equal TO %ROLE%', 'stock_amounts_equal (function)'],
 	];
 
 	/**

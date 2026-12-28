@@ -1,0 +1,373 @@
+<?php
+
+namespace Victual\Tests\Pgsql;
+
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Services\Database\Schema\ImageKey;
+use Victual\Services\Database\Schema\ReleaseOptions;
+use Victual\Services\Database\Schema\RoleBinding;
+use Victual\Services\Database\Schema\RoleNames;
+use Victual\Services\Database\Schema\SchemaReleaseException;
+use Victual\Services\Database\Schema\SchemaState;
+use Victual\Tests\Support\ManagedSchemaTestCase;
+
+/**
+ * How a release commits, which build may replace whose objects, and what an operator can ask for
+ * (ADR-0060 decisions 3 to 7, ADR-0063 decision 7).
+ */
+class ReleaseRunnerTest extends ManagedSchemaTestCase
+{
+	/** Views on a table a migration declares make way for it and come back; others are not touched. */
+	public function testAMigrationChangesAColumnThatViewsRead(): void
+	{
+		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$untouched = $this->Scalar("SELECT 'stock_current'::regclass::oid::text");
+		$tasks = $this->Scalar("SELECT 'tasks_current'::regclass::oid::text");
+
+		$this->assertTrue($this->Release());
+		$this->assertSame(323, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame($untouched, $this->Scalar("SELECT 'stock_current'::regclass::oid::text"));
+		$this->assertNotSame($tasks, $this->Scalar("SELECT 'tasks_current'::regclass::oid::text"));
+		$this->AssertReported('mode: one transaction - the estimate is within the limit; 1 numbered migration(s)');
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_drift'));
+		$this->assertFalse($this->Release(), 'the second run applies no migration');
+	}
+
+	/** One transaction: a failure in the last step leaves the database at the previous release. */
+	public function testAFailureUndoesTheWholeRelease(): void
+	{
+		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe INTEGER;");
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $this->Read('functions/hierarchy_depth_limit.sql')));
+
+		try
+		{
+			$this->Release(null, null, fn () => throw new \RuntimeException('the last step failed'));
+			$this->fail('the release succeeded');
+		}
+		catch (\RuntimeException $ex)
+		{
+			$this->assertSame('the last step failed', $ex->getMessage());
+		}
+
+		$this->assertSame(322, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame(6, $this->Scalar('SELECT hierarchy_depth_limit()'));
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_attribute WHERE attrelid = 'tasks'::regclass AND attname = 'probe'"));
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
+	}
+
+	/**
+	 * A batch is one migration and the files, and takes in the next migration when a file needs it.
+	 * An interruption leaves the earlier batches and the release's row, and the next run resumes.
+	 */
+	public function testABatchedReleaseResumesAfterItsLastCommittedBatch(): void
+	{
+		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_a INTEGER;");
+		$this->Migration(324, "-- @alters tasks\nALTER TABLE tasks ADD COLUMN probe_b INTEGER;");
+		$this->Migration(325, "-- @alters none\nSELECT 1;");
+		$this->Write('views/probe_both.sql', 'CREATE OR REPLACE VIEW probe_both AS SELECT probe_a, probe_b FROM tasks;');
+
+		try
+		{
+			$this->Release(new ReleaseOptions(Batched: true), null, fn () => throw new \RuntimeException('interrupted'));
+			$this->fail('the release was not interrupted');
+		}
+		catch (\RuntimeException $ex)
+		{
+			$this->assertSame('interrupted', $ex->getMessage());
+		}
+
+		$this->AssertReported('batch committed: migration 323, 324 and the managed objects');
+		$this->AssertReported('batch committed: migration 325 and the managed objects');
+		$this->assertSame(325, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame('99.0.0', $this->Scalar('SELECT version FROM schema_release'));
+		$this->assertSame('99.0.0', SchemaState::ForRequest($this->Database->AsRole('app'))['release'], 'the application sees the release in progress');
+
+		$this->Reported = [];
+		$this->Release();
+		$this->AssertReported('was interrupted and resumes from its last batch');
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
+	}
+
+	/** A release that does not fit the server's lock table is batched without being asked. */
+	public function testTheLockBudgetChoosesTheMode(): void
+	{
+		$tables = '';
+
+		for ($i = 0; $i < 500; $i++)
+		{
+			$tables .= "CREATE TABLE probe_$i (id INTEGER PRIMARY KEY);\n";
+		}
+
+		$this->Migration(323, "-- @alters *\n" . $tables . implode("\n", array_map(fn ($i) => "DROP TABLE probe_$i;", range(0, 499))));
+		$this->Release();
+		$this->AssertReported('mode: guarded batches - the estimate is over the limit');
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
+	}
+
+	public function testAMigrationWithoutAHeaderIsRefused(): void
+	{
+		$this->Migration(323, 'ALTER TABLE tasks ADD COLUMN probe INTEGER;');
+
+		$this->expectException(SchemaReleaseException::class);
+		$this->expectExceptionMessage('Migration 323 has no "@alters" header');
+		$this->Release();
+	}
+
+	/** A database that a newer image migrated is left alone, every-run steps included. */
+	public function testAnUnknownMigrationStopsTheRunWithoutAnError(): void
+	{
+		$this->Pdo->exec('INSERT INTO migrations (migration) VALUES (400)');
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $this->Read('functions/hierarchy_depth_limit.sql')));
+
+		$this->assertNull($this->Release(null, null, fn () => $this->fail('an every-run step ran')));
+		$this->assertSame(6, $this->Scalar('SELECT hierarchy_depth_limit()'));
+		$this->AssertReported('the database records migration 400, which this build does not have');
+	}
+
+	/** @return array<string, array{0: ImageKey, 1: ImageKey, 2: string|null}> earlier build, later run, expected refusal */
+	public static function Builds(): array
+	{
+		return [
+			'a later version' => [new ImageKey('99.0.0'), new ImageKey('99.0.1'), null],
+			'a hotfix' => [new ImageKey('99.0.0-MVP'), new ImageKey('99.0.0-hotfix1'), null],
+			'the same version, committed later' => [new ImageKey('99.0.0', 'a', 100), new ImageKey('99.0.0', 'b', 200), null],
+			'an earlier version' => [new ImageKey('99.0.10'), new ImageKey('99.0.9', 'b', 900), 'this build is older'],
+			'the same version, committed earlier' => [new ImageKey('99.0.0', 'a', 200), new ImageKey('99.0.0', 'b', 100), 'this build is older'],
+			'the same key' => [new ImageKey('99.0.0', 'a', 100), new ImageKey('99.0.0', 'b', 100), 'both builds have the same version and commit time and different files'],
+			'no commit time' => [new ImageKey('99.0.0', 'a', 100), new ImageKey('99.0.0'), 'at least one of the two builds has no commit time'],
+			'a version without an order' => [new ImageKey('99.0.0'), new ImageKey('nightly'), 'version "nightly" cannot be ordered']
+		];
+	}
+
+	/** An older build puts its own files in place only when told to (decision 7). */
+	#[DataProvider('Builds')]
+	public function testOnlyALaterBuildReplacesTheObjects(ImageKey $first, ImageKey $second, ?string $refusal): void
+	{
+		$file = $this->Read('functions/hierarchy_depth_limit.sql');
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $file));
+		$this->Release(null, $first);
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 8', $file));
+		$result = $this->Release(null, $second);
+
+		if ($refusal === null)
+		{
+			$this->assertFalse($result);
+			$this->assertSame(8, $this->Scalar('SELECT hierarchy_depth_limit()'));
+
+			return;
+		}
+
+		$this->assertNull($result);
+		$this->assertSame(7, $this->Scalar('SELECT hierarchy_depth_limit()'));
+		$this->AssertReported($refusal);
+		$this->AssertReported('--allow-object-downgrade');
+
+		$this->assertFalse($this->Release(new ReleaseOptions(AllowObjectDowngrade: true), $second));
+		$this->assertSame(8, $this->Scalar('SELECT hierarchy_depth_limit()'));
+	}
+
+	/** An older build with the same files has nothing to replace, and the later key is kept. */
+	public function testAnOlderBuildWithTheSameFilesRuns(): void
+	{
+		$this->Release(null, new ImageKey('99.0.1'));
+		$this->assertFalse($this->Release(null, new ImageKey('99.0.0')));
+		$this->assertSame('99.0.1', $this->Scalar('SELECT version FROM schema_image'));
+	}
+
+	/** Statements that cannot run in a transaction run once, after the release has committed. */
+	public function testPostCommitStepsRunOnce(): void
+	{
+		$this->Migration(323, "-- @alters none\nSELECT 1;");
+		file_put_contents($this->Migrations . '/post-commit/0323.sql', 'CREATE INDEX CONCURRENTLY IF NOT EXISTS probe_ix ON tasks (name);');
+		$this->Release();
+		$this->Release();
+
+		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM pg_indexes WHERE indexname = 'probe_ix'"));
+		$this->assertSame([323], $this->Column('SELECT step FROM schema_post_commit_steps'));
+		$this->assertCount(1, array_filter($this->Reports(), fn ($line) => $line === 'post-commit step 323 finished'));
+	}
+
+	/** A pin holds a fix through runs, and through a migration that needs the view out of the way, until its file changes. */
+	public function testAPinHoldsUntilTheFileChanges(): void
+	{
+		$this->Database->AsAdmin()->exec('CREATE OR REPLACE VIEW tasks_current AS SELECT * FROM tasks WHERE false');
+		[$exit, $output] = $this->Database->Migrate('--pin', 'view:tasks_current', '--reason', 'wrong due dates');
+		$this->assertSame(0, $exit, $output);
+		$this->Pdo->exec("INSERT INTO tasks (name) VALUES ('probe')");
+
+		$this->Release();
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM tasks_current'));
+		$this->AssertReported('pinned, left as it is: view:tasks_current (wrong due dates)');
+
+		$this->Migration(323, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$this->Release();
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM tasks_current'));
+		$this->AssertReported('pinned, put back as it was: view:tasks_current');
+		$this->assertStringContainsString('view:tasks_current - wrong due dates', $this->Database->Migrate('--status')[1]);
+
+		$this->Write('views/tasks_current.sql', "-- the fix\n" . $this->Read('views/tasks_current.sql'));
+		$this->Release(null, new ImageKey('99.0.1'));
+		$this->assertSame(1, $this->Scalar('SELECT count(*) FROM tasks_current'));
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_pins'));
+		$this->AssertReported('pin cleared: view:tasks_current - this release changed its file');
+	}
+
+	/** Ending a pin by hand puts the file back on the next run. */
+	public function testAnUnpinnedObjectGoesBackToItsFile(): void
+	{
+		$this->Database->AsAdmin()->exec('CREATE OR REPLACE VIEW tasks_current AS SELECT * FROM tasks WHERE false');
+		$this->Database->Migrate('--pin', 'view:tasks_current', '--reason', 'probe');
+		$this->assertSame(0, $this->Database->Migrate('--unpin', 'view:tasks_current')[0]);
+		$this->Release();
+
+		$this->Pdo->exec("INSERT INTO tasks (name) VALUES ('probe')");
+		$this->assertSame(1, $this->Scalar('SELECT count(*) FROM tasks_current'));
+		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM schema_drift WHERE name = 'tasks_current'"));
+		$this->assertStringContainsString('view:tasks_current is not pinned', $this->Database->Migrate('--unpin', 'view:tasks_current')[1]);
+	}
+
+	/** A pin may not hold a function open that runs with its owner's privileges (decision 3). */
+	public function testAnUnsafeDefinerFunctionCannotBePinned(): void
+	{
+		$this->Database->AsAdmin()->exec('ALTER FUNCTION hierarchy_depth_limit() SECURITY DEFINER');
+		[$exit, $output] = $this->Database->Migrate('--pin', 'function:hierarchy_depth_limit', '--reason', 'probe');
+
+		$this->assertSame(1, $exit);
+		$this->assertStringContainsString('function:hierarchy_depth_limit cannot be pinned: a SECURITY DEFINER function has to belong to its owner role', $output);
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_pins'));
+	}
+
+	/** @return array<string, array{0: string[], 1: int, 2: string}> */
+	public static function CommandLines(): array
+	{
+		return [
+			'help' => [['--help'], 0, '--allow-object-downgrade'],
+			'an unknown option' => [['--nonsense'], 2, 'Unknown or incomplete argument: --nonsense'],
+			'a pin without a reason' => [['--pin', 'view:tasks_current'], 2, '--pin and --reason go together'],
+			'a pin with an empty reason' => [['--pin', 'view:tasks_current', '--reason', ' '], 1, 'A pin needs a reason'],
+			'a pin on nothing' => [['--pin', 'view:no_such_view', '--reason', 'x'], 1, 'view:no_such_view is not a managed object of this database'],
+			'the status' => [['--status'], 0, 'Files match: yes']
+		];
+	}
+
+	/** @param string[] $arguments */
+	#[DataProvider('CommandLines')]
+	public function testTheCommandLine(array $arguments, int $expected, string $message): void
+	{
+		[$exit, $output] = $this->Database->Migrate(...$arguments);
+		$this->assertSame($expected, $exit, $output);
+		$this->assertStringContainsString($message, $output);
+	}
+
+	/** Security-relevant drift reaches standard error even with --quiet, and the status keeps it. */
+	public function testDriftIsVisibleToTheOperator(): void
+	{
+		$this->Database->AsAdmin()->exec('GRANT EXECUTE ON FUNCTION hierarchy_depth_limit() TO PUBLIC');
+		[$exit, $output] = $this->Database->Migrate('--quiet');
+
+		$this->assertSame(0, $exit, $output);
+		$this->assertStringContainsString('SECURITY: changed outside the migration runner and put back: function:hierarchy_depth_limit', $output);
+		$this->assertStringContainsString('[security] function:hierarchy_depth_limit', $this->Database->Migrate('--status')[1]);
+	}
+
+	/** The application may read the runner's records and change none of them, roles.sql run again included. */
+	public function testTheApplicationCannotWriteTheRunnersRecords(): void
+	{
+		$app = $this->Database->AsRole('app');
+
+		foreach (SchemaState::RECORD_TABLES as $table)
+		{
+			$this->assertIsArray($app->query("SELECT * FROM $table")->fetchAll());
+
+			try
+			{
+				$app->exec("DELETE FROM $table");
+				$this->fail("the application deleted from $table");
+			}
+			catch (\PDOException $ex)
+			{
+				$this->assertSame('42501', $ex->getCode(), $table);
+			}
+		}
+
+		$this->expectExceptionMessage('permission denied for schema victual_auth');
+		$app->query('SELECT * FROM victual_auth.role_binding');
+	}
+
+	/** A restore gives the application more on the runner's records than it had; the next run takes it back. */
+	public function testARunClosesTheRunnersRecordsAgain(): void
+	{
+		$app = $this->Database->Roles->Quoted('app');
+		$this->Database->AsRole('migrate')->exec("GRANT INSERT, UPDATE, DELETE ON schema_release, schema_pins TO $app");
+
+		[$exit, $output] = $this->Database->Migrate();
+		$this->assertSame(0, $exit, $output);
+		$this->assertStringContainsString("could change the migration runner's records, and no longer can: schema_pins, schema_release", $output);
+
+		foreach (['schema_release', 'schema_pins'] as $table)
+		{
+			foreach (['SELECT' => true, 'INSERT' => false, 'UPDATE' => false, 'DELETE' => false] as $privilege => $expected)
+			{
+				$this->assertSame($expected, $this->Scalar('SELECT has_table_privilege(' . $this->Database->AsAdmin()->quote($this->Database->Roles->Get('app')) . ", '$table', '$privilege')"), "$privilege on $table");
+			}
+		}
+
+		$this->assertStringNotContainsString('no longer can', $this->Database->Migrate()[1]);
+	}
+
+	/** Different role names stop the runner until told that they were renamed. */
+	public function testRenamedRolesNeedAnExplicitFlag(): void
+	{
+		$roles = $this->Database->Roles;
+		$admin = $this->Database->AsAdmin();
+		$other = $roles->Get('events_owner') . '_2';
+		$admin->exec('CREATE ROLE ' . RoleNames::Quote($other) . ' NOLOGIN NOINHERIT');
+		$admin->exec('GRANT ' . RoleNames::Quote($other) . ' TO ' . $roles->Quoted('migrate'));
+
+		try
+		{
+			$command = [VICTUAL_ROOT_PATH . '/bin/victual-migrate'];
+			[$exit, $output] = $this->Database->Run($command, 'migrate', ['VICTUAL_DB_ROLE_EVENTS_OWNER' => $other]);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('events_owner is "' . $other . '" in the configuration', $output);
+
+			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', ['VICTUAL_DB_ROLE_EVENTS_OWNER' => $other]);
+			$this->assertSame(0, $exit, $output);
+			$this->assertSame($other, $this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'events_owner'"));
+			$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_drift'));
+		}
+		finally
+		{
+			$admin->exec('DROP ROLE ' . RoleNames::Quote($other));
+		}
+	}
+
+	/** The runner names every role that is missing or holds too much, before it changes anything. */
+	public function testRolesAreCheckedBeforeAnything(): void
+	{
+		$roles = $this->Database->Roles;
+		$admin = $this->Database->AsAdmin();
+		$admin->exec('ALTER ROLE ' . $roles->Quoted('labels_owner') . ' LOGIN CREATEROLE');
+
+		try
+		{
+			RoleBinding::AssertProvisioned($this->Pdo, new RoleNames('', ['stock_owner' => 'probe_missing'] + $roles->All()));
+			$this->fail('the roles were accepted');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString('"probe_missing" (stock_owner) does not exist', $ex->getMessage());
+			$this->assertStringContainsString('(labels_owner) has LOGIN, CREATEROLE, which it must not', $ex->getMessage());
+			$this->assertStringContainsString('deploy/postgres/roles.sql', $ex->getMessage());
+		}
+		finally
+		{
+			$admin->exec('ALTER ROLE ' . $roles->Quoted('labels_owner') . ' NOLOGIN NOCREATEROLE');
+		}
+
+		RoleBinding::AssertProvisioned($this->Pdo, $roles);
+		$this->expectExceptionMessage('it cannot act as "' . $roles->Get('auth_owner') . '"');
+		RoleBinding::AssertCanMigrate($this->Database->AsRole('app'), $roles);
+	}
+}

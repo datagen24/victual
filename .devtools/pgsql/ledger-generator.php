@@ -3,7 +3,7 @@
 // Grows a realistic stock ledger by driving StockService, for measuring how the stock_log
 // cache rebuild scales with ledger size (issue: stock_edited_entries' quadratic plan).
 //
-//   php .devtools/pgsql/ledger-generator.php --products=N --days=N [--seed=N] [--start=YYYY-MM-DD] [--reconcile]
+//   php .devtools/pgsql/ledger-generator.php --products=N --days=N [--seed=N] [--start=YYYY-MM-DD] [--reconcile] [--app=<tree>]
 //
 // It books through the same service methods the API calls, so the ledger has the shapes a
 // household produces: several purchases per product at varying prices and due dates, FIFO
@@ -18,6 +18,7 @@
 // stale afterwards until reconcile_stock_log_cache() runs, which is itself one of the
 // measurements, so it is not run by default: until it is, the API reports no last or
 // average price for the generated products. Pass --reconcile to run it before exiting.
+// --app=<tree> books with another checkout's code, such as an older release's.
 // Run bin/victual-migrate against the database first. The database comes from config.php,
 // as for every bin/ script.
 //
@@ -33,32 +34,33 @@ if (PHP_SAPI !== 'cli')
 	exit('This is a command line script');
 }
 
-$options = getopt('', ['products:', 'days:', 'seed::', 'start::', 'reconcile']);
+$options = getopt('', ['products:', 'days:', 'seed::', 'start::', 'reconcile', 'app:']);
 $productCount = intval($options['products'] ?? 0);
 $dayCount = intval($options['days'] ?? 0);
 $seed = intval($options['seed'] ?? 20261005);
 $start = $options['start'] ?? '2024-01-01';
 $reconcile = array_key_exists('reconcile', $options);
+$app = rtrim($options['app'] ?? __DIR__ . '/../..', '/');
 
 if ($productCount < 1 || $dayCount < 1 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $start))
 {
-	fwrite(STDERR, "Usage: php .devtools/pgsql/ledger-generator.php --products=N --days=N [--seed=N] [--start=YYYY-MM-DD] [--reconcile]\n");
+	fwrite(STDERR, "Usage: php .devtools/pgsql/ledger-generator.php --products=N --days=N [--seed=N] [--start=YYYY-MM-DD] [--reconcile] [--app=<tree>]\n");
 	exit(1);
 }
 
 if (!defined('VICTUAL_DATAPATH'))
 {
-	define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH') ?: __DIR__ . '/../../data');
+	define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH') ?: $app . '/data');
 }
 
-require_once __DIR__ . '/../../packages/autoload.php';
+require_once $app . '/packages/autoload.php';
 
 if (file_exists(VICTUAL_DATAPATH . '/config.php'))
 {
 	require_once VICTUAL_DATAPATH . '/config.php';
 }
 
-require_once __DIR__ . '/../../config-dist.php';
+require_once $app . '/config-dist.php';
 
 if (!defined('VICTUAL_USER_ID'))
 {
@@ -74,6 +76,16 @@ mt_srand($seed);
 // mt_rand() in [0, 1).
 $chance = fn(): float => mt_rand() / (mt_getrandmax() + 1);
 
+// The new row's id. Not lastInsertId(): that is the last id any sequence gave out, and a trigger
+// on the table may have drawn one after the insert.
+$insert = function (string $sql, array $values) use ($db): int
+{
+	$statement = $db->prepare($sql . ' RETURNING id');
+	$statement->execute($values);
+
+	return (int)$statement->fetchColumn();
+};
+
 // Refused bookings, keyed "operation:exception class".
 $refused = [];
 
@@ -83,30 +95,26 @@ $db->exec('ALTER TABLE stock_log DISABLE TRIGGER ' . str_replace(', ', ', DISABL
 try
 {
 	$tag = 'ledgergen' . $seed;
-	$db->exec("INSERT INTO quantity_units (name, name_plural) VALUES ('{$tag}-unit', '{$tag}-units')");
-	$quId = (int)$db->lastInsertId();
+	$quId = $insert('INSERT INTO quantity_units (name, name_plural) VALUES (?, ?)', ["{$tag}-unit", "{$tag}-units"]);
 
 	$locationIds = [];
 	foreach (['pantry', 'fridge', 'freezer'] as $name)
 	{
-		$db->exec("INSERT INTO locations (name) VALUES ('{$tag}-{$name}')");
-		$locationIds[] = (int)$db->lastInsertId();
+		$locationIds[] = $insert('INSERT INTO locations (name) VALUES (?)', ["{$tag}-{$name}"]);
 	}
 
 	$shoppingLocationIds = [];
 	foreach (['market', 'grocer'] as $name)
 	{
-		$db->exec("INSERT INTO shopping_locations (name) VALUES ('{$tag}-{$name}')");
-		$shoppingLocationIds[] = (int)$db->lastInsertId();
+		$shoppingLocationIds[] = $insert('INSERT INTO shopping_locations (name) VALUES (?)', ["{$tag}-{$name}"]);
 	}
 
 	$products = [];
-	$insertProduct = $db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?)');
 	for ($i = 0; $i < $productCount; $i++)
 	{
-		$insertProduct->execute(["{$tag}-product-{$i}", $locationIds[$i % count($locationIds)], $quId, $quId, $quId, $quId]);
 		$products[] = [
-			'id' => (int)$db->lastInsertId(),
+			'id' => $insert('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?)',
+				["{$tag}-product-{$i}", $locationIds[$i % count($locationIds)], $quId, $quId, $quId, $quId]),
 			'basePrice' => round(0.5 + $chance() * 12, 2),
 			// Staples are bought and used often; the long tail rarely.
 			'activity' => $i % 5 === 0 ? 0.45 : ($i % 3 === 0 ? 0.2 : 0.08)

@@ -10,6 +10,7 @@ case "$DB" in rehearsal_src) echo "refusing to touch the source"; exit 3;; rehea
 [ "$(podman inspect $PGC --format '{{.Config.Image}}')" = "localhost/victual-pg:16-pgtap-650" ] || { echo "refusing: $PGC is not the disposable container"; exit 3; }
 psql() { podman exec -i $PGC psql -U victual -d "$DB" -v ON_ERROR_STOP=1 -At "$@"; }
 echo "target: $PGC/$DB, image $(podman inspect $PGC --format '{{.Config.Image}}'), zone $ZONE, mode $MODE"
+PSQL="podman exec -i $PGC psql -U victual" "$W/.devtools/pgsql/provision-roles.sh"
 podman exec $PGC dropdb -U victual --if-exists "$DB"; podman exec $PGC createdb -U victual "$DB"
 podman exec -i $PGC pg_restore -U victual -d "$DB" --exit-on-error < "$S/source.dump"
 # Labelled fixtures, added to this disposable copy only. Not household data.

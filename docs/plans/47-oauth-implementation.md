@@ -249,9 +249,6 @@ Piece 1 is several pull requests.
 | `users.disabled_at`, enforced for every credential (ADR-0067 decision 6) | Built, 2026-12-28, as migration 0323. `users.password_unusable` was added for the rule about the last administrator, because a hash of random bytes looks like any other. |
 | The four tables | Not started |
 
-The last two need migrations. Number 0322 is claimed by the ADR-0060 cut-over
-([issue 1157](https://github.com/datagen24/victual/issues/1157)), so they can merge only after it.
-
 ## Verification
 
 A gate's evidence names the date, the image digests and the command that reproduces it.

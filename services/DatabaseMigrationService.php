@@ -4,13 +4,22 @@ namespace Victual\Services;
 
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\Database\InitialDataSeeder;
+use Victual\Services\Database\Schema\ImageKey;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\ReleaseOptions;
+use Victual\Services\Database\Schema\ReleaseRunner;
+use Victual\Services\Database\Schema\RoleBinding;
+use Victual\Services\Database\Schema\RoleNames;
 
 /**
  * Brings the database schema up to date on application start.
  *
  * PostgreSQL loads a squashed baseline schema from db/pgsql/baseline/ equivalent to
  * migrations 0001-0255, records those as applied and continues with the regular migration
- * path from 0256 on. Applied migration numbers are tracked in the "migrations" table.
+ * path from 0256 on. Applied migration numbers are tracked in the "migrations" table. After
+ * the numbered migrations it applies the managed schema files under db/pgsql/schema/, which
+ * hold the current definition of every view, function and trigger (ADR-0060). See
+ * Database\Schema\ReleaseRunner for how a release commits.
  *
  * SQLite replays the numbered files from the beginning instead, and since ADR-0008's
  * retirement that path is reachable only from the differential suite (see
@@ -61,11 +70,22 @@ class DatabaseMigrationService extends BaseService
 	const SQLITE_FROZEN_MIGRATION_ID = 265;
 
 	/**
+	 * The migration from which on views, functions and triggers live in db/pgsql/schema/ and
+	 * numbered migrations define none of them (ADR-0060 decision 9). A fixed number, like the
+	 * freeze above: a database is on one side of it or the other, whatever the tree holds.
+	 */
+	const SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID = 322;
+
+	/**
 	 * Applies all pending migrations: ensures the migrations table exists, loads the
 	 * baseline schema when the engine uses one and the database is empty, then executes
-	 * every not-yet-applied migration file in ascending number order. When anything was
-	 * applied, generated-id counters are resynced (migrations insert explicit ids) and
-	 * the engine's optimize statement (e.g. VACUUM/ANALYZE) is run.
+	 * every not-yet-applied migration file in ascending number order and, on PostgreSQL,
+	 * the managed schema files. When anything was applied, generated-id counters are
+	 * resynced (migrations insert explicit ids) and the engine's optimize statement (e.g.
+	 * VACUUM/ANALYZE) is run.
+	 *
+	 * A database a newer build has migrated is left exactly as it is, without an error: the
+	 * older instance's request-time check keeps it from serving.
 	 *
 	 * @param bool $seedInitialData Whether a database created from the baseline also gets
 	 *                              the initial data that the migration history would have
@@ -77,9 +97,21 @@ class DatabaseMigrationService extends BaseService
 	 *                              when this run seeded the first administrator with a
 	 *                              generated password - see ReportGeneratedAdminPassword().
 	 *                              Defaults to error_log(); bin/victual-migrate prints it.
+	 * @param ReleaseOptions|null $options What the operator asked of this run
+	 * @param callable|null $report Called with (message, whether it is a security event) for
+	 *                              each step. Defaults to error_log() for security events.
+	 * @return bool False when the database belongs to another build and was left alone
 	 */
-	public function MigrateDatabase(bool $seedInitialData = true, ?callable $reportGeneratedAdminPassword = null)
+	public function MigrateDatabase(bool $seedInitialData = true, ?callable $reportGeneratedAdminPassword = null, ?ReleaseOptions $options = null, ?callable $report = null): bool
 	{
+		$options ??= new ReleaseOptions();
+		$report ??= function (string $message, bool $security)
+		{
+			if ($security)
+			{
+				error_log('Victual security event: ' . $message);
+			}
+		};
 		$dialect = DatabaseService::GetInstance()->GetDialect();
 		$this->ReportGeneratedAdminPassword = $reportGeneratedAdminPassword ?? function (string $username, string $password)
 		{
@@ -90,40 +122,72 @@ class DatabaseMigrationService extends BaseService
 		// engine's migration lock held: everything below is check-then-apply, so two
 		// processes starting together interleave rather than one waiting for the other.
 		// See DatabaseDialect::WithMigrationLock().
-		$dialect->WithMigrationLock(function () use ($dialect, $seedInitialData)
+		$done = $dialect->WithMigrationLock(function () use ($dialect, $seedInitialData, $options, $report)
 		{
-			$this->RunMigrations($dialect, $seedInitialData);
+			return $this->RunMigrations($dialect, $seedInitialData, $options, $report);
 		});
 
 		// Whatever the boot check read before this ran is now wrong
 		self::$AppliedMigrationNumbers = null;
+
+		return $done;
 	}
 
 	/**
 	 * The migration run itself, always called with the migration lock held.
 	 */
-	private function RunMigrations(DatabaseDialect $dialect, bool $seedInitialData)
+	private function RunMigrations(DatabaseDialect $dialect, bool $seedInitialData, ReleaseOptions $options, callable $report): bool
 	{
+		$managed = $dialect->GetName() === 'pgsql';
+
+		if ($managed)
+		{
+			// Before the baseline commits: a database left half built by a missing role is worse
+			// than one that was never started.
+			RoleBinding::AssertProvisioned(DatabaseService::GetInstance()->GetDbConnectionRaw(), RoleNames::FromConfiguration());
+		}
+
 		$this->EnsureMigrationsTable($dialect);
 		$this->ApplyBaselineSchemaWhenNeeded($dialect, $seedInitialData);
 
-		$migrationCounter = 0;
-		foreach (self::GetMigrationFiles($dialect) as $migrationNumber => $migrationFile)
+		$everyRun = function () use ($dialect)
 		{
-			if ($migrationFile->getExtension() === 'php')
+			$files = self::GetMigrationFiles($dialect);
+
+			foreach ([self::DOALWAYS_MIGRATION_ID, self::EMERGENCY_MIGRATION_ID] as $number)
 			{
-				$this->ExecutePhpMigrationWhenNeeded($migrationNumber, $migrationFile->getPathname(), $migrationCounter);
+				if (isset($files[$number]))
+				{
+					$this->ExecuteMigrationWhenNeeded($number, $files[$number]->getPathname());
+				}
 			}
-			else
+
+			$this->SyncUserSettingDefaults($dialect);
+			$this->FlagGeneratedAdminPasswordForChange();
+		};
+
+		if ($managed)
+		{
+			$migrated = $this->RunRelease($dialect, $everyRun, $options, $report);
+
+			if ($migrated === null)
 			{
-				$this->ExecuteSqlMigrationWhenNeeded($migrationNumber, file_get_contents($migrationFile->getPathname()), $migrationCounter);
+				return false;
 			}
 		}
+		else
+		{
+			$migrated = false;
 
-		$this->SyncUserSettingDefaults($dialect);
-		$this->FlagGeneratedAdminPasswordForChange();
+			foreach (self::GetNumberedMigrationFiles($dialect) as $number => $file)
+			{
+				$migrated = $this->ExecuteMigrationWhenNeeded($number, $file) || $migrated;
+			}
 
-		if ($migrationCounter > 0)
+			$everyRun();
+		}
+
+		if ($migrated)
 		{
 			// Migrations routinely insert rows with explicit ids
 			$dialect->ResyncGeneratedIdCounters(DatabaseService::GetInstance()->GetDbConnectionRaw());
@@ -135,6 +199,55 @@ class DatabaseMigrationService extends BaseService
 				DatabaseService::GetInstance()->ExecuteDbStatement($optimizeStatement);
 			}
 		}
+
+		return true;
+	}
+
+	private function RunRelease(DatabaseDialect $dialect, callable $everyRun, ReleaseOptions $options, callable $report): ?bool
+	{
+		$runner = new ReleaseRunner(
+			DatabaseService::GetInstance(),
+			ManagedSchema::Load(),
+			RoleNames::FromConfiguration(),
+			ImageKey::OfThisImage(),
+			$options,
+			self::GetNumberedMigrationFiles($dialect),
+			fn (int $number, string $file) => $this->ExecuteMigrationWhenNeeded($number, $file),
+			$report,
+			__DIR__ . '/../migrations/post-commit'
+		);
+
+		return $runner->Run($everyRun);
+	}
+
+	/** Returns whether the migration ran and was recorded. */
+	private function ExecuteMigrationWhenNeeded(int $number, string $file): bool
+	{
+		$counter = 0;
+
+		if (str_ends_with($file, '.php'))
+		{
+			$this->ExecutePhpMigrationWhenNeeded($number, $file, $counter);
+		}
+		else
+		{
+			$this->ExecuteSqlMigrationWhenNeeded($number, file_get_contents($file), $counter);
+		}
+
+		return $counter > 0;
+	}
+
+	/**
+	 * The migrations that run once, without the always-run fixups.
+	 *
+	 * @return array<int, string> number => path, ascending
+	 */
+	private static function GetNumberedMigrationFiles(DatabaseDialect $dialect): array
+	{
+		return array_map(
+			fn ($file) => $file->getPathname(),
+			array_diff_key(self::GetMigrationFiles($dialect), [self::DOALWAYS_MIGRATION_ID => true, self::EMERGENCY_MIGRATION_ID => true])
+		);
 	}
 
 	/**
@@ -555,9 +668,9 @@ class DatabaseMigrationService extends BaseService
 			return;
 		}
 
-		$pdo->beginTransaction();
-
-		try
+		// Joins the release's transaction, so the flag commits with the migrations that make the
+		// database serveable and never after them.
+		DatabaseService::GetInstance()->InTransaction(function () use ($pdo, $userIds)
 		{
 			$flag = $pdo->prepare('UPDATE users SET must_change_password = 1 WHERE id = ?');
 			$clear = $pdo->prepare('DELETE FROM user_settings WHERE user_id = ? AND key = ?');
@@ -567,16 +680,7 @@ class DatabaseMigrationService extends BaseService
 				$flag->execute([(int)$userId]);
 				$clear->execute([(int)$userId, InitialDataSeeder::PENDING_FORCED_CHANGE_KEY]);
 			}
-		}
-		// Issue #557: same fix as ApplyBaselineSchemaWhenNeeded() above - \Exception left an
-		// \Error uncaught and this transaction open.
-		catch (\Throwable $ex)
-		{
-			$pdo->rollback();
-			throw $ex;
-		}
-
-		$pdo->commit();
+		});
 	}
 
 	/**
@@ -688,21 +792,16 @@ class DatabaseMigrationService extends BaseService
 	}
 
 	/**
-	 * Executes the given SQL migration in a transaction unless it was already applied, with
-	 * the same special-id and bookkeeping rules as ExecutePhpMigrationWhenNeeded() - which
-	 * wraps its include in a transaction via DatabaseService::InTransaction() rather than
-	 * the plain beginTransaction()/commit() this method uses directly, because a PHP
-	 * migration can itself call InTransaction() (0266, 0282, 0283), and the two calls need
-	 * to nest into one transaction rather than fight over two.
+	 * Executes the given SQL migration unless it was already applied, with the same special-id
+	 * and bookkeeping rules as ExecutePhpMigrationWhenNeeded(), and like it in the transaction
+	 * already open or in one of its own.
 	 */
 	private function ExecuteSqlMigrationWhenNeeded(int $migrationId, string $sql, int &$migrationCounter)
 	{
 		$rowCount = DatabaseService::GetInstance()->ExecuteDbQuery('SELECT COUNT(*) FROM migrations WHERE migration = ' . $migrationId)->fetchColumn();
 		if ($rowCount == 0 || $migrationId == self::EMERGENCY_MIGRATION_ID || $migrationId == self::DOALWAYS_MIGRATION_ID)
 		{
-			DatabaseService::GetInstance()->GetDbConnectionRaw()->beginTransaction();
-
-			try
+			DatabaseService::GetInstance()->InTransaction(function () use ($migrationId, $sql, &$migrationCounter)
 			{
 				DatabaseService::GetInstance()->ExecuteDbStatement($sql);
 
@@ -711,17 +810,7 @@ class DatabaseMigrationService extends BaseService
 					DatabaseService::GetInstance()->ExecuteDbStatement('INSERT INTO migrations (migration) VALUES (' . $migrationId . ')');
 					$migrationCounter++;
 				}
-			}
-			// Issue #557: same fix as ApplyBaselineSchemaWhenNeeded() and
-			// FlagGeneratedAdminPasswordForChange() above - \Exception left an \Error
-			// uncaught and this transaction open.
-			catch (\Throwable $ex)
-			{
-				DatabaseService::GetInstance()->GetDbConnectionRaw()->rollback();
-				throw $ex;
-			}
-
-			DatabaseService::GetInstance()->GetDbConnectionRaw()->commit();
+			});
 		}
 	}
 }
