@@ -29,7 +29,7 @@
 - **Reconciled by:** the Proposed [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md) (2026-10-25): its decision 9 maps
   provider groups to local groups, which hold the roles, instead of decision 4's direct
   group-to-role mapping.
-- **Relationship:** depends on the Proposed ADR-0055 and reuses its identity mapping
+- **Relationship:** depends on ADR-0055 (accepted 2026-12-28) and reuses its identity mapping
   (decision 4) and resource-server contract (decision 3) unchanged. Builds on accepted
   [ADR-0007](0007-auth-state-outlives-the-process.md),
   [ADR-0014](0014-administering-a-user-is-a-subset-question.md),

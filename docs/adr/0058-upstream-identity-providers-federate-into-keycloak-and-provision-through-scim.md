@@ -340,7 +340,7 @@ them into this table.
 
 ## Acceptance prerequisites
 
-1. **ADR-0055 is accepted.**
+1. **ADR-0055 is accepted.** Met 2026-12-28.
 2. **Brokered sign-in from Entra ID.** A person signs in at Entra ID and receives a token under
    Keycloak's issuer, with the same Keycloak subject on a second sign-in, and the
    "Create User If Unique" flow refuses an email collision. Needs a tenant.

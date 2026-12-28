@@ -12,9 +12,9 @@ redistribution of everything the image contains.
 
 Status: draft, 2026-11-27. On the maintainer's 2026-11-27 decision (recommendation 2), the spike's
 `nix/image.nix` deletes the MySQL and MariaDB drivers. No production image, workflow or flake
-output is changed. ADR-0055 stays Proposed. On 2026-12-28 the maintainer accepted
-recommendations 3 to 5 and ruled that the first Keycloak image waits for its source (question 1).
-None of the three is built yet. Recommendations 6 and 7 are not decided.
+output is changed. ADR-0055 was accepted 2026-12-28, and its gate F covers this work. The
+same day the maintainer accepted recommendations 3 to 5 and ruled that the first Keycloak image
+waits for its source (question 1). None of the three is built yet. Recommendations 6 and 7 are not decided.
 
 ## Summary
 
