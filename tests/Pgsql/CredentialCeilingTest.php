@@ -102,6 +102,7 @@ class CredentialCeilingTest extends PgsqlSchemaTestCase
 		self::assertFalse(User::HasPermissions(User::PERMISSION_ADMIN));
 		self::assertTrue(User::UserHasPermission(self::CALLER, User::PERMISSION_STOCK_OPEN));
 		self::assertFalse(User::UserHasPermission(self::CALLER, User::PERMISSION_STOCK_VIEW));
+		self::assertFalse(User::UserHasPermission(self::CALLER, User::PERMISSION_STOCK_PRICES_VIEW));
 		self::assertFalse(User::PricesVisible());
 
 		$rows = self::TemplateRows();
