@@ -5,9 +5,9 @@
   [acceptance prerequisites](#acceptance-prerequisites) from
   [implementation gates](#implementation-gates): some earlier prerequisites needed Victual
   code that only acceptance authorizes. The same amendment removes text that predates the
-  choice of Keycloak on 2026-10-29 (question 26). Questions 1 to 28 are answered or closed.
-  Questions 29 to 31, raised by the amendment, are open. Acceptance waits on prerequisites
-  3, 4, 5 and 9 and on those three questions.
+  choice of Keycloak on 2026-10-29 (question 26). All 31 questions are answered or closed; the
+  maintainer answered questions 29 to 31, raised by the amendment, the same day. Acceptance
+  waits on prerequisites 3, 5, 9 and 12.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
@@ -256,10 +256,11 @@ Scopes are defined by the server, in two kinds (open question 1):
 - **Leaf scopes.** One scope per permission leaf in `controllers/Users/User.php`, as
   ADR-0044 lets a key list single leaves.
 
-The consent screen shows the four bundles by default. Leaf scopes sit behind an advanced
-view, where ticking a bundle ticks its leaves and a user may untick some. A client that
-requests leaf scopes is shown them in the advanced view already open, so nothing a client
-asks for is hidden from the user approving it.
+Keycloak draws the consent screen (question 31). It shows the requested bundles, and the user
+accepts or refuses the request as a whole. Leaf scopes for interactive clients and an
+advanced view that lets a user untick some are deferred. Until they exist, an interactive
+client cannot request a leaf scope, so nothing a client asks for is hidden from the user
+approving it.
 
 A request made with a token holds the permissions that are in both the owner's resolved
 set (ADR-0018) and the set the token's scopes expand to. This is ADR-0044 decision 2's
@@ -329,16 +330,19 @@ Victual it needs a token whose audience is `/api`. It gets one by OAuth 2.0 Toke
 
 The scope ceiling is enforced twice (open question 7). The authorization server must
 refuse an exchange that widens scope, so that a compromised sidecar still cannot escalate.
-The sidecar requests only the subset the call needs and checks the returned token before
-using it. Both comparisons expand bundle scopes into leaves first. Victual then intersects
-the result with the user's current permissions and the registered grant's ceiling
-(decisions 5 and 6).
+The sidecar requests only the scope names the call needs, from those the subject token
+holds, and checks the returned token before using it. Keycloak compares scope names; the
+sidecar's check expands bundle scopes into leaves first. Victual then intersects the result
+with the user's current permissions and the registered grant's ceiling (decisions 5 and 6).
 
 On Keycloak, the `downscope-assertion-grant-enforcer` client policy enforces the
 authorization server's half. It is required, tested deployment configuration: without it, a
 read-only token was exchanged for a write token (case N11). Keycloak compares scope names and
 does not expand a bundle into its leaves (case N11c), so the sidecar requests scopes the
-subject token names. Question 29 asks for a ruling on that limit.
+subject token names. The exchanged token can therefore be wider than the call needs, but
+never wider than the user's grant (question 29). Keycloak also ignores `resource` on
+exchange (case N5), so the sidecar selects the target with `audience`, and `/api` checks
+`aud`.
 
 The exchanger is identified by a claim the authorization server signs, derived from the
 exchanging client's authentication, which no caller can set or override (question 8). `act`
@@ -378,8 +382,13 @@ the sidecar's exchanged tokens target only `/api` (prerequisite 11).
 Two parts of this decision have no Keycloak evidence yet. No recorded test shows Keycloak's
 discovery metadata naming Victual's registration endpoint (prerequisite 5). The endpoint is
 also reachable before a client has any credential, while the adapter behind it creates
-clients and client scopes through Keycloak's admin API. Question 30 asks what bounds that
-credential.
+clients and client scopes through Keycloak's admin API.
+
+Keycloak's fine-grained admin permissions limit the adapter's credential to the objects the
+adapter creates (question 30). It must not be able to change Victual's client, the sidecar's
+client, or any user, role or realm setting. Prerequisite 12 demonstrates that limit before
+acceptance. The endpoint also has a registration rate limit, stored outside the process
+(ADR-0007), and clients that never complete a login expire.
 
 Clients obtain a client id by dynamic registration through that policy endpoint
 (open question 4). Client ID Metadata Documents are not supported, although the
@@ -487,7 +496,8 @@ Acceptance needs evidence that Keycloak can meet the decisions. It does not need
 sidecar code, because a Proposed record authorizes none. The
 [implementation gates](#implementation-gates) hold every check that needs that code. The
 numbers are those of the [evidence record](#evidence-by-prerequisite), so earlier references
-keep their meaning.
+keep their meaning. Number 12 was added with question 30's answer and has no
+evidence yet.
 
 The state column is this amendment's reading of the recorded evidence. The accepting pull
 request confirms each row.
@@ -496,17 +506,18 @@ request confirms each row.
 |---|---|---|
 | 2 | Login, consent, refresh rotation, revocation and replica loss tested on two replicas sharing one PostgreSQL database | Met with containers, 2026-10-29 |
 | 3 | A Nix-built, non-root, read-only image, and a licence review with its rulings recorded | Image and review done. Open: plan 44 question 1 and recommendations 3 and 4 |
-| 4 | RFC 8693 exchange with a refused widening and a signed exchanger identity | Core exchange met. Open: question 29 |
+| 4 | RFC 8693 exchange with a refused widening and a signed exchanger identity | Met, 2026-10-26; question 29 accepts the two remaining gaps |
 | 5 | Claude Code connects to Keycloak through a stub registration adapter, steps up to a write scope and calls a tool | Not tested |
 | 6 | Questions 1 and 4 answered | Met, 2026-10-24 |
 | 8 | The realm configuration is versioned, reapplied without loss, and has positive and negative tests | Met by plan 43, 2026-11-27 |
 | 9 | Reuse of a refresh token revokes its family, including under concurrent refresh | Sequential reuse met (cases P10, N16). Concurrent refresh not tested on Keycloak |
 | 10 | A signed claim identifies the originating grant, and the delay for an issued token is measured | Met; question 25 accepts the measured delay |
 | 11 | A client cannot select an unauthorized audience, and exchanged tokens target only `/api` | Met with the simulated adapter |
+| 12 | The registration adapter's Keycloak credential reaches only the objects the adapter creates | Not tested |
 
 Prerequisites 1 and 7 need Victual code and are implementation gates only.
 
-The three tests still to run are:
+The tests still to run are:
 
 - **Prerequisite 5, registration.** Keycloak's discovery metadata must name the stub adapter's
   registration endpoint, by supported configuration. Claude Code must follow that metadata
@@ -518,6 +529,12 @@ The three tests still to run are:
   second live family, on one replica and with the requests spread across two. Question 17
   grants no exception. The run repeats often enough to report a count of races, and records
   whether a well-behaved client that retries a refresh loses its session.
+- **Prerequisite 12, adapter credential.** A credential limited by supported configuration must
+  run the pinned adapter recipe: create, reconcile and delete a client and its grant scope.
+  Refusals must cover changing the Victual or sidecar client, reading another client's secret,
+  creating a user, granting a role and changing the realm. The recipe also edits the sidecar's
+  list of optional scopes, so the run must show how that step works without general write
+  access to the sidecar client. If Keycloak cannot express the limit, question 30 reopens.
 
 ## Implementation gates
 
@@ -530,7 +547,7 @@ deployment configuration under test do not.
 | A. Token checks with the real images (prerequisites 1 and 8) | With the versioned realm installed, `/api` and the sidecar accept a valid token for their own audience. They refuse an empty, wrong or foreign audience, an expired token, an unmapped subject and a disabled user | Any release that offers OAuth mode |
 | B. Classic transition and recovery (prerequisite 7) | Existing logins, sessions, keys and static-key MCP access keep working with OAuth on. Linking keeps effective access. Bootstrap and break-glass accounts log in with Keycloak stopped | Any release that offers OAuth mode |
 | C. Sidecar exchange (prerequisites 4 and 10) | The real sidecar exchanges a user's token, refuses a returned token wider than it asked for, and never forwards the inbound token | OAuth access through the sidecar |
-| D. Registration adapter (prerequisites 5 and 11) | Claude Code registers through Victual's endpoint. Prerequisite 11's audience tests pass against the real adapter. The limits question 30 sets are tested | The registration endpoint |
+| D. Registration adapter (prerequisites 5, 11 and 12) | Claude Code registers through Victual's endpoint. Prerequisite 11's audience tests pass against the real adapter. Prerequisite 12's refusals, the rate limit and the expiry of unused clients are tested | The registration endpoint |
 | E. Keycloak in the chart (prerequisite 2) | Prerequisite 2's cases pass with two pods behind the chart's Service, including loss of a pod | The all-in-one values file |
 | F. Image publication (prerequisite 3) | The core probe passes against the trimmed image on amd64 and arm64, and plan 44's rulings are applied | Publishing the Keycloak image |
 | G. Upstream sign-in (prerequisite 1, question 26) | The same images accept a user who signed in through an upstream source, with ADR-0058's linking, group and outage behaviour | Offering upstream sign-in |
@@ -1194,6 +1211,8 @@ issuer again. Questions 24 and 25 concern Keycloak and still stand.
 
     (Decision 7; prerequisite 4.)
 
+    > **Response:** datagen24, 2026-12-28: accepted as proposed.
+
 30. **What bounds the registration adapter's Keycloak credential?** Decision 8 puts a
     caller with no credential in front of an adapter that creates clients and client scopes
     through the admin API. A credential that manages every client in the realm could also
@@ -1209,7 +1228,10 @@ issuer again. Questions 24 and 25 concern Keycloak and still stand.
 
     Each option also needs a registration rate limit, stored outside the process (ADR-0007),
     and expiry of clients that never complete a login. Is an answer enough for acceptance, or
-    must the chosen limit be demonstrated first? (Decision 8; gate D.)
+    must the chosen limit be demonstrated first? (Decision 8; prerequisite 12; gate D.)
+
+    > **Response:** datagen24, 2026-12-28: accepted as proposed: fine-grained permissions, with
+    > the limit demonstrated before acceptance.
 
 31. **Who draws decision 5's consent screen?** Decision 5 describes bundles by default, an
     advanced view of leaf scopes, and a user who may untick some. That was written when
@@ -1223,3 +1245,5 @@ issuer again. Questions 24 and 25 concern Keycloak and still stand.
       would maintain across Keycloak upgrades.
 
     The first option amends answer 1. (Decision 5.)
+
+    > **Response:** datagen24, 2026-12-28: accepted as proposed.
