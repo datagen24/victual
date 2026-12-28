@@ -1,18 +1,10 @@
 # ADR-0055: API and MCP callers present OAuth 2.1 access tokens from a swappable authorization server
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. Amended 2026-12-28, at the maintainer's request, to separate
-  [acceptance prerequisites](#acceptance-prerequisites) from
-  [implementation gates](#implementation-gates): some earlier prerequisites needed Victual
-  code that only acceptance authorizes. The same amendment removes text that predates the
-  choice of Keycloak on 2026-10-29 (question 26). The maintainer answered questions 29 to 31,
-  raised by the amendment, the same day. The
-  [acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) then met prerequisites
-  5 and 9, and showed that question 30's answer cannot be built as worded. Question 32,
-  answered the same day, replaces it. All 32 questions are answered or closed. The
-  committed realm and recipe 4 implement question 32 and meet prerequisite 12. The
-  maintainer's licence rulings of the same day complete prerequisite 3, so every acceptance
-  prerequisite has recorded evidence for the accepting pull request to confirm.
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `e6b20ccf`, with every
+  [acceptance prerequisite](#acceptance-prerequisites) met; the accepting pull request states
+  the evidence for each. The [implementation gates](#implementation-gates) still hold: no
+  release offers OAuth mode until gates A and B pass, and the Keycloak image is not published
+  until gate F does.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
