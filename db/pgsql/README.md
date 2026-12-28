@@ -19,6 +19,17 @@ serves from.
     baseline/03_views_group*.sql  views with no dependencies on other views
     baseline/04_views_*.sql       views layered on top of those
     baseline/06_triggers_*.sql    the SQLite triggers as PL/pgSQL
+    schema/functions/<name>.sql             one function, trigger functions included
+    schema/views/<name>.sql                 one view
+    schema/triggers/<table>/<trigger>.sql   one trigger
+    schema/reconcilers/<name>.sql           rebuilds one stored result, e.g. the price caches
+    schema/removed.list                     objects that a release removed
+
+`schema/` holds the current definition of every view, function and trigger
+([ADR-0060](../../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
+[Changing a view, function or trigger](#changing-a-view-function-or-trigger) says how to edit one.
+The `03_*` to `06_*` files in `baseline/` are frozen history: a new installation replays the
+migrations over them, and `schema/` then replaces what they define.
 
 `baseline/` is DDL only. Together with `services/Database/InitialDataSeeder.php` it
 reaches the state SQLite reaches after migrations 0001-0255 - schema and rows both.
@@ -763,6 +774,42 @@ engine rather than comparing the two numbers to each other, and why it leaves th
 migrations table alone. Copying the source's history into the target was harmless only
 while the engines happened to number alike; once they do not, a target carrying the
 source's numbers would skip a future migration of its own believing it had already run.
+
+## Changing a view, function or trigger
+
+Edit its file under `schema/`. No migration number is needed. The next `bin/victual-migrate` run
+applies the file, in this order: functions, views, triggers, reconcilers. A table, column, index,
+constraint or data change is still a numbered migration
+([migrations/README.md](../../migrations/README.md)).
+
+- **One object per file**, named as PostgreSQL stores the name, in lower case unless the
+  definition quotes it. Each file uses `CREATE OR REPLACE`. A function's settings, comment, owner
+  and grants are in its file. No migration alters them.
+- **A view or reconciler declares what it reads** in a header, `-- @depends: stock_current,
+  victual_user_setting`. It lists managed views and functions, not tables. The order of the views
+  comes from these headers.
+- **A changed output column** makes the run drop the view and the views that read it, and create
+  them again. It never uses `CASCADE`. If something that has no file depends on the view, the run
+  stops and names it.
+- **A deleted file** needs a line in `removed.list`, or the build and the migration refuse it.
+  The line makes the run drop the object.
+- **Stored results are rebuilt by a reconciler**, which runs again when anything it depends on
+  was applied. A migration does not rebuild them.
+- **A role is named by placeholder**, such as `{{role:app}}`, because operators choose the names.
+- **Execute permission on functions**: `PUBLIC` has none. The application role gets it by default
+  on a function the migrating role creates. A `SECURITY DEFINER` function names one of the seven
+  owner roles in `-- @owner:`, sets `search_path = pg_catalog, pg_temp`, and states its own
+  grants.
+
+`php .devtools/pgsql/check-schema-files.php` checks these rules. With `--database=<name>` it also
+compares the `@depends` headers with what PostgreSQL recorded in a migrated database, which
+`run-tests.sh pgtap` does. New logic needs a pgTAP test
+([.devtools/pgtap/README.md](../../.devtools/pgtap/README.md)).
+
+`schema_objects` records each object's file hash and a hash of its definition in the catalog, owner
+and grants included. A run applies only what differs from either. The
+[operator manual](../../docs/manual/operator/updating-migrations.md#views-functions-and-triggers)
+covers drift, pins and rollback.
 
 ## Triggers
 

@@ -58,7 +58,11 @@
 // no query run, no connection attempted" - MqttStatePublicationService::IsEnabled()'s own
 // docblock). A deployment that turns either on for this role would need to grant whatever
 // that path then touches at that time; this list documents the standard, as-shipped
-// configuration only. No DDL, no TRUNCATE. That is a subset of the victual_app role
+// configuration only. EXECUTE on the functions stock_lineage_backfill, stock_lineage_families,
+// stock_log_is_addition, stock_log_lineage_delta and stock_amounts_equal, which PUBLIC may not
+// call since migration 0322. The migration runner resets the privileges of views and functions
+// to what their files say, so a role of its own needs the grants on stock_splits and these
+// functions again after each release. No DDL, no TRUNCATE. That is a subset of the victual_app role
 // deploy/postgres/roles.sql already grants; it does not yet have a role of its own.
 //
 // Exit codes: 0 when the run completed (with or without anything to merge), 1 on failure.

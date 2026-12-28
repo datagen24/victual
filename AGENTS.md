@@ -203,6 +203,10 @@ connective makes the order ambiguous. Those get full prose.
 - PostgreSQL work: baseline DDL in `db/pgsql/baseline/`, differential test phases in
   `.devtools/pgsql/` (see its README), CI runs the suite on `postgres:16`, and on `postgres:15`, the minimum the application enforces
   (`PostgresDialect::MINIMUM_MAJOR_VERSION`).
+- Views, functions and triggers have one file each under `db/pgsql/schema/`, applied after the
+  numbered migrations ([ADR-0060](docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
+  Edit the file; do not write a migration for it. A migration changes tables and data, and names
+  the tables in an `@alters` header ([migrations/README.md](migrations/README.md)).
 - Three test tiers, per [ADR-0025](docs/adr/0025-three-test-tiers.md): PHPUnit against a
   real PostgreSQL schema for application code (`packages/bin/phpunit --testsuite <name>`,
   run through `run-tests.sh <phase>` like any other phase — `rbac` was the first phase

@@ -64,7 +64,7 @@ Token exchange, audience validation and exchange attribution do not change this 
 | Key types a person may issue: `default`, `mcp` (`USER_ISSUED_KEY_TYPES`). The type decides *which client path* accepts it (`VICTUAL-API-KEY-TYPE` header, sidecar), not what it may do | `services/ApiKeyService.php` |
 | The only per-key restriction is `api_keys.read_only` (0/1): non-GET/HEAD/OPTIONS refused with 403, plus a short `WRITING_GET_ROUTES` list | migration 0287, `BaseAuthMiddleware::ReadOnlyKeyRefusal` |
 | A key authenticates *as its owner*: full rights of that user, nothing narrower | `ApiKeyAuthenticator::Authenticate` returns the user row |
-| Permission checks read `user_permissions_resolved` filtered to `VICTUAL_USER_ID` | `User::HasPermission` → `GetPermissions()`, `User::ResolvedPermissionNames()` |
+| Permission checks read `user_permissions_resolved` filtered to `VICTUAL_USER_ID` | `User::HasPermission()`, `User::ResolvedPermissionNames()` |
 | `/api/user/capabilities` already reports `{key_type, read_only, permissions}` and the MCP sidecar filters its tool list from it | `UsersApiController::CurrentUserCapabilities`, `docs/mcp-interface-spec.md` §4.2/§5 |
 | Roles are permission bundles (`roles`, `role_permissions`, `user_roles`); a caller may not grant what they lack (`CheckMayGrant`) | ADR-0018, `docs/manual/operator/roles-permissions.md` |
 | The create/rotate UI is `views/manageapikeys.blade.php` + `public/viewjs/manageapikeys.js`, posting a form to `/manageapikeys/new` | `OpenApiController::CreateNewApiKey` |
@@ -116,9 +116,9 @@ are `User.php` (current user) and `UsersApiController::ListPermissions` (an admi
 down by `SyncDatabaseUserContext()` is the user id for `victual_user_setting()`, and the
 `current_setting` uses in migrations are booking/label settings, not permissions. So an
 intersection in PHP is complete; nothing needs pushing into the DB session.
-- `ApiKeyAuthenticator` already calls `SetActingApiKey`. In `User::GetPermissions()` /
-  `HasPermission()` / `ResolvedPermissionNames()` (current-user paths only), when the acting
-  key is scoped, restrict to names in the key's resolved set. Resolve the key set once per
+- Remaining work: `ApiKeyAuthenticator` already calls `SetActingApiKey`. When the acting key is
+  scoped, it also calls `User::LimitCredentialTo()` with the names the key holds. `User` then
+  narrows every answer about the current user. Resolve the key set once per
   request (it is stateless between requests, per ADR-0007; no process-memory cache).
 - Consequences that fall out for free: `User::CheckPermission` on every route,
   `MayAdminister`/`CheckMayGrant` (a narrow key cannot administer or grant), price redaction

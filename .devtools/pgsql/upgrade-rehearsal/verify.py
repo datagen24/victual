@@ -59,8 +59,9 @@ WRITTEN_BY_UPGRADE = {
 # Migration 0316 deletes and refills these caches from the views (0292 rebuilt them too until
 # its reconcile call was removed on 2026-12-28; see migrations/RESERVATIONS.md): new surrogate ids,
 # and an average summed in a different order than the triggers summed it can differ in the
-# last bit. They are compared by content without the id, prices to 12 significant digits.
-REBUILT = {"cache__products_average_price", "cache__products_last_purchased"}
+# last bit. The reconcilers under db/pgsql/schema/ refill the same two and the unit conversion cache
+# when their views are first applied (migration 0322). All are compared by content without the id, prices to 12 significant digits.
+REBUILT = {"cache__products_average_price", "cache__products_last_purchased", "cache__quantity_unit_conversions_resolved"}
 
 failures = []
 
@@ -236,7 +237,7 @@ def upgrade(manifest, before, after, again):
     date_values = sum(1 for t, c in dates for r in before["tables"][t]["rows"].values() if r[c] is not None)
     print(f"3. {date_values} date values in {len(dates)} columns unchanged" if not changed else "3. see failures")
     counts = {t: len(before["tables"][t]["rows"]) for t in ("stock", "stock_log", "chores_log", "battery_charge_cycles", "tasks", "meal_plan", "labels")}
-    exceptions = {**CHANGED_BY_LATER_MIGRATIONS, **GAINS_ROWS, **WRITTEN_BY_UPGRADE, **{t: "rebuilt by 0316, compared by content" for t in REBUILT}}
+    exceptions = {**CHANGED_BY_LATER_MIGRATIONS, **GAINS_ROWS, **WRITTEN_BY_UPGRADE, **{t: "rebuilt by 0316 or a reconciler, compared by content" for t in REBUILT}}
     print(f"4. every row of every table kept, other than {'; '.join(f'{t} ({why})' for t, why in exceptions.items())}: {counts}")
     stock_total = {}
     for row in after["tables"]["stock"]["rows"].values():

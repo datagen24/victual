@@ -45,6 +45,11 @@
 			<file>tests/Pgsql/MigrationRerunChangedTimeTest.php</file>
 			<file>tests/Pgsql/BaselineSeedingAtomicityTest.php</file>
 		</testsuite>
+		<testsuite name="managedschema">
+			<file>tests/Pgsql/ManagedSchemaFilesTest.php</file>
+			<file>tests/Pgsql/ManagedSchemaPassTest.php</file>
+			<file>tests/Pgsql/ReleaseRunnerTest.php</file>
+		</testsuite>
 		<testsuite name="shopliststores">
 			<file>tests/Pgsql/ShoppingListStoresTest.php</file>
 			<file>tests/Pgsql/ShoppingListScopeTest.php</file>

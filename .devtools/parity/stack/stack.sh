@@ -304,6 +304,9 @@ victual_hardening_args() {
 # PostgreSQL is already up, which is exactly what an initContainer cannot arrange.
 migrate_victual() {
 	log "victual: migrate"
+	# The database roles bin/victual-migrate requires; the stack itself connects as a superuser.
+	PSQL="$ENGINE exec -i $c_pg psql -U $PGUSER_" PGDATABASE="$PGDATABASE_" \
+		"$(dirname "${BASH_SOURCE[0]}")/../../pgsql/provision-roles.sh"
 	local args=()
 	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args)
 	while IFS= read -r a; do args+=("$a"); done < <(victual_hardening_args)

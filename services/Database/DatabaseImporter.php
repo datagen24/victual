@@ -170,8 +170,11 @@ class DatabaseImporter
 	 * `oauth_clients` and `oauth_signing_keys` (0324, plan 47) describe this installation's own
 	 * identity provider, as `mqtt_published_entities` describes its broker. A registered client still
 	 * exists in Keycloak after an import, and its row holds the only token that can remove it.
+	 *
+	 * The `schema_*` tables (ADR-0060, migrations/0322.pgsql.php) are the target's own record of
+	 * its views, functions and triggers, for the reason `migrations` is here.
 	 */
-	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'oauth_clients', 'oauth_signing_keys'];
+	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps', 'oauth_clients', 'oauth_signing_keys'];
 
 	/**
 	 * Target tables that must not survive under a stale reference once the data they are

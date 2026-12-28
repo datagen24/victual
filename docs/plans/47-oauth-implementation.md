@@ -249,9 +249,6 @@ Piece 1 is several pull requests.
 | `users.disabled_at`, enforced for every credential (ADR-0067 decision 6) | Built, 2026-12-28, as migration 0323. `users.password_unusable` was added for the rule about the last administrator, because a hash of random bytes looks like any other. |
 | The four tables | Built, 2026-12-28, as migration 0324. No code uses them yet. The signing-key row also records the last fetch attempt, so that the limit of one refetch a minute holds while Keycloak is unreachable. |
 
-The last two are migrations. Number 0322 is claimed by the ADR-0060 cut-over
-([issue 1157](https://github.com/datagen24/victual/issues/1157)), so they can merge only after it.
-
 ## Verification
 
 A gate's evidence names the date, the image digests and the command that reproduces it.

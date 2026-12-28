@@ -186,6 +186,8 @@ CREATE ROLE p42_no_temp NOLOGIN;
 DO $$ BEGIN EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database()); END $$;
 GRANT USAGE ON SCHEMA public TO p42_no_temp;
 GRANT SELECT ON ALL TABLES IN SCHEMA public TO p42_no_temp;
+-- PUBLIC executes nothing here since migration 0322.
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO p42_no_temp;
 SET LOCAL ROLE p42_no_temp;
 DO $$
 BEGIN

@@ -10,7 +10,7 @@
 // and fails nothing. The distinction is VICTUAL_COVERAGE_LABEL — prepend.php makes it the
 // filename's prefix — and report.php --expect, which asks that each named label left a file.
 //
-// Six groups, and the negatives are the point: a check that only demonstrates its
+// Seven groups, and the negatives are the point: a check that only demonstrates its
 // happy path does not establish that anything would have failed. Each negative runs against
 // a directory that already holds the positive control's file, because a stale file from some
 // other step concealing a missing one is the specific way this mechanism could be useless.
@@ -91,6 +91,9 @@ file_put_contents($child, "<?php\n\nexit(0);\n");
 
 register_shutdown_function(static function () use ($directory)
 {
+	@unlink($directory . '/no-application/packages');
+	@rmdir($directory . '/no-application');
+
 	foreach (glob($directory . '/*') ?: [] as $file)
 	{
 		@unlink($file);
@@ -214,6 +217,24 @@ foreach (['RATCHET_PLACEHOLDER', '', '-1', '101'] as $bad)
 check($code === 0, 'and accepts a real floor');
 check(str_contains($stdout, 'Files below the 75% floor: 1 of 1'),
 	'reporting the file that is under it, which a floor of zero would not have');
+
+// 7. A root with no application code in it, which is what a test of a repository checker
+//    builds. php-code-coverage reads an empty filter as "measure every file", so such a
+//    process reported Composer, PHPUnit and prepend.php itself, and the total fell by the
+//    lines of theirs that it had not reached.
+
+$bare = $directory . '/no-application';
+mkdir($bare);
+symlink($root . '/packages', $bare . '/packages');
+
+[$code, , $stderr] = run(
+	['-d', 'auto_prepend_file=' . $prepend, '-d', 'pcov.enabled=1', $child],
+	['VICTUAL_COVERAGE_DIR' => $directory, 'VICTUAL_COVERAGE_LABEL' => 'control-bare', 'VICTUAL_ROOT' => $bare]
+);
+
+check($code === 0, 'a process whose root holds no application code still exits cleanly');
+check(str_contains($stderr, 'holds no application code'), 'and prepend.php says why it measures nothing');
+check(labelled($directory, 'control-bare') === [], 'and leaves no coverage file, rather than one about the vendored code');
 
 echo "\n";
 

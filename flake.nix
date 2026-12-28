@@ -63,6 +63,8 @@
             # The two pinned source trees reach the overlay as ordinary attributes rather
             # than by path, so a consumer adding this overlay gets the same pins.
             (_: _: { victualLabelSources = { renderer = label-renderer; worker = label-worker; }; })
+            # `rev` is missing in a tree with uncommitted changes; `lastModified` never is.
+            (_: _: { victualBuildSource = { revision = self.rev or self.dirtyRev or ""; commitTime = self.lastModified; }; })
           ];
         };
     in
