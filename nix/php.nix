@@ -108,11 +108,13 @@ phpWithoutShell.passthru.buildEnv {
       dom # ezyang/htmlpurifier's Lexer::create() chooses DOMLex when DOMDocument exists and
       # falls back to DirectLex when it does not. Every API write that carries rich text
       # goes through it, and a sanitiser on that boundary should run the lexer it is
-      # developed and tested against rather than its fallback.
-      simplexml # slim/slim's BodyParsingMiddleware and slim/http's ServerRequest both call
-      # simplexml_load_string() for an XML request body, and slim/http declares ext-simplexml.
-      # Measured without it: an `application/xml` POST answers 500 "Call to undefined
-      # function simplexml_load_string()" where it should be a 4xx the client can act on.
+      # developed and tested against rather than its fallback. slim/slim (4.16.2 on) and
+      # slim/http (1.4.1 on) also parse an XML request body with DOMDocument.
+      simplexml # slim/slim's BodyParsingMiddleware and slim/http's ServerRequest both hand
+      # an XML request body on through simplexml_import_dom(), and slim/http declares
+      # ext-simplexml. Measured without it when both still called simplexml_load_string(): an
+      # `application/xml` POST answers 500 "Call to undefined function" where it should be a
+      # 4xx the client can act on.
       openssl # php-mqtt/client wraps the broker connection in a tls:// stream when
       # MQTT_TLS is set (services/Mqtt/MqttPublisher.php), and PHP has no tls transport
       # without this — measured: "Unable to find the socket transport "tls"". This is not

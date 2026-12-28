@@ -122,7 +122,7 @@ class LabelWorkerRoute403Test extends PgsqlSchemaTestCase
 		// calls. The control is the same request on a route that does authenticate.
 		$settings = ['AUTH_CLASS' => 'Victual\\Middleware\\Auth\\ReverseProxyAuthMiddleware', 'REVERSE_PROXY_AUTH_TRUSTED_PROXIES' => '10.0.0.0/24'];
 		$request = [
-			'headers' => ['REMOTE_USER' => self::PROXY_USER],
+			'headers' => ['Remote-User' => self::PROXY_USER],
 			'server' => ['REMOTE_ADDR' => '203.0.113.9'],
 			'settings' => $settings,
 		];

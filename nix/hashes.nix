@@ -29,7 +29,14 @@
   #
   # Moved 2026-12-28 for the nesbot/carbon 3.13.1 -> 3.15.2 bump (PR 1203), from the "got:"
   # value of that PR's failing `flake` check.
-  composerVendor = "sha256-mesxtRp/EFBWFgpfDxK4H1lTpb27GfjtjQmWOLpdw4k=";
+  #
+  # Moved 2026-12-28 again for the slim/slim 4.15.2 -> 4.16.3, slim/http 1.4.0 -> 1.4.1,
+  # slim/psr7 1.8.0 -> 1.9.0, guzzlehttp/guzzle 7.15.2 -> 7.19.1, guzzlehttp/promises
+  # 2.5.3 -> 2.6.2, guzzlehttp/psr7 2.13.1 -> 2.13.8, laravel/serializable-closure
+  # 2.0.15 -> 2.0.16 and nesbot/carbon 3.15.2 -> 3.17.0 bumps together. The "got:" value of
+  # a local build of this derivation, which reproduces the previous value on the previous
+  # lockfile.
+  composerVendor = "sha256-Esfs3StlmE6WmLt1c++58072eL59VywaySF2lHkA41Q=";
 
   # Hash of the yarn offline mirror built from yarn.lock.
   #
