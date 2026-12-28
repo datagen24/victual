@@ -20,10 +20,13 @@ import time
 from urllib.parse import urlparse
 
 
+EXTRA_HEADERS = {}
+
+
 def request(base, method, path, body=None):
     u = urlparse(base)
     conn = http.client.HTTPConnection(u.hostname, u.port, timeout=60)
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", **EXTRA_HEADERS}
     data = None
     if body is not None:
         data = json.dumps(body)
@@ -48,8 +51,8 @@ def pick_product(base):
     raise SystemExit("no product in stock to book against")
 
 
-def scenarios(product):
-    return {
+def scenarios(product, page=True):
+    sc = {
         "GET /api/stock": [("GET", "/api/stock", None)],
         "GET /api/objects/products": [("GET", "/api/objects/products", None)],
         f"GET /api/stock/products/{product}": [("GET", f"/api/stock/products/{product}", None)],
@@ -57,8 +60,10 @@ def scenarios(product):
             ("POST", f"/api/stock/products/{product}/add", {"amount": 1}),
             ("POST", f"/api/stock/products/{product}/consume", {"amount": 1}),
         ],
-        "GET /stockoverview (page)": [("GET", "/stockoverview", None)],
     }
+    if page:
+        sc["GET /stockoverview (page)"] = [("GET", "/stockoverview", None)]
+    return sc
 
 
 def run(base, steps, n):
@@ -82,9 +87,14 @@ def main():
     ap.add_argument("on")
     ap.add_argument("--rounds", type=int, default=7)
     ap.add_argument("--requests", type=int, default=100)
+    ap.add_argument("--header", action="append", default=[], help="Name: value, sent on every request")
+    ap.add_argument("--no-page", action="store_true", help="leave out the HTML page scenario")
     a = ap.parse_args()
+    for h in a.header:
+        name, value = h.split(":", 1)
+        EXTRA_HEADERS[name.strip()] = value.strip()
     product = pick_product(a.off)
-    sc = scenarios(product)
+    sc = scenarios(product, page=not a.no_page)
     for steps in sc.values():  # warm opcache and caches on both instances
         run(a.off, steps, 5)
         run(a.on, steps, 5)

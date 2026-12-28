@@ -9,16 +9,10 @@ final class SpikePrologue
 	private static ?string $RequestId = null;
 	private static int $Transactions = 0;
 	private static int $Prologues = 0;
-	private static bool $Registered = false;
 
 	public static function Run(\PDO $pdo): void
 	{
 		self::$Transactions++;
-		if (!self::$Registered)
-		{
-			self::$Registered = true;
-			register_shutdown_function([self::class, 'Report']);
-		}
 		if (getenv('VICTUAL_SPIKE_PROLOGUE') !== '1')
 		{
 			return;
@@ -39,3 +33,6 @@ final class SpikePrologue
 		}
 	}
 }
+
+// Every request reports, including one that opens no transaction.
+register_shutdown_function([SpikePrologue::class, 'Report']);

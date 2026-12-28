@@ -89,7 +89,7 @@ jobs:
   # which run.sh applies for the run and reverts. The patch is never committed.
   requests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
