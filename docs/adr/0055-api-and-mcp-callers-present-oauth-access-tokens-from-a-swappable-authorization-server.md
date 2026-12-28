@@ -8,8 +8,9 @@
   choice of Keycloak on 2026-10-29 (question 26). The maintainer answered questions 29 to 31,
   raised by the amendment, the same day. The
   [acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) then met prerequisites
-  5 and 9, and showed that question 30's answer cannot be built as worded. Acceptance waits on
-  prerequisites 3 and 12 and on question 32.
+  5 and 9, and showed that question 30's answer cannot be built as worded. Question 32,
+  answered the same day, replaces it. All 32 questions are answered or closed. Acceptance
+  waits on prerequisites 3 and 12.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
@@ -371,8 +372,8 @@ request trust a header the sidecar adds.
 The spike showed the registration endpoint is where policy lives: public clients only for
 loopback or HTTPS redirect URIs, known scopes only, and a response body MCP clients accept.
 Victual serves that policy. The authorization server's own anonymous registration is off
-or refused, its metadata advertises Victual's endpoint, and Victual creates the client
-through the server's admin interface. That registration adapter is the one
+or refused, and its metadata advertises Victual's endpoint. Victual creates the client
+through Keycloak's authenticated registration endpoint (question 32). That registration adapter is the one
 server-specific piece of Victual.
 
 The adapter also binds every registered MCP client to the dedicated MCP resource audience
@@ -387,9 +388,20 @@ that server. The endpoint is reachable before a client has any credential, while
 behind it holds a credential that creates clients in Keycloak.
 
 That credential must not be able to change Victual's client, the sidecar's client, or any
-user, role or realm setting. Question 30 chose Keycloak's fine-grained admin permissions as
-the limit, and prerequisite 12's test showed that they cannot express it. Question 32
-proposes a replacement. The endpoint also has a registration rate limit, stored outside the process
+user, role or realm setting. Fine-grained admin permissions, question 30's answer, cannot
+express that limit (prerequisite 12). Question 32 replaces them:
+
+- The credential holds only Keycloak's `create-client` role.
+- Registration policies limit the scopes and mappers a client may have. A client policy
+  forces consent, PKCE and safe redirect URIs.
+- The realm configuration creates a fixed number of grant scopes and links them to the
+  sidecar, which caps the number of live registrations. The grant claim names one of these
+  slots. Victual maps each slot to its registration, and leaves a freed slot unused until
+  every token issued under it has expired.
+- Victual stores each client's registration access token, because the credential alone cannot
+  read or delete a client it registered.
+
+The endpoint also has a registration rate limit, stored outside the process
 (ADR-0007), and clients that never complete a login expire.
 
 Clients obtain a client id by dynamic registration through that policy endpoint
@@ -514,7 +526,7 @@ request confirms each row.
 | 9 | Reuse of a refresh token revokes its family, including under concurrent refresh | Met: sequential reuse (cases P10, N16), and concurrent refresh on one and two replicas, 2026-12-28 |
 | 10 | A signed claim identifies the originating grant, and the delay for an issued token is measured | Met; question 25 accepts the measured delay |
 | 11 | A client cannot select an unauthorized audience, and exchanged tokens target only `/api` | Met with the simulated adapter |
-| 12 | The registration adapter's Keycloak credential reaches only the objects the adapter creates | Not met by question 30's design. A replacement passed the refusals, 2026-12-28; question 32 is open |
+| 12 | The registration adapter's Keycloak credential reaches only the objects the adapter creates | Not met by question 30's design. Question 32's replacement passed the refusals, 2026-12-28. Open: the pinned recipe does not implement it |
 
 Prerequisites 1 and 7 need Victual code and are implementation gates only.
 
@@ -537,6 +549,11 @@ results:
   creating a user, granting a role and changing the realm. The recipe also edits the sidecar's
   list of optional scopes, so the run must show how that step works without general write
   access to the sidecar client. If Keycloak cannot express the limit, question 30 reopens.
+
+Prerequisite 12 stays open until the pinned recipe and realm configuration implement question
+32's design and pass this test. The run must also cover deletion with the stored registration
+token, reuse of a freed slot, refusal when no slot is free, and bringing an existing
+registration to a later recipe version.
 
 ## Implementation gates
 
@@ -1307,4 +1324,7 @@ issuer again. Questions 24 and 25 concern Keycloak and still stand.
     OpenFGA does not answer this question. It evaluates relationships for applications that ask
     it, and Keycloak's admin API does not. (Decision 8; prerequisite 12; gate D.)
 
-    > **Response:** awaiting the maintainer.
+    > **Response:** datagen24, 2026-12-28: accepted as proposed.
+
+    This replaces answer 30's use of fine-grained permissions. Answer 30's requirement to
+    demonstrate the limit before acceptance still applies.
