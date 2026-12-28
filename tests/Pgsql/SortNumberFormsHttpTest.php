@@ -78,7 +78,7 @@ class SortNumberFormsHttpTest extends PgsqlSchemaTestCase
 
 		self::$sessionKey = bin2hex(random_bytes(25));
 		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('"
-			. self::$sessionKey . "', " . self::USER_ID . ", now() + interval '1 day')");
+			. \Victual\Services\SessionService::HashKey(self::$sessionKey) . "', " . self::USER_ID . ", now() + interval '1 day')");
 
 		self::$mealplanSectionZeroId = (int)self::$db->query(
 			"INSERT INTO meal_plan_sections (name, sort_number, time_info) "

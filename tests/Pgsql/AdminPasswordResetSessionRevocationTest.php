@@ -93,7 +93,7 @@ class AdminPasswordResetSessionRevocationTest extends PgsqlSchemaTestCase
 	{
 		$key = bin2hex(random_bytes(25));
 		$statement = self::$db->prepare('INSERT INTO sessions (session_key, user_id, expires) VALUES (?, ?, ?)');
-		$statement->execute([$key, $userId, date('Y-m-d H:i:s', strtotime($expiryOffset))]);
+		$statement->execute([\Victual\Services\SessionService::HashKey($key), $userId, date('Y-m-d H:i:s', strtotime($expiryOffset))]);
 
 		return $key;
 	}

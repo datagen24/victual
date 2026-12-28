@@ -6,7 +6,15 @@ use Victual\Services\Time\Instant;
 
 /**
  * Cookie-based login sessions: creation, validation and removal of rows in the
- * sessions table. The session key doubles as the value of the victual_session cookie.
+ * sessions table.
+ *
+ * The session key is the value of the victual_session cookie, and the table stores only
+ * its SHA-256 (HashKey()). Every method that takes a key hashes it before it reaches a
+ * query, so the key a client presents is never written to the table or bound into a
+ * statement. Issue #1209: before that, anyone who could read the table - a backup, a
+ * replica, a dump, an operator's psql session, a captured query plan - held every live
+ * session. Migration 0321 hashed the rows that existed then; StoredSessionKeyHasher
+ * hashes the rows an import brings in.
  */
 class SessionService extends BaseService
 {
@@ -25,12 +33,29 @@ class SessionService extends BaseService
 	}
 
 	/**
+	 * What the sessions table stores for a session key: its SHA-256, as 64 lowercase hex
+	 * characters.
+	 *
+	 * SHA-256 and not password_hash(), for the reason migration 0264 gives for API keys: a
+	 * session is looked up by its key on every request, which a salted hash cannot do
+	 * without a scan of the table, and a key is 50 random characters from a 62-character
+	 * alphabet (about 297 bits), so guessing keys against a stolen hash is not the threat.
+	 * Reading the table is. A key's 50 characters can never be mistaken for a hash's 64,
+	 * which is what StoredSessionKeyHasher's already-hashed guard relies on.
+	 */
+	public static function HashKey(string $sessionKey): string
+	{
+		return hash('sha256', $sessionKey);
+	}
+
+	/**
 	 * Creates a session for the user and returns the new session key.
 	 *
 	 * @param int $userId
 	 * @param bool $stayLoggedInPermanently True expires the session
 	 * VICTUAL_SESSION_STAY_LOGGED_IN_DAYS from now, false expires it 30 days from now
-	 * @return string The 50 character random session key
+	 * @return string The 50 character random session key. Only its hash is stored, so this
+	 * return value is the one place the key exists; the caller sets it as the cookie.
 	 */
 	public function CreateSession($userId, $stayLoggedInPermanently = false)
 	{
@@ -45,7 +70,7 @@ class SessionService extends BaseService
 
 		$sessionRow = $this->DB->sessions()->createRow([
 			'user_id' => $userId,
-			'session_key' => $newSessionKey,
+			'session_key' => self::HashKey($newSessionKey),
 			'expires' => $expires
 		]);
 		$sessionRow->save();
@@ -69,7 +94,12 @@ class SessionService extends BaseService
 	 */
 	public function GetUserBySessionKey($sessionKey)
 	{
-		$sessionRow = $this->DB->sessions()->where('session_key', $sessionKey)->fetch();
+		if ($sessionKey === null || $sessionKey === '')
+		{
+			return null;
+		}
+
+		$sessionRow = $this->DB->sessions()->where('session_key', self::HashKey((string)$sessionKey))->fetch();
 		if ($sessionRow !== null)
 		{
 			return $this->DB->users($sessionRow->user_id);
@@ -94,7 +124,7 @@ class SessionService extends BaseService
 		}
 		else
 		{
-			$sessionRow = $this->DB->sessions()->where('session_key = :1 AND expires > :2', $sessionKey, Instant::Now())->fetch();
+			$sessionRow = $this->DB->sessions()->where('session_key = :1 AND expires > :2', self::HashKey((string)$sessionKey), Instant::Now())->fetch();
 			if ($sessionRow !== null)
 			{
 				// This should not change the database file modification time as this is used
@@ -138,7 +168,12 @@ class SessionService extends BaseService
 	 */
 	public function RemoveSession($sessionKey)
 	{
-		$this->DB->sessions()->where('session_key', $sessionKey)->delete();
+		if ($sessionKey === null || $sessionKey === '')
+		{
+			return;
+		}
+
+		$this->DB->sessions()->where('session_key', self::HashKey((string)$sessionKey))->delete();
 	}
 
 	/**
@@ -147,7 +182,7 @@ class SessionService extends BaseService
 	 * proved the current password - a self-service change, made from a session of its own
 	 * - logged in.
 	 *
-	 * $exceptSessionKey is compared as a plain string against this user's own rows only,
+	 * $exceptSessionKey is hashed and compared against this user's own rows only,
 	 * so a key that does not belong to $userId (an administrator's own session while
 	 * resetting somebody else's password, or none at all for an API-key-authenticated
 	 * request) excepts nothing and every session of $userId is cleared - which is the
@@ -168,7 +203,7 @@ class SessionService extends BaseService
 
 		if ($exceptSessionKey !== null)
 		{
-			$query = $query->where('session_key != :1', $exceptSessionKey);
+			$query = $query->where('session_key != :1', self::HashKey($exceptSessionKey));
 		}
 
 		$query->delete();

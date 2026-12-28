@@ -49,7 +49,7 @@ class RootEntryTest extends PgsqlSchemaTestCase
 		$stmt = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT 9301, id FROM permission_hierarchy WHERE name = ?');
 		$stmt->execute(['TASKS_VIEW']);
 
-		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('root-test-admin', 9300, now() + interval '1 day'), ('root-test-tasks', 9301, now() + interval '1 day')");
+		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . \Victual\Services\SessionService::HashKey('root-test-admin') . "', 9300, now() + interval '1 day'), ('" . \Victual\Services\SessionService::HashKey('root-test-tasks') . "', 9301, now() + interval '1 day')");
 	}
 
 	/** Returns the id of the role with the given code. */

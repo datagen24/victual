@@ -72,7 +72,7 @@ class McpAuthTest extends PgsqlSchemaTestCase
 		$stmt = self::$db->prepare("INSERT INTO api_keys (api_key, user_id, expires, key_type) VALUES (?, 9400, '2999-12-31 23:59:59', ?)");
 		$stmt->execute([self::$keys['calendar'], ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL]);
 
-		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('mcp-auth-session', 9400, now() + interval '1 day')");
+		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . \Victual\Services\SessionService::HashKey('mcp-auth-session') . "', 9400, now() + interval '1 day')");
 	}
 
 	/** Inserts a key row the way ApiKeyService::CreateApiKey() stores one, and returns its plaintext. */

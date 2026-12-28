@@ -162,6 +162,7 @@
 
 - The LDAP backend was removed - see the note at the top
 - API keys are stored hashed - see the note at the top
+- Session keys are now stored as a SHA-256 hash, as API keys are. The upgrade hashes the existing rows in place, so nobody is logged out: the browser keeps its cookie, and only what is on disk changes. A copy of the sessions table - a backup, a dump, a replica - no longer holds usable sessions. Going back to an earlier version after this upgrade logs everyone out, because the older code looks sessions up by the raw key
 - A regular API key now expires and can be rotated - see the note at the top
 - An API key's "last used" time is recorded once a day rather than on every request. A read-only call used to issue a database write every time it was made
 - The calendar iCal sharing link works again. The URL the sharing dialog produces answered `401`, because the code path that accepts its `secret` parameter could never be reached

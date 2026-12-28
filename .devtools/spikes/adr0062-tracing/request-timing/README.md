@@ -1,9 +1,15 @@
 # Whole-request timing for the ADR-0062 prologue
 
-Times whole HTTP requests with and without decision 2's untraced prologue, for
-[ADR-0062](../../../../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md)
-acceptance prerequisite 3. The [parent spike](../README.md) times the prologue inside one
-transaction; this directory times it inside requests the application serves.
+Times whole HTTP requests with and without decision 2's untraced prologue from
+[ADR-0062](../../../../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md).
+The [parent spike](../README.md) times the prologue inside one transaction; this directory
+times it inside requests the application serves.
+
+ADR-0062 was accepted on 2026-12-28, before these results existed. Its prerequisite 3
+records that whole requests were not timed, and the maintainer recorded open question 3's
+tradeoff on the per-transaction numbers. The results below are evidence for
+[issue 1158](https://github.com/datagen24/victual/issues/1158), which times a stock
+booking and an API read before and after its change. They do not amend the accepted record.
 
 ## How it runs
 

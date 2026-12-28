@@ -13,13 +13,15 @@
 //
 // The description is {"method": "GET", "path": "/api/user", "cookie": "<session key>",
 // "apikey": "<key>", "json": {...}, "form": {...}}; everything but method and path is
-// optional. Output: {"status": <int>, "location": "<Location header>", "body": "<body>"}.
+// optional. Output: {"status": <int>, "location": "<Location header>", "body": "<body>",
+// "cookies": [...]}, "cookies" being what SessionCookie set (session-cookie-recorder.php).
 // Attaches to the schema the calling test class migrated (RBAC_TEST_SCHEMA /
 // PHPUNIT_DB_NAME), like the root helper.
 
 define('VICTUAL_ROOT_PATH', getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2));
 define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH'));
 require_once VICTUAL_ROOT_PATH . '/packages/autoload.php';
+require_once __DIR__ . '/session-cookie-recorder.php';
 require_once VICTUAL_DATAPATH . '/config.php';
 require_once VICTUAL_ROOT_PATH . '/config-dist.php';
 
@@ -112,5 +114,6 @@ $response = $app->handle($request);
 echo json_encode([
 	'status' => $response->getStatusCode(),
 	'location' => $response->getHeaderLine('Location'),
-	'body' => (string)$response->getBody()
+	'body' => (string)$response->getBody(),
+	'cookies' => $GLOBALS['victualRecordedCookies'] ?? []
 ]);

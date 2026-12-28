@@ -59,6 +59,13 @@ reproduce them, as [docs/documentation.md](../docs/documentation.md) requires of
 
 <newest first; keep five. Concurrent branches both add a line here — on conflict keep both.>
 
+- **2026-12-28 — Session keys hashed at rest, issue #1209** (branch
+  `claude/opus5_session-key-hash-7f3a1c`): `sessions.session_key` holds
+  `SessionService::HashKey()` (SHA-256) from migration 0321 on, so a test that writes a
+  session row stores the hash and a test that needs a login's key reads it from the
+  `cookies` the authstack and bootstrap helpers now report (`session-cookie-recorder.php`),
+  never from the table. PHP 8.3 here: httpboot (built-in server) and one stockpages float
+  assertion fail for that reason alone.
 - **2026-12-01 — Scaling bounds for hot views and functions, issue #1159** (branch
   `claude/opus5_pgtap-scaling-bounds-5dd0c1`): `.devtools/pgtap/lib/scaling.sql` asserts
   work ~ size^k with k <= 1.5 between a ledger and its doubling; `scaling/` runs against
@@ -85,13 +92,6 @@ reproduce them, as [docs/documentation.md](../docs/documentation.md) requires of
   it; edit the template and re-render, or `lint` fails. `deploy/production/` is gone. Byte
   comparison means the Helm version matters: CI pins v4.3.0 by checksum, the same as the
   workstation's. Bump both together. Gates 4–7 need kind, a release tag and the Talos cluster.
-- **2026-10-05 — `stock_edited_entries` was quadratic in the whole ledger** (branch
-  `claude/opus5_stock-edited-entries-quadratic-7c41e2`): every booking, undo and product
-  details read paid for it; 48 s per purchase at 19,416 rows. Migration 0302 makes it linear
-  (0.29 s), same rows; pgTAP 028 guards with a plan-work bound. An upgrade from 0288 still runs
-  0292's reconcile under the old view, which needs a maintainer decision. Realistic ledgers come from
-  `.devtools/pgsql/ledger-generator.php`; see [[reference_local_environment]] for running a
-  coverage suite.
 
 ## DOCTRINE (operator-locked decisions)
 

@@ -9,6 +9,9 @@
   acceptance.
 - **Partly superseded:** [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md),
   2026-10-11, replaces open question 1's Kubernetes deployment boundary.
+- **Partly superseded:** [ADR-0066](0066-supporting-services-are-deployed-beside-the-victual-chart.md),
+  2026-12-28, limits this standard to the repository's own workloads. Third-party software the
+  repository deploys is a supporting service under that record.
 
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request — see the
   lifecycle rule in [the index](README.md).
