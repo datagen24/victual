@@ -177,7 +177,7 @@ as ADR-0055 says.
 
 ## Acceptance prerequisites
 
-1. **Question 1 is answered.**
+1. **Question 1 is answered.** Met 2026-12-28.
 2. **The superseded sentence is named.** Met: the Status line names it. The acceptance pull request
    adds the forward pointer to ADR-0055.
 3. **The realm supports decision 7.** The realm harness shows an ordinary account signing in with a
@@ -191,4 +191,4 @@ Gate B of ADR-0055 tests linking and recovery against the real images after impl
    for a signed-in session. Recommendation: yes. A link outlives the session that made it and
    survives a password change. The cost is one more prompt, once per account. (Decision 2.)
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: yes, linking requires the current password.
