@@ -35,6 +35,8 @@
 # 3. Compares the two upgraded databases: the normalised schema dump, the two price caches by
 #    content, and every other table row by row.
 #
+# REHEARSAL_COMPARE_ONLY=1 repeats step 3 alone on the databases an earlier run left.
+#
 # The prototype passes that need an upgraded database (upgrade-one-txn.php, batched.php) run
 # after this, from run-rehearsal-pass.sh.
 
@@ -89,6 +91,10 @@ log "settings: max_connections=$(q postgres 'SHOW max_connections') max_locks_pe
 log "source: $(git -C "$SOURCE" describe --tags --always) $(git -C "$SOURCE" rev-parse HEAD)"
 log "target: $(git -C "$TARGET" rev-parse HEAD)$(git -C "$TARGET" diff --quiet HEAD -- . ':!.devtools/spikes' || echo ' (with uncommitted changes)')"
 log "php: $(php -r 'echo PHP_VERSION;')${PHP_PREPEND:+ with $PHP_PREPEND}; ledger: $PRODUCTS products, $DAYS days"
+
+# REHEARSAL_COMPARE_ONLY=1 skips steps 1 and 2 and compares the databases an earlier run left,
+# with the cutoff it recorded in <out dir>/cutoff.txt.
+if [ "${REHEARSAL_COMPARE_ONLY:-}" != 1 ]; then
 
 # --- 1. The source database ---------------------------------------------------------------
 
@@ -179,7 +185,12 @@ git -C "$EDITED" diff --stat | tee -a "$OUT/0292-edit.txt"
 [ "$(git -C "$EDITED" diff --numstat | awk '{print $1 "+" $2 "-" $3}')" = "0+1-migrations/0292.pgsql.sql" ] \
 	|| { log "the 0292 edit is not exactly one removed line"; exit 1; }
 
-CUTOFF=$(q postgres "SELECT now()")
+# A whole second, two seconds after the source was finished: migrations stamps
+# execution_time_timestamp with date_trunc('second', ...), so a cutoff inside a second would
+# leave that second's stamps unmasked.
+sleep 2
+CUTOFF=$(q postgres "SELECT date_trunc('second', now())")
+echo "$CUTOFF" > "$OUT/cutoff.txt"
 log "upgrade-clock cutoff: $CUTOFF"
 for variant in unedited edited; do
 	db=adr0060_$variant
@@ -197,6 +208,11 @@ for variant in unedited edited; do
 	echo "$elapsed" > "$OUT/elapsed-$variant.txt"
 	[ $rc -eq 0 ] || exit 1
 done
+
+else
+	CUTOFF=$(cat "$OUT/cutoff.txt")
+	log "compare only: upgrade-clock cutoff $CUTOFF from $OUT/cutoff.txt"
+fi
 
 # --- 3. The comparison --------------------------------------------------------------------
 
