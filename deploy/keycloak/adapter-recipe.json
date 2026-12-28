@@ -1,16 +1,12 @@
 {
-  "$comment": "The registration adapter's recipe (ADR-0055 decision 8, question 18). Every object the adapter generates is stamped victual.owner=victual-registration-adapter and victual.recipe=<version>; reconcile brings them all to `version`. Version 3 drops offline_access from the MCP client's optional scopes (ADR-0058 decision 6); version 2 is the spike's recipe (.devtools/spikes/oauth-keycloak/adapter.mjs).",
-  "version": 3,
+  "$comment": "The registration adapter's recipe (ADR-0055 decision 8, questions 18 and 32). Every object it describes is stamped victual.owner=victual-registration-adapter and victual.recipe=<version>; reconcile brings them all to `version`. Version 4 replaces one grant scope per client with a fixed pool of `slots`, which caps the number of registered clients. A freed slot stays unused for slotQuarantineSeconds: the 300 s life of an exchanged token issued just before the deletion, plus the 60 s clock skew decision 3 permits. Keycloak refuses to exchange a deleted client's token (case G11). Version 3 dropped offline_access (ADR-0058 decision 6).",
+  "version": 4,
+  "slots": 32,
+  "slotQuarantineSeconds": 360,
   "grantScopePrefix": "victual-grant:",
   "grantClaim": "victual_client",
   "versions": {
-    "2": {
-      "description": "MCP client registered by Victual",
-      "mapperExtra": { "lightweight.claim": "true" },
-      "defaultScopes": ["basic", "acr", "profile", "email", "victual-mcp-audience", "victual-groups"],
-      "optionalScopes": ["victual:read", "victual:shopping", "victual:stock", "victual:catalog", "offline_access"]
-    },
-    "3": {
+    "4": {
       "description": "MCP client registered by Victual",
       "mapperExtra": { "lightweight.claim": "true" },
       "defaultScopes": ["basic", "acr", "profile", "email", "victual-mcp-audience", "victual-groups"],

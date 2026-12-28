@@ -63,6 +63,7 @@ evidence; it is not part of any CI job.
 | `home-assistant/` | `probe/deploy.sh <ssh-host>`; `lifecycle-spike/spike.sh` | [Plan 35: Home Assistant target](../docs/plans/35-home-assistant-target.md) |
 | `plan22/` | `LEDGER.md` and `NATIVE-ACCEPTANCE.md`, working records with no scripts | [Plan 22: medication tracking](../docs/plans/landed/22-medication-tracking.md) |
 | `spikes/oauth-hydra/` | `run.sh` | [oauth-hydra README](spikes/oauth-hydra/README.md) |
+| `spikes/oauth-acceptance/` | `run.sh`; `credential.mjs`; `concurrent.mjs`; `claude.mjs` | [oauth-acceptance README](spikes/oauth-acceptance/README.md) |
 
 ## Inherited from upstream grocy
 

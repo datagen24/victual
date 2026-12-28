@@ -17,6 +17,14 @@
       "expect": "client scope victual-groups: create mapper groups"
     },
     {
+      "name": "victual:stock hidden from the consent screen",
+      "expect": "client scope victual:stock: set attributes.display.on.consent.screen"
+    },
+    {
+      "name": "audience scope shown on the consent screen",
+      "expect": "client scope victual-mcp-audience: set attributes.display.on.consent.screen"
+    },
+    {
       "name": "deny step disabled in the browser flow",
       "expect": "flow victual-browser: rebuild"
     },
@@ -63,11 +71,29 @@
     {
       "name": "adapter client's PKCE removed",
       "expect": "adapter client harness-mcp-1: set attributes.pkce.code.challenge.method"
+    },
+    {
+      "name": "manage-clients granted to the registration adapter",
+      "expect": "client victual-registration-adapter: revoke realm-management manage-clients"
+    },
+    {
+      "name": "the adapter's marker role revoked",
+      "expect": "client victual-registration-adapter: grant realm roles victual-registrar"
+    },
+    {
+      "name": "a slot unlinked from the sidecar",
+      "expect": "sidecar: add optional scope victual-grant:slot-09"
+    },
+    {
+      "name": "the /api audience allowed to the adapter's registrations",
+      "expect": "registration policy authenticated/Allowed Client Scopes: set allowed-client-scopes"
     }
   ],
   "check": [
     "realm: set accessTokenLifespan",
     "default roles: remove offline_access",
+    "client scope victual:stock: set attributes.display.on.consent.screen",
+    "client scope victual-mcp-audience: set attributes.display.on.consent.screen,attributes.consent.screen.text",
     "client scope victual-groups: create mapper groups",
     "flow victual-browser: rebuild (tree or description differs)",
     "realm flow bindings: set browserFlow",
@@ -75,18 +101,24 @@
     "client victual: set secret",
     "client victual: remove undeclared mapper harness-extra",
     "client victual: remove optional scope offline_access",
+    "client victual-registration-adapter: revoke realm-management manage-clients",
+    "client victual-registration-adapter: grant realm roles victual-registrar",
     "client victual-session-poller: create",
     "client victual-scim: grant realm-management manage-users",
     "client victual-scim: scope-map realm-management manage-users",
+    "sidecar: add optional scope victual-grant:slot-09",
     "adapter client harness-mcp-1: set attributes.pkce.code.challenge.method",
     "client victual: remove forbidden optional scope offline_access",
     "client policies: set victual-downscope-all",
     "registration policy anonymous/Allowed Client Scopes: set allowed-client-scopes",
+    "registration policy authenticated/Allowed Client Scopes: set allowed-client-scopes",
     "user profile: upstreamId"
   ],
   "apply": [
     "realm: set accessTokenLifespan",
     "default roles: remove offline_access",
+    "client scope victual:stock: set attributes.display.on.consent.screen",
+    "client scope victual-mcp-audience: set attributes.display.on.consent.screen,attributes.consent.screen.text",
     "client scope victual-groups: create mapper groups",
     "flow victual-browser: rebuild (tree or description differs)",
     "realm flow bindings: set browserFlow",
@@ -94,14 +126,18 @@
     "client victual: set secret",
     "client victual: remove undeclared mapper harness-extra",
     "client victual: remove optional scope offline_access",
+    "client victual-registration-adapter: revoke realm-management manage-clients",
+    "client victual-registration-adapter: grant realm roles victual-registrar",
     "client victual-session-poller: create",
-    "client victual-session-poller: grant realm-management manage-users,view-users,view-events",
-    "client victual-session-poller: scope-map realm-management manage-users,view-users,view-events",
+    "client victual-session-poller: grant realm-management view-users,manage-users,view-events",
+    "client victual-session-poller: scope-map realm-management view-users,manage-users,view-events",
     "client victual-scim: grant realm-management manage-users",
     "client victual-scim: scope-map realm-management manage-users",
+    "sidecar: add optional scope victual-grant:slot-09",
     "adapter client harness-mcp-1: set attributes.pkce.code.challenge.method",
     "client policies: set victual-downscope-all",
     "registration policy anonymous/Allowed Client Scopes: set allowed-client-scopes",
+    "registration policy authenticated/Allowed Client Scopes: set allowed-client-scopes",
     "user profile: upstreamId"
   ]
 }

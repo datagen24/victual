@@ -3,7 +3,7 @@
 Tests [`deploy/keycloak/`](../../deploy/keycloak/README.md) against a live Keycloak: the
 reconciler's idempotency, drift repair, preservation of users and sessions, upgrade between
 configuration versions and refusals, and the positive and negative cases of the policies the
-realm configures. [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) states what
+realm configures, including what the consent screen names. [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) states what
 the results establish.
 
 The harness deletes and rebuilds the realms `victual` and `upstream` on the instance it runs
@@ -45,7 +45,7 @@ the start of each run. No credential is in the repository or in `results/`.
 | `run.sh` | Starts and stops Keycloak and its PostgreSQL cluster, and runs `kc.sh import` for phase I |
 | `env.sh` | The reconciler's environment for this instance |
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
-| `test.mjs` | The cases, in phases U, M, D, N, F and I |
+| `test.mjs` | The cases, in phases U, M, D, N, G, F and I |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
-| `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic earlier configuration version and the adapter recipe it pinned, for the upgrade cases |
+| `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |
 | `results/` | The last recorded run: `results.md` (the table), `results.json`, and the reconciler's change lists for the upgrade and the drift repair |

@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 2,
+  "configVersion": 4,
   "keycloakVersion": "26.8.1",
 
   "realm": {
@@ -38,6 +38,10 @@
     {
       "name": "victual-local-login",
       "description": "Bootstrap and break-glass accounts: the only accounts the password form and the direct grant let through (ADR-0058 decision 7)."
+    },
+    {
+      "name": "victual-registrar",
+      "description": "Marks the registration adapter's service account, so the client policy victual-registration-adapter applies to what it registers. Grants nothing (ADR-0055 question 32)."
     }
   ],
 
@@ -52,10 +56,14 @@
   "realmDefaultClientScopes": { "absent": ["offline_access"] },
 
   "clientScopes": [
-    { "name": "victual:read", "includeInTokenScope": true },
-    { "name": "victual:shopping", "includeInTokenScope": true },
-    { "name": "victual:stock", "includeInTokenScope": true },
-    { "name": "victual:catalog", "includeInTokenScope": true },
+    { "name": "victual:read", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "View the household data you can see in Victual, without changing it" },
+    { "name": "victual:shopping", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "Add, change and remove shopping list items" },
+    { "name": "victual:stock", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates" },
+    { "name": "victual:catalog", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "Create and edit master data, such as products and locations" },
     {
       "name": "victual-mcp-audience",
       "includeInTokenScope": false,
@@ -250,7 +258,7 @@
     {
       "clientId": "victual-registration-adapter",
       "name": "Victual registration adapter",
-      "description": "Victual's credential for creating MCP and service clients through the admin API (ADR-0055 decision 8)",
+      "description": "Victual's credential for registering MCP clients at Keycloak's registration endpoint. It can create clients and nothing else (ADR-0055 question 32)",
       "publicClient": false,
       "clientAuthenticatorType": "federated-jwt",
       "standardFlowEnabled": false,
@@ -267,7 +275,8 @@
       },
       "defaultClientScopes": ["basic", "service_account", "roles"],
       "optionalClientScopes": [],
-      "serviceAccountClientRoles": { "realm-management": ["manage-clients", "view-clients"] }
+      "serviceAccountRealmRoles": ["victual-registrar"],
+      "serviceAccountClientRoles": { "realm-management": ["create-client"] }
     },
     {
       "clientId": "victual-session-poller",
@@ -327,13 +336,27 @@
           { "executor": "pkce-enforcer", "configuration": { "auto-configure": true } },
           { "executor": "secure-client-authenticator", "configuration": { "allowed-client-authenticators": ["client-jwt"], "default-client-authenticator": "client-jwt" } },
           { "executor": "consent-required", "configuration": { "auto-configure": true } }
+        ] },
+      { "name": "victual-registration", "description": "limits on clients the registration adapter registers (ADR-0055 question 32)",
+        "executors": [
+          { "executor": "secure-client-uris-pattern", "configuration": { "client-uri-fields": ["redirectUris"],
+            "allowed-patterns": ["^https://[a-zA-Z0-9.-]+(:[0-9]+)?/[^*]*$", "^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]+)?/[^*]*$"] } },
+          { "executor": "pkce-enforcer", "configuration": { "auto-configure": true } },
+          { "executor": "consent-required", "configuration": { "auto-configure": true } },
+          { "executor": "full-scope-disabled", "configuration": { "auto-configure": true } },
+          { "executor": "reject-ropc-grant", "configuration": { "auto-configure": true } },
+          { "executor": "reject-implicit-grant", "configuration": { "auto-configure": true } }
         ] }
     ],
     "policies": [
       { "name": "victual-downscope-all", "description": "exchange never widens scope", "enabled": true,
         "conditions": [ { "condition": "any-client", "configuration": {} } ], "profiles": ["victual-downscope"] },
       { "name": "victual-dcr-anonymous", "description": "anonymous registration limits", "enabled": true,
-        "conditions": [ { "condition": "client-updater-context", "configuration": { "update-client-source": ["ByAnonymous"] } } ], "profiles": ["victual-dcr"] }
+        "conditions": [ { "condition": "client-updater-context", "configuration": { "update-client-source": ["ByAnonymous"] } } ], "profiles": ["victual-dcr"] },
+      { "name": "victual-registration-adapter", "description": "what the registration adapter's credential creates", "enabled": true,
+        "conditions": [ { "condition": "client-updater-source-roles", "configuration": { "roles": ["victual-registrar"] } } ], "profiles": ["victual-registration"] },
+      { "name": "victual-registration-token", "description": "what a registration token changes", "enabled": true,
+        "conditions": [ { "condition": "client-updater-context", "configuration": { "update-client-source": ["ByInitialAccessToken", "ByRegistrationAccessToken"] } } ], "profiles": ["victual-registration"] }
     ]
   },
 
@@ -341,7 +364,9 @@
     { "name": "Trusted Hosts", "subType": "anonymous", "providerId": "trusted-hosts",
       "config": { "trusted-hosts": [], "host-sending-registration-request-must-match": ["true"], "client-uris-must-match": ["true"] } },
     { "name": "Allowed Client Scopes", "subType": "anonymous", "providerId": "allowed-client-templates",
-      "config": { "allow-default-scopes": ["true"], "allowed-client-scopes": [] } }
+      "config": { "allow-default-scopes": ["true"], "allowed-client-scopes": [] } },
+    { "name": "Allowed Protocol Mapper Types", "subType": "authenticated", "providerId": "allowed-protocol-mappers",
+      "config": { "allowed-protocol-mapper-types": [] } }
   ],
 
   "userProfile": {

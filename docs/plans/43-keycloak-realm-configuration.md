@@ -66,21 +66,21 @@ Each item names its source clause and the harness cases that test it. Case resul
 | `/api` resource client, every flow off | ADR-0055 d7 | N6a | — |
 | `victual-mcp`: standard token exchange, Kubernetes service-account authentication | ADR-0055 d7, ADR-0057 q6 | N6a | N6b to N6d |
 | `victual-label-worker`, `victual-label-renderer`: client credentials, Kubernetes service-account authentication | ADR-0057 q6, ADR-0058 d9 | N10a | N10b |
-| `victual-registration-adapter`: `manage-clients`, `view-clients` | ADR-0055 d8 | — | — |
+| `victual-registration-adapter`: `create-client` | ADR-0055 d8, q32 | G1, G2 | G4, D1 (a wider role revoked) |
 | `victual-session-poller`: `view-events`, `view-users`, `manage-users` | ADR-0058 d6 | — | — |
 | `victual-scim`: client credentials, `manage-users`, `view-users`, `query-groups`, SCIM audience mapper | ADR-0058 d5 | N1a | N1b, N1c, D1 |
 | User-profile attribute `upstreamId`, annotated `kc.scim.schema.attribute: externalId` | ADR-0058 d5 | N1d | D1 |
 | Identity provider `kubernetes` | ADR-0057 q6 | N6a, N10a | N6c |
 | Client policies `victual-downscope-all` and `victual-dcr-anonymous` | ADR-0055 d7, d8 | N6a | N6b, D1 |
+| Client policies `victual-registration-adapter` and `victual-registration-token`; registration policies for authenticated clients | ADR-0055 d8, q32 | G1, G6 | G5, G7 |
 | Anonymous registration policies: no trusted host, empty allowed-scope list | ADR-0055 d8, prerequisite 11 (K2g, K2h) | — | N7, D1 |
 | Flow `victual-first-broker-login`: one step, "Create User If Unique" | ADR-0058 d3 | B1 | N4a |
 | Flows `victual-browser` and `victual-direct-grant`: password login for `victual-local-login` accounts only | ADR-0058 d7 | N3b, N3d | N3a, N3c |
 | Entra ID identity provider, template only | ADR-0058 d1, open questions 1 and 2 | F11 | F11 (pruned when unset) |
-| Adapter recipe version 3 | ADR-0055 d8, q18 | U4 | F10 |
+| Adapter recipe version 4: 32 grant-scope slots | ADR-0055 d8, q18, q32 | U4, G1, G8, G10, G12 | F10, G5, G7, G9, G13 |
 
-The two service-account clients without cases (`victual-registration-adapter`,
-`victual-session-poller`) are configured and reconciled. Nothing in the harness yet calls the
-admin API with their tokens, because neither the adapter nor the poller exists as a workload.
+`victual-session-poller` is configured and reconciled but has no case. Nothing in the harness
+calls the admin API with its token, because the poller does not exist as a workload.
 
 Leaf scopes (ADR-0055 decision 5) are not declared. Their names come from ADR-0057's catalog,
 which [plan 42](42-permission-catalog.md) lists and no migration has seeded.
@@ -405,3 +405,62 @@ Remaining:
   outside `kubectl`.
 - [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md) decision 5 (Proposed) names
   six images; the release now publishes seven.
+
+### Configuration version 3: bundles on the consent screen, 2026-12-28
+
+Version 2 hid every client scope from Keycloak's consent screen. The acceptance spike of
+2026-12-28 (branch `claude/vigilant-tesla-qukdwn`, cases C3c and C6c) found that the first consent
+did not name `victual:read`, and that a step-up to `victual:stock` in an existing session was
+granted with no screen. ADR-0055 decision 5 and question 31 require the screen to show the
+requested bundles.
+
+What shipped:
+
+- `displayOnConsentScreen` and `consentScreenText` on a `clientScopes` entry, set for the four
+  bundles. Audience, groups and grant scopes stay hidden.
+- `configVersion` 3, as [Chart integration](#chart-integration) requires for a changed
+  `realm.json`. The adapter recipe is unchanged.
+- The loader refuses an unknown key in a `clientScopes` entry, a shown scope without a text, and a
+  text on a hidden scope.
+- Harness cases U7 (a client that consented before the upgrade is asked again) and N11a to N11f
+  (first consent, repeat request, refused step-up, and a step-up to each write bundle). D1 to D3
+  gained two drifts, for 18 in total. The upgrade cases now run from version 1 to version 3.
+
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `1c07d2e`, all 60 pass or fail
+cases passed and five cases are observations.
+[`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run; the
+2026-11-27 table that [Measurements](#measurements) describes is in commit `997978b`. A separate
+run applied version 2 with the reconciler from `2793afa`, then version 3 over it: the four bundles
+gained the flag and text, and a second apply made no change.
+
+The spike's Claude Code cases were not rerun against version 3.
+
+### Configuration version 4: a registration credential that only creates clients, 2026-12-28
+
+The acceptance spike found that the adapter's `manage-clients` credential could read the SCIM
+sender's secret, and that a token obtained with it created a user. ADR-0055 question 32 replaced
+the design.
+
+What shipped:
+
+- `victual-registration-adapter` holds `create-client` alone. Applying version 4 revokes
+  `manage-clients` and `view-clients` from an existing realm.
+- Adapter recipe 4. The reconciler creates 32 grant-scope slots and links them to the sidecar, and
+  the adapter registers clients at Keycloak's registration endpoint.
+- Registration policies for authenticated clients, and the client policies
+  `victual-registration-adapter` and `victual-registration-token`.
+- `serviceAccountRealmRoles` on a `clients` entry. The realm role `victual-registrar` marks the
+  adapter's service account for the first of those policies.
+- Harness phase G, and four more drifts, for 22 in total.
+
+A client registered under an earlier recipe takes a free slot, and its own grant scope is deleted
+(case U4). It has no stored registration token, so an administrator must delete it. No such client
+exists outside the harness, because Victual's adapter is not built.
+
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `fec5afe`, all 73
+pass or fail cases passed and six cases are observations; only READMEs were uncommitted.
+[`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run. The
+version 3 results are in commit `cb7f29a`. Claude Code 2.1.358 also connected, stepped up and
+called a write tool against version 4.

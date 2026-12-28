@@ -1,0 +1,86 @@
+[
+ {
+  "id": "M-openid-configuration",
+  "expected": "discovery names the stub adapter's registration endpoint; the issuer is unchanged",
+  "observed": "registration_endpoint=http://localhost:3000/register issuer=http://localhost:8180/realms/victual",
+  "verdict": "pass"
+ },
+ {
+  "id": "M-oauth-authorization-server",
+  "expected": "discovery names the stub adapter's registration endpoint; the issuer is unchanged",
+  "observed": "registration_endpoint=http://localhost:3000/register issuer=http://localhost:8180/realms/victual",
+  "verdict": "pass"
+ },
+ {
+  "id": "M-master",
+  "expected": "observation: the override in another realm of the same server",
+  "observed": "registration_endpoint=http://localhost:3000/register",
+  "verdict": "obs"
+ },
+ {
+  "id": "C0",
+  "expected": "observation: client",
+  "observed": "2.1.358 (Claude Code)",
+  "verdict": "obs"
+ },
+ {
+  "id": "C1",
+  "expected": "Claude Code finds the endpoint from Keycloak's metadata and registers",
+  "observed": "{\"what\":\"register\",\"redirect_uris\":[\"http://localhost:60282/callback\"],\"auth\":\"none\",\"grants\":[\"authorization_code\",\"refresh_token\"],\"scope\":\"victual:read\"}",
+  "verdict": "pass"
+ },
+ {
+  "id": "C2",
+  "expected": "the first authorization requests the read scope only",
+  "observed": "scope=\"victual:read\" resource=http://localhost:3000/mcp pkce=S256",
+  "verdict": "pass"
+ },
+ {
+  "id": "C3",
+  "expected": "login completes",
+  "observed": "exit 0  Authenticated with \"victual\". Its tools are now available in Claude Code.; ",
+  "verdict": "pass"
+ },
+ {
+  "id": "C3c",
+  "expected": "the consent screen names the read permission",
+  "observed": "[\"Email address\",\"Read your household data\",\"User profile\"]",
+  "verdict": "pass"
+ },
+ {
+  "id": "C4",
+  "expected": "a read tool call completes with a read-only token",
+  "observed": "[{\"what\":\"mcp\",\"method\":\"tools/call\",\"tool\":\"list_stock\",\"scope\":\"victual-grant:slot-1 email victual:read profile\"},{\"what\":\"called\",\"tool\":\"list_stock\"}]; exit 0",
+  "verdict": "pass"
+ },
+ {
+  "id": "C5",
+  "expected": "the write tool is refused with 403 insufficient_scope",
+  "observed": "[{\"what\":\"403\",\"need\":\"victual:stock\"}]",
+  "verdict": "pass"
+ },
+ {
+  "id": "C5o",
+  "expected": "observation: what the model was told",
+  "observed": "{\"tool\":true,\"results\":[\"\\\"MCP server \\\\\\\"victual\\\\\\\" needs additional permissions (scope: \\\\\\\"victual:read victual:stock\\\\\\\") — run /mcp to re-authenticate\\\"\"]}",
+  "verdict": "obs"
+ },
+ {
+  "id": "C6",
+  "expected": "authenticating again asks for the write scope",
+  "observed": "scope=\"victual-grant:slot-1 email victual:read profile victual:stock\" client same; exit 0 ",
+  "verdict": "pass"
+ },
+ {
+  "id": "C6c",
+  "expected": "the person is asked before the write scope is granted",
+  "observed": "consent screen: [\"Book stock changes\"]",
+  "verdict": "pass"
+ },
+ {
+  "id": "C7",
+  "expected": "the write tool call completes",
+  "observed": "[{\"what\":\"mcp\",\"method\":\"tools/call\",\"tool\":\"consume_stock\",\"scope\":\"victual:stock victual-grant:slot-1 email victual:read profile\"},{\"what\":\"called\",\"tool\":\"consume_stock\"}]",
+  "verdict": "pass"
+ }
+]
