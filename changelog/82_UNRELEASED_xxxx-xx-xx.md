@@ -176,7 +176,7 @@
 ### Login
 
 - Failed logins are rate limited per username - see the note at the top. The count lives in the database rather than in the process, so it survives a restart, and a successful login clears only its own username's failures
-- Fixed that a login request with an empty, unparseable or XML body, or with a username or password that is not a string, was answered with a server error (`500`). It is now a failed login like any other
+- Fixed that a login request with an empty, unparseable or XML body, with a username or password that is not a string, or with a username that is not valid UTF-8, was answered with a server error (`500`). It is now a failed login like any other
 - An account still using the seeded `admin`/`admin` password is redirected to its own password change form from every page until the password is changed. The API is not gated, because that form saves through it
 
 ### Server errors and logging

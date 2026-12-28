@@ -49,6 +49,14 @@ class PasswordLogin
 			return false;
 		}
 
+		// PostgreSQL rejects a query carrying text that is not valid UTF-8, so such a username is
+		// refused before anything asks the database about it; no stored username can match one.
+		// The password needs no such check, because it is only hashed
+		if (!mb_check_encoding($username, 'UTF-8'))
+		{
+			return false;
+		}
+
 		$throttle = LoginThrottleService::GetInstance();
 
 		if (!$throttle->IsAttemptAllowed($username))
