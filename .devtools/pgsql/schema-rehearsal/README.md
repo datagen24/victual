@@ -68,5 +68,5 @@ export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=postgres PGPASSWORD=... REHEARSAL_DIS
 .devtools/pgsql/schema-rehearsal/scale.sh ../v020 /tmp/scale
 ```
 
-It needs PHP with `pdo_pgsql`, Python 3.9 or later, and PostgreSQL client tools no older than the
-server. The output directory holds the log, both dumps and the `verify.py` reports.
+It needs PHP with `pdo_pgsql`, Python 3.9 or later, and the PostgreSQL client tools of the
+server's major version. The output directory holds the log, both dumps and the `verify.py` reports.

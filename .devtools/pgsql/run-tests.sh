@@ -1155,17 +1155,20 @@ run_pgtap_tests() {
 	local dbname="victual_pgtap"
 	local prefix="victual_pgtap_"
 	local datapath="$SUITE_SCRATCH/pg-data-$dbname"
+	local migrate_login app_login
+	migrate_login=$(php -r 'echo bin2hex(random_bytes(16));')
+	app_login=$(php -r 'echo bin2hex(random_bytes(16));')
 
 	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
 	createdb "$dbname" || fail "could not create $dbname"
-	PGDATABASE="$dbname" MIGRATE_PASSWORD=pgtap-migrate APP_PASSWORD=pgtap-app \
+	PGDATABASE="$dbname" MIGRATE_PASSWORD="$migrate_login" APP_PASSWORD="$app_login" \
 		psql -X -q -v ON_ERROR_STOP=1 -v db="$dbname" -v role_prefix="$prefix" -f "$VICTUAL_ROOT/deploy/postgres/roles.sql" \
 		|| fail "could not create the roles of $dbname"
 
 	rm -rf "$datapath"
 	mkdir -p "$datapath"
 	VICTUAL_DATAPATH="$datapath" VICTUAL_DB_DRIVER=pgsql VICTUAL_DB_HOST="$PGHOST" VICTUAL_DB_PORT="$PGPORT" VICTUAL_DB_NAME="$dbname" \
-		VICTUAL_DB_USER="${prefix}migrate" VICTUAL_DB_PASSWORD=pgtap-migrate VICTUAL_DB_ROLE_PREFIX="$prefix" \
+		VICTUAL_DB_USER="${prefix}migrate" VICTUAL_DB_PASSWORD="$migrate_login" VICTUAL_DB_ROLE_PREFIX="$prefix" \
 		php "$VICTUAL_ROOT/bin/victual-migrate" --quiet || fail "could not migrate $dbname"
 	rm -rf "$datapath"
 

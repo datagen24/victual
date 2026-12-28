@@ -68,6 +68,9 @@ pg_restore -l victual.dump | grep -v ' DEFAULT ACL ' > restore-list.txt
 pg_restore --exit-on-error -L restore-list.txt -h <DB_HOST> -p <DB_PORT> -U victual_migrate -d <DB_NAME> victual.dump
 ```
 
+Use `pg_dump` and `pg_restore` of the server's own major version. A newer `pg_restore` can stop on
+a PostgreSQL 15 or 16 server with "unrecognized configuration parameter "transaction_timeout"".
+
 The first command leaves out the dump's default privileges, which `roles.sql` has already set.
 PostgreSQL 16 does not let `victual_migrate` set them for the other roles, and without the list the
 restore stops with "permission denied to change default privileges".

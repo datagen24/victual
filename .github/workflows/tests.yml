@@ -639,6 +639,16 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --no-scripts
 
+      # pg_dump and pg_restore of the server's own version. A newer pg_restore sends settings that an
+      # older server refuses, and the runner's client is newer than both.
+      - name: Install the PostgreSQL ${{ matrix.postgres }} client
+        run: |
+          sudo apt-get install -y --no-install-recommends postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends "postgresql-client-${{ matrix.postgres }}"
+          echo "/usr/lib/postgresql/${{ matrix.postgres }}/bin" >> "$GITHUB_PATH"
+          "/usr/lib/postgresql/${{ matrix.postgres }}/bin/pg_restore" --version
+
       # The base is what a deleted file is looked for in: deleting one needs a line in removed.list.
       - name: The files under db/pgsql/schema/ keep their rules
         env:
