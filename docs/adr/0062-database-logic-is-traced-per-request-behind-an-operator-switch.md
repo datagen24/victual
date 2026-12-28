@@ -1,7 +1,9 @@
 # ADR-0062: Database logic is traced per request behind an operator switch, and plan capture and statement statistics are optional
 
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. Issue 1158 is not implemented before that acceptance.
+  separate pull request. Issue 1158 is not implemented before that acceptance. Amended
+  2026-12-27: decision 2 defines the transaction prologue shared with ADR-0063 and records
+  issue 1183's outcome, and decision 3 uses `pg_current_xact_id_if_assigned()`.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
@@ -125,8 +127,10 @@ From the PostgreSQL 15 documentation, which is the minimum version:
 
 ### Decision 2: The identifier reaches PostgreSQL inside every transaction the host opens
 
-- **Statement.** `DatabaseService::InTransaction()`, immediately after `BEGIN` in the
-  outermost call and before `$work()`, runs one statement with bound parameters:
+- **The transaction prologue.** Immediately after `BEGIN` in the outermost call of
+  `DatabaseService::InTransaction()`, before any other statement and before `$work()`, the
+  host sends one statement with bound parameters: the transaction prologue. Nothing runs
+  between `BEGIN` and the prologue. Under this record the prologue is:
 
   ```sql
   SELECT set_config('victual.request_id', $1, true),
@@ -137,14 +141,24 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   inside the 63-byte limit. When tracing applies to the request (decision 4), the same
   statement also sets `victual.trace` to `on`, so tracing costs no extra round trip.
   `SET LOCAL` is not used, because it takes no bind parameters.
+- **One prologue for every per-transaction setting.**
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+  requires its principal entry point to run immediately after `BEGIN`, before any other
+  statement. That call joins this prologue, in the same `SELECT`. The request identifier does
+  not affect the principal, so their order inside the statement does not matter. Until issue
+  1179 lands, the prologue holds only this record's settings. A later per-transaction setting
+  joins the prologue too, and does not add a statement before it.
 - **Scope.** The values are transaction-local, as ADR-0059 decision 8 requires. They are
   set before any savepoint, so a rolled-back savepoint cannot remove them, and they cannot
   leak to another client under a transaction-mode pooler.
 - **Statements outside `InTransaction()`.** An autocommitted statement carries no
   identifier and is never traced. Before the first write unit that relies on a trace, the
   implementation of issue 1158 moves every API write onto `InTransaction()`, starting with
-  `GenericEntityApiController`'s delete. Read paths outside a transaction stay untagged
-  until issue 1183 decides how reads establish their context.
+  `GenericEntityApiController`'s delete. Issue 1183 (PR 1195) settled how reads establish
+  their context. A read that depends on the acting user runs in its own transaction through
+  `InTransaction()` (`DatabaseService::WithActingUserContext()`), so it carries the
+  identifier. Every other autocommitted read stays untagged and untraced. To trace one, the
+  read is brought under `InTransaction()`.
 - **Other connections.** Infrastructure connections under ADR-0059 decision 8 (the
   migration lock, the publication lock) set the same values inside each transaction they
   open.
@@ -176,7 +190,8 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   - `object`: the trigger, function or view name passed by the caller.
   - `event`: `enter`, `exit` or `note`.
   - `depth`: `pg_trigger_depth()`.
-  - `txid`: `txid_current_if_assigned()`.
+  - `txid`: `pg_current_xact_id_if_assigned()`. The `txid_*` functions it replaces have been
+    deprecated since PostgreSQL 13.
   - `clock`: `clock_timestamp()`, so durations come from successive lines.
   - `detail`: the caller's JSON object.
 
@@ -393,6 +408,26 @@ error log and the host's per-request line are.
    transaction writes `victual_trace` lines carrying the request identifier. Decision 5's
    detection reports `auto_explain` absent without an error. The spike's evidence names
    the commit, the command and the log lines.
+
+   **Evidence, 2026-12-27.** The spike is
+   [`.devtools/spikes/adr0062-tracing/`](../../.devtools/spikes/adr0062-tracing/README.md),
+   at commit `379e97c`, run by the `tracing` job in
+   [workflow run 52187041416](https://github.com/datagen24/victual/actions/runs/52187041416)
+   against `postgres:15` (15.20) and `postgres:16` (16.16). Its cases 1.1 to 1.4 passed on both versions as `victual_app`, with
+   `shared_preload_libraries` and `session_preload_libraries` empty. The prologue tested is
+   the one PR 1206 defines. A traced booking wrote, on PostgreSQL 15:
+
+   ```text
+   LOG:  victual_trace {"request_id" : "p1t-…", "object" : "spike_bookings_apply", "event" : "enter", "depth" : 1, "txid" : null, …}
+   LOG:  victual_trace {"request_id" : "p1t-…", "object" : "spike_stock_written", "event" : "enter", "depth" : 2, "txid" : "758", …}
+   ```
+
+   The same prologue requesting plan capture returned `plan_capture=f` without an error.
+   The values survived `ROLLBACK TO SAVEPOINT`, including after a failed statement, and
+   were gone after `COMMIT`, after `ROLLBACK`, and after a prologue sent outside `BEGIN`.
+   Each trace line was followed by a `CONTEXT` entry and a `STATEMENT` entry holding the
+   client's statement text, under the server defaults `log_error_verbosity = default` and
+   `log_min_error_statement = error`. Decision 3 describes the trace line only.
 2. **Plan-capture spike.** Against the same servers with `auto_explain` in
    `session_preload_libraries`:
    - With `GRANT SET ON PARAMETER` on every parameter decision 5 requires for the server's
@@ -405,10 +440,76 @@ error log and the host's per-request line are.
    - With `DB_TRACE=all` and no header, no plans are captured.
    - The post-authentication credential cases of decision 5 leave no session key, API key
      or password hash in the server log.
+
+   **Evidence, 2026-12-27.** The same run, cases 2.0 to 2.4, passed on both versions. A superuser set `session_preload_libraries = 'auto_explain'` and
+   `log_line_prefix = '%m [%p] app=%a '` with `ALTER SYSTEM` and a reload; every case ran
+   as `victual_app`.
+   - All grants: the prologue returned `plan_capture=t`, and a booking logged six plans
+     tagged with the identifier. One is the view read inside the trigger:
+     `app=victual/p2a-… LOG:  duration: … ms  plan:` with
+     `Query Text: SELECT t.amount FROM spike_stock_totals t WHERE t.product_id = NEW.product_id`.
+     Each guarded trace point's `PERFORM` was captured as a nested plan too.
+   - One grant missing: each of the first three in turn on both versions, and
+     `auto_explain.log_parameter_max_length` alone on PostgreSQL 16. In each case the
+     prologue returned `plan_capture=f`, the transaction committed, its log slice held no
+     plan, and its trace lines were written. The spike reports capture unavailable through
+     that return value; the host's log line is issue 1158's. As a control, an unguarded
+     `set_config()` of the missing parameter failed with
+     `permission denied to set parameter "auto_explain.log_format"` and its siblings.
+   - Tracing on with plan capture not requested: no plan in the slice.
+   - Credential wrapper: a session-key lookup bound as a parameter inside a wrapper that sets
+     `auto_explain.log_min_duration` to `-1` left no key in the log. The same lookup outside
+     the wrapper logged the key in the custom plan's condition, on both versions and with
+     `log_parameter_max_length = 0` on 16:
+     `"Index Cond": "(session_key = 'key-outside-…'::text)"`.
+
+   The spike covers the session-key wrapper only. The API-key, password-hash, logout and
+   revocation cases named in decision 5 run against the real services and remain issue
+   1158's test.
 3. **Off-cost measurement.** With `DB_TRACE=off`, the cost of decision 2's statement per
    transaction and of a guarded trace point per trigger call is measured on one machine,
    with the method and the numbers recorded. Issue 1158's "timing unchanged within noise"
    is the bar.
+
+   **Evidence, 2026-12-27.** Same run as above, with tracing off and the server as found.
+   - Method: `pgbench -n -M prepared -c 1 -j 1 -T 10` as `victual_app` over TCP, seven
+     interleaved rounds. Costs are medians of the paired per-round differences, with
+     minimum and maximum.
+   - Transactions: a one-row `INSERT` without the prologue, with an extra `SELECT 1`, and
+     with the untraced prologue; a 1000-row `INSERT` whose row trigger has or lacks a
+     guarded trace point.
+   - Machines: each version ran on its own GitHub-hosted `ubuntu-latest` runner with 4
+     CPUs. The server ran in a service container on the same host, and the client was
+     `pgbench` 18.7. PostgreSQL 15 ran on an AMD EPYC 7763 and PostgreSQL 16 on an Intel Xeon 6973P-C, so
+     the two columns are not comparable with each other.
+
+   | Measure | PostgreSQL 15.20 | PostgreSQL 16.16 |
+   |---|---|---|
+   | One-row transaction without the prologue | 0.493 ms | 0.416 ms |
+   | Prologue, per transaction | +0.137 ms (0.130 to 0.143), +28% | +0.081 ms (0.063 to 0.114), +19% |
+   | An extra `SELECT 1` instead, per transaction | +0.122 ms (0.118 to 0.127) | +0.099 ms (0.074 to 0.119) |
+   | Prologue minus `SELECT 1` | +0.014 ms (0.008 to 0.021) | −0.009 ms (−0.050 to 0.000) |
+   | Run-to-run noise: largest distance of a plain round from its median | 0.005 ms | 0.035 ms |
+   | Guarded trace point, one call in a one-row transaction | +0.004 ms (−0.003 to 0.010) | +0.006 ms (−0.016 to 0.018) |
+   | Guarded trace point, per trigger call (1000-row statement) | +0.33 µs (0.31 to 0.38) | +0.16 µs (0.11 to 0.21) |
+
+   An earlier run of the same benchmark, at `8c10ae1` in
+   [workflow run 52185946070](https://github.com/datagen24/victual/actions/runs/52185946070),
+   gave a prologue cost of +0.090 ms on PostgreSQL 15 and +0.094 ms on 16. A second data
+   point ran at `379e97c` in a cloud development container: PostgreSQL 16.16, 4 CPUs, an
+   Intel Xeon at 2.10 GHz, the server on the same host. It gave +0.075 ms (0.049 to 0.092)
+   for the prologue and +0.22 µs per trace point call. The full output is in the spike directory.
+
+   Result against the bar: a guarded trace point is within noise at the transaction level,
+   and costs a fraction of a microsecond per trigger call. The prologue is not within
+   noise. On every round of both versions it added at least 0.063 ms to a one-row
+   transaction, 19% to 28% at the median. Run-to-run noise was at most 0.035 ms. An extra
+   `SELECT 1` costs about the same, so the cost is the extra round trip and not the
+   `set_config()` work.
+
+   Whole requests, which issue 1158's `run-tests.sh all` bar measures, were not timed.
+   Open question 3's answer therefore applies: the maintainer records the tradeoff before
+   acceptance.
 4. **Open questions 1 to 4** have the maintainer's answers recorded in this record. Met
    2026-12-01. Question 3's answer leaves one condition for prerequisite 3: if the
    measured overhead is material, the tradeoff is recorded before acceptance.
