@@ -56,7 +56,8 @@ Included:
 
 Excluded until an open question adds them:
 
-- Office-document conversion through Tika and Gotenberg (question 4).
+- Office-document conversion through Tika and Gotenberg, which the chart carries disabled
+  (question 4).
 - Mail intake over IMAP (question 5).
 - Making the image public on GHCR (question 2); it is published as a private package.
 - Victual's document-reference endpoint, which plan 38 owns.
@@ -96,6 +97,15 @@ or shell is needed:
 Splitting them is a design choice to verify in the spike. If a component misbehaves outside
 Paperless-ngx's own supervision, the fallback is one container with a supervisor, as
 upstream ships.
+
+Office documents are out of the first deployment (question 4). Without Apache Tika and
+Gotenberg, Paperless-ngx consumes PDFs, images and plain text, and refuses Word, spreadsheet
+and email files instead of storing them half-processed. The chart carries Tika and Gotenberg
+as optional components, disabled by default, so enabling them later is a values change. When
+enabled, Paperless-ngx's `PAPERLESS_TIKA_ENABLED` and endpoint settings point at them, and the
+NetworkPolicy admits the traffic. The spike checks how each would be packaged under ADR-0066
+decision 4 without enabling them. Until then, the household saves a rare office document as
+PDF before filing it.
 
 ### Image
 
@@ -273,6 +283,10 @@ used, before any publication.
 4. Are office documents (Word, spreadsheets, email files) in scope? They need Tika and
    Gotenberg, two more services with Java and Chromium runtimes, which cost memory on Raspberry
    Pi nodes. Recommendation: out for the first deployment. Maintainer decision.
+
+   > **Response:** The maintainer answered on 2026-12-28. Office documents are rare in the
+   > household; Tika and Gotenberg stay out of the first deployment and are optional components
+   > of the chart, disabled by default.
 5. Should Paperless-ngx fetch mail over IMAP? It needs egress to the mail server and stored mail
    credentials. Recommendation: out for the first deployment; the consume folder covers scans
    and saved files. Maintainer decision.
