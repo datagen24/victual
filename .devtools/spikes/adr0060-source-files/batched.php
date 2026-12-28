@@ -195,8 +195,7 @@ foreach ($batches as $i => [$label, $work])
 	{
 		// The client waits with the transaction open and idle, as a runner does between two
 		// statements of a batch. Killed now, its socket closes and the server rolls back. A
-		// runner killed while the server is still executing a statement is different: the
-		// backend finishes the statement before it notices, and holds its locks until then.
+		// runner killed while the server is still executing a statement is not exercised.
 		printf("batch %d (%s): %s; %d lock entries; KILL-POINT, waiting inside the open transaction\n", $n, $label, $result, $locks);
 		sleep(600);
 	}
