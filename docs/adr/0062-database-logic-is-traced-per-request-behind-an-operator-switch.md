@@ -3,7 +3,11 @@
 - **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
   separate pull request. Issue 1158 is not implemented before that acceptance. Amended
   2026-12-27: decision 2 defines the transaction prologue shared with ADR-0063 and records
-  issue 1183's outcome, and decision 3 uses `pg_current_xact_id_if_assigned()`.
+  issue 1183's outcome, and decision 3 uses `pg_current_xact_id_if_assigned()`. Amended
+  2026-12-28 with the spike's results: the prologue's measured tradeoff (question 3), the
+  log entries every trace line brings (decision 3), the wrappers' second duty (decision 5),
+  an operator note (decision 7) and a release rule for the credential cases (prerequisite 2).
+  Acceptance prerequisites 1 to 4 are met.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
@@ -196,6 +200,15 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   - `detail`: the caller's JSON object.
 
   JSON escapes control characters, so a value cannot start a new log line.
+- **Entries that come with each line.** Under the server defaults, PostgreSQL writes two more
+  entries after each trace line: a `CONTEXT` entry naming the PL/pgSQL function and line, and
+  a `STATEMENT` entry holding the client's statement text. `log_min_error_statement`
+  defaults to `error`, and `LOG` ranks above `ERROR` there. The query builder, the LessQL
+  fork, writes values into the SQL text instead of binding them: `where()` produces
+  `column = 'value'` and `update()` produces `SET column = 'value'`. A `STATEMENT` entry
+  can therefore hold values from the statement, credentials included, that a trace point
+  itself may never carry. Decision 5's wrappers keep tracing off inside credential code
+  for this reason.
 - **Placement.** Every trigger function touched by an ADR-0059 unit gets an `enter` trace
   point carrying `TG_NAME`, `TG_OP`, `TG_TABLE_NAME` and the row's key columns. A domain
   operation function gets `enter` and `exit` trace points. A view cannot hold a trace
@@ -289,8 +302,12 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   - Code that reads or writes credentials runs inside a host wrapper that sets
     `auto_explain.log_min_duration` to `-1` with `set_config(..., true)` for its duration
     and restores the previous value after it. This covers `SessionService`,
-    `ApiKeyService`, password verification and change, and token validation. The wrapper
-    does nothing when plan capture is not active. Restricting capture to administrators'
+    `ApiKeyService`, password verification and change, and token validation.
+  - The same wrapper also sets `victual.trace` to `off` with `set_config(..., true)` for its
+    duration, and restores the previous value after it. No trace line, and so no
+    `STATEMENT` entry (decision 3), is written inside credential code. This needs no
+    privilege, because `victual.trace` is a custom setting. The wrapper does nothing when
+    neither tracing nor plan capture is active. Restricting capture to administrators'
     requests does not make the wrappers optional: an administrator's traced request can
     change a password, revoke sessions or manage API keys.
   - Setting `auto_explain.log_parameter_max_length` to `0` stops `auto_explain` from
@@ -298,9 +315,11 @@ From the PostgreSQL 15 documentation, which is the minimum version:
     custom plan has already substituted into its conditions. The wrappers are the
     protection against those literals.
   - A pgTAP or PHPUnit test asserts that no session key, API key or password hash
-    appears in the captured output of traced, plan-captured requests made after
-    authentication. The cases are: a password change, a revocation of other sessions, the
-    creation and deletion of an API key, and a logout.
+    appears anywhere in the server log for requests made after authentication. It runs
+    each case twice: once traced with plan capture, and once traced without it. The cases
+    are: a password change, a revocation of other sessions, the creation and deletion of
+    an API key, and a logout. The test stays in the suite, so a new credential path that
+    skips the wrapper fails it.
 
   Captured plans can still contain other household data, as decision 7 states.
 - **Server-wide thresholds.** An operator who configures `auto_explain` for the whole
@@ -339,6 +358,12 @@ absent, as ADR-0059 decision 5 requires.
   states that on a shared or managed PostgreSQL server the trace lines land in that
   server's log, readable by whoever administers it. Tracing must not be turned on there
   unless that is acceptable.
+- **Server settings that widen the log.** The operator guide names two.
+  `log_parameter_max_length_on_error` must stay at its default, `0`, or bound values are
+  logged with each trace line's `STATEMENT` entry. An operator may lower
+  `log_min_error_statement` to drop the `STATEMENT` entries, at the cost of losing the
+  statement text for real errors as well. That setting needs a superuser. The host never
+  changes either one.
 - **Log check.** When tracing is on for a request, the host reads `log_min_messages`. Any
   role can read it with `current_setting()`. If the setting would discard `LOG`, the host
   writes one warning line saying the trace lines will not be written.
@@ -427,7 +452,8 @@ error log and the host's per-request line are.
    were gone after `COMMIT`, after `ROLLBACK`, and after a prologue sent outside `BEGIN`.
    Each trace line was followed by a `CONTEXT` entry and a `STATEMENT` entry holding the
    client's statement text, under the server defaults `log_error_verbosity = default` and
-   `log_min_error_statement = error`. Decision 3 describes the trace line only.
+   `log_min_error_statement = error`. Decision 3 now describes these entries, and decision 5's
+   wrappers keep them out of credential code.
 2. **Plan-capture spike.** Against the same servers with `auto_explain` in
    `session_preload_libraries`:
    - With `GRANT SET ON PARAMETER` on every parameter decision 5 requires for the server's
@@ -438,8 +464,12 @@ error log and the host's per-request line are.
      host reports plan capture unavailable. The cases include one missing grant among the
      first three on both versions, and on PostgreSQL 16 only the fourth missing.
    - With `DB_TRACE=all` and no header, no plans are captured.
-   - The post-authentication credential cases of decision 5 leave no session key, API key
-     or password hash in the server log.
+   - The credential wrapper's mechanism keeps a credential out of the server log. The
+     five service cases of decision 5 run against the real services, which this record
+     authorizes, so they are issue 1158's test under a release rule. No release offers
+     `DB_TRACE=request` or `DB_TRACE=all` until all five pass, both with plan capture and
+     with tracing alone. Until then the host accepts only `DB_TRACE=off`, and the pull
+     request that adds the tests removes that guard.
 
    **Evidence, 2026-12-27.** The same run, cases 2.0 to 2.4, passed on both versions. A superuser set `session_preload_libraries = 'auto_explain'` and
    `log_line_prefix = '%m [%p] app=%a '` with `ALTER SYSTEM` and a reload; every case ran
@@ -463,9 +493,9 @@ error log and the host's per-request line are.
      `log_parameter_max_length = 0` on 16:
      `"Index Cond": "(session_key = 'key-outside-…'::text)"`.
 
-   The spike covers the session-key wrapper only. The API-key, password-hash, logout and
-   revocation cases named in decision 5 run against the real services and remain issue
-   1158's test.
+   The spike covers the session-key wrapper only. That proves the mechanism, and meets the
+   bullet as reworded on 2026-12-28. The API-key, password-hash, logout and revocation cases
+   named in decision 5 run against the real services under the release rule above.
 3. **Off-cost measurement.** With `DB_TRACE=off`, the cost of decision 2's statement per
    transaction and of a guarded trace point per trigger call is measured on one machine,
    with the method and the numbers recorded. Issue 1158's "timing unchanged within noise"
@@ -508,11 +538,11 @@ error log and the host's per-request line are.
    `set_config()` work.
 
    Whole requests, which issue 1158's `run-tests.sh all` bar measures, were not timed.
-   Open question 3's answer therefore applies: the maintainer records the tradeoff before
-   acceptance.
+   Open question 3's answer therefore applied, and the maintainer recorded the tradeoff
+   there on 2026-12-28. Met. Issue 1158 times a representative stock booking and an API
+   read before and after its change, within issue 1159's bounds.
 4. **Open questions 1 to 4** have the maintainer's answers recorded in this record. Met
-   2026-12-01. Question 3's answer leaves one condition for prerequisite 3: if the
-   measured overhead is material, the tradeoff is recorded before acceptance.
+   2026-12-01. Question 3's condition for prerequisite 3 was met on 2026-12-28.
 
 Implementation evidence beyond these, such as the end-to-end trace of
 `POST /stock/products/{id}/consume` and the pgTAP no-op test, belongs to issue 1158's
@@ -543,6 +573,20 @@ The maintainer answered all four questions on 2026-12-01. The answers are below.
    > **Response (2026-12-01):** Keep the identifier in every transaction, subject to
    > prerequisite 3. If the measured overhead is material, the measured tradeoff is
    > recorded here before acceptance.
+   >
+   > **Tradeoff (2026-12-28):** Prerequisite 3 measured the prologue at +0.137 ms per
+   > transaction on PostgreSQL 15 and +0.081 ms on 16, outside run-to-run noise. That is
+   > one round trip, the same as an extra `SELECT 1`. The identifier stays in every
+   > transaction, for three reasons:
+   >
+   > - The absolute cost is about 0.1 ms per transaction, small beside ADR-0063's measured
+   >   0.6 ms per request and within issue 1159's bounds.
+   > - ADR-0063's principal entry point joins the same statement (decision 2). Once issue
+   >   1179 lands, every authenticated transaction pays this round trip anyway, and the
+   >   identifier adds almost nothing to it.
+   > - Skipping it on untraced requests would remove `application_name` correlation from
+   >   untraced errors and slow plans while the units move logic into the database, which
+   >   is when that correlation helps most.
 4. **Plan capture in `all` mode.** Decision 5 keeps credentials out of captured plans by
    starting capture after authentication and wrapping credential code. That relies on
    every credential path being wrapped. Should plan capture instead be limited to
