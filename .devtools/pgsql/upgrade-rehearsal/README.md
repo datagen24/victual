@@ -26,8 +26,8 @@ that you name:
    - Every existing `TIMESTAMPTZ` value keeps its epoch microseconds.
    - All other values are unchanged: calendar dates, stock quantities, the ledger, labels
      and their targets. There are five exceptions, and `verify.py` names each one: rows
-     that migrations 0289 to 0302 add, the price caches that migration 0316 rebuilds, and
-     the upgrade's own change time.
+     that migrations 0289 to 0302 add, the price caches and the unit conversion cache, which
+     the upgrade rebuilds, and the upgrade's own change time.
    - The second run changes no row in any table.
 
    `verify.py selftest` then changes copies of the result and requires the checks to fail

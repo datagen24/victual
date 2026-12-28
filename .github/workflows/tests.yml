@@ -639,17 +639,29 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --no-scripts
 
+      # The base is what a deleted file is looked for in: deleting one needs a line in removed.list.
+      - name: The files under db/pgsql/schema/ keep their rules
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          args=()
+          if [ -n "${BASE//0/}" ]; then
+            git fetch --depth 1 origin "$BASE"
+            args+=("--base=$BASE")
+          fi
+          php .devtools/pgsql/check-schema-files.php "${args[@]}"
+
       - name: The v0.2.0-MVP tree
         run: |
           git fetch --depth 1 origin tag v0.2.0-MVP
           git worktree add "$RUNNER_TEMP/v020" v0.2.0-MVP
           composer install --working-dir="$RUNNER_TEMP/v020" --no-interaction --no-progress --no-scripts
 
-      - name: Every view, function and trigger is accounted for
-        run: .devtools/pgsql/schema-rehearsal/inventory.sh "$RUNNER_TEMP/inventory" --check
-
       - name: A fresh install and an upgrade from v0.2.0-MVP have the same schema
         run: .devtools/pgsql/schema-rehearsal/rehearse.sh "$RUNNER_TEMP/v020" "$RUNNER_TEMP/rehearsal"
+
+      - name: A release that is killed twice serves nothing until it finishes, and ends the same
+        run: .devtools/pgsql/schema-rehearsal/interrupt.sh rehearsal1157_source "$RUNNER_TEMP/interruption"
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -659,7 +671,9 @@ jobs:
             ${{ runner.temp }}/rehearsal/*.log
             ${{ runner.temp }}/rehearsal/*.txt
             ${{ runner.temp }}/rehearsal/*.diff
-            ${{ runner.temp }}/inventory/inventory.txt
+            ${{ runner.temp }}/interruption/*.log
+            ${{ runner.temp }}/interruption/*.txt
+            ${{ runner.temp }}/interruption/*.diff
 
   # The gate this repository has claimed to run since 2026-09-03 and did not: sweep S29's
   # payload probe, which asserts that no page executes a payload it is asked to display.
@@ -761,6 +775,7 @@ jobs:
           Setting('DB_USER', getenv('PGUSER'));
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           PHPCONFIG
+          .devtools/pgsql/provision-roles.sh
           VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php bin/victual-migrate --quiet
           VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" \
             php -S 127.0.0.1:8085 -t public > /tmp/php-server.log 2>&1 &

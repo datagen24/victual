@@ -26,6 +26,9 @@ probe() { # db
 		'chore_executions', (SELECT count(*) FROM chores_log WHERE chore_id = (SELECT id FROM chores WHERE name = 'Upgrade audit chore')))"
 }
 
+# A candidate from migration 0322 on requires its database roles.
+[ ! -x "$CAND/.devtools/pgsql/provision-roles.sh" ] || PSQL="psql -h $H -U $U" "$CAND/.devtools/pgsql/provision-roles.sh" || exit 1
+
 for db in r050_valid r050_invalid; do
 	$PSQL -d postgres -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
 	VICTUAL_DB_NAME=$db php "$SRC/bin/victual-migrate" --quiet || { echo "source migrate failed for $db"; exit 1; }

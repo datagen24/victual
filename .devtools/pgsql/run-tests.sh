@@ -308,6 +308,10 @@ command -v php >/dev/null || fail 'php not found on PATH'
 
 mkdir -p "$SUITE_SCRATCH"
 
+# bin/victual-migrate refuses to start without its database roles (ADR-0060 decision 6). The
+# suite connects as a superuser, which needs them to exist and nothing more.
+"$SUITE_DIR/provision-roles.sh" || fail 'could not create the database roles'
+
 # --- Coverage ---------------------------------------------------------------------
 #
 # The suite is a dozen short-lived PHP processes, so it is hooked at the interpreter
@@ -1142,9 +1146,33 @@ disable_autovacuum() {
 	SQL
 }
 
+#
+# The database is migrated the way a deployment is: by the migrating role that
+# deploy/postgres/roles.sql made, without superuser, under names that are not the defaults.
+# 043-managed-schema-privileges.sql reads what that leaves. The other files run as the suite's
+# superuser, as before.
 run_pgtap_tests() {
 	local dbname="victual_pgtap"
-	build_pgsql "$dbname"
+	local prefix="victual_pgtap_"
+	local datapath="$SUITE_SCRATCH/pg-data-$dbname"
+
+	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
+	createdb "$dbname" || fail "could not create $dbname"
+	PGDATABASE="$dbname" MIGRATE_PASSWORD=pgtap-migrate APP_PASSWORD=pgtap-app \
+		psql -X -q -v ON_ERROR_STOP=1 -v db="$dbname" -v role_prefix="$prefix" -f "$VICTUAL_ROOT/deploy/postgres/roles.sql" \
+		|| fail "could not create the roles of $dbname"
+
+	rm -rf "$datapath"
+	mkdir -p "$datapath"
+	VICTUAL_DATAPATH="$datapath" VICTUAL_DB_DRIVER=pgsql VICTUAL_DB_HOST="$PGHOST" VICTUAL_DB_PORT="$PGPORT" VICTUAL_DB_NAME="$dbname" \
+		VICTUAL_DB_USER="${prefix}migrate" VICTUAL_DB_PASSWORD=pgtap-migrate VICTUAL_DB_ROLE_PREFIX="$prefix" \
+		php "$VICTUAL_ROOT/bin/victual-migrate" --quiet || fail "could not migrate $dbname"
+	rm -rf "$datapath"
+
+	say ""
+	if ! php "$SUITE_DIR/check-schema-files.php" --database="$dbname"; then
+		failures=$((failures + 1))
+	fi
 
 	command -v pg_prove >/dev/null || fail 'pg_prove not found on PATH (postgresql extension "pgtap" and its pg_prove client)'
 
@@ -1165,6 +1193,12 @@ run_pgtap_tests() {
 	if ! php "$SUITE_DIR/../pgtap/check-pgtap-coverage.php" --database="$dbname"; then
 		failures=$((failures + 1))
 	fi
+
+	dropdb "$dbname" || fail "could not drop $dbname"
+	local purpose
+	for purpose in app migrate auth_owner access_owner stock_owner household_owner catalog_owner labels_owner events_owner; do
+		psql -X -q -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE \"$prefix$purpose\"" || fail "could not drop the role $prefix$purpose"
+	done
 }
 
 # The scaling bounds for hot views and functions (issue #1159; .devtools/pgtap/README.md,
@@ -1991,6 +2025,8 @@ fi
 php "$SUITE_DIR/check-migrations.php" "${migration_check_args[@]+"${migration_check_args[@]}"}" \
 	|| fail 'migration numbering check failed'
 
+php "$SUITE_DIR/check-schema-files.php" || fail 'the check of db/pgsql/schema/ failed'
+
 say ""
 say "building the pristine SQLite database"
 build_pristine
@@ -2782,7 +2818,31 @@ run_openapidocument_tests() {
 	rm -rf "$datapath"
 }
 
+# --- The managed schema (ADR-0060) ------------------------------------------------------
+#
+# The migration runner's pass over db/pgsql/schema/, how a release commits, and the checkers.
+# Like credentialsplit, the tests make their own databases and roles with
+# deploy/postgres/roles.sql, and connect as the migrating role rather than as a superuser.
+run_managedschema_tests() {
+	local dbname="victual_managedschema"
+	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
+	createdb "$dbname" || fail "could not create $dbname"
+
+	local datapath="$SUITE_SCRATCH/managedschema-data"
+	rm -rf "$datapath"
+	mkdir -p "$datapath"
+
+	say ""
+	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" \
+		php "$VICTUAL_ROOT/packages/bin/phpunit" --configuration "$VICTUAL_ROOT/phpunit.xml" --testsuite managedschema; then
+		failures=$((failures + 1))
+	fi
+
+	rm -rf "$datapath"
+}
+
 case "$WHICH" in
+	managedschema) run_managedschema_tests ;;
 	rbac) run_rbac_tests ;;
 	pricevisibility) run_price_visibility_tests ;;
 	average) run_average_price_tests ;;
@@ -2840,8 +2900,8 @@ case "$WHICH" in
 	genericquery) run_genericquery_tests ;;
 	recipeoperations) run_recipeoperations_tests ;;
 	openapidocument) run_openapidocument_tests ;;
-	all) run_migration_tests; run_view_tests; run_trigger_tests; run_rollback_tests; run_filter_tests; run_schema_tests; run_richtext_tests; run_files_import_tests; run_mqtt_tests; run_import_tests; run_rbac_tests; run_price_visibility_tests; run_chores_assignment_tests; run_error_path_tests; run_average_price_tests; run_group_min_stock_tests; run_nested_locations_tests; run_nested_product_groups_tests; run_product_substitutions_tests; run_open_container_measurement_tests; run_working_container_tests; run_apikey_tests; run_pgtap_tests; run_contract_tests; run_shopliststores_tests; run_credentialsplit_tests; run_mealplan_tests; run_rootentry_tests; run_mcpauth_tests; run_bootstrapadmin_tests; run_uploadclamp_tests; run_labeltracking_tests; run_serverversion_tests; run_openapisecurity_tests; run_wirecontract_tests; run_bookingidempotency_tests; run_stockpages_tests; run_householdpages_tests; run_labelapi_tests; run_labelservices_tests; run_authstack_tests; run_helperunits_tests; run_barcodelookup_tests; run_storagefiles_tests; run_stockcoverage_tests; run_stockconcurrency_tests; run_stocklocations_tests; run_stockmaintenance_tests; run_consumption_tests; run_demodata_tests; run_dialectpolicy_tests; run_httpboot_tests; run_mqttcoverage_tests; run_genericquery_tests; run_recipeoperations_tests; run_openapidocument_tests; run_usercontext_tests ;;
-	*) fail "unknown target: $WHICH (expected migrate, views, triggers, rollback, filter, schema, richtext, files, mqtt, import, rbac, pricevisibility, chores, errors, average, groupminstock, locations, productgroups, substitutions, openmeasure, workingcontainer, apikeys, pgtap, contract, shopliststores, credentialsplit, mealplan, rootentry, mcpauth, bootstrapadmin, uploadclamp, labeltracking, serverversion, openapisecurity, wirecontract, stockpages, householdpages, labelapi, labelservices, authstack, helperunits, barcodelookup, storagefiles, stockcoverage, stockconcurrency, demodata, dialectpolicy, httpboot, mqttcoverage, genericquery, recipeoperations, openapidocument, stocklocations, stockmaintenance, consumption, usercontext or all)" ;;
+	all) run_migration_tests; run_view_tests; run_trigger_tests; run_rollback_tests; run_filter_tests; run_schema_tests; run_richtext_tests; run_files_import_tests; run_mqtt_tests; run_import_tests; run_rbac_tests; run_price_visibility_tests; run_chores_assignment_tests; run_error_path_tests; run_average_price_tests; run_group_min_stock_tests; run_nested_locations_tests; run_nested_product_groups_tests; run_product_substitutions_tests; run_open_container_measurement_tests; run_working_container_tests; run_apikey_tests; run_pgtap_tests; run_contract_tests; run_shopliststores_tests; run_credentialsplit_tests; run_managedschema_tests; run_mealplan_tests; run_rootentry_tests; run_mcpauth_tests; run_bootstrapadmin_tests; run_uploadclamp_tests; run_labeltracking_tests; run_serverversion_tests; run_openapisecurity_tests; run_wirecontract_tests; run_bookingidempotency_tests; run_stockpages_tests; run_householdpages_tests; run_labelapi_tests; run_labelservices_tests; run_authstack_tests; run_helperunits_tests; run_barcodelookup_tests; run_storagefiles_tests; run_stockcoverage_tests; run_stockconcurrency_tests; run_stocklocations_tests; run_stockmaintenance_tests; run_consumption_tests; run_demodata_tests; run_dialectpolicy_tests; run_httpboot_tests; run_mqttcoverage_tests; run_genericquery_tests; run_recipeoperations_tests; run_openapidocument_tests; run_usercontext_tests ;;
+	*) fail "unknown target: $WHICH (expected migrate, views, triggers, rollback, filter, schema, richtext, files, mqtt, import, rbac, pricevisibility, chores, errors, average, groupminstock, locations, productgroups, substitutions, openmeasure, workingcontainer, apikeys, pgtap, contract, shopliststores, credentialsplit, managedschema, mealplan, rootentry, mcpauth, bootstrapadmin, uploadclamp, labeltracking, serverversion, openapisecurity, wirecontract, stockpages, householdpages, labelapi, labelservices, authstack, helperunits, barcodelookup, storagefiles, stockcoverage, stockconcurrency, demodata, dialectpolicy, httpboot, mqttcoverage, genericquery, recipeoperations, openapidocument, stocklocations, stockmaintenance, consumption, usercontext or all)" ;;
 esac
 
 if [ -n "$COVERAGE_DIR" ]; then

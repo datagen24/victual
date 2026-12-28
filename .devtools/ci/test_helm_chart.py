@@ -234,6 +234,20 @@ class HookJobTest(unittest.TestCase):
         self.assertEqual(container["image"].rsplit(":", 1)[0], "ghcr.io/datagen24/victual-migrate")
         self.assertEqual(container["command"], ["/opt/victual/php", "bin/victual-timestamp-preflight"])
 
+    def test_the_database_roles_follow_the_prefix_and_single_names(self):
+        values = filled_inline(False)
+        values["database"].update(rolePrefix="home_", roles={"app": "grocery_web"})
+        docs = render(values)
+        users = {name: secret["stringData"]["VICTUAL_DB_USER"] for name, secret in by_kind(docs, "Secret").items() if "VICTUAL_DB_USER" in secret["stringData"]}
+        self.assertEqual(users, {"victual-db-migrate": "home_migrate", "victual-db-app": "grocery_web"})
+        config = by_kind(docs, "ConfigMap")["victual-config"]["data"]
+        self.assertEqual(config["VICTUAL_DB_ROLE_PREFIX"], "home_")
+        self.assertEqual(config["VICTUAL_DB_ROLE_APP"], "grocery_web")
+
+    def test_a_default_install_names_no_database_role_setting(self):
+        config = by_kind(render(filled_inline(False)), "ConfigMap")["victual-config"]["data"]
+        self.assertEqual([key for key in config if key.startswith("VICTUAL_DB_ROLE")], [])
+
     def test_the_preflight_can_be_turned_off(self):
         values = filled_inline(False)
         values["upgradePreflight"] = {"enabled": False}

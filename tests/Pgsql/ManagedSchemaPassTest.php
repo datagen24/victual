@@ -1,0 +1,282 @@
+<?php
+
+namespace Victual\Tests\Pgsql;
+
+use Victual\Services\Database\Schema\ImageKey;
+use Victual\Services\Database\Schema\ManagedObjectException;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\ManagedSchemaPass;
+use Victual\Services\Database\Schema\SchemaReleaseException;
+use Victual\Tests\Support\ManagedSchemaTestCase;
+
+/**
+ * What the pass over db/pgsql/schema/ does to a database (ADR-0060 decisions 2, 3, 6 and 9).
+ */
+class ManagedSchemaPassTest extends ManagedSchemaTestCase
+{
+	private const DEFINER = <<<'SQL'
+		-- @owner: {{role:stock_owner}}
+		CREATE OR REPLACE FUNCTION probe_secret(wanted integer) RETURNS integer
+		LANGUAGE sql STABLE SECURITY DEFINER
+		SET search_path = pg_catalog, pg_temp
+		AS $$ SELECT wanted + 1 $$;
+
+		GRANT EXECUTE ON FUNCTION probe_secret(integer) TO {{role:app}};
+		SQL;
+
+	/** A pass with nothing to do applies nothing and takes no lock that a reader would wait for. */
+	public function testAnUnchangedTreeAppliesNothing(): void
+	{
+		$this->assertSame([], $this->Pass());
+		$this->assertSame([], $this->Reports());
+
+		$this->Pdo->beginTransaction();
+		(new ManagedSchemaPass($this->Pdo, new ManagedSchema($this->Tree), $this->Database->Roles, new ImageKey('99.0.0'), fn () => null))->Run();
+		$locked = $this->Column("SELECT c.relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation WHERE l.pid = pg_backend_pid() AND l.mode <> 'AccessShareLock' AND c.relnamespace = 'public'::regnamespace");
+		$this->Pdo->rollBack();
+		$this->assertSame([], $locked);
+	}
+
+	/** An edited file replaces its object and no other, and the application keeps its access. */
+	public function testAChangedFunctionIsReplacedAlone(): void
+	{
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $this->Read('functions/hierarchy_depth_limit.sql')));
+
+		$this->assertSame(['function:hierarchy_depth_limit'], $this->Pass());
+		$this->assertSame(7, $this->Scalar('SELECT hierarchy_depth_limit()'));
+		$this->assertTrue($this->MayExecute('app', 'hierarchy_depth_limit()'));
+		$this->assertFalse($this->MayExecute('public', 'hierarchy_depth_limit()'));
+		$this->assertSame([], $this->Reports(), 'a release is not an outside change');
+	}
+
+	/** CREATE OR REPLACE VIEW refuses a new leading column; the view and everything on top of it come back. */
+	public function testAViewWithOtherColumnsIsRecreatedWithItsDependents(): void
+	{
+		$this->Write('functions/probe_one.sql', 'CREATE OR REPLACE FUNCTION probe_one() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$;');
+		$this->Write('views/probe_base.sql', "-- @depends: probe_one\nCREATE OR REPLACE VIEW probe_base AS SELECT id, probe_one() AS one FROM products;");
+		$this->Write('views/probe_top.sql', "-- @depends: probe_base\nCREATE OR REPLACE VIEW probe_top AS SELECT id FROM probe_base;");
+		$this->Write('functions/probe_instead.sql', 'CREATE OR REPLACE FUNCTION probe_instead() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;');
+		$this->Write('triggers/probe_top/probe_top_ins.sql', 'CREATE OR REPLACE TRIGGER probe_top_ins INSTEAD OF INSERT ON probe_top FOR EACH ROW EXECUTE FUNCTION probe_instead();');
+		$this->assertCount(5, $this->Pass());
+
+		$this->Write('views/probe_base.sql', "-- @depends: probe_one\nCREATE OR REPLACE VIEW probe_base AS SELECT 'new' AS first, id, probe_one() AS one FROM products;");
+		$this->assertSame(['view:probe_base', 'view:probe_top', 'trigger:probe_top/probe_top_ins'], $this->Pass());
+		$this->assertSame(['first', 'id', 'one'], $this->Column("SELECT attname FROM pg_attribute WHERE attrelid = 'probe_base'::regclass AND attnum > 0 ORDER BY attnum"));
+		$this->assertTrue($this->Scalar('SELECT has_table_privilege(' . $this->Pdo->quote($this->Database->Roles->Get('app')) . ", 'probe_top', 'SELECT')"));
+
+		// A function's result type cannot be replaced either, and two views hang on this one.
+		$this->Write('functions/probe_one.sql', "CREATE OR REPLACE FUNCTION probe_one() RETURNS text LANGUAGE sql AS \$\$ SELECT 'one' \$\$;");
+		$this->assertSame(['function:probe_one', 'view:probe_base', 'view:probe_top', 'trigger:probe_top/probe_top_ins'], $this->Pass());
+		$this->assertTrue($this->MayExecute('app', 'probe_one()'));
+		$this->assertFalse($this->MayExecute('public', 'probe_one()'));
+	}
+
+	/** New argument types replace the old function rather than standing next to it. */
+	public function testAChangedSignatureLeavesOneFunction(): void
+	{
+		$this->Write('functions/probe_double.sql', 'CREATE OR REPLACE FUNCTION probe_double(value integer) RETURNS integer LANGUAGE sql AS $$ SELECT value * 2 $$;');
+		$this->Pass();
+		$this->Write('functions/probe_double.sql', 'CREATE OR REPLACE FUNCTION probe_double(value numeric) RETURNS numeric LANGUAGE sql AS $$ SELECT value * 2 $$;');
+		$this->Pass();
+
+		$this->assertSame(['numeric'], $this->Column("SELECT format_type(proargtypes[0], NULL) FROM pg_proc WHERE proname = 'probe_double'"));
+	}
+
+	/**
+	 * ADR-0059 decision 3c: a SECURITY DEFINER function belongs to its owner role, is closed to
+	 * everyone its file does not name, and leaves its owner without CREATE on the schema - when
+	 * created, when replaced, and when dropped and created again.
+	 */
+	public function testASecurityDefinerFunctionKeepsItsOwnerAndGrants(): void
+	{
+		$versions = [
+			'created' => self::DEFINER,
+			'replaced' => str_replace('wanted + 1', 'wanted + 2', self::DEFINER),
+			'dropped and created' => str_replace(['RETURNS integer', 'wanted + 1'], ['RETURNS bigint', 'wanted + 3'], self::DEFINER)
+		];
+		$expected = ['created' => 2, 'replaced' => 3, 'dropped and created' => 4];
+
+		foreach ($versions as $how => $file)
+		{
+			$this->Write('functions/probe_secret.sql', $file);
+			$this->assertSame(['function:probe_secret'], $this->Pass(), $how);
+
+			$this->assertSame($this->Database->Roles->Get('stock_owner'), $this->Scalar("SELECT pg_get_userbyid(proowner) FROM pg_proc WHERE proname = 'probe_secret'"), $how);
+			$this->assertTrue($this->MayExecute('app', 'probe_secret(integer)'), $how);
+			$this->assertFalse($this->MayExecute('public', 'probe_secret(integer)'), $how);
+			$this->assertFalse($this->MayExecute('labels_owner', 'probe_secret(integer)'), $how);
+			$this->assertFalse($this->Scalar('SELECT has_schema_privilege(' . $this->Pdo->quote($this->Database->Roles->Get('stock_owner')) . ", 'public', 'CREATE')"), $how);
+			$this->assertSame($expected[$how], (int)$this->Database->AsRole('app')->query('SELECT probe_secret(1)')->fetchColumn(), $how);
+		}
+
+		// Without the file's own GRANT nobody but the owner may call it.
+		$this->Write('functions/probe_secret.sql', strstr(self::DEFINER, 'GRANT', true));
+		$this->Pass();
+		$this->assertFalse($this->MayExecute('app', 'probe_secret(integer)'));
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_proc WHERE prosecdef AND proowner = current_user::regrole"));
+	}
+
+	/** The header and the function have to agree, or a definer would belong to the migrating role. */
+	public function testASecurityDefinerFunctionWithoutAnOwnerIsRefused(): void
+	{
+		$this->Write('functions/probe_secret.sql', str_replace('-- @owner: {{role:stock_owner}}', '', self::DEFINER));
+
+		try
+		{
+			$this->Pass();
+			$this->fail('the function was accepted');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString('has no "-- @owner:" header', $ex->getMessage());
+		}
+
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_proc WHERE proname = 'probe_secret'"));
+	}
+
+	/** Every kind of outside change is put back and recorded; a change of access is a security event. */
+	public function testOutsideChangesArePutBackAndRecorded(): void
+	{
+		$this->Write('functions/probe_secret.sql', self::DEFINER);
+		$this->Pass();
+		$before = $this->Column("SELECT kind || ':' || name || ' ' || catalog_sha256 FROM schema_objects ORDER BY 1");
+
+		$admin = $this->Database->AsAdmin();
+		$admin->exec("CREATE OR REPLACE VIEW tasks_current AS SELECT * FROM tasks WHERE false");
+		$admin->exec('ALTER TABLE products DISABLE TRIGGER products_upd');
+		$admin->exec('DROP TRIGGER check_location_parent ON locations');
+		$admin->exec('GRANT EXECUTE ON FUNCTION probe_secret(integer) TO PUBLIC');
+		$admin->exec('ALTER VIEW stock_current OWNER TO ' . $admin->query('SELECT current_user')->fetchColumn());
+		$admin->exec('CREATE FUNCTION hierarchy_depth_limit(integer) RETURNS integer LANGUAGE sql AS $$ SELECT $1 $$');
+		$admin->exec('ALTER FUNCTION label_current_import_epoch() SECURITY DEFINER');
+		$this->Pass();
+
+		$this->assertSame($before, $this->Column("SELECT kind || ':' || name || ' ' || catalog_sha256 FROM schema_objects ORDER BY 1"));
+		$this->assertSame([], $this->Pass(), 'the second pass finds nothing left to put back');
+		$this->assertFalse($this->MayExecute('public', 'probe_secret(integer)'));
+
+		$drift = $this->Pdo->query("SELECT kind || ':' || name, security FROM schema_drift")->fetchAll(\PDO::FETCH_KEY_PAIR);
+		ksort($drift);
+		$this->assertSame([
+			'function:hierarchy_depth_limit' => false,
+			'function:label_current_import_epoch' => true,
+			'function:probe_secret' => true,
+			'trigger:locations/check_location_parent' => false,
+			'trigger:products/products_upd' => false,
+			'view:stock_current' => true,
+			'view:tasks_current' => false
+		], $drift);
+		$this->AssertReported('function:probe_secret - its owner or privileges changed', true);
+		$this->assertCount(3, $this->Reports(true));
+	}
+
+	/** Stored state is rebuilt when a view it is computed from changes, and only then. */
+	public function testAReconcilerRunsWhenItsViewsChange(): void
+	{
+		$this->Pdo->exec("INSERT INTO cache__products_average_price (product_id, price) VALUES (4711, 1)");
+		$this->Write('views/tasks_current.sql', "-- a comment\n" . $this->Read('views/tasks_current.sql'));
+		$this->assertSame(['view:tasks_current'], $this->Pass());
+		$this->assertSame(1, $this->Scalar('SELECT count(*) FROM cache__products_average_price'));
+
+		$this->Write('views/stock_edited_entries.sql', "-- a comment\n" . $this->Read('views/stock_edited_entries.sql'));
+		$this->assertSame(['view:stock_edited_entries', 'reconciler:price_caches'], $this->Pass());
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM cache__products_average_price'));
+	}
+
+	/** A removal needs a line in removed.list; a file that is merely gone stops the release. */
+	public function testAnObjectIsDroppedOnlyWithATombstone(): void
+	{
+		$this->Remove('views/tasks_current.sql');
+
+		try
+		{
+			$this->Pass();
+			$this->fail('the missing file went unnoticed');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString('view:tasks_current was applied by an earlier release and has neither a file nor a line', $ex->getMessage());
+		}
+
+		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM pg_views WHERE viewname = 'tasks_current'"));
+		file_put_contents($this->Tree . '/removed.list', "view:tasks_current 99.0.0\n", FILE_APPEND);
+		$this->Pass();
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_views WHERE viewname = 'tasks_current'"));
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM schema_objects WHERE name = 'tasks_current'"));
+		$this->AssertReported('removed: view:tasks_current');
+	}
+
+	/** A trigger, its function and a view go in one release, whatever order the list names them in. */
+	public function testAFunctionAndWhatUsesItGoTogether(): void
+	{
+		$this->Write('functions/probe_noop.sql', 'CREATE OR REPLACE FUNCTION probe_noop() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$;');
+		$this->Write('triggers/tasks/probe_noop_ins.sql', 'CREATE OR REPLACE TRIGGER probe_noop_ins BEFORE INSERT ON tasks FOR EACH ROW EXECUTE FUNCTION probe_noop();');
+		$this->Pass();
+		$this->Remove('functions/probe_noop.sql', 'function:probe_noop 99.0.0');
+		$this->Remove('triggers/tasks/probe_noop_ins.sql', 'trigger:tasks/probe_noop_ins 99.0.0');
+		$this->Pass();
+
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_proc WHERE proname = 'probe_noop'"));
+	}
+
+	/** The application's schema holds nothing without a file, and the refusal says what and what to do. */
+	public function testAnObjectWithoutAFileIsRefused(): void
+	{
+		$this->Database->AsAdmin()->exec('CREATE VIEW my_report AS SELECT 1 AS one');
+
+		$this->expectException(SchemaReleaseException::class);
+		$this->expectExceptionMessage('The database holds objects that no file under db/pgsql/schema/ defines: view:my_report');
+		$this->Pass();
+	}
+
+	/** Another schema's view on top of a managed one is never dropped, and is named. */
+	public function testAForeignDependentIsNeverDropped(): void
+	{
+		$admin = $this->Database->AsAdmin();
+		$admin->exec('CREATE SCHEMA reports');
+		$admin->exec('CREATE VIEW reports.tasks AS SELECT id FROM tasks_current');
+		$this->Write('views/tasks_current.sql', preg_replace('/\bSELECT\b/', "SELECT 'x' AS probe_first,", $this->Read('views/tasks_current.sql'), 1));
+
+		try
+		{
+			$this->Pass();
+			$this->fail('the view was replaced');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString('Victual does not manage view:reports.tasks', $ex->getMessage());
+		}
+
+		$this->assertSame(1, $admin->query("SELECT count(*) FROM pg_views WHERE schemaname = 'reports'")->fetchColumn());
+	}
+
+	/** A function in a table's definition is a table change, and the message says so. */
+	public function testAFunctionATableUsesIsNotDropped(): void
+	{
+		$this->Write('functions/label_current_import_epoch.sql', str_replace('RETURNS BIGINT', 'RETURNS INTEGER', $this->Read('functions/label_current_import_epoch.sql')));
+
+		$this->expectException(SchemaReleaseException::class);
+		$this->expectExceptionMessage('A numbered migration has to change a function that a table definition uses');
+		$this->Pass();
+	}
+
+	/** A failing file is named, and nothing of the pass stays behind. */
+	public function testAFailingFileIsNamedAndRollsTheWholePassBack(): void
+	{
+		$this->Write('functions/hierarchy_depth_limit.sql', str_replace('SELECT 6', 'SELECT 7', $this->Read('functions/hierarchy_depth_limit.sql')));
+		$this->Write('views/probe_broken.sql', 'CREATE OR REPLACE VIEW probe_broken AS SELECT no_such_column FROM products;');
+
+		try
+		{
+			$this->Pass();
+			$this->fail('the broken view was accepted');
+		}
+		catch (ManagedObjectException $ex)
+		{
+			$this->assertStringContainsString('views/probe_broken.sql', $ex->getMessage());
+			$this->assertSame('42703', $ex->SqlState);
+		}
+
+		$this->assertSame(6, $this->Scalar('SELECT hierarchy_depth_limit()'));
+	}
+}

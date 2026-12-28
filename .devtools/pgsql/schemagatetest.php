@@ -34,6 +34,11 @@
 // migration from the future. They are a pair on purpose - the fix has to stop the demo
 // marker being a schema version without stopping a genuine rollback being one.
 //
+// Cases 8 to 11 are ADR-0060's. Views, functions and triggers have files and no numbers, so on
+// PostgreSQL the numbers can all match while the objects are another build's. Case 8 asks the
+// request-time check, 9 the row a batched release leaves, and 10 and 11 the migration run that
+// an older image makes against a newer one's objects.
+//
 // The database is mutated as each case needs and restored immediately afterwards, in a
 // finally: the runner builds this database from nothing, but a phase that leaves a
 // database it damaged behind is a phase that will eventually be run against something
@@ -60,6 +65,12 @@ if (!defined('VICTUAL_USER_ID'))
 	define('VICTUAL_USER_ID', 1);
 }
 
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
+use Victual\Middleware\SchemaVersionMiddleware;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\ReleaseOptions;
+use Victual\Services\Database\Schema\SchemaState;
 use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 
@@ -314,6 +325,89 @@ finally
 {
 	$pdo->exec('DELETE FROM migrations WHERE migration = ' . $rolledBack);
 	ForgetMemo();
+}
+
+// --- 8 to 11. The managed objects (ADR-0060) --------------------------------------
+
+/** The status and the body the request-time check answers with; 200 when it lets a request through. */
+function AskTheGate(): array
+{
+	ForgetMemo();
+	$handler = new class implements \Psr\Http\Server\RequestHandlerInterface
+	{
+		public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
+		{
+			return new Response(200);
+		}
+	};
+	$response = (new SchemaVersionMiddleware(new \DI\Container(), new \Slim\Psr7\Factory\ResponseFactory()))((new ServerRequestFactory())->createServerRequest('GET', '/api/system/info'), $handler);
+
+	return [$response->getStatusCode(), (string)$response->getBody()];
+}
+
+function CheckGate(string $label, int $status, string $text): void
+{
+	[$actual, $body] = AskTheGate();
+	Check($label, $actual === $status && ($text === '' || str_contains($body, $text)), $status . ' "' . $text . '"', $actual . ($body === '' ? '' : ' "' . trim(explode("\n", $body)[0]) . '"'));
+}
+
+if ($engine === 'pgsql')
+{
+	$ours = ManagedSchema::DigestOfThisImage();
+	$image = $pdo->query('SELECT version, revision, commit_time FROM schema_image')->fetch(PDO::FETCH_NUM);
+	$restore = fn () => $service->MigrateDatabase(true, null, new ReleaseOptions(AllowObjectDowngrade: true), fn () => null);
+
+	CheckGate('matching objects are served', 200, '');
+
+	try
+	{
+		$pdo->exec("UPDATE schema_objects SET file_sha256 = repeat('0', 64), source_sha256 = repeat('0', 64) WHERE kind = 'view' AND name = 'tasks_current'");
+		$missing = $service->GetMissingMigrationNumbers($dialect);
+		CheckGate('another build\'s objects are refused', 503, 'the database\'s views, functions and');
+		Check('...which the numbers cannot see', $missing === [], 'no missing migration', 'missing [' . implode(',', $missing) . ']');
+
+		// The newer build that put them there.
+		$pdo->exec("UPDATE schema_image SET version = '999.0.0', revision = NULL, commit_time = NULL");
+		$said = [];
+		$ran = $service->MigrateDatabase(true, null, null, function (string $message, bool $security) use (&$said)
+		{
+			$said[] = $message;
+		});
+		Check('an older build leaves newer objects',
+			$ran === false && SchemaState::Digest($pdo) !== $ours && str_contains(implode(' ', $said), '--allow-object-downgrade'),
+			'false, the objects untouched and the option named',
+			var_export($ran, true) . ', ' . (SchemaState::Digest($pdo) === $ours ? 'replaced' : 'untouched') . ', "' . implode(' ', $said) . '"');
+		CheckGate('...and the older build serves nothing', 503, 'does not match this code');
+
+		$ran = $restore();
+		Check('...until it is told to replace them',
+			$ran === true && SchemaState::Digest($pdo) === $ours,
+			'true and this build\'s objects',
+			var_export($ran, true) . ', ' . (SchemaState::Digest($pdo) === $ours ? 'replaced' : 'untouched'));
+		CheckGate('...and then it serves', 200, '');
+	}
+	finally
+	{
+		$restore();
+		$pdo->prepare('UPDATE schema_image SET version = ?, revision = ?, commit_time = ?')->execute($image);
+	}
+
+	$pdo->exec("INSERT INTO schema_release (version) VALUES ('999.0.0')");
+
+	try
+	{
+		CheckGate('a release in progress is refused', 503, 'part-way through an upgrade');
+		ForgetMemo();
+		Check('...with every number and file matching',
+			$service->GetMissingMigrationNumbers($dialect) === [] && SchemaState::Digest($pdo) === $ours,
+			'nothing missing and the same digest', 'nothing missing and the same digest');
+	}
+	finally
+	{
+		$pdo->exec('DELETE FROM schema_release');
+	}
+
+	CheckGate('and served once its row is gone', 200, '');
 }
 
 // --- The database is where it started ---------------------------------------------

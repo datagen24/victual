@@ -9,7 +9,7 @@ use Victual\Services\Database\PostgresDialect;
 use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
-use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\ProvisionedDatabase;
 
 /**
  * Issue #487 findings H6 (#495) and M17 (#517): the migration runner's atomicity and its
@@ -469,99 +469,33 @@ PHP);
 	 * holds. On a database the migrate role has already fully brought up to date, the serving
 	 * container's own role - victual_app, USAGE/SELECT/INSERT/UPDATE/DELETE only, no CREATE -
 	 * must be able to run the exact same call and see it succeed as a no-op rather than fail
-	 * on DDL it never needed. Builds its own throwaway database and the two roles
+	 * on DDL it never needed. Builds its own throwaway database and the roles
 	 * deploy/postgres/roles.sql defines, the way CredentialSplitTest does, and drives
 	 * bin/victual-migrate in subprocesses under each role - the only way to be a different
 	 * database role, since the connection settings are constants fixed once per process.
 	 */
 	public function testMigrateAsTheAppRoleOnAnAlreadyMigratedDatabaseSucceedsWithoutChangingTheSchema(): void
 	{
-		$database = 'victual_migrun_approle_' . bin2hex(random_bytes(4));
-		$dataPath = sys_get_temp_dir() . '/' . $database;
-		mkdir($dataPath, 0700, true);
-		$migratePassword = 'migrun-migrate-' . bin2hex(random_bytes(4));
-		$appPassword = 'migrun-app-' . bin2hex(random_bytes(4));
-
-		$admin = new PDO(
-			'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
-			getenv('PGUSER'),
-			getenv('PGPASSWORD'),
-			[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-		);
-
-		// victual_migrate/victual_app are cluster-wide roles. CredentialSplitTest uses the
-		// same names and drops them in its own tearDownAfterClass(), which - per phpunit.xml's
-		// file order in the credentialsplit testsuite - runs before this class's tests do;
-		// this is the same precondition check that class makes of itself.
-		$existing = $admin->query("SELECT string_agg(rolname, ', ') FROM pg_roles WHERE rolname IN ('victual_migrate', 'victual_app')")->fetchColumn();
-
-		if ($existing)
-		{
-			@rmdir($dataPath);
-			$this->markTestSkipped("the role(s) {$existing} already exist; refusing to reset them");
-
-			return;
-		}
-
-		$admin->exec('CREATE DATABASE ' . $database);
-		$rolesCreated = false;
+		$database = new ProvisionedDatabase();
 
 		try
 		{
-			$rolesEnv = getenv();
-			$rolesEnv['PGDATABASE'] = $database;
-			// roles.sql reads the passwords from psql's environment and refuses -v arguments.
-			$rolesEnv['MIGRATE_PASSWORD'] = $migratePassword;
-			$rolesEnv['APP_PASSWORD'] = $appPassword;
-
-			$rolesRun = Subprocess::Completed(Subprocess::run(
-				[
-					'psql', '--no-psqlrc', '--quiet',
-					'-v', 'ON_ERROR_STOP=1',
-					'-v', 'db=' . $database,
-					'-f', VICTUAL_ROOT_PATH . '/deploy/postgres/roles.sql',
-				],
-				$rolesEnv
-			));
-			$rolesOutput = $rolesRun['stdout'] . $rolesRun['stderr'];
-			$this->assertSame(0, $rolesRun['exit'], "deploy/postgres/roles.sql failed:\n" . $rolesOutput);
-			$rolesCreated = true;
-
 			// Fully migrated, as the migrate role - what the deploy's initContainer leaves a
 			// pod in before the app container ever starts.
-			[$migrateExit, $migrateOutput] = $this->RunMigrateAsRole($database, 'victual_migrate', $migratePassword, $dataPath . '/migrate');
+			[$migrateExit, $migrateOutput] = $database->Migrate();
 			$this->assertSame(0, $migrateExit, "the migrate role could not migrate:\n" . $migrateOutput);
 
-			$before = $this->FingerprintDatabase($database);
+			$before = $this->FingerprintDatabase($database->Name);
 
 			// The scenario this test exists for.
-			[$appExit, $appOutput] = $this->RunMigrateAsRole($database, 'victual_app', $appPassword, $dataPath . '/app');
+			[$appExit, $appOutput] = $database->Run([VICTUAL_ROOT_PATH . '/bin/victual-migrate'], 'app');
 			$this->assertSame(0, $appExit, "the app role could not run MigrateDatabase() on an already-migrated database:\n" . $appOutput);
 
-			$this->assertSame($before, $this->FingerprintDatabase($database), 'no DDL should have run: the table list and the recorded migrations must be unchanged');
+			$this->assertSame($before, $this->FingerprintDatabase($database->Name), 'no DDL should have run: the table list and the recorded migrations must be unchanged');
 		}
 		finally
 		{
-			$admin->exec('DROP DATABASE IF EXISTS ' . $database . ' WITH (FORCE)');
-
-			foreach (['migrate', 'app'] as $sub)
-			{
-				@unlink($dataPath . '/' . $sub . '/config.php');
-				@rmdir($dataPath . '/' . $sub);
-			}
-
-			@rmdir($dataPath);
-
-			foreach ($rolesCreated ? ['victual_app', 'victual_migrate'] : [] as $role)
-			{
-				try
-				{
-					$admin->exec('DROP ROLE IF EXISTS ' . $role);
-				}
-				catch (\PDOException $ex)
-				{
-				}
-			}
+			$database->Drop();
 		}
 	}
 
@@ -650,25 +584,6 @@ PHP);
 
 			$this->DropProbeSchema($schema);
 		}
-	}
-
-	/** Runs bin/victual-migrate against $database as $role, in its own data path. */
-	private function RunMigrateAsRole(string $database, string $role, string $password, string $dataPath): array
-	{
-		mkdir($dataPath, 0700, true);
-
-		$env = getenv();
-		$env['VICTUAL_DB_DRIVER'] = 'pgsql';
-		$env['VICTUAL_DB_HOST'] = (string)getenv('PGHOST');
-		$env['VICTUAL_DB_PORT'] = (string)getenv('PGPORT');
-		$env['VICTUAL_DB_NAME'] = $database;
-		$env['VICTUAL_DB_USER'] = $role;
-		$env['VICTUAL_DB_PASSWORD'] = $password;
-		$env['VICTUAL_DATAPATH'] = $dataPath;
-
-		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-migrate', '--quiet'], $env));
-
-		return [$finished['exit'], $finished['stdout'] . $finished['stderr']];
 	}
 
 	/**

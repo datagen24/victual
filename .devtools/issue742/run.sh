@@ -27,6 +27,7 @@ cp .devtools/issue742/Probe742Test.php tests/Pgsql/Probe742Test.php
 	-e PHPUNIT_DB_NAME=victual_probe -e VICTUAL_DATAPATH=/tmp/probe-data "${DEV_IMAGE:-localhost/victual:dev}" bash -c '
 	sleep 2
 	createdb -h "$PGHOST" -U victual victual_probe
+	.devtools/pgsql/provision-roles.sh
 	mkdir -p /tmp/probe-data
 	cat > /tmp/probe-data/config.php <<PHPC
 <?php
