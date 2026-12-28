@@ -5,7 +5,8 @@
 //   php .devtools/pgsql/upgrade-rehearsal/snapshot.php <host> <database> > snapshot.json
 //
 // Plain PDO and the catalogue only, no application code, so it reads the source schema and
-// the target schema the same way. Credentials are victual/victual, as in the suite.
+// the target schema the same way. PGPORT, PGUSER and PGPASSWORD name the server's port and the
+// role; without them it is port 5432 and victual/victual, as in the suite.
 //
 // Each value is rendered so that a comparison cannot be fooled by the session zone:
 // - `timestamp without time zone` as its wall clock, to the microsecond;
@@ -19,7 +20,7 @@ if ($argc !== 3)
 	exit(1);
 }
 
-$db = new PDO("pgsql:host={$argv[1]};port=5432;dbname={$argv[2]}", 'victual', 'victual', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+$db = new PDO("pgsql:host={$argv[1]};port=" . (getenv('PGPORT') ?: '5432') . ";dbname={$argv[2]}", getenv('PGUSER') ?: 'victual', getenv('PGPASSWORD') ?: 'victual', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 $db->exec("SET TIME ZONE 'UTC'");
 
 $columns = $db->query(<<<'SQL'

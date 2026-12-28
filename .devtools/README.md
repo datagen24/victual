@@ -11,7 +11,7 @@ harness was built for and the state of that work; this file only locates the too
 
 | Path | Contents | Entry point | Authority |
 |---|---|---|---|
-| `pgsql/` | The differential suite and its phases: PHP test scripts, trigger and view SQL fixtures, the migration and runtime-SQL checks, the ledger generator, and the upgrade rehearsal. | `.devtools/pgsql/run-tests.sh <phase>` | [ADR-0025](../docs/adr/0025-three-test-tiers.md); [upgrade rehearsal README](pgsql/upgrade-rehearsal/README.md) |
+| `pgsql/` | The differential suite and its phases: PHP test scripts, trigger and view SQL fixtures, the migration and runtime-SQL checks, the ledger generator, the upgrade rehearsal, and the schema rehearsal that CI runs. | `.devtools/pgsql/run-tests.sh <phase>` | [ADR-0025](../docs/adr/0025-three-test-tiers.md); [upgrade rehearsal README](pgsql/upgrade-rehearsal/README.md); [schema rehearsal README](pgsql/schema-rehearsal/README.md) |
 | `pgtap/` | pgTAP tests for the SQL logic migrations add. | `.devtools/pgsql/run-tests.sh pgtap` | [pgtap README](pgtap/README.md) |
 | `frontend/` | Playwright probes for the browser, including the `s29-payload.js` sink check. | `node <probe>.js --url <base url>`, run in `frontend/` | [frontend README](frontend/README.md) |
 | `parity/` | HTTP comparison of this fork against upstream grocy 4.6.0, with a container stack and a fake-time helper. | `.devtools/parity/stack/stack.sh` | [parity README](parity/README.md) |
