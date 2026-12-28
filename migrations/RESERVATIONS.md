@@ -36,6 +36,24 @@ range is history and the differential suite still replays it.
 that number is spent even if the migration is later reverted — some database somewhere may
 have recorded it.
 
+**A landed migration is edited only to remove work a later migration redoes.** A file that
+has landed in `master` is history: some database has run it, and every database that has not
+will run the file as it is now. An edit is allowed only when it removes work that a later
+migration redoes in full, in every release that carries the edited file. A schema change or a
+data fix is never edited into a landed file; it is a new migration. The pull request that makes
+such an edit shows three things:
+
+- the earliest release that carries the edit, and the later migration that redoes the removed
+  work in it and in every release after it;
+- an upgrade rehearsal from the earliest supported version with and without the edit, ending in
+  identical catalogs and data;
+- a comment in the edited file naming the edit, its date and the pull request.
+
+The first such edit is 0292's: its closing `SELECT reconcile_stock_log_cache();` was removed on
+2026-12-28, because 0316 refills both price caches
+([ADR-0060](../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)
+answered question 5).
+
 ## Claimed numbers
 
 | Number | Owner | State |
