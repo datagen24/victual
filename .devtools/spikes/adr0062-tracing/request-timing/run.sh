@@ -104,6 +104,11 @@ INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description
 SELECT :'h', :'hint', up.user_id, LOCALTIMESTAMP + interval '30 days', 'default', 'adr0062 request timing'
 FROM user_permissions up JOIN permission_hierarchy ph ON ph.id = up.permission_id
 WHERE ph.name = 'ADMIN' ORDER BY up.user_id LIMIT 1;
+-- That user is the first administrator, flagged must_change_password by the migration that
+-- printed its generated password; BaseAuthMiddleware refuses a flagged account's API keys
+-- with 403. Clearing the flag stands in for the operator's first password change.
+UPDATE users SET must_change_password = 0
+WHERE id = (SELECT user_id FROM api_keys WHERE description = 'adr0062 request timing');
 DO $$ BEGIN
     IF NOT EXISTS (SELECT 1 FROM api_keys WHERE description = 'adr0062 request timing') THEN
         RAISE EXCEPTION 'no user holds ADMIN; no API key was created';
