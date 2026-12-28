@@ -10,7 +10,8 @@
 // SessionCookie calls setcookie() unqualified from namespace Victual\Middleware\Auth, and
 // PHP resolves an unqualified function call in the caller's namespace before the global
 // one. Defining the function here, before the application runs, therefore intercepts those
-// calls and nothing else. It still calls the real setcookie(), so production behaviour in
+// calls and nothing else. password-rotation-subprocess-helper.php already shadows setcookie()
+// the same way. This one still calls the real setcookie(), so production behaviour in
 // the helper process is unchanged. This file is never loaded outside tests/.
 
 namespace Victual\Middleware\Auth;

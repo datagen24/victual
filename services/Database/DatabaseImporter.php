@@ -1036,10 +1036,10 @@ class DatabaseImporter
 		// changed value read as one the importer had corrupted. So the target is first shown
 		// to be an exact copy, and only then brought up to date.
 		//
-		// Both of these have to happen here rather than being left to a migration, and for
+		// All three have to happen here rather than being left to a migration, and for
 		// the same reason: bin/victual-db-import migrates the target *before* copying into
-		// it, so migrations 0260 and 0264 run against an empty database and find nothing to
-		// rewrite. What arrives afterwards has met neither.
+		// it, so migrations 0260, 0264 and 0321 run against an empty database and find nothing
+		// to rewrite. What arrives afterwards has met none of them.
 		//
 		// - The purifier, because a source predating the API's purifier (upstream grocy, or
 		//   this fork before sweep finding S1) otherwise lands its stored payloads in the
@@ -1048,6 +1048,9 @@ class DatabaseImporter
 		//   a source at that number stores its API keys in plaintext. See
 		//   StoredApiKeyHasher, which also explains why this could not happen before the
 		//   span existed.
+		// - The session key hashing (issue #1209), because every source in the span
+		//   predates migration 0321 and stores its session keys in plaintext. `sessions` is a
+		//   common table, copied like any other. See StoredSessionKeyHasher.
 		if ($applyRowMigrations)
 		{
 			$purified = StoredHtmlPurifier::Purify($this->Target, $this->TargetDialect, $this->Progress);
@@ -1058,6 +1061,7 @@ class DatabaseImporter
 			}
 
 			StoredApiKeyHasher::HashPlaintextKeys($this->Target, $this->Progress);
+			StoredSessionKeyHasher::HashPlaintextKeys($this->Target, $this->Progress);
 
 			// A source may honestly carry a product that is both a parent and a child - see
 			// RepairProductNesting() for why the target's own guard trigger never catches

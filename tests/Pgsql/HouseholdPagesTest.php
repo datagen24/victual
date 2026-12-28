@@ -148,7 +148,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		// USERS_EDIT_SELF alone: a real identity that holds none of the leaves any entry
 		// page is gated on, so every one of them falls back to /about for this caller.
 		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name = 'USERS_EDIT_SELF'");
-		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('household-entry-admin', 9010, now() + interval '1 day'), ('household-entry-narrow', 9011, now() + interval '1 day')");
+		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . \Victual\Services\SessionService::HashKey('household-entry-admin') . "', 9010, now() + interval '1 day'), ('" . \Victual\Services\SessionService::HashKey('household-entry-narrow') . "', 9011, now() + interval '1 day')");
 
 		// One configured, active, default printer, which is what makes the label print
 		// widget render at all.
@@ -1569,7 +1569,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	/** Logging out redirects to the root page and deletes the session row, and logging out again with no cookie also redirects without error. */
 	public function testLogoutDeletesTheSessionRowAndIsHarmlessWhenThereIsNoCookie(): void
 	{
-		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('household-logout-key', 9000, now() + interval '1 day')");
+		self::$db->exec("INSERT INTO sessions(session_key, user_id, expires) VALUES ('" . \Victual\Services\SessionService::HashKey('household-logout-key') . "', 9000, now() + interval '1 day')");
 
 		$response = self::$login->Logout(
 			self::request('POST')->withCookieParams([\Victual\Services\SessionService::SESSION_COOKIE_NAME => 'household-logout-key']),
@@ -1579,7 +1579,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 
 		self::assertSame(302, $response->getStatusCode());
 		self::assertSame('http://localhost/', $response->getHeaderLine('Location'), 'logging out lands on the root page');
-		self::assertSame(0, (int)self::$db->query("SELECT COUNT(*) FROM sessions WHERE session_key = 'household-logout-key'")->fetchColumn(), 'the session row is gone');
+		self::assertSame(0, (int)self::$db->query("SELECT COUNT(*) FROM sessions WHERE session_key = '" . \Victual\Services\SessionService::HashKey('household-logout-key') . "'")->fetchColumn(), 'the session row is gone');
 
 		// Logging out twice is a thing people do; the second one carries no cookie.
 		$again = self::$login->Logout(self::request('POST'), self::response(), []);

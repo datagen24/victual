@@ -107,7 +107,7 @@ class RecipeRouteAuthzTest extends PgsqlSchemaTestCase
 		foreach (['child-role' => 9606, 'view-consume' => 9601, 'view-consume-purchase' => 9602, 'view-purchase' => 9608] as $name => $userId)
 		{
 			$sessionKey = 'authz-session-' . $name;
-			$insertSession->execute([$sessionKey, $userId]);
+			$insertSession->execute([\Victual\Services\SessionService::HashKey($sessionKey), $userId]);
 			self::$sessions[$name] = $sessionKey;
 		}
 

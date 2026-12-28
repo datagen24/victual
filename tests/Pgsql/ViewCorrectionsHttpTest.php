@@ -50,7 +50,7 @@ class ViewCorrectionsHttpTest extends PgsqlSchemaTestCase
 		]);
 
 		self::$db->exec('INSERT INTO sessions(session_key, user_id, expires) VALUES '
-			. "('" . self::SESSION_KEY . "', " . self::USER_ID . ", now() + interval '1 day')");
+			. "('" . \Victual\Services\SessionService::HashKey(self::SESSION_KEY) . "', " . self::USER_ID . ", now() + interval '1 day')");
 	}
 
 	/**
