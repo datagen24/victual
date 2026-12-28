@@ -35,19 +35,33 @@ that rule at runtime.
   `DatabaseMigrationService::SQLITE_FROZEN_MIGRATION_ID` is 0265, and a `.sqlite.sql` file
   above it is refused.
 
+- **0322** is the cut-over of
+  [ADR-0060](../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md).
+  From there on, views, functions and triggers have one file each under
+  [db/pgsql/schema/](../db/pgsql/README.md#changing-a-view-function-or-trigger), and a change to
+  one of them needs no migration. Migrations above 0322 change tables and data only.
+
 ## Adding a migration
 
 1. Claim the next number in [RESERVATIONS.md](RESERVATIONS.md) before writing the file.
    That file explains why the sequence above the baseline must have no gaps in a
    mergeable tree, and why a number is never reused.
 2. Write `NNNN.pgsql.sql`, `NNNN.sql`, or `NNNN.pgsql.php`.
-3. Add pgTAP tests for each function, trigger, or logic-bearing view the migration creates.
-   [.devtools/pgtap/README.md](../.devtools/pgtap/README.md) is the completeness list.
+3. Declare every table it changes in a header, `-- @alters stock, stock_log`, or `none`. The runner drops
+   the views that read those tables before the migration runs, and creates them again after.
+4. Use no view, function or trigger that has a file under `db/pgsql/schema/`. Its definition at
+   that moment depends on the release the database came from. Write the SQL out instead.
+5. If the migration writes a table whose triggers read a dropped view, disable those triggers by
+   name and enable them again in the same file. A reconciler rebuilds the stored results.
+   The checker lists the triggers.
+6. Leave out anything that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY`. A
+   release puts it in `post-commit/NNNN.sql`, which runs after the commit.
 
 [`.devtools/pgsql/check-migrations.php`](../.devtools/pgsql/check-migrations.php) checks
 the directory against these rules. It fails when a number means different changes on
 different engines, when a number is missing above the baseline, when the claims in
-`RESERVATIONS.md` disagree with the files, and when a SQLite file exists above the freeze.
+`RESERVATIONS.md` disagree with the files, when a migration above 0322 breaks the rules above,
+and when a SQLite file exists above the freeze.
 `.devtools/pgsql/run-tests.sh` runs it before the suite.
 
 ```sh

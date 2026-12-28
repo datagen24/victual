@@ -43,9 +43,20 @@
 // freeze the old two-engine rules still apply unchanged, because that range is history and
 // history does not get rewritten. Above it, "a complete per engine set" means PostgreSQL.
 
+// The fourth check starts at the cut-over, DatabaseMigrationService::
+// SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID (ADR-0060). From there on views, functions and triggers have
+// a file each under db/pgsql/schema/, applied after the numbered migrations. A numbered migration
+// changes tables and data, names the tables in an "@alters" header, runs inside the release's
+// transaction, and neither defines nor uses a managed object. check-schema-files.php checks the
+// files themselves.
+
 require_once (getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2)) . '/packages/autoload.php';
 
 use Victual\Services\Database\DatabaseDialect;
+use Victual\Services\Database\Schema\ManagedObject;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\ReleaseRunner;
+use Victual\Services\Database\Schema\SqlText;
 use Victual\Services\DatabaseMigrationService;
 
 const MARKER_ENGINE_EXCLUSIVE = '@engine-exclusive';
@@ -301,6 +312,178 @@ if (!empty($present))
 				. ': on disk but not claimed in migrations/RESERVATIONS.md. Add the row, so the '
 				. 'next branch picking a number can see this one is taken.';
 		}
+	}
+}
+
+// --- From the cut-over on, a numbered migration is about tables --------------------------
+
+/** What PostgreSQL refuses inside a transaction, plus what would end the release's own. */
+const NOT_IN_A_TRANSACTION = [
+	'/^(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\b/i' => 'CONCURRENTLY',
+	'/^REINDEX\b.*\bCONCURRENTLY\b/is' => 'REINDEX CONCURRENTLY',
+	'/^REINDEX\s+(?:\([^)]*\)\s*)?(?:DATABASE|SYSTEM|SCHEMA)\b/i' => 'REINDEX DATABASE, SYSTEM or SCHEMA',
+	'/^ALTER\s+TABLE\b.*\bDETACH\s+PARTITION\b.*\bCONCURRENTLY\b/is' => 'DETACH PARTITION CONCURRENTLY',
+	'/^VACUUM\b/i' => 'VACUUM',
+	'/^CLUSTER\s*$/i' => 'CLUSTER without a table',
+	'/^ALTER\s+SYSTEM\b/i' => 'ALTER SYSTEM',
+	'/^(?:CREATE|DROP)\s+(?:DATABASE|TABLESPACE|SUBSCRIPTION)\b/i' => 'CREATE or DROP DATABASE, TABLESPACE or SUBSCRIPTION',
+	'/^(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK(?!\s+TO\b)|ABORT)\b/i' => 'a transaction command'
+];
+
+/** @return string[] What is wrong with one migration at or above the cut-over */
+function CutoverProblems(int $number, string $file, ManagedSchema $schema): array
+{
+	$name = basename($file);
+	$found = [];
+
+	if (ReleaseRunner::DeclaredTables(file_get_contents($file)) === [])
+	{
+		$found[] = "$number: \"$name\" has no \"@alters\" header. Name the tables it changes, e.g. "
+			. '"-- @alters stock, stock_log", or "none", or "*" for any table. The views on them are dropped before it runs.';
+	}
+
+	// The cut-over itself defines nothing either; it is held to the header alone because it is
+	// written in PHP around the classes the runner uses.
+	if ($number === DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID)
+	{
+		return $found;
+	}
+
+	foreach (SqlText::Statements(SqlText::OfMigration($file)) as $statement)
+	{
+		$skeleton = trim(SqlText::Skeleton($statement));
+
+		foreach (NOT_IN_A_TRANSACTION as $pattern => $what)
+		{
+			if (preg_match($pattern, $skeleton) === 1)
+			{
+				$found[] = "$number: \"$name\" uses $what, which cannot run in the release's transaction. "
+					. 'Put the statement in migrations/post-commit/' . str_pad((string)$number, 4, '0', STR_PAD_LEFT) . '.sql.';
+			}
+		}
+
+		// A table-bound function is dropped by a numbered migration (ADR-0060 decision 9).
+		if (preg_match('/^DROP\s+FUNCTION\b/i', $skeleton) === 1)
+		{
+			continue;
+		}
+
+		if (preg_match('/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?([A-Za-z0-9_]+)"?.*?\bON\s+(?:\w+\.)?"?([A-Za-z0-9_]+)"?/is', $skeleton, $trigger) === 1
+			&& array_filter(array_keys($schema->Objects(ManagedObject::TRIGGER)), fn ($key) => strcasecmp($key, 'trigger:' . $trigger[2] . '/' . $trigger[1]) === 0) !== [])
+		{
+			$found[] = "$number: \"$name\" creates the trigger {$trigger[1]} on {$trigger[2]}, which db/pgsql/schema/ defines. Change its file instead.";
+		}
+
+		$code = SqlText::Code($statement);
+
+		foreach ($schema->Objects() as $object)
+		{
+			$pattern = match ($object->Kind)
+			{
+				// A column may share a function's name, and only a call or a definition has the parenthesis.
+				ManagedObject::FUNCTION => '/(?<![\w$])"?' . preg_quote($object->Name, '/') . '"?\s*\(/i',
+				ManagedObject::VIEW => '/(?<![\w$])' . preg_quote($object->Name, '/') . '(?![\w$])/i',
+				default => null
+			};
+
+			if ($pattern !== null && preg_match($pattern, $code) === 1)
+			{
+				$found[] = "$number: \"$name\" names the {$object->Kind} {$object->Name}, which db/pgsql/schema/ defines. A numbered "
+					. 'migration uses tables only, so that it does the same on every upgrade path: change the object in its '
+					. 'file, and write the SQL the migration needs into the migration.';
+			}
+		}
+	}
+
+	return array_values(array_unique($found));
+}
+
+/**
+ * The triggers on a declared table whose functions name a view the declaration drops. A migration
+ * that writes the table fails when one fires.
+ *
+ * @param string[] $tables
+ * @return string[]
+ */
+function TriggersThatWillFail(array $tables, ManagedSchema $schema): array
+{
+	$views = $schema->Objects(ManagedObject::VIEW);
+	$names = fn (ManagedObject $object) => array_map('strtolower', preg_split('/[^\w$]+/', SqlText::Code($object->Text)));
+	$dropped = [];
+
+	foreach ($views as $view)
+	{
+		$reads = $names($view);
+
+		foreach (array_keys($schema->DependencyClosure($view)) as $key)
+		{
+			array_push($reads, ...$names($schema->Get($key)));
+		}
+
+		if ($tables === ['*'] || array_intersect($tables, $reads) !== [])
+		{
+			$dropped[] = strtolower($view->Name);
+		}
+	}
+
+	$failing = [];
+
+	foreach ($schema->Objects(ManagedObject::TRIGGER) as $trigger)
+	{
+		$table = strtok($trigger->Name, '/');
+
+		if ($tables !== ['*'] && !in_array($table, $tables, true))
+		{
+			continue;
+		}
+
+		foreach ($schema->Objects(ManagedObject::FUNCTION) as $function)
+		{
+			if (preg_match('/\bEXECUTE\s+(?:FUNCTION|PROCEDURE)\s+"?' . preg_quote($function->Name, '/') . '"?\s*\(/i', SqlText::Code($trigger->Text)) === 1
+				&& array_intersect($dropped, $names($function)) !== [])
+			{
+				$failing[] = $trigger->Name;
+			}
+		}
+	}
+
+	return $failing;
+}
+
+$managed = ManagedSchema::Load((getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2)) . '/db/pgsql/schema');
+
+foreach ($byNumber as $number => $files)
+{
+	if ($number < DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID
+		|| $number === DatabaseMigrationService::DOALWAYS_MIGRATION_ID || $number === DatabaseMigrationService::EMERGENCY_MIGRATION_ID)
+	{
+		continue;
+	}
+
+	foreach ([$files['generic'] ?? null, ...array_values($files['specific'] ?? [])] as $name)
+	{
+		if ($name === null)
+		{
+			continue;
+		}
+
+		array_push($problems, ...CutoverProblems($number, $migrationsPath . '/' . $name, $managed));
+		$tables = ReleaseRunner::DeclaredTables(file_get_contents($migrationsPath . '/' . $name));
+
+		if ($number > DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID && ($failing = TriggersThatWillFail($tables, $managed)) !== [])
+		{
+			echo "  NOTE $number: these triggers read a view this migration's \"@alters\" drops: " . implode(', ', $failing)
+				. '. If it writes their table, disable them by name in the same file and enable them again.' . "\n";
+		}
+	}
+}
+
+foreach (glob($migrationsPath . '/post-commit/*') as $file)
+{
+	if (preg_match('/^(\d{4})\.sql$/', basename($file), $match) !== 1 || !isset($byNumber[(int)$match[1]]) || (int)$match[1] <= DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID)
+	{
+		$problems[] = 'migrations/post-commit/' . basename($file) . ' does not carry the number of a migration above the cut-over ('
+			. DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID . ').';
 	}
 }
 

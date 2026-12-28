@@ -1,3 +1,7 @@
+-- FROZEN HISTORY (ADR-0060 decision 1). A new installation loads this file and then replays the
+-- migrations over it, so it stays as it is. The current definition of every view, function and
+-- trigger is its own file under db/pgsql/schema/.
+--
 -- PostgreSQL baseline schema: triggers, batch B (stock / shopping-list cluster)
 --
 -- One PL/pgSQL function per trigger, named trg_<trigger_name>(), plus a CREATE TRIGGER

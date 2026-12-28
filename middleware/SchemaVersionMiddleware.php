@@ -3,6 +3,8 @@
 namespace Victual\Middleware;
 
 use Victual\Services\Database\DatabaseDialect;
+use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\SchemaState;
 use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -32,12 +34,18 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
  * The check is unconditional. Only *auto-migration* is opt-in (MIGRATE_ON_ROOT_REQUEST);
  * knowing whether the schema matches is not something a deployment should be able to
  * switch off, because the answer is what makes every other failure legible. It costs one
- * memoized SELECT per request.
+ * memoized SELECT per request and one more for the digest and the release row.
  *
  * A database that is *ahead* of the code fails too. That is the rollback case - a deploy
  * reverted to an older image against a database a newer one already migrated - and it is
  * precisely as unserveable as being behind, while looking much more like everything is
  * fine.
+ *
+ * **The numbers are not the whole schema** (ADR-0060). Views, functions and triggers have a
+ * file each and no number, so the digest of the files the database was given is compared
+ * with the digest of this image's. And a release too large for one transaction commits in
+ * batches: while its row is in schema_release nothing is served, even at a moment when
+ * every number matches.
  *
  * 503 rather than 500 because the condition is transient and operational: nothing is
  * broken, something has not been run yet. It is the one status decision made here before
@@ -58,6 +66,9 @@ class SchemaVersionMiddleware extends BaseMiddleware
 		// Matched on the path rather than the route name because this runs in front of
 		// the routing middleware, deliberately: an unmigrated database should not be
 		// asked to resolve a route or authenticate anybody first.
+		//
+		// This lets the root route past a release in progress as well. The migration run it
+		// starts is what finishes one, and it serves nothing until that run has returned.
 		if (VICTUAL_MIGRATE_ON_ROOT_REQUEST && $this->TargetsTheRootRoute($request))
 		{
 			return $handler->handle($request);
@@ -76,18 +87,78 @@ class SchemaVersionMiddleware extends BaseMiddleware
 			$missing = $service->GetMissingMigrationNumbers($dialect);
 			$unknown = $service->GetUnknownMigrationNumbers($dialect);
 			$applied = $service->GetAppliedMigrationNumber();
+			$managed = $this->ManagedSchemaState($dialect);
 		}
 		catch (\PDOException $ex)
 		{
 			return $this->DatabaseUnavailable($dialect, $ex);
 		}
 
+		if ($managed['release'] !== null)
+		{
+			return $this->PlainText(503, $this->DescribeReleaseInProgress($managed['release']));
+		}
+
 		if (empty($missing) && empty($unknown))
 		{
-			return $handler->handle($request);
+			if ($dialect->GetName() !== 'pgsql' || $managed['digest'] === ManagedSchema::DigestOfThisImage())
+			{
+				return $handler->handle($request);
+			}
+
+			return $this->PlainText(503, $this->DescribeObjectMismatch());
 		}
 
 		return $this->PlainText(503, $this->DescribeMismatch($dialect, $applied, $missing, $unknown));
+	}
+
+	/** @return array{release: ?string, digest: ?string} */
+	private function ManagedSchemaState(DatabaseDialect $dialect): array
+	{
+		$unknown = ['release' => null, 'digest' => null];
+
+		if ($dialect->GetName() !== 'pgsql')
+		{
+			return $unknown;
+		}
+
+		try
+		{
+			return SchemaState::ForRequest(DatabaseService::GetInstance()->GetDbConnectionRaw());
+		}
+		catch (\PDOException $ex)
+		{
+			// The tables arrive with migration 0322. A database without them is behind, which the
+			// numbers say.
+			if ($dialect->IsMissingTableError($ex))
+			{
+				return $unknown;
+			}
+
+			throw $ex;
+		}
+	}
+
+	private function DescribeReleaseInProgress(string $version): string
+	{
+		return 'Victual cannot serve requests: the database is part-way through an upgrade.' . PHP_EOL . PHP_EOL
+			. '  Release in progress: ' . $version . PHP_EOL . PHP_EOL
+			. 'The upgrade commits in several steps, and this ends when the last one has.' . PHP_EOL
+			. 'If no migration is running any more, it was interrupted. Run' . PHP_EOL . PHP_EOL
+			. '    php bin/victual-migrate' . PHP_EOL . PHP_EOL
+			. 'again: it continues after the last step that finished. An upgrade that was' . PHP_EOL
+			. 'interrupted cannot be undone by deploying the older version.' . PHP_EOL;
+	}
+
+	private function DescribeObjectMismatch(): string
+	{
+		return 'Victual cannot serve requests: the database schema does not match this code.' . PHP_EOL . PHP_EOL
+			. 'Every migration has been applied, and the database\'s views, functions and' . PHP_EOL
+			. 'triggers are those of another build of Victual. Run' . PHP_EOL . PHP_EOL
+			. '    php bin/victual-migrate' . PHP_EOL . PHP_EOL
+			. 'with the version you want to serve. It changes nothing, and says so, when the' . PHP_EOL
+			. 'database holds those of a newer build; going back to an older one needs' . PHP_EOL
+			. '--allow-object-downgrade.' . PHP_EOL;
 	}
 
 	/**
