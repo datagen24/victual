@@ -1,9 +1,10 @@
 # ADR-0063: A transaction's principal is established once, through gated database entry points, into a row only their owner can write
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. The maintainer answered open questions 1 to 6 on 2026-12-27; the
-  decisions below carry the answers, and "Answered questions" records each one. Acceptance
-  prerequisites 2 and 3 remain open.
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `719d97b`, with all three
+  acceptance prerequisites met; the accepting pull request records the evidence. Issue 1179
+  implements it. The maintainer answered open questions 1 to 6 on 2026-12-27 and the spike's
+  findings on 2026-12-28; the decisions below carry the answers, and "Answered questions"
+  records each one.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `25ff4489`. Design and a spike only: it changes
