@@ -49,15 +49,25 @@ class LoginController extends BaseController
 	 * Processes a submitted login form (route POST /login) through the configured
 	 * VICTUAL_AUTH_CLASS; a base64 encoded password (password_base64) is decoded first.
 	 * Redirects to the root page on success, back to /login?invalid=true on failure.
+	 *
+	 * A body that did not parse to fields is a failure like any other: the parsed body is
+	 * null for an empty or unparseable body and an object for an XML one.
 	 */
 	public function ProcessLogin(Request $request, Response $response, array $args)
 	{
 		$authMiddlewareClass = VICTUAL_AUTH_CLASS;
 
 		$postParams = $request->getParsedBody();
+		if (!is_array($postParams))
+		{
+			return $response->withRedirect($this->AppContainer->get('UrlManager')->ConstructUrl('/login?invalid=true'));
+		}
+
 		if (isset($postParams['password_base64']))
 		{
-			$postParams['password'] = base64_decode($postParams['password_base64']);
+			// Anything but a string is passed on undecoded, for the backend to refuse
+			$encodedPassword = $postParams['password_base64'];
+			$postParams['password'] = is_string($encodedPassword) ? base64_decode($encodedPassword) : $encodedPassword;
 		}
 		unset($postParams['password_base64']);
 

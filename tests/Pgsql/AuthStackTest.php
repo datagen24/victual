@@ -184,7 +184,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	/**
 	 * One request through the production middleware stack, in a process of its own.
 	 *
-	 * @param array $options headers, cookie, body, server (extra $_SERVER entries) and
+	 * @param array $options headers, cookie, body, rawBody, server (extra $_SERVER entries) and
 	 *                       settings (VICTUAL_* overrides, passed as environment variables
 	 *                       because that is what Setting() consults)
 	 * @return array{status: int, headers: array<string, string[]>, body: string}
@@ -193,7 +193,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	{
 		$spec = ['method' => $method, 'path' => $path];
 
-		foreach (['headers', 'cookie', 'body', 'server', 'authority', 'host'] as $key)
+		foreach (['headers', 'cookie', 'body', 'rawBody', 'server', 'authority', 'host'] as $key)
 		{
 			if (isset($options[$key]))
 			{
@@ -1752,6 +1752,92 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertSame(0, self::loginAttemptCount(self::PASSWORD_USER),
 			'an empty password is not an attempt at the account');
 		self::assertSame(0, self::loginAttemptCount(''));
+	}
+
+	/**
+	 * A body the parser cannot turn into fields is a failed login. The parsed body is null for
+	 * an empty or unparseable body and an object for an XML one, and neither is the array
+	 * PasswordLogin::Process() declares.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('bodiesWithoutFormFields')]
+	public function testABodyWithoutFormFieldsIsAnsweredInvalid(array $options): void
+	{
+		$before = self::sessionCount();
+
+		$response = self::send('POST', '/login', $options);
+
+		self::assertSame(302, $response['status'], $response['body']);
+		self::assertStringEndsWith('/login?invalid=true', self::header($response, 'Location'));
+		self::assertSame($before, self::sessionCount());
+		self::assertSame(0, self::loginAttemptCount(self::PASSWORD_USER));
+	}
+
+	/** Request options whose parsed body is not an array, with valid credentials where the format can hold them. */
+	public static function bodiesWithoutFormFields(): array
+	{
+		$xml = '<login><username>' . self::PASSWORD_USER . '</username><password>' . self::PASSWORD . '</password></login>';
+
+		return [
+			'no body and no content type' => [[]],
+			'empty JSON body' => [['headers' => ['Content-Type' => 'application/json'], 'rawBody' => '']],
+			'malformed JSON' => [['headers' => ['Content-Type' => 'application/json'], 'rawBody' => '{"username":']],
+			'JSON scalar' => [['headers' => ['Content-Type' => 'application/json'], 'rawBody' => '"text"']],
+			'XML' => [['headers' => ['Content-Type' => 'application/xml'], 'rawBody' => $xml]],
+			'XML with a base64 password' => [['headers' => ['Content-Type' => 'text/xml'],
+				'rawBody' => '<login><username>' . self::PASSWORD_USER . '</username><password_base64>'
+					. base64_encode(self::PASSWORD) . '</password_base64></login>']],
+			'malformed XML' => [['headers' => ['Content-Type' => 'application/xml'], 'rawBody' => '<login>']],
+			'unsupported content type' => [['headers' => ['Content-Type' => 'text/plain'], 'rawBody' => 'username=x&password=y']]
+		];
+	}
+
+	/**
+	 * A field that is not a string is a failed login too, and is refused before the throttle
+	 * and the database are asked about it. A form can send one as `username[]=x`.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider('fieldsThatAreNotStrings')]
+	public function testAFieldThatIsNotAStringIsAnsweredInvalid(array $fields): void
+	{
+		$before = self::sessionCount();
+
+		$response = self::send('POST', '/login', ['body' => $fields]);
+
+		self::assertSame(302, $response['status'], $response['body']);
+		self::assertStringEndsWith('/login?invalid=true', self::header($response, 'Location'));
+		self::assertSame($before, self::sessionCount());
+		self::assertSame(0, self::loginAttemptCount(self::PASSWORD_USER));
+	}
+
+	/** Login fields with one value of a type the login form never sends. */
+	public static function fieldsThatAreNotStrings(): array
+	{
+		return [
+			'username array' => [['username' => [self::PASSWORD_USER], 'password' => self::PASSWORD]],
+			'username number' => [['username' => 9602, 'password' => self::PASSWORD]],
+			'username boolean' => [['username' => true, 'password' => self::PASSWORD]],
+			'password array' => [['username' => self::PASSWORD_USER, 'password' => [self::PASSWORD]]],
+			'password number' => [['username' => self::PASSWORD_USER, 'password' => 12345]],
+			'password boolean' => [['username' => self::PASSWORD_USER, 'password' => true]],
+			'base64 password array' => [['username' => self::PASSWORD_USER, 'password_base64' => [base64_encode(self::PASSWORD)]]],
+			'base64 password number' => [['username' => self::PASSWORD_USER, 'password_base64' => 12345]]
+		];
+	}
+
+	/** The same refusal for the form encoding, where brackets in a name make an array. */
+	public function testABracketedFormFieldIsAnsweredInvalid(): void
+	{
+		foreach (['username[]=x&password=y', 'username=x&password[]=y', 'username=x&password_base64[]=eQ=='] as $form)
+		{
+			$response = self::send('POST', '/login', [
+				'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'],
+				'rawBody' => $form
+			]);
+
+			self::assertSame(302, $response['status'], $form . ': ' . $response['body']);
+			self::assertStringEndsWith('/login?invalid=true', self::header($response, 'Location'), $form);
+		}
+
+		self::assertSame(0, self::loginAttemptCount('x'));
 	}
 
 	/**

@@ -21,8 +21,9 @@
 //   php authstack-subprocess-helper.php <base64 of a JSON request description>
 //
 // The description is {"method": "GET", "path": "/api/user", "headers": {...},
-// "cookie": "<session key>", "body": {...}, "server": {...}, "authority": "host[:port]"};
-// everything but method and path is optional. A query string on the path is parsed into the
+// "cookie": "<session key>", "body": {...}, "rawBody": "<string>", "server": {...},
+// "authority": "host[:port]"}; everything but method and path is optional. "body" is sent as
+// JSON; "rawBody" is sent as it is, under whatever Content-Type "headers" names. A query string on the path is parsed into the
 // request's query params.
 // Output: {"status": <int>, "headers": {"<name>": ["<value>", ...]}, "body": "...",
 // "cookies": [{"name": "...", "value": "...", "options": {...}}, ...]}. "cookies" lists what
@@ -153,6 +154,10 @@ if (isset($spec['body']))
 	{
 		$request = $request->withHeader('Content-Type', 'application/json');
 	}
+}
+elseif (isset($spec['rawBody']))
+{
+	$request = $request->withBody((new StreamFactory())->createStream($spec['rawBody']));
 }
 
 $response = $app->handle($request);
