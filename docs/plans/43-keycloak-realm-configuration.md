@@ -405,3 +405,33 @@ Remaining:
   outside `kubectl`.
 - [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md) decision 5 (Proposed) names
   six images; the release now publishes seven.
+
+### Configuration version 3: bundles on the consent screen, 2026-12-28
+
+Version 2 hid every client scope from Keycloak's consent screen. The acceptance spike of
+2026-12-28 (branch `claude/vigilant-tesla-qukdwn`, cases C3c and C6c) found that the first consent
+did not name `victual:read`, and that a step-up to `victual:stock` in an existing session was
+granted with no screen. ADR-0055 decision 5 and question 31 require the screen to show the
+requested bundles.
+
+What shipped:
+
+- `displayOnConsentScreen` and `consentScreenText` on a `clientScopes` entry, set for the four
+  bundles. Audience, groups and grant scopes stay hidden.
+- `configVersion` 3, as [Chart integration](#chart-integration) requires for a changed
+  `realm.json`. The adapter recipe is unchanged.
+- The loader refuses an unknown key in a `clientScopes` entry, a shown scope without a text, and a
+  text on a hidden scope.
+- Harness cases U7 (a client that consented before the upgrade is asked again) and N11a to N11f
+  (first consent, repeat request, refused step-up, and a step-up to each write bundle). D1 to D3
+  gained two drifts, for 18 in total. The upgrade cases now run from version 1 to version 3.
+
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `1c07d2e`, all 60 pass or fail
+cases passed and five cases are observations.
+[`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run; the
+2026-11-27 table that [Measurements](#measurements) describes is in commit `997978b`. A separate
+run applied version 2 with the reconciler from `2793afa`, then version 3 over it: the four bundles
+gained the flag and text, and a second apply made no change.
+
+The spike's Claude Code cases were not rerun against version 3.

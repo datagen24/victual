@@ -2,16 +2,17 @@
 |---|---|---|---|---|
 | U0 | plan 43: apply to an empty instance | exit 0, nothing left unapplied | exit 0; 34 changes; unapplied [] | pass |
 | B1 | ADR-0058 d3: a unique upstream identity creates and links one Keycloak user | token issued; erin has one federated identity at upstream | token 200; federated ["upstream"] | pass |
-| U1 | ADR-0055 q18: upgrade version 1 to version 2 | exit 0, nothing left unapplied | exit 0; 35 changes in 2494 ms, including the read-back pass; unapplied [] | pass |
-| U2 | plan 43: version 2 holds after the upgrade | --check exit 0, no changes | exit 0; 0 changes | pass |
-| U3 | ADR-0055 q18: an upgrade removes what version 2 dropped and changes what it changed | legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 2 | {"legacyClient":false,"writeScope":false,"ssoMax":28800,"directGrant":"victual-direct-grant","gate":true,"version":"2"} | pass |
+| U1 | ADR-0055 q18: upgrade version 1 to version 3 | exit 0, nothing left unapplied | exit 0; 35 changes in 2116 ms, including the read-back pass; unapplied [] | pass |
+| U2 | plan 43: version 3 holds after the upgrade | --check exit 0, no changes | exit 0; 0 changes | pass |
+| U3 | ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed | legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 3 | {"legacyClient":false,"writeScope":false,"ssoMax":28800,"directGrant":"victual-direct-grant","gate":true,"version":"3"} | pass |
 | U4 | ADR-0055 q18, ADR-0058 d6: the adapter's objects are upgraded to recipe 3 | client and grant scope stamped recipe 3; offline_access no longer optional | client recipe 3; grant scope recipe 3; optional victual:read,victual:catalog,victual:shopping,victual:stock | pass |
 | U5 | issue 1139: reapplying preserves users, credentials, sessions, SCIM users, links | no user, credential, federated identity, group membership, upstream id or session count changes | 5 users identical | pass |
 | U6 | issue 1139: a session from before the upgrade keeps working | its refresh token refreshes; the break-glass password still logs in | refresh 200; password login code issued | pass |
-| M1 | plan 43: a second apply changes nothing | exit 0, zero changes, Keycloak's partial export unchanged | exit 0; 0 changes; export 5ba6791adfb41aec -> 5ba6791adfb41aec | pass |
+| U7 | ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen | version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it | version 1: ["User profile","Email address"]; version 3: ["View the household data you can see in Victual, without changing it"] | pass |
+| M1 | plan 43: a second apply changes nothing | exit 0, zero changes, Keycloak's partial export unchanged | exit 0; 0 changes; export 757526de29e15dd5 -> 757526de29e15dd5 | pass |
 | M2 | plan 43: a third apply changes nothing | exit 0, zero changes | exit 0; 0 changes | pass |
-| D1 | plan 43: --check reports every drift without writing | exit 2; names all 16 drifts | exit 2; 17 changes; not named: none | pass |
-| D2 | plan 43: apply repairs the drift | exit 0, nothing left unapplied | exit 0; 18 changes; unapplied [] | pass |
+| D1 | plan 43: --check reports every drift without writing | exit 2; names all 18 drifts | exit 2; 19 changes; not named: none | pass |
+| D2 | plan 43: apply repairs the drift | exit 0, nothing left unapplied | exit 0; 20 changes; unapplied [] | pass |
 | D3 | plan 43: the repaired realm is in sync | --check exit 0 | exit 0; 0 changes | pass |
 | D4 | issue 1139: drift repair preserves users, credentials, sessions, SCIM users, links | no difference from the snapshot after U6 | identical | pass |
 | D5 | issue 1139: the session survives the repair (including the secret being reset) | refresh 200 | refresh 200  | pass |
@@ -37,6 +38,12 @@
 | N6c | ADR-0057 q6: another namespace's service-account token is refused | 401 | 401 invalid_client | pass |
 | N6d | ADR-0057 q6: a client secret is refused for the federated-jwt sidecar | 401 | 401 invalid_client | pass |
 | N6e | ADR-0055 d3: the MCP client's token carries the MCP audience | aud includes the MCP resource URI | ["http://localhost:3000/mcp","victual-mcp"] | pass |
+| N11a | ADR-0055 d5, q31: the first consent names the read bundle | the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read only | screen ["User profile","Email address","View the household data you can see in Victual, without changing it"]; token bundles victual:read | pass |
+| N11b | ADR-0055 d5: a repeat request for a consented bundle shows no screen | code issued with no login and no screen | screen null; token bundles victual:read | pass |
+| N11c | ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing | no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read | screen ["Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates"]; access_denied; recorded victual:read | pass |
+| N11d | ADR-0055 d5, q31: a step-up to victual:stock in an existing session asks first | no login; the screen lists that bundle's text only; after Yes the token holds it | screen ["Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates"]; token bundles victual:read,victual:stock | pass |
+| N11e | ADR-0055 d5, q31: a step-up to victual:shopping in an existing session asks first | no login; the screen lists that bundle's text only; after Yes the token holds it | screen ["Add, change and remove shopping list items"]; token bundles victual:read,victual:shopping,victual:stock | pass |
+| N11f | ADR-0055 d5, q31: a step-up to victual:catalog in an existing session asks first | no login; the screen lists that bundle's text only; after Yes the token holds it | screen ["Create and edit master data, such as products and locations"]; token bundles victual:catalog,victual:read,victual:shopping,victual:stock | pass |
 | N7 | ADR-0055 d8: anonymous dynamic registration is refused | 403 | 403 {"error":"insufficient_scope","error_description":"invalid_client_metadata"} | pass |
 | N8 | ADR-0055 d6, ADR-0058 d6: five-minute access tokens, 30-minute idle, 8-hour SSO maximum | access ttl 300; refresh ttl <= 1800; realm SSO max 28800 | access 300 s; refresh 1800 s; SSO max 28800 s (read back; not waited out) | pass |
 | N9 | ADR-0058 d4: Victual's tokens carry Keycloak group membership | groups contains household in access and ID token | access ["household"]; id ["household"] | pass |
@@ -59,4 +66,4 @@
 | I2 | plan 43 comparison: kc.sh import --override false on an existing realm | observation | import log: already exists; accessTokenLifespan 300 (file said 1234); users 5 | obs |
 | I3 | plan 43 comparison: kc.sh import --override true on an existing realm | observation | accessTokenLifespan 1234; users 5 -> 0; break-glass session refresh 401 unauthorized_client | obs |
 
-58 cases, 0 FAIL; {"started":"2026-11-27T20:25:34.490Z","finished":"2026-11-27T20:27:49.811Z","keycloak":"26.8.1","node":"v22.23.5","base":"41fd416"}
+65 cases, 0 FAIL; {"started":"2026-12-28T15:00:50.804Z","finished":"2026-12-28T15:03:18.100Z","keycloak":"26.8.1","node":"v22.24.0","base":"1c07d2e"}

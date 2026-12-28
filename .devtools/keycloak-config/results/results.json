@@ -1,10 +1,10 @@
 {
   "meta": {
-    "started": "2026-11-27T20:25:34.490Z",
-    "finished": "2026-11-27T20:27:49.811Z",
+    "started": "2026-12-28T15:00:50.804Z",
+    "finished": "2026-12-28T15:03:18.100Z",
     "keycloak": "26.8.1",
-    "node": "v22.23.5",
-    "base": "41fd416"
+    "node": "v22.24.0",
+    "base": "1c07d2e"
   },
   "results": [
     {
@@ -23,23 +23,23 @@
     },
     {
       "id": "U1",
-      "clause": "ADR-0055 q18: upgrade version 1 to version 2",
+      "clause": "ADR-0055 q18: upgrade version 1 to version 3",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 35 changes in 2494 ms, including the read-back pass; unapplied []",
+      "observed": "exit 0; 35 changes in 2116 ms, including the read-back pass; unapplied []",
       "verdict": "pass"
     },
     {
       "id": "U2",
-      "clause": "plan 43: version 2 holds after the upgrade",
+      "clause": "plan 43: version 3 holds after the upgrade",
       "expected": "--check exit 0, no changes",
       "observed": "exit 0; 0 changes",
       "verdict": "pass"
     },
     {
       "id": "U3",
-      "clause": "ADR-0055 q18: an upgrade removes what version 2 dropped and changes what it changed",
-      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 2",
-      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":true,\"version\":\"2\"}",
+      "clause": "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed",
+      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 3",
+      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":true,\"version\":\"3\"}",
       "verdict": "pass"
     },
     {
@@ -64,10 +64,17 @@
       "verdict": "pass"
     },
     {
+      "id": "U7",
+      "clause": "ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen",
+      "expected": "version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it",
+      "observed": "version 1: [\"User profile\",\"Email address\"]; version 3: [\"View the household data you can see in Victual, without changing it\"]",
+      "verdict": "pass"
+    },
+    {
       "id": "M1",
       "clause": "plan 43: a second apply changes nothing",
       "expected": "exit 0, zero changes, Keycloak's partial export unchanged",
-      "observed": "exit 0; 0 changes; export 5ba6791adfb41aec -> 5ba6791adfb41aec",
+      "observed": "exit 0; 0 changes; export 757526de29e15dd5 -> 757526de29e15dd5",
       "verdict": "pass"
     },
     {
@@ -80,15 +87,15 @@
     {
       "id": "D1",
       "clause": "plan 43: --check reports every drift without writing",
-      "expected": "exit 2; names all 16 drifts",
-      "observed": "exit 2; 17 changes; not named: none",
+      "expected": "exit 2; names all 18 drifts",
+      "observed": "exit 2; 19 changes; not named: none",
       "verdict": "pass"
     },
     {
       "id": "D2",
       "clause": "plan 43: apply repairs the drift",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 18 changes; unapplied []",
+      "observed": "exit 0; 20 changes; unapplied []",
       "verdict": "pass"
     },
     {
@@ -264,6 +271,48 @@
       "clause": "ADR-0055 d3: the MCP client's token carries the MCP audience",
       "expected": "aud includes the MCP resource URI",
       "observed": "[\"http://localhost:3000/mcp\",\"victual-mcp\"]",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11a",
+      "clause": "ADR-0055 d5, q31: the first consent names the read bundle",
+      "expected": "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read only",
+      "observed": "screen [\"User profile\",\"Email address\",\"View the household data you can see in Victual, without changing it\"]; token bundles victual:read",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11b",
+      "clause": "ADR-0055 d5: a repeat request for a consented bundle shows no screen",
+      "expected": "code issued with no login and no screen",
+      "observed": "screen null; token bundles victual:read",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11c",
+      "clause": "ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing",
+      "expected": "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read",
+      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; access_denied; recorded victual:read",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11d",
+      "clause": "ADR-0055 d5, q31: a step-up to victual:stock in an existing session asks first",
+      "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
+      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; token bundles victual:read,victual:stock",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11e",
+      "clause": "ADR-0055 d5, q31: a step-up to victual:shopping in an existing session asks first",
+      "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
+      "observed": "screen [\"Add, change and remove shopping list items\"]; token bundles victual:read,victual:shopping,victual:stock",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11f",
+      "clause": "ADR-0055 d5, q31: a step-up to victual:catalog in an existing session asks first",
+      "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
+      "observed": "screen [\"Create and edit master data, such as products and locations\"]; token bundles victual:catalog,victual:read,victual:shopping,victual:stock",
       "verdict": "pass"
     },
     {
