@@ -185,4 +185,12 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-SELECT reconcile_stock_log_cache();
+-- Edited 2026-12-28 under the rule in migrations/RESERVATIONS.md ("A landed migration is edited
+-- only to remove work a later migration redoes"): this file used to end by calling
+-- reconcile_stock_log_cache(). That call recomputed every product's average price through the
+-- view and took 4,656 s of a 78-minute upgrade at 18,426 ledger rows, against 4.9 s without it
+-- (ADR-0060 acceptance prerequisite 3, PR #1221). Migration 0316 deletes and refills both price
+-- caches from the views, and every release that carries this edited file also carries 0316
+-- (v0.5.0 and later; v0.4.3 and v0.4.4 carry 0292 without 0316, and ran the unedited file). The
+-- rehearsal with and without the call ends with identical catalogs and data. The function
+-- itself stays: the pgTAP suite and the ledger generator call it.
