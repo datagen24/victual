@@ -6,8 +6,9 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Only the
-realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md), configuration version 5). The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. The
+realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md), configuration version 5), and so is
+the credential ceiling in piece 1. The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -237,6 +238,19 @@ all-in-one setup needs both.
 
 Later work, each with its own plan or issue: phases 2 and 3, direct `/api` clients (question 6),
 the housekeeping job (issue 1141), and gates G and H.
+
+### Piece 1 progress
+
+Piece 1 is several pull requests.
+
+| Part | State |
+|---|---|
+| The credential ceiling: `User::LimitCredentialTo()`, which only narrows and which several limits intersect | Built, 2026-12-28. Nothing calls it yet, so no request changes. |
+| `users.disabled_at`, enforced for every credential (ADR-0067 decision 6) | Not started |
+| The four tables | Not started |
+
+The last two need migrations. Number 0322 is claimed by the ADR-0060 cut-over
+([issue 1157](https://github.com/datagen24/victual/issues/1157)), so they can merge only after it.
 
 ## Verification
 

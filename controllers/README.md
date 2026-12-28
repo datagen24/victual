@@ -28,7 +28,10 @@ authenticated the caller.
 A controller method asserts what it requires with `User::CheckPermission($request,
 User::PERMISSION_…)`. `User::HasPermission()` answers from the
 `user_permissions_resolved` database view, which combines a user's direct grants with
-their roles' grants (`db/pgsql/roles-schema.sql`). Through `HandleApiCall()`, a
+their roles' grants (`db/pgsql/roles-schema.sql`). A credential that carries less than its
+user is limited with `User::LimitCredentialTo()`, and every answer about the acting user then
+respects that limit. A service that is passed a user id asks `User::UserHasPermission()`. Do
+not read the view directly: a direct reader ignores the limit. Through `HandleApiCall()`, a
 `PermissionMissingException` becomes a 403. The design is [plan 19](../docs/plans/19-rbac.md); the rules are:
 
 - [ADR-0014](../docs/adr/0014-administering-a-user-is-a-subset-question.md): administering

@@ -102,6 +102,14 @@ key from that account, which is heavy for a household install.
   migration 0287 states for `read_only`). Claim the number in `migrations/RESERVATIONS.md`.
 
 ### Enforcement (single choke point)
+
+Update, 2026-12-28: the choke point exists, built as part of
+[plan 47](47-oauth-implementation.md) piece 1. A scoped key calls
+`User::LimitCredentialTo()` with its permission names, and `User` applies the intersection.
+The claim below that `User.php` is the only reader for the current user had stopped being true:
+three consumption services read `user_permissions_resolved` themselves. They now ask
+`User::UserHasPermission()`, and `tests/Pgsql/CredentialCeilingTest.php` refuses a new direct reader.
+
 Checked by grep: the only PHP readers of `user_permissions_resolved` / `uihelper_user_permissions`
 are `User.php` (current user) and `UsersApiController::ListPermissions` (an admin reading
 *another* user). The database never resolves permissions itself: the one session value pushed

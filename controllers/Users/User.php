@@ -294,9 +294,103 @@ class User
 	protected $DB;
 
 	/**
+	 * What the credential of this request may use at most, as [permission name => true], or
+	 * null when the credential carries every right of its user (a session, an unscoped key).
+	 *
+	 * Request state, set while the request is authenticated and never cached between requests
+	 * (ADR-0007): PHP discards a static when the request ends.
+	 *
+	 * @var array<string, true>|null
+	 */
+	private static ?array $CredentialCeiling = null;
+
+	/**
+	 * Limits the acting credential to the given permissions and everything they confer
+	 * through the hierarchy, for the rest of the request (ADR-0044 decisions 2 and 3,
+	 * ADR-0055 decision 5).
+	 *
+	 * The one path for every credential that carries less than its user: a scoped API key
+	 * (plan 37), and a token's scopes and its grant's ceiling (plan 47). It can only narrow. A
+	 * second call intersects with the first, so the order does not matter and no caller can
+	 * widen what another set. A name permission_hierarchy does not hold confers nothing, and
+	 * an empty list leaves the credential with no permission.
+	 *
+	 * The user's own permissions still apply: a listed permission the user lacks is not
+	 * granted.
+	 *
+	 * @param string[] $permissionNames
+	 */
+	public static function LimitCredentialTo(array $permissionNames): void
+	{
+		$ids = [];
+
+		if (!empty($permissionNames))
+		{
+			foreach ((new self())->DB->permission_hierarchy()->where('name', array_values($permissionNames)) as $row)
+			{
+				$ids[] = (int)$row->id;
+			}
+		}
+
+		$allowed = array_fill_keys(self::PermissionNamesGrantedBy($ids), true);
+
+		self::$CredentialCeiling = self::$CredentialCeiling === null
+			? $allowed
+			: array_intersect_key(self::$CredentialCeiling, $allowed);
+	}
+
+	/**
+	 * Test-only: removes the ceiling, which nothing in a request may do.
+	 *
+	 * @internal Test support only
+	 */
+	public static function ResetCredentialCeilingForTest(): void
+	{
+		self::$CredentialCeiling = null;
+	}
+
+	/**
+	 * Whether the acting credential's ceiling, when it has one, includes the permission.
+	 */
+	private static function CeilingAllows(string $permission): bool
+	{
+		return self::$CredentialCeiling === null || isset(self::$CredentialCeiling[$permission]);
+	}
+
+	/**
+	 * Whether $userId is the user this request acts as. False where nobody is authenticated,
+	 * such as a command line tool.
+	 */
+	private static function IsActingUser(int $userId): bool
+	{
+		return defined('VICTUAL_USER_ID') && $userId === (int)VICTUAL_USER_ID;
+	}
+
+	/**
+	 * Whether the given user has the permission (resolved), for a service that is passed the
+	 * user it works for. For the acting user the answer is what the credential may use, as
+	 * HasPermission() gives it; for anyone else it is what that user holds.
+	 *
+	 * A service asks this rather than reading user_permissions_resolved, which knows nothing
+	 * of the credential. tests/Pgsql/CredentialCeilingTest.php refuses a new direct reader.
+	 *
+	 * @param string $permission One of the PERMISSION_* constants
+	 */
+	public static function UserHasPermission(int $userId, string $permission): bool
+	{
+		if (self::IsActingUser($userId) && !self::CeilingAllows($permission))
+		{
+			return false;
+		}
+
+		return (new self())->DB->user_permissions_resolved()
+			->where('user_id', $userId)->where('permission_name', $permission)->fetch() !== null;
+	}
+
+	/**
 	 * Static convenience wrapper around GetPermissionList().
 	 *
-	 * @return Result The current user's rows from the uihelper_user_permissions view
+	 * @return Result|array[] The current user's rows from the uihelper_user_permissions view
 	 */
 	public static function PermissionList()
 	{
@@ -322,24 +416,41 @@ class User
 
 	/**
 	 * Returns the current user's permission rows from the uihelper_user_permissions
-	 * view (used e.g. to expose permissions to the templates).
+	 * view (used e.g. to expose permissions to the templates). Under a ceiling every row is
+	 * still there, and one the credential may not use has has_permission 0.
 	 *
-	 * @return Result
+	 * @return Result|array[]
 	 */
 	public function GetPermissionList()
 	{
-		return $this->DB->uihelper_user_permissions()->where('user_id', VICTUAL_USER_ID);
+		$permissions = $this->DB->uihelper_user_permissions()->where('user_id', VICTUAL_USER_ID);
+
+		if (self::$CredentialCeiling === null)
+		{
+			return $permissions;
+		}
+
+		$rows = [];
+
+		foreach ($permissions as $row)
+		{
+			$data = $row->getData();
+			$data['has_permission'] = self::CeilingAllows($data['permission_name']) ? $data['has_permission'] : 0;
+			$rows[] = $data;
+		}
+
+		return $rows;
 	}
 
 	/**
 	 * Whether the current user has the given permission (resolved, i.e. including
-	 * permissions inherited via ADMIN/parent permissions).
+	 * permissions inherited via ADMIN/parent permissions) and the credential may use it.
 	 *
 	 * @param string $permission One of the PERMISSION_* constants
 	 */
 	public function HasPermission(string $permission): bool
 	{
-		return $this->GetPermissions()->where('permission_name', $permission)->fetch() !== null;
+		return self::UserHasPermission((int)VICTUAL_USER_ID, $permission);
 	}
 
 	/**
@@ -371,6 +482,11 @@ class User
 	 * is what makes a set comparison over these the right question to ask about who may
 	 * administer whom.
 	 *
+	 * For the acting user this is what the credential may use, so a narrow credential can
+	 * neither administer nor grant beyond its ceiling. For any other user it is everything
+	 * they hold: the ceiling belongs to the credential, not to the target of the question
+	 * (ADR-0044 decision 3).
+	 *
 	 * @return string[]
 	 */
 	public static function ResolvedPermissionNames(int $userId): array
@@ -381,6 +497,11 @@ class User
 		foreach ($user->DB->user_permissions_resolved()->where('user_id', $userId) as $row)
 		{
 			$names[] = $row->permission_name;
+		}
+
+		if (self::IsActingUser($userId))
+		{
+			$names = array_filter($names, self::CeilingAllows(...));
 		}
 
 		return array_values(array_unique($names));
@@ -494,14 +615,6 @@ class User
 		{
 			throw new PermissionMissingException($request, implode(', ', $missing));
 		}
-	}
-
-	/**
-	 * Returns the current user's resolved permissions (user_permissions_resolved view).
-	 */
-	protected function GetPermissions(): Result
-	{
-		return $this->DB->user_permissions_resolved()->where('user_id', VICTUAL_USER_ID);
 	}
 
 	/**

@@ -6,6 +6,7 @@ use PDO;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use Victual\Controllers\Api\BaseApiController;
+use Victual\Controllers\Users\User;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
@@ -168,6 +169,7 @@ abstract class PgsqlSchemaTestCase extends TestCase
 		DatabaseMigrationService::ResetCachesForTest();
 
 		// Outside the BaseService hierarchy entirely.
+		User::ResetCredentialCeilingForTest();
 		BaseApiController::ResetColumnTypeCacheForTest();
 		FileStorage::ResetInstanceForTest();
 

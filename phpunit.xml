@@ -30,6 +30,7 @@
 			<file>tests/Pgsql/PermissionCatalogMigrationTest.php</file>
 			<file>tests/Pgsql/PermissionConstantsTest.php</file>
 			<file>tests/Pgsql/BundleCheckTest.php</file>
+			<file>tests/Pgsql/CredentialCeilingTest.php</file>
 			<file>tests/Pgsql/SelfServicePermissionsTest.php</file>
 			<file>tests/Pgsql/MergeProductsPermissionTest.php</file>
 			<file>tests/Pgsql/StockBookingNeedsStockViewTest.php</file>

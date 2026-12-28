@@ -509,10 +509,7 @@ class ConsumptionEventService extends BaseService
 
 	private function RequireStockView(int $userId): void
 	{
-		$statement = $this->Db()->prepare('SELECT 1 FROM user_permissions_resolved WHERE user_id = ? AND permission_name = ?');
-		$statement->execute([$userId, User::PERMISSION_STOCK_VIEW]);
-
-		if ($statement->fetchColumn() === false)
+		if (!User::UserHasPermission($userId, User::PERMISSION_STOCK_VIEW))
 		{
 			throw new ConsumptionException(403, 'permission_missing', 'Permission missing: ' . User::PERMISSION_STOCK_VIEW);
 		}
@@ -520,12 +517,9 @@ class ConsumptionEventService extends BaseService
 
 	private function RequireConsume(int $userId): void
 	{
-		$statement = $this->Db()->prepare('SELECT 1 FROM user_permissions_resolved WHERE user_id = ? AND permission_name = ?');
-
 		foreach ([User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME] as $permission)
 		{
-			$statement->execute([$userId, $permission]);
-			if ($statement->fetchColumn() === false)
+			if (!User::UserHasPermission($userId, $permission))
 			{
 				throw new ConsumptionException(403, 'permission_missing', 'Permission missing: ' . $permission);
 			}
@@ -1494,15 +1488,9 @@ class ConsumptionEventService extends BaseService
 			$recordedByCaller = $recordedByCaller && (int)$booking['user_id'] === $userId;
 		}
 
-		if (!$recordedByCaller)
+		if (!$recordedByCaller && !User::UserHasPermission($userId, User::PERMISSION_STOCK_EDIT))
 		{
-			$edit = $this->Db()->prepare('SELECT 1 FROM user_permissions_resolved WHERE user_id = ? AND permission_name = ?');
-			$edit->execute([$userId, User::PERMISSION_STOCK_EDIT]);
-
-			if ($edit->fetchColumn() === false)
-			{
-				throw $refuse('That transaction cannot be linked');
-			}
+			throw $refuse('That transaction cannot be linked');
 		}
 
 		$mapping = $row['medication_ref'] === null ? null : $this->Mappings()->FindForUser($userId, $row['source_system'], (string)$row['medication_ref']);

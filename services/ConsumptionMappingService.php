@@ -49,12 +49,9 @@ class ConsumptionMappingService extends BaseService
 
 	private function RequireGlobal(int $userId, string ...$permissions): void
 	{
-		$statement = $this->Db()->prepare('SELECT 1 FROM user_permissions_resolved WHERE user_id = ? AND permission_name = ?');
-
 		foreach ($permissions as $permission)
 		{
-			$statement->execute([$userId, $permission]);
-			if ($statement->fetchColumn() === false)
+			if (!User::UserHasPermission($userId, $permission))
 			{
 				throw new ConsumptionException(403, 'permission_missing', 'Permission missing: ' . $permission);
 			}
