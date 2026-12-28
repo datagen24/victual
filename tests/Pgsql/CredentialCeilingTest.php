@@ -255,20 +255,25 @@ class CredentialCeilingTest extends PgsqlSchemaTestCase
 	 */
 	public function testNoOtherCodeReadsTheResolvedPermissionViews(): void
 	{
-		$readers = [];
+		$paths = array_map(fn($name) => VICTUAL_ROOT_PATH . '/' . $name, ['app.php', 'routes.php']);
 
-		foreach (['bin', 'controllers', 'helpers', 'middleware', 'services', 'views'] as $directory)
+		foreach (['bin', 'controllers', 'helpers', 'middleware', 'plugins', 'services', 'views'] as $directory)
 		{
 			$files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator(VICTUAL_ROOT_PATH . '/' . $directory, FilesystemIterator::SKIP_DOTS));
 			foreach ($files as $file)
 			{
-				// The relation properties LessQL builds, such as uihelper_user_permissionsList(), count too
-				if ($file->getExtension() === 'php' && preg_match('/user_permissions_resolved|uihelper_user_permissions/', file_get_contents($file->getPathname())))
+				// The commands in bin/ have no extension
+				if ($file->getExtension() === 'php' || $directory === 'bin')
 				{
-					$readers[] = substr($file->getPathname(), strlen(VICTUAL_ROOT_PATH) + 1);
+					$paths[] = $file->getPathname();
 				}
 			}
 		}
+
+		// The relation properties LessQL builds, such as uihelper_user_permissionsList(), count too. PHP
+		// method names and unquoted SQL identifiers ignore case.
+		$readers = array_map(fn($path) => substr($path, strlen(VICTUAL_ROOT_PATH) + 1),
+			array_filter($paths, fn($path) => preg_match('/user_permissions_resolved|uihelper_user_permissions/i', file_get_contents($path)) === 1));
 
 		sort($readers);
 		self::assertSame([
