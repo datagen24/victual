@@ -10,7 +10,6 @@ use Victual\Services\Database\Schema\ManagedSchema;
 use Victual\Services\Database\Schema\ManagedSchemaPass;
 use Victual\Services\Database\Schema\ReleaseOptions;
 use Victual\Services\Database\Schema\ReleaseRunner;
-use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 
 /**
@@ -34,6 +33,12 @@ abstract class ManagedSchemaTestCase extends TestCase
 	/** The test's own numbered and post-commit migrations */
 	protected string $Migrations;
 
+	/** The last real migration. The test's own are numbered from the one after it. */
+	protected int $Last;
+
+	/** @var int[] The real migrations, which the database has */
+	private array $Applied;
+
 	/** @var array<int, array{0: string, 1: bool}> Each reported line, and whether it is a security event */
 	protected array $Reported = [];
 
@@ -54,6 +59,8 @@ abstract class ManagedSchemaTestCase extends TestCase
 	{
 		$this->Database = new ProvisionedDatabase(self::$Template);
 		$this->Pdo = $this->Database->AsRole('migrate');
+		$this->Applied = $this->Column('SELECT migration FROM migrations WHERE migration > 255 ORDER BY migration');
+		$this->Last = max($this->Applied);
 		$this->Reported = [];
 		$this->Tree = sys_get_temp_dir() . '/' . $this->Database->Name . '_tree';
 		$this->Migrations = sys_get_temp_dir() . '/' . $this->Database->Name . '_migrations';
@@ -127,12 +134,7 @@ abstract class ManagedSchemaTestCase extends TestCase
 	{
 		(new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, $this->Pdo);
 		$service = DatabaseService::GetInstance();
-		$files = [];
-
-		foreach ($this->Pdo->query('SELECT migration FROM migrations WHERE migration BETWEEN 256 AND ' . DatabaseMigrationService::SCHEMA_OBJECTS_CUTOVER_MIGRATION_ID)->fetchAll(PDO::FETCH_COLUMN) as $number)
-		{
-			$files[(int)$number] = '';
-		}
+		$files = array_fill_keys($this->Applied, '');
 
 		foreach (glob($this->Migrations . '/*.sql') as $file)
 		{
