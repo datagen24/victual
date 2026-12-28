@@ -24,11 +24,15 @@
 // "cookie": "<session key>", "body": {...}, "server": {...}, "authority": "host[:port]"};
 // everything but method and path is optional. A query string on the path is parsed into the
 // request's query params.
-// Output: {"status": <int>, "headers": {"<name>": ["<value>", ...]}, "body": "..."}.
+// Output: {"status": <int>, "headers": {"<name>": ["<value>", ...]}, "body": "...",
+// "cookies": [{"name": "...", "value": "...", "options": {...}}, ...]}. "cookies" lists what
+// SessionCookie set, which the CLI SAPI does not put in the headers (see
+// session-cookie-recorder.php).
 
 define('VICTUAL_ROOT_PATH', getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2));
 define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH'));
 require_once VICTUAL_ROOT_PATH . '/packages/autoload.php';
+require_once __DIR__ . '/session-cookie-recorder.php';
 
 $spec = json_decode(base64_decode($argv[1] ?? ''), true, flags: JSON_THROW_ON_ERROR);
 
@@ -160,5 +164,6 @@ DatabaseService::GetInstance()->GetDialect()->FlushDbChangedTime($pdo);
 echo json_encode([
 	'status' => $response->getStatusCode(),
 	'headers' => $response->getHeaders(),
-	'body' => (string)$response->getBody()
+	'body' => (string)$response->getBody(),
+	'cookies' => $GLOBALS['victualRecordedCookies'] ?? []
 ]);
