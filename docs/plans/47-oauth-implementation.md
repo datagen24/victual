@@ -6,8 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28. Nothing here is built. The plan accepts and amends no record and
-claims no migration number. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. Nothing here
+is built. The plan accepts and amends no record and claims no migration number. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -17,7 +17,11 @@ claims no migration number. The [plan index](README.md) owns delivery status.
 [plan 37](37-api-key-scoped-permissions.md) for the shared permission ceiling;
 [plan 42](42-permission-catalog.md) for the leaves behind each scope;
 [plan 43](43-keycloak-realm-configuration.md) for the realm;
-[plan 44](44-keycloak-licence-and-image.md) for the image.
+[plan 44](44-keycloak-licence-and-image.md) for the image. Pieces 2, 3 and 8 also need
+[ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
+accepted, and piece 6 needs
+[ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md). Both are
+Proposed.
 
 ## Problem and outcome
 
@@ -50,6 +54,7 @@ Read from `master` at `f0269b26` on 2026-12-28.
 | The sidecar resolves a credential synchronously, from a header | `mcp/src/auth/resolver.ts` | The resolver becomes asynchronous. Its seam stays where ADR-0052 decision 8 put it. |
 | No workload has a ServiceAccount of its own or a projected token | `deploy/helm/victual/templates/` | The realm expects `victual` and `victual-mcp` service accounts, so the chart must create them. |
 | Registered clients get the MCP audience only, with consent | `deploy/keycloak/adapter-recipe.json` | No client can obtain an `/api` token for a user directly (question 6). |
+| The realm's password form admits only accounts with the role `victual-local-login` | `deploy/keycloak/realm.json`; harness case N3a | With no upstream provider, an ordinary member cannot sign in to Keycloak at all. ADR-0067 decision 7 changes the realm. |
 | No PHP or sidecar dependency validates a JWT | `composer.json`, `mcp/package.json` | Each side needs one library (question 5). |
 
 ## Scope
@@ -192,20 +197,21 @@ question 19).
 
 ### Linking and sign-in
 
-A signed-in user starts a link from their account page. Victual runs the authorization code flow
+A signed-in user starts a link from their account page and confirms their password (ADR-0067
+question 1). Victual runs the authorization code flow
 with PKCE, checks `state`, `nonce` and the ID token, and stores the subject against the user who
 started it. The login password, the session and the permissions are untouched. An identity already
 linked to another user is refused.
 
-That is enough for phase 1. Browser login through Keycloak and limits on local passwords are
-specified only in Proposed records, so they are piece 8 and wait for question 1.
+That is enough for phase 1. Browser login through Keycloak and limits on local passwords are piece
+8, under ADR-0067.
 
 ### Keycloak in the deployment
 
 Keycloak runs as two pods on its own PostgreSQL database and role, from the Nix image plan 44
 reviewed. The chart gives the application and the sidecar their own service accounts and a
 600-second projected token whose audience is Keycloak. The existing `keycloakSetup` Job applies the
-realm. Whether Keycloak lives inside the Victual chart is question 2.
+realm. Keycloak has its own chart beside Victual's, under ADR-0068.
 
 An install without Kubernetes has no projected token, so the first release supports OAuth on
 Kubernetes only. Podman and compose installs stay in Classic mode.
@@ -217,18 +223,18 @@ configured.
 
 | # | Piece | Depends on | Gate |
 |---|---|---|---|
-| 1 | The four tables, the disabled-user flag, and the credential ceiling in `User` shared with plan 37 | Questions 3 and 4 | None; plan 37's tests cover the ceiling |
-| 2 | Token checks on `/api`, the challenge and metadata routes, the nginx location, CORS, the capabilities field, and the audit row for a token's first use | 1; questions 1 and 5 | A, `/api` half |
-| 3 | The linking flow and its account page | 1, 2; question 1 | B |
+| 1 | The four tables, the disabled-user flag, and the credential ceiling in `User` shared with plan 37 | ADR-0067 for the flag | None; plan 37's tests cover the ceiling |
+| 2 | Token checks on `/api`, the challenge and metadata routes, the nginx location, CORS, the capabilities field, and the audit row for a token's first use | 1; ADR-0067 for the audit row | A, `/api` half |
+| 3 | The linking flow and its account page, and the realm version that opens the password form when there is no upstream | 1, 2; ADR-0067 | B |
 | 4 | The sidecar's token branch, metadata and step-up, with its service account in the chart | 2 | A, sidecar half; C |
-| 5 | The registration endpoint, slots, limits, expiry and the "Connected apps" page | 1, 2; question 7 | D |
-| 6 | Keycloak's deployment package and the two values files | Question 2 | E |
+| 5 | The registration endpoint, slots, limits, expiry and the "Connected apps" page | 1, 2 | D |
+| 6 | Keycloak's own chart and the all-in-one pair of values files | ADR-0068 | E |
 | 7 | The Keycloak image in the flake and release workflow, with plan 44's licence texts and source for all seven images | Plan 44 | F |
-| 8 | Browser login through Keycloak, local-password limits and recovery behaviour | 3; question 1 | B, extended |
+| 8 | Browser login through Keycloak, local-password limits and recovery behaviour | 3; ADR-0067 | B, extended |
 
-Pieces 6 and 7 can start now, beside 1 to 5. The release that first offers OAuth needs 1 to 5
-and gates A to D. It can ship before 6 and 7, for an operator who already runs Keycloak. The
-all-in-one values file needs both.
+The rest of piece 1, and piece 7, can start now. Piece 6 can start once ADR-0068 is
+accepted. The release that first offers OAuth needs 1 to 5 and gates A to D. It can ship before 6 and 7, for an operator who already runs Keycloak. The
+all-in-one setup needs both.
 
 Later work, each with its own plan or issue: phases 2 and 3, direct `/api` clients (question 6),
 the housekeeping job (issue 1141), and gates G and H.
@@ -271,7 +277,8 @@ A gate's evidence names the date, the image digests and the command that reprodu
    and the audit table. ADR-0058 keeps upstream sign-in, SCIM, groups and the poller. The
    alternative is to hold pieces 2, 3 and 8 until ADR-0058 is accepted.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended. The record is the Proposed
+   > [ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md).
 
 2. **Is Keycloak inside the Victual chart or beside it?** Two accepted records disagree. ADR-0055
    decision 2 makes it an optional component of the Victual chart.
@@ -285,7 +292,8 @@ A gate's evidence names the date, the image digests and the command that reprodu
    A short record supersedes that part of ADR-0055 decision 2. The alternative is a record that
    exempts Keycloak from ADR-0066.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended. The record is the Proposed
+   > [ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md).
 
 3. **Where does Victual cache Keycloak's signing keys?** ADR-0055 says in process memory, which
    PHP does not keep between requests. Without a cache, every request would fetch the keys from
@@ -297,7 +305,8 @@ A gate's evidence names the date, the image digests and the command that reprodu
    to add APCu to the image, which loses the keys at each restart. The sidecar keeps its cache in
    memory either way.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: a database row. ADR-0067
+   > decision 9 records it, because it changes a sentence of ADR-0055.
 
 4. **What is a disabled user?** ADR-0055, ADR-0063 and gate A all refuse one, but Victual can
    only delete a user.
@@ -307,7 +316,8 @@ A gate's evidence names the date, the image digests and the command that reprodu
    history. The last enabled administrator cannot be disabled. The alternative is to read
    "disabled" as deleted or unlinked, and to reword the gate.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: `disabled_at`. ADR-0067
+   > decision 6 records the rule.
 
 5. **Which JWT libraries?** Checking signatures by hand is the wrong place to avoid a
    dependency.
@@ -317,7 +327,7 @@ A gate's evidence names the date, the image digests and the command that reprodu
    image. The alternative `web-token/jwt-library` covers more of the standard, and requires four
    further packages. Versions and licences were read from Packagist and npm on 2026-12-28.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: `firebase/php-jwt` and `jose`.
 
 6. **How does a script or app get an `/api` token directly?** ADR-0055 names the device flow and
    client credentials for these callers. The realm has no client that offers either to a user,
@@ -326,7 +336,7 @@ A gate's evidence names the date, the image digests and the command that reprodu
    Recommendation: leave this out of the first release and keep static keys for scripts. Design it
    before phase 2, because an install cannot stop issuing keys until scripts have a replacement.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: not in the first release.
 
 7. **How is a client's registration token stored?** Victual must send it back to Keycloak, so
    it cannot be hashed like an API key.
@@ -336,4 +346,5 @@ A gate's evidence names the date, the image digests and the command that reprodu
    can still delete the clients. The alternative is plain text, protected by the database role
    alone.
 
-   > **Response:**
+   > **Response:** datagen24, 2026-12-28: accepted as recommended: encrypted, with a key from the
+   > application's Secret.

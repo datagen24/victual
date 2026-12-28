@@ -185,6 +185,8 @@ nav:
           - 0064 Properties are separate records above location roots: development/adr/0064-properties-are-records-above-location-roots.md
           - 0065 Batteries install as packs into optional compartments: development/adr/0065-batteries-install-as-packs-into-optional-compartments.md
           - 0066 Supporting services are deployed beside the Victual chart: development/adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md
+          - 0067 Victual signs people in through Keycloak: development/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md
+          - 0068 Keycloak is a supporting service: development/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md
       - Build and deployment:
           - Container images: development/images.md
           - Deployment: development/deployment.md
