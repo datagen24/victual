@@ -8,6 +8,9 @@
 - **Partly superseded:** [ADR-0067](0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md),
   2026-12-28, replaces decision 3's sentence that caches the signing keys in process memory, for
   Victual only. The sidecar keeps that rule.
+- **Partly superseded:** [ADR-0068](0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md),
+  2026-12-28, replaces decision 2's "Chart" item and answer 27's use of one chart for both setups.
+  Keycloak has its own chart beside Victual's.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,

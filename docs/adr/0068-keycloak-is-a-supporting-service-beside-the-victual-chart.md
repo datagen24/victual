@@ -1,7 +1,7 @@
 # ADR-0068: Keycloak is a supporting service beside the Victual chart
 
-- **Status:** **Proposed.** Nothing here constrains work until the maintainer accepts it in a
-  separate pull request. If accepted, it supersedes in part
+- **Status:** **Accepted 2026-12-28.** Accepted as merged at `e6f49bdf`, with both acceptance
+  prerequisites met; the accepting pull request states the evidence. Supersedes in part
   [ADR-0055](0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md):
   decision 2's "Chart" item, and answer 27's use of one chart for both setups.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
