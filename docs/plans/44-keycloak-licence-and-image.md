@@ -5,7 +5,8 @@ Record the licence review that
 acceptance prerequisite 3 asks for. Also record the amd64 build of the spike's Nix image and
 the size options. Keycloak is the only token issuer (ADR-0055 question 26, and the Proposed
 [ADR-0058](../adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)).
-The all-in-one values file turns it on with OAuth mode (ADR-0055 answer 27). Its image would
+The all-in-one setup installs it from its own chart
+([ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md)). Its image would
 therefore be published to GHCR with the others under the Proposed
 [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md). Publishing it is binary
 redistribution of everything the image contains.

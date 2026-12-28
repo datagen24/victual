@@ -3,8 +3,8 @@
 Victual's Keycloak realm, as code, and the reconciler that applies it. Keycloak is the only
 token issuer in OAuth mode
 ([ADR-0055](../../docs/adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md),
-[ADR-0058](../../docs/adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md),
-both Proposed). [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) records why the
+accepted; [ADR-0058](../../docs/adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md),
+Proposed). [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) records why the
 configuration is applied this way, the alternatives, and the test results.
 
 Pinned to **Keycloak 26.8.1**. The reconciler refuses another server version unless it is run
@@ -154,7 +154,7 @@ authorization. Texts and flags changed by hand are reported as drift and repaire
 ## Password login
 
 Who may use Keycloak's password form depends on `ENTRA_TENANT_ID`, the variable that configures
-the upstream identity provider (ADR-0067 decision 7, Proposed):
+the upstream identity provider (ADR-0067 decision 7):
 
 | `ENTRA_TENANT_ID` | Password form (`victual-browser`) | Password grant (`victual-direct-grant`) |
 |---|---|---|

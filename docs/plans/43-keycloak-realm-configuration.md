@@ -76,9 +76,9 @@ Each item names its source clause and the harness cases that test it. Case resul
 | Client policies `victual-registration-adapter` and `victual-registration-token`; registration policies for authenticated clients | ADR-0055 d8, q32 | G1, G6 | G5, G7 |
 | Anonymous registration policies: no trusted host, empty allowed-scope list | ADR-0055 d8, prerequisite 11 (K2g, K2h) | — | N7, D1 |
 | Flow `victual-first-broker-login`: one step, "Create User If Unique" | ADR-0058 d3 | B1 | N4a |
-| Flow `victual-browser`: password form for every account with no upstream, for `victual-local-login` accounts only with one | ADR-0058 d7, ADR-0067 d7 (Proposed) | N3a, N3b, W6 | W2, W4 |
+| Flow `victual-browser`: password form for every account with no upstream, for `victual-local-login` accounts only with one | ADR-0058 d7, ADR-0067 d7 | N3a, N3b, W6 | W2, W4 |
 | Flow `victual-direct-grant`: password grant for `victual-local-login` accounts only | ADR-0058 d7 | N3d | N3c |
-| Lockout values and password policy | ADR-0067 d7 (Proposed) | N3a, W8 | W8, W9, D1 |
+| Lockout values and password policy | ADR-0067 d7 | N3a, W8 | W8, W9, D1 |
 | Entra ID identity provider, template only | ADR-0058 d1, open questions 1 and 2 | F11 | F11 (pruned when unset) |
 | Adapter recipe version 4: 32 grant-scope slots | ADR-0055 d8, q18, q32 | U4, G1, G8, G10, G12 | F10, G5, G7, G9, G13 |
 
@@ -231,7 +231,10 @@ does not run in CI; it downloads a 174 MB Keycloak release and takes about three
 
 ### Chart integration
 
-Follow-up, not in this change. ADR-0055 answer 27 sets one chart with two values files.
+Follow-up, not in this change. ADR-0055 answer 27 set one chart with two values files.
+[ADR-0068](../adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md), accepted
+2026-12-28, replaces that: Keycloak has its own chart, and the all-in-one setup is a pair of values
+files, one per chart. Read "the chart runs Keycloak" below in that sense.
 
 - **All-in-one values file:** the chart runs Keycloak, then the reconciler as ADR-0058 decision
   8's on-demand setup Job, with the bootstrap admin credential from a Kubernetes Secret. The
@@ -402,7 +405,7 @@ container:
 
 Remaining:
 
-- Keycloak as a chart component, for the all-in-one values file (ADR-0055 answer 27; plan 44
+- Keycloak in its own chart, for the all-in-one pair of values files (ADR-0068; plan 44
   has its image).
 - An install on kind with the published images. The Job has not run in a cluster.
 - The two Secrets through `secrets.source`'s 1Password mode, if an operator wants them managed
@@ -474,7 +477,7 @@ called a write tool against version 4.
 Up to version 4 the browser flow refused every account without `victual-local-login`, so a
 household with no upstream identity provider could not sign its members in. Version 5 implements
 [ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
-decision 7. That record is Proposed, and this change does not accept it.
+decision 7. That record was Proposed when version 5 merged, and was accepted later the same day.
 
 What shipped:
 
