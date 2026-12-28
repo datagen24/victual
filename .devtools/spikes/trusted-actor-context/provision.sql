@@ -1,24 +1,21 @@
 -- Spike provisioning: what the operator's deploy/postgres/roles.sql would do for the trusted
 -- actor context. Run once per database as a role that can create roles.
 --
---   psql -v ON_ERROR_STOP=1 -v pfx=victual_ -v db=spike -f provision.sql
+--   psql -v ON_ERROR_STOP=1 -v pfx=victual_ -v db=spike [-v DB_ROLE_STOCK_OWNER=…] -f provision.sql
 --
--- Every role name is the configured prefix plus a fixed suffix, so two Victual installs can
--- share one server. Nothing here sets a server-level parameter, loads a library or creates an
--- extension. The passwords are throwaway values for a local container.
+-- Nine roles (ADR-0063 decision 7): two login roles and seven owner roles. Every name is the
+-- configured prefix plus a fixed suffix, or the per-role name given for it (names.sql), so two
+-- Victual installs can share one server. Nothing here sets a server-level parameter, loads a
+-- library or creates an extension. The passwords are throwaway values for a local container.
 \set ON_ERROR_STOP on
 SET search_path = pg_catalog;
+\ir names.sql
 
-SELECT :'pfx' || 'migrate'     AS r_migrate,
-       :'pfx' || 'app'         AS r_app,
-       :'pfx' || 'auth_owner'  AS r_auth,
-       :'pfx' || 'stock_owner' AS r_stock
-\gset
-
--- Two login roles and two owner roles. Owner roles cannot log in and inherit nothing.
+-- Two login roles and seven owner roles. Owner roles cannot log in and inherit nothing.
 SELECT format('CREATE ROLE %I %s NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS', r, a)
 FROM (VALUES (:'r_migrate', 'LOGIN'), (:'r_app', 'LOGIN'),
-             (:'r_auth', 'NOLOGIN'), (:'r_stock', 'NOLOGIN')) AS wanted(r, a)
+             (:'r_auth', 'NOLOGIN'), (:'r_access', 'NOLOGIN'), (:'r_stock', 'NOLOGIN'), (:'r_household', 'NOLOGIN'),
+             (:'r_catalog', 'NOLOGIN'), (:'r_labels', 'NOLOGIN'), (:'r_events', 'NOLOGIN')) AS wanted(r, a)
 WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = wanted.r)
 \gexec
 ALTER ROLE :"r_migrate" PASSWORD 'spike';
@@ -36,14 +33,15 @@ ALTER SCHEMA public OWNER TO :"r_migrate";
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO :"r_app";
 
--- The migrating role may become an owner role, so that it can hand a function it created to
+-- The migrating role may become each owner role, so that it can hand a function it created to
 -- that owner (ALTER FUNCTION ... OWNER TO). It is NOINHERIT, so membership confers SET ROLE
 -- and nothing else. No application login role is a member of anything.
-GRANT :"r_auth" TO :"r_migrate";
-GRANT :"r_stock" TO :"r_migrate";
+SELECT format('GRANT %I TO %I', o, :'r_migrate')
+FROM unnest(ARRAY[:'r_auth', :'r_access', :'r_stock', :'r_household', :'r_catalog', :'r_labels', :'r_events']) AS o
+\gexec
 
 -- No function any of these roles creates is executable by PUBLIC, from creation on. The
 -- global form (no IN SCHEMA) is the one that can remove the built-in PUBLIC default.
-ALTER DEFAULT PRIVILEGES FOR ROLE :"r_migrate" REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE :"r_auth"    REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
-ALTER DEFAULT PRIVILEGES FOR ROLE :"r_stock"   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE %I REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC', r)
+FROM unnest(ARRAY[:'r_migrate', :'r_auth', :'r_access', :'r_stock', :'r_household', :'r_catalog', :'r_labels', :'r_events']) AS r
+\gexec
