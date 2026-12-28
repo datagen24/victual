@@ -396,7 +396,7 @@ their options to `/data/options.json`, and starts, stops, and watches their cont
 
 ### Supporting service
 
-Proposed in [ADR-0066](adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md).
+Decided in [ADR-0066](adr/0066-supporting-services-are-deployed-beside-the-victual-chart.md).
 Third-party software this repository deploys beside the Victual chart, such as an in-cluster
 PostgreSQL or Paperless-ngx. Production PostgreSQL is intended to run outside the cluster. It is packaged separately, stays unprivileged and declared, may hold state on
 volumes with a documented backup and rehearsed restore, and versions with its upstream release.
