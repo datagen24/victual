@@ -13,19 +13,20 @@
 // the configuration no longer declares. It never creates, changes or deletes users, credentials,
 // sessions, groups or group membership, and never touches an object it does not own except where the
 // configuration states a realm-wide rule (forbiddenClientScopes, defaultRoles.absent,
-// realmDefaultClientScopes.absent, flowBindings, clientRegistrationPolicies). Adapter-owned objects are
-// left to the registration adapter's own reconcile step (adapter.mjs).
+// realmDefaultClientScopes.absent, flowBindings, clientRegistrationPolicies). Adapter-owned objects
+// are brought to the adapter's recipe by reconcileAdapter (adapter.mjs).
 //
 // Exit codes: 0 in sync; 1 configuration refused or Keycloak refused a write; 2 --check found drift;
 // 3 applied, but the read-back still differs; 4 refused: an unowned object holds a declared name, the
-// Keycloak version differs from the pinned one, or the adapter recipe conflicts with the realm.
+// Keycloak version differs from the pinned one, or the adapter recipe conflicts with the realm or with a
+// registered client.
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { adminClient, AdminError } from "./lib/admin.mjs";
 import { ConfigError, loadConfig, redact } from "./lib/config.mjs";
 import { buildFlow, deleteFlow, normalizeDeclared, readFlow, rebuildFlow, NEXT } from "./lib/flows.mjs";
-import { isAdapterOwned, loadRecipe, reconcileAdapter } from "./adapter.mjs";
+import { isAdapterOwned, loadRecipe, reconcileAdapter, RecipeError, registrableScopes } from "./adapter.mjs";
 
 export const OWNER = "victual-realm-config";
 export const OWNER_ATTR = "victual.owner";
@@ -192,7 +193,7 @@ async function stepIdentityProviders(ctx) {
 
 /** The client fields compared and written directly; lists, mappers, roles and the secret are separate. */
 function clientRep(cfg, want) {
-  const { defaultClientScopes, optionalClientScopes, protocolMappers, serviceAccountClientRoles, secret, ...rest } = want;
+  const { defaultClientScopes, optionalClientScopes, protocolMappers, serviceAccountClientRoles, serviceAccountRealmRoles, secret, ...rest } = want;
   return { enabled: true, protocol: "openid-connect", ...rest, attributes: { ...(rest.attributes ?? {}), ...stamp(cfg) } };
 }
 
@@ -222,6 +223,20 @@ async function syncServiceAccountRoles(ctx, c, want) {
     if (sAdd.length) await ctx.act(`client ${c.clientId}: scope-map ${container} ${sAdd.map((r) => r.name).join(",")}`, () => kc.call("POST", `/clients/${c.id}/scope-mappings/clients/${target.id}`, sAdd));
     if (sDel.length) await ctx.act(`client ${c.clientId}: unscope-map ${container} ${sDel.map((r) => r.name).join(",")}`, () => kc.call("DELETE", `/clients/${c.id}/scope-mappings/clients/${target.id}`, sDel));
   }
+}
+
+/** Diffs and repairs a service account's mappings of the declared realm roles; other roles are left alone. */
+async function syncServiceAccountRealmRoles(ctx, c, want) {
+  const { kc, cfg } = ctx;
+  const sa = await kc.call("GET", `/clients/${c.id}/service-account-user`);
+  const have = await kc.call("GET", `/users/${sa.id}/role-mappings/realm`);
+  const declared = new Set((cfg.realmRoles ?? []).map((r) => r.name));
+  const unknown = want.filter((n) => !declared.has(n));
+  if (unknown.length) throw new Refusal(`client ${c.clientId}: realm roles ${unknown.join(", ")} are not declared`);
+  const add = want.filter((n) => !have.some((r) => r.name === n));
+  const del = have.filter((r) => declared.has(r.name) && !want.includes(r.name));
+  if (add.length) await ctx.act(`client ${c.clientId}: grant realm roles ${add.join(",")}`, async () => kc.call("POST", `/users/${sa.id}/role-mappings/realm`, await Promise.all(add.map((n) => kc.call("GET", `/roles/${encodeURIComponent(n)}`)))));
+  if (del.length) await ctx.act(`client ${c.clientId}: revoke realm roles ${del.map((r) => r.name).join(",")}`, () => kc.call("DELETE", `/users/${sa.id}/role-mappings/realm`, del));
 }
 
 /** Step: clients, their mappers, scope lists, secrets and service-account roles. */
@@ -260,6 +275,7 @@ async function stepClients(ctx) {
     if (want.serviceAccountClientRoles && (have.serviceAccountsEnabled || rep.serviceAccountsEnabled)) {
       if (ctx.check && !have.serviceAccountsEnabled) continue;
       await syncServiceAccountRoles(ctx, have, want.serviceAccountClientRoles);
+      if (want.serviceAccountRealmRoles) await syncServiceAccountRealmRoles(ctx, have, want.serviceAccountRealmRoles);
     }
   }
 }
@@ -296,13 +312,22 @@ async function stepClientPolicies(ctx) {
   }
 }
 
-/** Step: the anonymous client-registration policies Keycloak creates have the declared configuration. */
-async function stepRegistrationPolicies(ctx) {
+/** The adapter's pinned recipe, or null when the configuration names none. */
+const adapterRecipe = (ctx, configFile) => (ctx.cfg.registrationAdapter ? loadRecipe(resolve(dirname(configFile), ctx.cfg.registrationAdapter.recipe)) : null);
+
+/**
+ * Step: the client-registration policies have the declared configuration. The scopes an authenticated
+ * registration may attach come from the adapter's recipe, so the two cannot disagree.
+ */
+async function stepRegistrationPolicies(ctx, configFile) {
   const { kc, cfg } = ctx;
   const type = "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy";
   const comps = await kc.call("GET", `/components?type=${type}`);
   const realm = await kc.call("GET", "");
-  for (const want of cfg.clientRegistrationPolicies ?? []) {
+  const recipe = adapterRecipe(ctx, configFile);
+  const generated = recipe?.slots ? [{ name: "Allowed Client Scopes", subType: "authenticated", providerId: "allowed-client-templates",
+    config: { "allow-default-scopes": ["false"], "allowed-client-scopes": registrableScopes(recipe) } }] : [];
+  for (const want of [...(cfg.clientRegistrationPolicies ?? []), ...generated]) {
     const have = comps.find((c) => c.name === want.name && c.subType === want.subType);
     if (!have) { await ctx.act(`registration policy ${want.subType}/${want.name}: create`, () => kc.call("POST", "/components", { ...want, providerType: type, parentId: realm.id })); continue; }
     const d = Object.keys(want.config).filter((k) => setKey(want.config[k]) !== setKey(have.config?.[k]));
@@ -330,16 +355,16 @@ async function stepUserProfile(ctx) {
   if (changes.length) await ctx.act(`user profile: ${changes.join(",")}`, () => kc.call("PUT", "/users/profile", { ...up, attributes: attrs }));
 }
 
-/** Step: objects the registration adapter generated are brought to its pinned recipe. */
+/** Step: the grant-scope slots exist, and clients the adapter registered are at its pinned recipe. */
 async function stepAdapter(ctx, configFile) {
   const ra = ctx.cfg.registrationAdapter;
   if (!ra) return;
-  const recipe = loadRecipe(resolve(dirname(configFile), ra.recipe));
+  const recipe = adapterRecipe(ctx, configFile);
   try {
     const acts = await reconcileAdapter(ctx.kc, recipe, { sidecarClientId: ra.sidecarClientId, check: ctx.check, forbidden: ctx.cfg.forbiddenClientScopes ?? [] });
     ctx.actions.push(...acts);
     for (const a of acts) process.stderr.write(`${ctx.check ? "drift" : "apply"}: ${a}\n`);
-  } catch (e) { if (/forbidden client scopes/.test(e.message)) throw new Refusal(e.message); throw e; }
+  } catch (e) { if (e instanceof RecipeError) throw new Refusal(e.message); throw e; }
 }
 
 /** Step: owned objects the configuration no longer declares are deleted. */
@@ -386,7 +411,7 @@ async function pass(ctx, configFile) {
   await stepAdapter(ctx, configFile);
   await stepForbiddenScopes(ctx);
   await stepClientPolicies(ctx);
-  await stepRegistrationPolicies(ctx);
+  await stepRegistrationPolicies(ctx, configFile);
   await stepUserProfile(ctx);
   await stepPrune(ctx);
   await stepStamp(ctx);

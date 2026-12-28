@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadRecipe } from "../../deploy/keycloak/adapter.mjs";
+import { loadRecipe, pickSlot, registrableScopes, slotNames } from "../../deploy/keycloak/adapter.mjs";
 import { ConfigError, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -65,6 +65,25 @@ test("the adapter recipe the realm pins lists no forbidden scope", () => {
   const recipe = loadRecipe(resolve(ROOT, "deploy/keycloak", config.registrationAdapter.recipe));
   const v = recipe.versions[recipe.version];
   for (const n of [...v.defaultScopes, ...v.optionalScopes]) assert.ok(!config.forbiddenClientScopes.includes(n), `recipe ${recipe.version} lists ${n}`);
+});
+
+test("the registration adapter can create clients and nothing else, and may register only known scopes", () => {
+  const { config } = loadConfig(REALM, exampleVars());
+  const adapter = config.clients.find((c) => c.clientId === "victual-registration-adapter");
+  assert.deepEqual(adapter.serviceAccountClientRoles, { "realm-management": ["create-client"] });
+  const recipe = loadRecipe(resolve(ROOT, "deploy/keycloak", config.registrationAdapter.recipe));
+  const known = new Set([...BUILT_IN, ...config.clientScopes.map((s) => s.name), ...slotNames(recipe).map((n) => `${recipe.grantScopePrefix}${n}`)]);
+  for (const n of registrableScopes(recipe)) assert.ok(known.has(n), `the recipe lists ${n}`);
+  assert.ok(!registrableScopes(recipe).includes("victual-api-audience"));
+});
+
+test("a slot is offered once, stays quarantined after release, and an exhausted pool offers none", () => {
+  const recipe = { slots: 2, slotQuarantineSeconds: 10 };
+  assert.equal(pickSlot(recipe, [], 0), "slot-01");
+  assert.equal(pickSlot(recipe, [{ slot: "slot-01", freedAt: null }], 0), "slot-02");
+  const held = [{ slot: "slot-01", freedAt: 1000 }, { slot: "slot-02", freedAt: null }];
+  assert.equal(pickSlot(recipe, held, 10_999), null);
+  assert.equal(pickSlot(recipe, held, 11_000), "slot-01");
 });
 
 test("the configuration holds no literal secret", () => {

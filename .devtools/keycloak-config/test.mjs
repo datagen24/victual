@@ -6,9 +6,9 @@
 //   node test.mjs            all phases; prints the table and writes results/results.json
 //   node test.mjs --no-import   skips phase I (realm import comparison), which restarts Keycloak
 //
-// Phases: U upgrade from configuration version 1 to 2, M idempotency, D drift repair, P
-// preservation (checked inside U, D and F), N the policies' positive and negative cases, F
-// refusals, I Keycloak's own realm import for comparison. Every case records the expectation and
+// Phases: U upgrade from configuration version 1 to the committed one, M idempotency, D drift repair, P
+// preservation (checked inside U, D and F), N the policies' positive and negative cases, G
+// the registration adapter's credential and recipe, F refusals, I Keycloak's own realm import for comparison. Every case records the expectation and
 // what happened; a FAIL is a result, and no expectation was changed to make a case pass.
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -22,7 +22,10 @@ const { kc } = L;
 const results = [];
 const ADAPTER_V2 = A.loadRecipe(resolve(L.HERE, "fixtures/adapter-recipe-v2.json"));
 const V1 = resolve(L.HERE, "fixtures/realm-v1.json");
-const V2 = resolve(L.ROOT, "deploy/keycloak/realm.json");
+const CURRENT = JSON.parse(readFileSync(resolve(L.ROOT, "deploy/keycloak/realm.json"), "utf8")).configVersion;
+const RECIPE_FILE = resolve(L.ROOT, "deploy/keycloak/adapter-recipe.json");
+const RECIPE = A.loadRecipe(RECIPE_FILE);
+const NOW = resolve(L.ROOT, "deploy/keycloak/realm.json");
 const WORK = resolve(L.HERE, ".work");
 /** A credential generated for this run only; none is written to the repository or to results/. */
 const generated = () => randomBytes(18).toString("base64url");
@@ -63,6 +66,22 @@ async function makeUser(username, key, { email, local = false } = {}) {
   return u;
 }
 
+/**
+ * Registers a client the way recipe 2 did, through the admin API with a grant scope of its own, for the
+ * upgrade cases. The committed adapter no longer can.
+ */
+async function legacyMcpClient(clientIdName, sidecarId) {
+  const v = ADAPTER_V2.versions[2], name = `victual-grant:${clientIdName}`;
+  const stamp = { "victual.owner": A.OWNER, "victual.recipe": "2" };
+  await kc.call("POST", "/client-scopes", { name, protocol: "openid-connect", attributes: { "include.in.token.scope": "true", "display.on.consent.screen": "false", ...stamp, "victual.grant-client": clientIdName },
+    protocolMappers: [{ name: "victual-grant-client", protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper", config: { "claim.name": "victual_client", "claim.value": clientIdName, "jsonType.label": "String", "access.token.claim": "true" } }] });
+  const scope = (await kc.call("GET", "/client-scopes")).find((x) => x.name === name);
+  await kc.call("POST", "/clients", { clientId: clientIdName, protocol: "openid-connect", publicClient: true, standardFlowEnabled: true, directAccessGrantsEnabled: false, fullScopeAllowed: false, consentRequired: true,
+    redirectUris: [L.REDIRECT], attributes: { "pkce.code.challenge.method": "S256", ...stamp }, defaultClientScopes: [...v.defaultScopes, name], optionalClientScopes: v.optionalScopes });
+  await kc.call("PUT", `/clients/${sidecarId}/optional-client-scopes/${scope.id}`);
+  return { clientId: clientIdName, id: await clientId(clientIdName) };
+}
+
 /** Builds the fixtures that preservation is measured against. Returns the handles the cases use. */
 async function fixtures(sa) {
   // The upstream identity source: a second realm on the same Keycloak, brokered by OIDC. Unowned by
@@ -90,7 +109,7 @@ async function fixtures(sa) {
   const pm = await L.scim("PATCH", `/Groups/${g.body.id}`, { schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"], Operations: [{ op: "add", path: "members", value: [{ value: u.body.id }] }] }, scimTok);
   if (pm.status !== 200) throw new Error(`SCIM membership refused: ${pm.status}`);
   // An MCP client registered by the adapter under recipe 2, before the upgrade.
-  const mcp = await A.registerMcpClient(kc, ADAPTER_V2, "harness-mcp-1", { redirect: L.REDIRECT, sidecarId: await clientId("victual-mcp"), version: 2 });
+  const mcp = await legacyMcpClient("harness-mcp-1", await clientId("victual-mcp"));
   // A brokered sign-in (creates erin and her federated identity) and a live break-glass session.
   const erin = await L.browserLogin({ clientId: "victual", params: { kc_idp_hint: "upstream" }, steps: [creds("erin")] });
   const erinTok = erin.code ? await L.redeem(erin, "victual", VICTUAL_SECRET) : { status: 0, body: erin };
@@ -144,7 +163,7 @@ function tempConfig(name, base, mutate) {
   return file;
 }
 
-/** Phase U: configuration version 1 applied, fixtures built, version 2 applied over them. */
+/** Phase U: configuration version 1 applied, fixtures built, the committed version applied over them. */
 async function phaseUpgrade(sa) {
   const v1 = await L.reconcileCli(["--config", V1]);
   rec("U0", "plan 43: apply to an empty instance", "exit 0, nothing left unapplied", `exit ${v1.code}; ${v1.report.actions?.length} changes; unapplied ${JSON.stringify(v1.report.notApplied)}${v1.report.error ? `; ${v1.report.error}` : ""}`, v1.code === 0 && !v1.report.notApplied?.length);
@@ -154,21 +173,22 @@ async function phaseUpgrade(sa) {
   const t0 = Date.now();
   const v2 = await L.reconcileCli([]);
   const ms = Date.now() - t0;
-  rec("U1", "ADR-0055 q18: upgrade version 1 to version 2", "exit 0, nothing left unapplied", `exit ${v2.code}; ${v2.report.actions?.length} changes in ${ms} ms, including the read-back pass; unapplied ${JSON.stringify(v2.report.notApplied)}${v2.report.error ? `; ${v2.report.error}` : ""}`, v2.code === 0 && !v2.report.notApplied?.length);
+  rec("U1", `ADR-0055 q18: upgrade version 1 to version ${CURRENT}`, "exit 0, nothing left unapplied", `exit ${v2.code}; ${v2.report.actions?.length} changes in ${ms} ms, including the read-back pass; unapplied ${JSON.stringify(v2.report.notApplied)}${v2.report.error ? `; ${v2.report.error}` : ""}`, v2.code === 0 && !v2.report.notApplied?.length);
   writeFileSync(resolve(L.HERE, "results/upgrade-actions.json"), `${JSON.stringify(v2.report.actions, null, 2)}\n`);
   const chk = await L.reconcileCli(["--check"]);
-  rec("U2", "plan 43: version 2 holds after the upgrade", "--check exit 0, no changes", `exit ${chk.code}; ${chk.report.actions?.length} changes`, chk.code === 0 && chk.report.actions?.length === 0);
+  rec("U2", `plan 43: version ${CURRENT} holds after the upgrade`, "--check exit 0, no changes", `exit ${chk.code}; ${chk.report.actions?.length} changes`, chk.code === 0 && chk.report.actions?.length === 0);
   const realm = await kc.call("GET", "");
   const scopes = (await kc.call("GET", "/client-scopes")).map((s) => s.name);
   const tree = JSON.stringify(await readFlow(kc, "victual-browser"));
   const u3 = { legacyClient: !!(await clientId("victual-legacy-cli")), writeScope: scopes.includes("victual:write"), ssoMax: realm.ssoSessionMaxLifespan, directGrant: realm.directGrantFlow, gate: tree.includes("deny-access-authenticator"), version: realm.attributes["victual.config-version"] };
-  rec("U3", "ADR-0055 q18: an upgrade removes what version 2 dropped and changes what it changed", "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 2", JSON.stringify(u3),
-    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && u3.gate && u3.version === "2");
+  rec("U3", "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed", `legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version ${CURRENT}`, JSON.stringify(u3),
+    !u3.legacyClient && !u3.writeScope && u3.ssoMax === 28800 && u3.directGrant === "victual-direct-grant" && u3.gate && u3.version === String(CURRENT));
   const mc = await kc.call("GET", `/clients/${state.mcp.id}`);
   const opt = (await kc.call("GET", `/clients/${state.mcp.id}/optional-client-scopes`)).map((s) => s.name);
-  const gs = (await kc.call("GET", "/client-scopes")).find((s) => s.name === "victual-grant:harness-mcp-1");
-  rec("U4", "ADR-0055 q18, ADR-0058 d6: the adapter's objects are upgraded to recipe 3", "client and grant scope stamped recipe 3; offline_access no longer optional", `client recipe ${mc.attributes["victual.recipe"]}; grant scope recipe ${gs?.attributes["victual.recipe"]}; optional ${opt.join(",")}`,
-    mc.attributes["victual.recipe"] === "3" && gs?.attributes["victual.recipe"] === "3" && !opt.includes("offline_access"));
+  const slot = mc.attributes[A.SLOT_ATTR], dflt = (await kc.call("GET", `/clients/${state.mcp.id}/default-client-scopes`)).map((x) => x.name);
+  const old = (await kc.call("GET", "/client-scopes")).some((x) => x.name === "victual-grant:harness-mcp-1");
+  rec("U4", "ADR-0055 q18, q32; ADR-0058 d6: a client registered under recipe 2 is upgraded", `client stamped recipe ${RECIPE.version} and holding a slot; its own grant scope deleted; offline_access no longer optional`, `client recipe ${mc.attributes["victual.recipe"]}; slot ${slot}; own grant scope ${old ? "present" : "deleted"}; optional ${opt.join(",")}`,
+    mc.attributes["victual.recipe"] === String(RECIPE.version) && dflt.includes(`victual-grant:${slot}`) && !old && !opt.includes("offline_access"));
   const after = await snapshot();
   const d = snapDiff(before, after);
   rec("U5", "issue 1139: reapplying preserves users, credentials, sessions, SCIM users, links", "no user, credential, federated identity, group membership, upstream id or session count changes", d.length ? d.join("; ") : `${Object.keys(after).length - 1} users identical`, d.length === 0);
@@ -189,7 +209,7 @@ async function phaseIdempotent() {
   rec("M2", "plan 43: a third apply changes nothing", "exit 0, zero changes", `exit ${third.code}; ${third.report.actions?.length} changes`, third.code === 0 && third.report.actions?.length === 0);
 }
 
-/** Phase D: sixteen kinds of drift, made through the admin API, are reported and repaired. */
+/** Phase D: twenty kinds of drift, made through the admin API, are reported and repaired. */
 async function phaseDrift(ctx) {
   const v = await clientId("victual");
   const vc = await kc.call("GET", `/clients/${v}`);
@@ -225,6 +245,12 @@ async function phaseDrift(ctx) {
   await drift("extra mapper on victual", "client victual: remove undeclared mapper harness-extra", () => kc.call("POST", `/clients/${v}/protocol-mappers/models`, { name: "harness-extra", protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper", config: { "claim.name": "x", "claim.value": "y", "access.token.claim": "true" } }));
   await drift("session poller client deleted", "client victual-session-poller: create", async () => kc.call("DELETE", `/clients/${await clientId("victual-session-poller")}`));
   await drift("adapter client's PKCE removed", "adapter client harness-mcp-1: set attributes.pkce.code.challenge.method", async () => { const m = await kc.call("GET", `/clients/${ctx.state.mcp.id}`); await kc.call("PUT", `/clients/${m.id}`, { ...m, attributes: { ...m.attributes, "pkce.code.challenge.method": "" } }); });
+  const adapterSa = await kc.call("GET", `/clients/${await clientId(A.OWNER)}/service-account-user`);
+  await drift("manage-clients granted to the registration adapter", "client victual-registration-adapter: revoke realm-management manage-clients", async () => kc.call("POST", `/users/${adapterSa.id}/role-mappings/clients/${rm}`, (await kc.call("GET", `/clients/${rm}/roles`)).filter((r) => r.name === "manage-clients")));
+  await drift("the adapter's marker role revoked", "client victual-registration-adapter: grant realm roles victual-registrar", async () => kc.call("DELETE", `/users/${adapterSa.id}/role-mappings/realm`, [await kc.call("GET", "/roles/victual-registrar")]));
+  const slot9 = (await kc.call("GET", "/client-scopes")).find((x) => x.name === "victual-grant:slot-09");
+  await drift("a slot unlinked from the sidecar", "sidecar: add optional scope victual-grant:slot-09", async () => kc.call("DELETE", `/clients/${await clientId("victual-mcp")}/optional-client-scopes/${slot9.id}`));
+  await drift("the /api audience allowed to the adapter's registrations", "registration policy authenticated/Allowed Client Scopes: set allowed-client-scopes", async () => { const c = comps.find((x) => x.name === "Allowed Client Scopes" && x.subType === "authenticated"); await kc.call("PUT", `/components/${c.id}`, { ...c, config: { ...c.config, "allowed-client-scopes": [...c.config["allowed-client-scopes"], "victual-api-audience"] } }); });
 
   const chk = await L.reconcileCli(["--check"]);
   const missing = drifts.filter((d) => !chk.report.actions?.some((a) => a.startsWith(d.expect.split(",")[0])));
@@ -341,6 +367,120 @@ async function phasePolicies(ctx, sa) {
   await kase("N10b", "ADR-0057 q6: the renderer's token cannot act as the worker", "refused", async () => { const t = await L.tokenCall({ grant_type: "client_credentials", client_id: "victual-label-worker", ...L.assertion(sa.mint(SA("victual-label-renderer"))) }); return [t.status >= 400, `${t.status} ${t.body.error}`]; });
 }
 
+/** Phase G: the adapter's credential, the pinned recipe and the slots (ADR-0055 prerequisite 12). */
+async function phaseAdapter(sa) {
+  /** A fresh access token for the adapter's credential. */
+  const adapterToken = async () => (await L.tokenCall({ grant_type: "client_credentials", client_id: A.OWNER, ...L.assertion(sa.mint(SA("victual"))) })).body.access_token;
+  /** Sends one request with bearer `t`; returns { status, body }. */
+  const raw = async (t, method, url, body) => { const r = await fetch(url, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); const text = await r.text(); let b; try { b = JSON.parse(text); } catch { b = text; } return { status: r.status, body: b }; };
+  const ADMIN = `${L.KC}/admin/realms/${L.REALM}`, DCR = `${L.ISSUER}/clients-registrations/default`;
+  /** Logs breakglass in at `cid`; returns the token response body. */
+  const login = async (cid) => { const l = await L.browserLogin({ clientId: cid, params: { scope: "openid victual:read" }, steps: [creds("breakglass")] }); if (!l.code) throw new Error(`login: ${l.error} ${l.text.slice(0, 80)}`); return (await L.redeem(l, cid)).body; };
+  /** Exchanges `subject` at the sidecar, asking for `slot`'s grant scope. */
+  const exchange = (subject, slot) => L.tokenCall({ grant_type: L.TX, client_id: "victual-mcp", ...L.assertion(sa.mint(SA("victual-mcp"))), subject_token: subject, subject_token_type: L.AT, requested_token_type: L.AT, audience: L.ENV.VICTUAL_API_AUDIENCE, scope: `victual:read ${A.slotScope(RECIPE, slot)}` });
+  // Victual's registration table. The upgraded client already holds a slot.
+  const held = [{ slot: (await kc.call("GET", `/clients/${await clientId("harness-mcp-1")}`)).attributes[A.SLOT_ATTR], freedAt: null }];
+  /** Registers `cid` in the next free slot and records it. */
+  const register = async (cid, now) => { const slot = A.pickSlot(RECIPE, held, now); const r = await A.registerMcpClient(L.ISSUER, await adapterToken(), RECIPE, { clientId: cid, redirectUris: [L.REDIRECT, "http://localhost:54545/callback"], slot }); held.push({ slot, freedAt: null }); return r; };
+
+  const reg = await register("harness-mcp-2");
+  const c = await kc.call("GET", `/clients/${reg.id}`);
+  rec("G1", "ADR-0055 q32: the pinned recipe registers a client with the create-client credential", "registration token returned; consent, PKCE, public; stamped with recipe and slot", `slot ${reg.slot}; token ${reg.registrationToken ? "returned" : "absent"}; consent ${c.consentRequired}; pkce ${c.attributes["pkce.code.challenge.method"]}; public ${c.publicClient}; recipe ${c.attributes["victual.recipe"]}`,
+    !!reg.registrationToken && c.consentRequired && c.attributes["pkce.code.challenge.method"] === "S256" && c.publicClient && c.attributes[A.SLOT_ATTR] === reg.slot && c.attributes["victual.recipe"] === String(RECIPE.version));
+  const tok = await login("harness-mcp-2");
+  const x = await exchange(tok.access_token, reg.slot), xc = x.body.access_token ? L.claims(x.body.access_token) : {};
+  rec("G2", "ADR-0055 prerequisites 10, 11: the exchanged token names the slot and targets only /api", `200; aud /api; victual_client ${reg.slot}`, `${x.status}; aud ${JSON.stringify(xc.aud)}; victual_client ${xc.victual_client}`, x.status === 200 && xc.aud === L.ENV.VICTUAL_API_AUDIENCE && xc.victual_client === reg.slot);
+  const sync = await L.reconcileCli(["--check"]);
+  rec("G3", "ADR-0055 q18: a registered client is at the recipe, so a reconcile changes nothing", "--check exit 0", `exit ${sync.code}; ${JSON.stringify(sync.report.actions)}`, sync.code === 0);
+
+  await kase("G4", "ADR-0055 prerequisite 12: the credential is refused outside registration", "every call 401 or 403", async () => {
+    const t = await adapterToken();
+    const [v, m, sc] = await Promise.all(["victual", "victual-mcp", "victual-scim"].map(async (n) => kc.call("GET", `/clients/${await clientId(n)}`)));
+    const all = await kc.call("GET", "/client-scopes"), basic = all.find((y) => y.name === "basic"), bg = await user("breakglass");
+    const calls = [
+      ["change Victual's client", "PUT", `/clients/${v.id}`, { ...v, description: "changed" }], ["change the sidecar", "PUT", `/clients/${m.id}`, { ...m, description: "changed" }],
+      ["read the SCIM secret", "GET", `/clients/${sc.id}/client-secret`], ["create a user", "POST", "/users", { username: "g4", enabled: true }],
+      ["grant a role", "POST", `/users/${bg.id}/role-mappings/realm`, [await kc.call("GET", "/roles/victual-registrar")]], ["change the realm", "PUT", "", { accessTokenLifespan: 301 }],
+      ["change a shared scope", "PUT", `/client-scopes/${basic.id}`, { ...basic, description: "changed" }], ["create a scope", "POST", "/client-scopes", { name: "g4", protocol: "openid-connect" }],
+      ["link a scope to the sidecar", "PUT", `/clients/${m.id}/optional-client-scopes/${basic.id}`], ["replace the client policies", "PUT", "/client-policies/policies", { policies: [] }],
+      ["change a client it registered", "PUT", `/clients/${reg.id}`, { ...c, description: "changed" }],
+    ];
+    const got = []; for (const [n, method, path, b] of calls) got.push([n, (await raw(t, method, `${ADMIN}${path}`, b)).status]);
+    got.push(["read a registered client at the registration endpoint", (await raw(t, "GET", `${DCR}/harness-mcp-2`)).status], ["delete it there", (await raw(t, "DELETE", `${DCR}/harness-mcp-2`)).status]);
+    const bad = got.filter(([, st]) => ![401, 403].includes(st));
+    return [bad.length === 0, `${got.length} calls; not refused: ${bad.map((b) => b.join(" ")).join(", ") || "none"}`];
+  });
+
+  await kase("G5", "ADR-0055 prerequisite 12: registrations outside the recipe are refused", "every request refused", async () => {
+    const t = await adapterToken(), base = { clientId: "g5", publicClient: true, redirectUris: [L.REDIRECT] };
+    const hard = (name, value) => ({ name, protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper", config: { "claim.name": name, "claim.value": value, "access.token.claim": "true" } });
+    const tries = {
+      "the /api audience": { ...base, defaultClientScopes: ["victual-api-audience"] }, "the roles scope": { ...base, defaultClientScopes: ["roles"] }, "offline_access": { ...base, optionalClientScopes: ["offline_access"] },
+      "a hardcoded sub mapper": { ...base, protocolMappers: [hard("sub", "someone")] }, "a user-attribute mapper": { ...base, protocolMappers: [{ name: "u", protocol: "openid-connect", protocolMapper: "oidc-usermodel-attribute-mapper", config: { "user.attribute": "x", "claim.name": "victual_client", "access.token.claim": "true" } }] },
+      "a plain-HTTP remote redirect": { ...base, redirectUris: ["http://remote.example.invalid/cb"] }, "a wildcard redirect": { ...base, redirectUris: ["https://remote.example.invalid/*"] },
+    };
+    const got = [];
+    for (const [n, b] of Object.entries(tries)) { const r = await raw(t, "POST", DCR, b); got.push([n, r.status]); if (r.status === 201) await kc.call("DELETE", `/clients/${await clientId("g5")}`); }
+    const bad = got.filter(([, st]) => st < 400);
+    return [bad.length === 0, `${got.map((g) => g.join(" ")).join(", ")}`];
+  });
+  await kase("G6", "ADR-0055 decision 8: unsafe settings are corrected or refused", "consent and PKCE on; full scope, password and implicit grants off, or refused", async () => {
+    const r = await raw(await adapterToken(), "POST", DCR, { clientId: "g6", publicClient: true, redirectUris: [L.REDIRECT], consentRequired: false, fullScopeAllowed: true, directAccessGrantsEnabled: true, implicitFlowEnabled: true });
+    if (r.status !== 201) return [true, `refused ${r.status}`];
+    const id = await clientId("g6"), g = await kc.call("GET", `/clients/${id}`); await kc.call("DELETE", `/clients/${id}`);
+    return [g.consentRequired && g.attributes["pkce.code.challenge.method"] === "S256" && !g.fullScopeAllowed && !g.directAccessGrantsEnabled && !g.implicitFlowEnabled, `created with consent ${g.consentRequired}, pkce ${g.attributes["pkce.code.challenge.method"]}, full scope ${g.fullScopeAllowed}, password grant ${g.directAccessGrantsEnabled}, implicit ${g.implicitFlowEnabled}`];
+  });
+  await kase("G7", "ADR-0055 prerequisite 12: a registration token cannot widen its client or reach another", "every request refused", async () => {
+    const other = await register("harness-mcp-3");
+    const rep = await raw(other.registrationToken, "GET", `${DCR}/harness-mcp-3`);
+    let t = rep.body.registrationAccessToken ?? other.registrationToken;
+    // The control: the same update with nothing widened is accepted, so the refusals are about the change.
+    const same = await raw(t, "PUT", `${DCR}/harness-mcp-3`, rep.body); t = same.body?.registrationAccessToken ?? t;
+    const got = [["reach another client", (await raw(t, "GET", `${DCR}/harness-mcp-2`)).status]];
+    for (const [n, ch] of [["add the /api audience", { defaultClientScopes: [...rep.body.defaultClientScopes, "victual-api-audience"] }], ["add a mapper", { protocolMappers: [{ name: "sub", protocol: "openid-connect", protocolMapper: "oidc-hardcoded-claim-mapper", config: { "claim.name": "sub", "claim.value": "x", "access.token.claim": "true" } }] }], ["use a remote plain-HTTP redirect", { redirectUris: ["http://remote.example.invalid/cb"] }]]) {
+      const r = await raw(t, "PUT", `${DCR}/harness-mcp-3`, { ...rep.body, ...ch }); got.push([n, r.status]); t = r.body?.registrationAccessToken ?? t;
+    }
+    await kc.call("DELETE", `/clients/${other.id}`); held.pop();
+    return [rep.status === 200 && same.status === 200 && got.every(([, st]) => st >= 400), `own client read ${rep.status}, unchanged update ${same.status}; ${got.map((g) => g.join(" ")).join(", ")}`];
+  });
+
+  // A later recipe version, applied by the reconciler over the live registration.
+  const next = JSON.parse(readFileSync(RECIPE_FILE, "utf8"));
+  next.version = RECIPE.version + 1; next.versions = { [next.version]: { ...next.versions[RECIPE.version], description: "later recipe", optionalScopes: ["victual:read", "victual:shopping", "victual:stock"] } };
+  const nextFile = resolve(WORK, "recipe-next.json"); writeFileSync(nextFile, JSON.stringify(next));
+  const cfgNext = tempConfig("g8", NOW, (y) => { y.registrationAdapter.recipe = nextFile; });
+  const up = await L.reconcileCli(["--config", cfgNext]);
+  const c2 = await kc.call("GET", `/clients/${reg.id}`), opt2 = (await kc.call("GET", `/clients/${reg.id}/optional-client-scopes`)).map((y) => y.name);
+  const rf = await L.tokenCall({ grant_type: "refresh_token", client_id: "harness-mcp-2", refresh_token: tok.refresh_token });
+  rec("G8", "ADR-0055 q18: an existing registration is brought to a later recipe version", "exit 0; client at the new version without victual:catalog; its session still refreshes", `exit ${up.code}; recipe ${c2.attributes["victual.recipe"]}; optional ${opt2.join(",")}; refresh ${rf.status}`, up.code === 0 && c2.attributes["victual.recipe"] === String(next.version) && !opt2.includes("victual:catalog") && rf.status === 200);
+  const small = { ...JSON.parse(readFileSync(RECIPE_FILE, "utf8")), slots: 1 }, smallFile = resolve(WORK, "recipe-small.json"); writeFileSync(smallFile, JSON.stringify(small));
+  const shrink = await L.reconcileCli(["--config", tempConfig("g9", NOW, (y) => { y.registrationAdapter.recipe = smallFile; })]);
+  rec("G9", "ADR-0055 q32: shrinking the pool below a slot in use is refused", `exit 4 naming ${reg.slot}`, `exit ${shrink.code}; ${shrink.report.error ?? ""}`, shrink.code === 4 && shrink.report.error.includes(reg.slot));
+  await L.reconcileCli([]);
+
+  const live = (await login("harness-mcp-2"));
+  await kase("G10", "ADR-0055 prerequisite 12: the stored registration token deletes the client, after the reconciler has changed it", "deleted; its refresh token refused", async () => {
+    await A.deregisterMcpClient(L.ISSUER, reg);
+    held.find((h) => h.slot === reg.slot).freedAt = Date.now();
+    const r = await L.tokenCall({ grant_type: "refresh_token", client_id: "harness-mcp-2", refresh_token: live.refresh_token });
+    return [!(await clientId("harness-mcp-2")) && r.status >= 400, `client ${(await clientId("harness-mcp-2")) ? "present" : "deleted"}; refresh ${r.status} ${r.body.error}`];
+  });
+  const lx = await exchange(live.access_token, reg.slot);
+  rec("G11", "ADR-0055 q32: a deleted client's unexpired access token at the exchange", "observation", `${lx.status} ${lx.body.error ?? ""} ${lx.body.error_description ?? ""}`, true, "obs");
+  await kase("G12", "ADR-0055 prerequisite 12: a freed slot is quarantined, then reused", `not offered for ${RECIPE.slotQuarantineSeconds} s; then a new client registers in it and its token names it`, async () => {
+    const at = held.find((h) => h.slot === reg.slot).freedAt, q = RECIPE.slotQuarantineSeconds * 1000;
+    const during = A.pickSlot(RECIPE, held, at + q - 1), after = A.pickSlot(RECIPE, held, at + q);
+    const r = await register("harness-mcp-4", at + q);
+    const e = await exchange((await login("harness-mcp-4")).access_token, r.slot);
+    await A.deregisterMcpClient(L.ISSUER, r);
+    return [during !== reg.slot && after === reg.slot && r.slot === reg.slot && L.claims(e.body.access_token).victual_client === reg.slot, `offered during quarantine ${during}, after ${after}; registered in ${r.slot}; claim ${e.body.access_token && L.claims(e.body.access_token).victual_client}`];
+  });
+  const full = A.slotNames(RECIPE).map((slot) => ({ slot, freedAt: null }));
+  rec("G13", "ADR-0055 prerequisite 12: no registration when every slot is held", "no slot offered", `${full.length} held; offered ${A.pickSlot(RECIPE, full)}`, A.pickSlot(RECIPE, full) === null);
+  const end = await L.reconcileCli(["--check"]);
+  rec("G14", "plan 43: the realm is in sync after registrations and deletions", "--check exit 0", `exit ${end.code}; ${JSON.stringify(end.report.actions)}`, end.code === 0);
+}
+
 /** Phase F: what the reconciler refuses, and that a refusal writes nothing. */
 async function phaseRefusals(ctx) {
   // Phase N logged in many times; F's preservation check compares against a snapshot taken now.
@@ -358,23 +498,23 @@ async function phaseRefusals(ctx) {
     return r;
   };
   await refuse("F1", "ADR-0058 d11: an unset secret refuses the whole configuration", "exit 1 naming SCIM_CLIENT_SECRET; nothing written", [], { SCIM_CLIENT_SECRET: "" }, 1);
-  await refuse("F2", "plan 43: an unknown key is refused, so a typo is not ignored", "exit 1; nothing written", ["--config", tempConfig("f2", V2, (c) => { c.realmSettings = { accessTokenLifespan: 60 }; })], {}, 1);
+  await refuse("F2", "plan 43: an unknown key is refused, so a typo is not ignored", "exit 1; nothing written", ["--config", tempConfig("f2", NOW, (c) => { c.realmSettings = { accessTokenLifespan: 60 }; })], {}, 1);
   await refuse("F3", "plan 43: a CHANGE-ME placeholder is refused", "exit 1; nothing written", [], { VICTUAL_CLIENT_SECRET: "CHANGE-ME" }, 1);
-  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", V2, (c) => { c.keycloakVersion = "26.8.0"; })], {}, 4);
+  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", NOW, (c) => { c.keycloakVersion = "26.8.0"; })], {}, 4);
   await kc.call("POST", "/clients", { clientId: "victual-extra", publicClient: true, standardFlowEnabled: false });
-  const extra = tempConfig("f5", V2, (c) => { c.clients.push({ clientId: "victual-extra", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: false, attributes: {}, defaultClientScopes: ["basic"], optionalClientScopes: [] }); });
+  const extra = tempConfig("f5", NOW, (c) => { c.clients.push({ clientId: "victual-extra", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: false, attributes: {}, defaultClientScopes: ["basic"], optionalClientScopes: [] }); });
   await refuse("F5", "plan 43: an unowned object holding a declared name is refused", "exit 4 naming victual-extra; nothing written", ["--config", extra], {}, 4);
   const adopt = await L.reconcileCli(["--config", extra, "--adopt"]);
   const stampAfter = (await kc.call("GET", `/clients/${await clientId("victual-extra")}`)).attributes?.["victual.owner"];
   rec("F6", "plan 43: --adopt takes an unowned object over explicitly", "exit 0; client stamped", `exit ${adopt.code}; owner ${stampAfter}`, adopt.code === 0 && stampAfter === "victual-realm-config");
   const back = await L.reconcileCli([]);
   rec("F7", "plan 43: an owned object the configuration drops is deleted", "exit 0; victual-extra deleted", `exit ${back.code}; victual-extra ${(await clientId("victual-extra")) ? "present" : "deleted"}`, back.code === 0 && !(await clientId("victual-extra")));
-  const bad = tempConfig("f8", V2, (c) => { c.clientPolicies.profiles[0].executors.push({ executor: "no-such-executor", configuration: {} }); });
+  const bad = tempConfig("f8", NOW, (c) => { c.clientPolicies.profiles[0].executors.push({ executor: "no-such-executor", configuration: {} }); });
   await refuse("F8", "plan 43: a write Keycloak refuses stops the run with the refusal", "exit 1 naming the client-policies call", ["--config", bad], {}, 1, { writes: true });
   const heal = await L.reconcileCli([]);
   const healCheck = await L.reconcileCli(["--check"]);
   rec("F9", "plan 43: after a refused run, the next apply converges", "exit 0; --check exit 0", `apply exit ${heal.code} (${heal.report.actions?.length} changes); check exit ${healCheck.code}`, heal.code === 0 && healCheck.code === 0);
-  await refuse("F10", "ADR-0058 d6: an adapter recipe that lists a forbidden scope is refused", "exit 4; nothing written", ["--config", tempConfig("f10", V2, (c) => { c.registrationAdapter.recipe = resolve(L.HERE, "fixtures/adapter-recipe-v2.json"); })], {}, 4);
+  await refuse("F10", "ADR-0058 d6: an adapter recipe that lists a forbidden scope is refused", "exit 4; nothing written", ["--config", tempConfig("f10", NOW, (c) => { c.registrationAdapter.recipe = resolve(L.HERE, "fixtures/adapter-recipe-v2.json"); })], {}, 4);
   const entraEnv = { ENTRA_TENANT_ID: "00000000-0000-0000-0000-000000000000", ENTRA_CLIENT_ID: "harness-entra-client", ENTRA_CLIENT_SECRET: ENTRA_CLIENT };
   const withEntra = await L.reconcileCli([], entraEnv);
   const idp = await kc.call("GET", "/identity-provider/instances/entra-id", undefined, { allow: [404] });
@@ -438,6 +578,7 @@ async function main() {
     await phaseIdempotent();
     await phaseDrift(ctx);
     await phasePolicies(ctx, sa);
+    await phaseAdapter(sa);
     await phaseRefusals(ctx);
     if (!process.argv.includes("--no-import")) await phaseImport(ctx);
   } finally { sa.close(); }
