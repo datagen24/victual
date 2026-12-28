@@ -51,7 +51,8 @@ Read from `master` at `25ff4489` on 2026-12-01:
   falls back to user 1 when it is unset.
 - No function is `SECURITY DEFINER`.
 - `api_keys.api_key` holds a SHA-256 digest of the key (`ApiKeyService`). `sessions.session_key`
-  holds the session secret itself.
+  holds a SHA-256 digest of the session key (`SessionService::HashKey()`, migration 0321,
+  issue #1209).
 - ADR-0044's per-key scope has no column yet; plan 37 implements it. ADR-0057's service
   accounts and packages, and ADR-0055's grant rows, have no tables yet.
 

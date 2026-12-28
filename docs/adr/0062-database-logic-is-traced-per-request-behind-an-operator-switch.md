@@ -281,9 +281,12 @@ From the PostgreSQL 15 documentation, which is the minimum version:
 - **Credentials stay out of captured plans.** The exclusion list of decision 3 binds trace
   points, which Victual writes. It does not bind `auto_explain`, which logs the text and
   plan of every statement in the transaction. A custom plan substitutes bound values
-  into its conditions, and `sessions.session_key` holds live session keys in plain text
-  (`services/SessionService.php:97`). A captured plan of a session lookup would put a
-  usable session key in the server log. Therefore:
+  into its conditions. Since migration 0321 (issue #1209), `sessions.session_key` holds
+  the SHA-256 of each session key (`SessionService::HashKey()`), so a captured plan of a
+  session lookup puts that digest in the server log, not a usable key. The digest still
+  identifies a live session row. Other credential code binds values that a plan would
+  show: password hashes, and special-purpose calendar keys, which `api_keys` stores
+  readable (migration 0264). Therefore:
   - Plan capture starts only in transactions opened after authentication has finished.
     Authentication's own transactions are never plan-captured.
   - Code that reads or writes credentials runs inside a host wrapper that sets
@@ -307,7 +310,7 @@ From the PostgreSQL 15 documentation, which is the minimum version:
   server, for example `log_min_duration = 500ms`, keeps that configuration. The host
   changes it only inside a traced transaction, and only when it was granted `SET`. The
   operator guide warns that such a configuration can log a session lookup slower than
-  its threshold, with the session key, independently of Victual's tracing.
+  its threshold, with the session key's digest, independently of Victual's tracing.
 - **Correlation.** `auto_explain` lines do not contain `victual.request_id`. They are
   correlated through `application_name`: the operator includes `%a` in `log_line_prefix`,
   or uses `log_destination = jsonlog`, which includes it. The operator guide documents
