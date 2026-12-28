@@ -54,7 +54,7 @@ Read from `master` at `f0269b26` on 2026-12-28.
 | The sidecar resolves a credential synchronously, from a header | `mcp/src/auth/resolver.ts` | The resolver becomes asynchronous. Its seam stays where ADR-0052 decision 8 put it. |
 | No workload has a ServiceAccount of its own or a projected token | `deploy/helm/victual/templates/` | The realm expects `victual` and `victual-mcp` service accounts, so the chart must create them. |
 | Registered clients get the MCP audience only, with consent | `deploy/keycloak/adapter-recipe.json` | No client can obtain an `/api` token for a user directly (question 6). |
-| The realm's password form admits only accounts with the role `victual-local-login` | `deploy/keycloak/realm.json`; harness case N3a | With no upstream provider, an ordinary member cannot sign in to Keycloak at all. ADR-0067 decision 7 changes the realm. |
+| The realm's password form admits every account when no upstream is configured, and only `victual-local-login` accounts when one is | `deploy/keycloak/realm.json` version 5; harness cases N3a, W1, W2 | Done 2026-12-28 for ADR-0067 decision 7. Before version 5, an ordinary member could not sign in to Keycloak without an upstream. |
 | No PHP or sidecar dependency validates a JWT | `composer.json`, `mcp/package.json` | Each side needs one library (question 5). |
 
 ## Scope

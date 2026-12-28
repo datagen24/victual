@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 4,
+  "configVersion": 5,
   "keycloakVersion": "26.8.1",
 
   "realm": {
@@ -20,6 +20,13 @@
     "bruteForceProtected": true,
     "permanentLockout": false,
     "failureFactor": 10,
+    "bruteForceStrategy": "MULTIPLE",
+    "waitIncrementSeconds": 60,
+    "maxFailureWaitSeconds": 900,
+    "maxDeltaTimeSeconds": 43200,
+    "quickLoginCheckMilliSeconds": 1000,
+    "minimumQuickLoginWaitSeconds": 60,
+    "passwordPolicy": "length(15) and notUsername(undefined) and notEmail(undefined)",
     "accessTokenLifespan": 300,
     "ssoSessionIdleTimeout": 1800,
     "ssoSessionMaxLifespan": 28800,
@@ -37,7 +44,7 @@
   "realmRoles": [
     {
       "name": "victual-local-login",
-      "description": "Bootstrap and break-glass accounts: the only accounts the password form and the direct grant let through (ADR-0058 decision 7)."
+      "description": "Bootstrap and break-glass accounts: the only accounts the direct grant lets through, and the only ones the password form lets through when an upstream identity provider is configured (ADR-0058 decision 7, ADR-0067 decision 7)."
     },
     {
       "name": "victual-registrar",
@@ -95,13 +102,13 @@
   "authenticationFlows": [
     {
       "alias": "victual-browser",
-      "description": "Browser login: SSO cookie, an upstream identity provider, or the password form for victual-local-login accounts only",
+      "description": "Browser login: SSO cookie, an upstream identity provider, or the password form, which admits victual-local-login accounts only when an upstream is configured",
       "executions": [
         { "authenticator": "auth-cookie", "requirement": "ALTERNATIVE" },
         { "authenticator": "identity-provider-redirector", "requirement": "ALTERNATIVE" },
         { "flow": "victual-browser-forms", "requirement": "ALTERNATIVE", "executions": [
           { "authenticator": "auth-username-password-form", "requirement": "REQUIRED" },
-          { "flow": "victual-browser-local-only", "requirement": "CONDITIONAL", "executions": [
+          { "$when": "ENTRA_TENANT_ID", "flow": "victual-browser-local-only", "requirement": "CONDITIONAL", "executions": [
             { "authenticator": "conditional-user-role", "requirement": "REQUIRED", "config": { "condUserRole": "victual-local-login", "negate": "true" } },
             { "authenticator": "deny-access-authenticator", "requirement": "REQUIRED", "config": { "denyErrorMessage": "Sign in with your organisation's identity provider." } }
           ] }

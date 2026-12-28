@@ -154,7 +154,9 @@ keycloakSetup:
   # /.well-known/openid-configuration` prints it as `issuer`.
   kubernetesIssuer: ""
   # Entra ID as an upstream identity provider: a template, untested against a tenant
-  # (ADR-0058 prerequisites 2 to 4). Empty tenantId leaves it out.
+  # (ADR-0058 prerequisites 2 to 4). Empty tenantId leaves it out, and lets every Keycloak
+  # account use the password form. With a tenantId, only accounts that hold the role
+  # victual-local-login may (ADR-0067 decision 7).
   entra:
     tenantId: ""
     clientId: ""

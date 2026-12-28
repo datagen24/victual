@@ -44,6 +44,52 @@ test("the Entra ID template is included only when ENTRA_TENANT_ID is set", () =>
   assert.ok(loadConfig(REALM, exampleVars()).config.identityProviders.some((i) => i.alias === "entra-id"));
 });
 
+/** True when the execution tree holds a deny step inside a condition on the role victual-local-login. */
+const localOnly = (executions) => executions.some((e) => e.flow && ((e.requirement === "CONDITIONAL"
+  && e.executions[0]?.config?.condUserRole === "victual-local-login" && e.executions[0].config.negate === "true"
+  && e.executions[1]?.authenticator === "deny-access-authenticator" && e.executions[1].requirement === "REQUIRED") || localOnly(e.executions)));
+
+test("the password form is limited to local accounts exactly when an upstream provider is configured", () => {
+  for (const tenant of [undefined, "", "tenant"]) {
+    const { config } = loadConfig(REALM, { ...exampleVars(), ENTRA_TENANT_ID: tenant });
+    // The kubernetes provider authenticates workloads, not people.
+    const upstream = config.identityProviders.some((i) => i.providerId !== "kubernetes");
+    assert.equal(upstream, tenant === "tenant");
+    const flow = (alias) => config.authenticationFlows.find((f) => f.alias === alias).executions;
+    assert.equal(localOnly(flow("victual-browser")), upstream, `ENTRA_TENANT_ID ${tenant}`);
+    assert.ok(localOnly(flow("victual-direct-grant")), "the direct grant is limited in both settings");
+  }
+});
+
+test("the realm states its lockout and password policy", () => {
+  const { realm } = loadConfig(REALM, exampleVars()).config;
+  assert.equal(realm.bruteForceProtected, true);
+  for (const k of ["failureFactor", "bruteForceStrategy", "waitIncrementSeconds", "maxFailureWaitSeconds", "maxDeltaTimeSeconds", "quickLoginCheckMilliSeconds", "minimumQuickLoginWaitSeconds"]) assert.ok(realm[k], `${k} is not set`);
+  assert.match(realm.passwordPolicy, /^length\(15\) and /);
+});
+
+test("$when keeps or drops a list entry, and is refused anywhere it would be ignored", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), "victual-realm-"));
+  /** Loads a minimal configuration with `extra` keys against `env`. */
+  const load = (extra, env = {}) => {
+    const file = resolve(dir, "realm.json");
+    writeFileSync(file, JSON.stringify({ format: FORMAT, configVersion: 1, realm: { realm: "victual" }, ...extra }));
+    return loadConfig(file, env).config;
+  };
+  try {
+    const roles = { realmRoles: [{ name: "a" }, { $when: "FLAG", name: "b" }] };
+    assert.deepEqual(load(roles).realmRoles, [{ name: "a" }]);
+    assert.deepEqual(load(roles, { FLAG: "" }).realmRoles, [{ name: "a" }]);
+    assert.deepEqual(load(roles, { FLAG: "x" }).realmRoles, [{ name: "a" }, { name: "b" }]);
+    for (const extra of [
+      { realmRoles: [{ $when: "", name: "b" }] },
+      { realmRoles: [{ $when: ["FLAG"], name: "b" }] },
+      { realmRoles: [{ $wen: "FLAG", name: "b" }] },
+      { defaultRoles: { $when: "FLAG", absent: [] } },
+    ]) for (const env of [{}, { FLAG: "x" }]) assert.throws(() => load(extra, env), ConfigError, JSON.stringify(extra));
+  } finally { rmSync(dir, { recursive: true }); }
+});
+
 test("every client-scope reference names a declared or built-in scope", () => {
   for (const file of [REALM, V1]) {
     const { config } = loadConfig(file, exampleVars());
