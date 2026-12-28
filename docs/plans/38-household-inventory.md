@@ -52,6 +52,8 @@ not include photos and receipts. Victual should distinguish a tabular inventory 
 from a complete backup containing attachments. The UI-based native backup file is
 separate work in [plan 39](39-native-backup-file.md). Compatibility with an Under My Roof
 export needs a real sample; this plan does not assume a documented interchange schema.
+Under My Roof is a feature comparison, not an authority on the design, and the first release
+imports no Under My Roof data (question 9).
 
 ### Comparison applications
 
@@ -166,7 +168,7 @@ consumed and transferred. A link between an asset and a product never changes st
 | Property | A top-level house or storage unit, its type, address, measurements and dated records. Contains the location hierarchy without exposing private documents through stock reads. The term includes rented premises. |
 | Household asset | An identifiable belonging, its descriptive fields, lifecycle, current placement and acquisition information. Existing equipment records migrate into this model. |
 | Category, tag and collection | Categories classify belongings; tags provide cross-cutting keywords and may carry a value, such as `series: Discworld` ([plan 45](45-lending-and-custody.md) question 3); collections group belongings for a purpose such as reporting or inheritance. A set is a collection kind. Product-group taxonomy remains independent. |
-| Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. |
+| Attachment | A photo, receipt, manual, warranty or other file with explicit record references and access rules. A receipt may cover several items. With Paperless-ngx, documents are references to Paperless-ngx documents; photos and plain files stay in Victual. |
 | Asset purchase | One acquisition: date, vendor, currency and receipts, with lines carrying a quantity and cost. Recording a line creates that many assets. |
 | Valuation | A dated amount, currency, valuation basis and source. Purchase price, estimated replacement cost and assessed value remain distinct. |
 | Battery installation | A tracked battery, asset, optional compartment, installation time and removal time. The battery retains its charge journal. |
@@ -288,10 +290,37 @@ consume stock and complete maintenance through the existing write paths.
 
 ### Maintenance, projects and stock
 
-Prefer linking recurring maintenance to chores and one-off work to tasks where those
-models fit. Service records add equipment context, labor, contractors, receipts and
-actual completion details. A combined timeline can show these records without merging
-their underlying histories.
+Maintenance reuses chores for scheduling and adds what chores lack, following question 6's
+answer. Vehicles are in scope: a car, boat or mower is an asset, and its service history is
+maintenance like any other.
+
+- **Schedules.** A maintenance schedule is a chore linked to an asset, a property or a set of
+  assets. Time-based maintenance uses chores unchanged, so no second recurrence engine is
+  built. The link is a protected relation: a shared chore never shows a private asset's name.
+- **One schedule, many assets.** A schedule linked to several assets, such as "test the smoke
+  detectors monthly", records completion per asset, so one missed detector stays due.
+- **Usage-based intervals.** An asset records dated meter readings: engine hours, miles or
+  kilometres, gallons, cycles. A schedule may carry a usage interval beside its time
+  interval. Usage-due is derived: the latest reading has reached the reading at the last
+  service plus the interval. The schedule is due at whichever of time-due and usage-due comes
+  first, such as "100 hours or 12 months". Readings are entered by hand at first; a later
+  integration, such as Home Assistant, may write them through the API.
+- **Service records.** A service record is attached to a chore execution, or stands alone. Its
+  minimum fields are cost, contractor (a [contact](#contacts)), attachments, findings, the
+  meter reading at service, and parts. Parts are ordinary stock consumption bookings that
+  reference the record, so they may vary each time and undo works as it does today.
+- **Repairs.** A repair is a service record with a status: open, waiting, done. Tasks remain
+  plain to-dos; a repair may create one for the household's list.
+- **Inspections.** An inspection or calibration is a service record with a result and an
+  optional expiry. [Plan 45](45-lending-and-custody.md) question 6 reads that state.
+
+A combined timeline can show chore executions, service records and stock bookings without
+merging their underlying histories.
+
+Due state follows [ADR-0042](../adr/0042-refill-dates-are-calendar-dates-derived-from-recorded-fills.md)'s
+pattern for refill notices. The server exposes it through the API, the calendar feed and
+[plan 18](18-mqtt-state-publication.md)'s MQTT facts, and sends no push of its own.
+`victual-kit` schedules local notifications, and Home Assistant alerts from the MQTT facts.
 
 Project plans may name expected supplies without booking anything. Recording actual use
 requires the same stock permission and unit validation as a direct consumption.
@@ -304,19 +333,63 @@ a separate protected relation, following the consumption-recipe precedent.
 
 ### Money, insurance and inheritance
 
-Unknown prices remain distinct from zero. Monetary records carry a currency; reports
-must not sum mixed currencies without a stated conversion rate, source and date.
-Manual conversion is a possible initial scope. No arbitrary outbound exchange-rate URL
-is introduced.
+Unknown prices remain distinct from zero. Monetary values are in the household's single
+currency, the existing `CURRENCY` setting (question 7). Victual converts no currencies and
+introduces no outbound exchange-rate URL.
 
-Insurance estimates need dated item values, coverage categories, exclusions, scheduled
-items, sublimits and deductibles. Each result must expose its inputs, valuation basis,
-unsupported terms and calculation steps. Missing values produce an incomplete estimate.
-A replacement-value total is not automatically an estimated claim payment.
+An asset may carry three dated valuation bases, kept separate: purchase price, replacement
+cost, and actual cash value. Actual cash value is entered as the household or an appraiser
+states it; Victual does not compute depreciation.
+
+Insurance support has three tiers (question 7):
+
+1. **Inventory valuation report.** Totals by property, room and category on a chosen
+   valuation basis. Missing values are counted and listed, never treated as zero.
+2. **Policy comparison.** A policy record holds its effective dates, the contents limit,
+   per-category sublimits, the deductible and scheduled items. The report compares each
+   category's total with its sublimit and the contents total with the limit, and lists
+   items worth more than a sublimit that are not scheduled.
+3. **Claim evidence pack.** For an incident, the selected items' records are frozen into a
+   snapshot: proofs of purchase, photos, valuations and condition. Later edits do not change
+   it.
+
+Victual does not predict what an insurer would pay. Depreciation schedules, coinsurance and
+the application of deductibles differ by insurer and policy, so a payout figure would look
+authoritative while often being wrong. A vehicle policy is recorded with its documents, with
+no calculation. Each report states its valuation basis and inputs, and a replacement-value
+total is not an estimated claim payment.
 
 Preserve the evidence used for a claim so later price or ownership changes do not rewrite
-it. Intended-heir assignments record the household's wishes; they do not execute a legal
-transfer. The treatment of collection changes and conflicting item assignments is open.
+it.
+
+Intended-heir assignments record the household's wishes; they do not execute a legal
+transfer. Question 8's answer sets their rules:
+
+- **Collections are live.** An assignment to a collection applies to whatever the collection
+  holds now. Membership changes are recorded with dates, so the history shows what the
+  collection held at any time.
+- **The more specific assignment wins.** An assignment to an asset overrides one to a
+  collection the asset belongs to. An exception, such as "all the china except the teapot",
+  is an asset-level entry that excludes the asset from that collection's assignment.
+- **Conflicts are flagged.** An asset in two collections assigned to different heirs is
+  listed as a conflict. Victual does not choose between conflicting wishes.
+- **Joint heirs.** One assignment may name several heirs jointly, with a note such as "split
+  between the children". It carries no percentages.
+- **Disposal.** When an asset is sold, donated or lost, its assignment stays in history, the
+  asset leaves the current report, and it is listed once as assigned but disposed of.
+- **Deletion.** Deleting a contact, a user named as an heir, or the user who recorded an
+  assignment is refused while an assignment references them. Removing old assignments is an
+  explicit maintenance step.
+
+Reading and recording heir assignments are rights of their own; holding inventory rights
+grants neither.
+
+The inheritance report is point-in-time and printable, so it can be stored with estate
+documents. It states the date it was produced and that it records wishes, not a legal
+instrument. It lists each heir's assets with their location, description, identifying
+details and current valuation, the conflicts, and the assets assigned but disposed of.
+Producing it freezes a dated snapshot, as the claim evidence pack does, so later edits do not
+change a printed copy's record.
 
 ### Contacts
 
@@ -354,7 +427,8 @@ It does not already authorize household-wide sharing semantics for this new doma
 
 The permission design must distinguish reading descriptive inventory, reading financial
 values or sensitive documents, editing, recording maintenance, sharing and exporting.
-The exact leaves and their hierarchy remain open. `STOCK_PRICES_VIEW` must not silently
+Reading and recording intended-heir assignments are separate rights (question 3, partial).
+The exact leaves and their hierarchy otherwise remain open. `STOCK_PRICES_VIEW` must not silently
 become permission to read mortgages, insurance terms or asset values.
 
 Choose ownership and inheritance rules before implementation. Options include explicit
@@ -374,6 +448,36 @@ requires every owning record to admit the reader and protects ownership-changing
 New attachment design must address shared receipts, inherited row restrictions, orphan
 files, derivatives and atomic authorization. A new file group is not an exemption from
 record visibility. Any changed accepted file policy needs its own superseding ADR.
+
+### Documents and Paperless-ngx
+
+Household documents (receipts, manuals, warranties, vehicle titles, service invoices) live in
+[Paperless-ngx](https://docs.paperless-ngx.com/) when the household runs it, following
+question 14's answer. The integration is optional. Asset photos stay in Victual's own file
+storage, and a household without Paperless-ngx attaches plain files to assets under the rules
+above.
+
+- **Victual holds references, not files.** A document reference records the Paperless-ngx
+  document identifier, title, document type, date and archive serial number, and the asset
+  it belongs to.
+- **Paperless-ngx pushes.** A Paperless-ngx workflow on document added or updated calls a
+  Victual endpoint through its webhook action. The household links a document to an asset
+  with a Paperless-ngx custom field holding the asset's `vctl` label identifier. The webhook
+  address is configured in Paperless-ngx, so Victual makes no outbound request and the
+  no-outbound-URL rule holds.
+- **A narrow credential.** The endpoint accepts a service credential that can write document
+  references and nothing else. Whether the webhook can carry the credential in a header must
+  be checked against a running Paperless-ngx before the endpoint is designed.
+- **Opening a document.** Victual renders a link built from a configured Paperless-ngx base
+  address. Only the browser follows it; Victual's server never fetches it. Paperless-ngx
+  applies its own permissions when the document opens, and it can use the same Keycloak
+  realm for sign-in.
+- **Visibility.** A reference is visible only to someone who may see its asset, so a private
+  asset's document title is not shown through it.
+- **Frozen reports.** The claim evidence pack and the inheritance report list each
+  document's Paperless-ngx identifier and archive serial number instead of embedding the
+  file. Copying files into a snapshot, through a worker outside the server, can be added
+  later if a pack needs them.
 
 ## Product metadata lookup
 
@@ -403,6 +507,26 @@ must include books and non-food goods as well as pantry items before lookup is p
 Apple Intelligence, camera capture, voice entry and room scanning belong in the native
 client, as requested. The web application supports ordinary manual entry and review.
 The server owns validation, access checks, persisted records and audit history.
+
+The first mobile release targets iPhone and iPad on iOS 26 or later (question 10). Alongside stage A it covers:
+
+- manual asset entry, with camera photos as attachments;
+- scanning an asset's QR label or NFC tag to open, move or check out the asset;
+- writing an asset's `vctl` identifier to a blank NFC tag;
+- ISBN and barcode prefill through [plan 09](09-barcode-lookup-sources.md)'s lookup, as
+  suggestions;
+- on-device text recognition of a nameplate's model and serial number, and of a receipt's
+  date, vendor and total for an asset purchase, as suggestions the person confirms;
+- an offline read cache of the assets and locations the person may see, and offline drafts
+  of new assets, photos, moves and check-outs.
+
+Offline drafts are sent on reconnection with an idempotency key under
+[ADR-0046](../adr/0046-stock-bookings-accept-an-optional-idempotency-key.md) and a revision
+check. A record changed meanwhile produces a visible conflict, never a silent overwrite.
+Text recognition fills fields for review and books no stock, so it needs no proposal
+infrastructure. Room scans, voice entry and Apple Intelligence extraction are later releases,
+each needing its own server contract; they are listed under unscheduled work in the
+[plan index](README.md) so they can be planned. The client design is a `victual-kit` plan.
 
 Recognition produces suggestions for a person to review. A scan identifying an existing
 asset differs from recognizing a product barcode: a GTIN identifies a product type and
@@ -438,8 +562,10 @@ descriptions that resemble several equipment names. New migrations are PostgreSQ
 The grocy SQLite importer must continue translating supported source fixtures into the
 current model.
 
-CSV import provides mapping, validation, duplicate candidates, a preview and a row-level
-error report before applying changes. Stable import identities prevent a retried batch
+CSV import is generic (question 9): no importer targets a particular application. It
+provides mapping, validation, duplicate candidates, a preview and a row-level error report
+before applying changes. A column mapping can be saved and reused. A mapping preset for
+another application's export is added only when someone supplies a real sample of it. Stable import identities prevent a retried batch
 from duplicating records. Define whether each import is atomic or reports partial
 completion; silently skipping invalid rows is unacceptable.
 
@@ -462,8 +588,8 @@ exportable and importable native backup file is separately schedulable work in
 | A: foundation | Belongings; houses and storage units above locations; documents, purchase details, warranties, categories/tags, battery links and scoped access; CSV exchange and a basic inventory PDF | Question 1 establishes property scope. Resolve questions 2–5 and 11 and record the resulting architectural decisions in Proposed ADRs. Obtain separate acceptance before implementation. Rehearse legacy migration and permission boundaries. |
 | B: care and projects | Maintenance schedules, service history, contractors, repairs, renovation costs, stock-linked supplies and notifications | Decide chore/task integration, stock undo attribution and notification delivery. Foundation records and access checks must exist. |
 | C: moving and household records | Boxes and moves, detailed property history, collections and intended-heir assignments | Decide containment, grouped-quantity behavior, retention and assignment precedence. Extend label kinds through existing label contracts. |
-| D: insurance | Policy records, claims evidence and explainable coverage/replacement estimates | Agree supported policy terms and calculation examples, including incomplete data and overlapping limits. Foundation reports can ship earlier. |
-| E: native capture | Receipt/photo recognition, voice entry and room scans | Coordinate server contracts and mobile capabilities. Ordinary scanning/manual capture can follow A; probabilistic stock observations require ADR-0012 infrastructure. |
+| D: insurance | Policy records, the three tiers in question 7's answer (valuation report, policy comparison, claim evidence pack); no payout calculation | A representative policy structure from the maintainer, used as the policy-comparison fixture. Foundation reports can ship earlier. |
+| E: native capture | Room scans, voice entry and Apple Intelligence extraction; on-device text recognition of nameplates and receipts ships earlier with stage A | Coordinate server contracts and mobile capabilities. Ordinary scanning/manual capture can follow A; probabilistic stock observations require ADR-0012 infrastructure. |
 
 Stages describe dependencies, not dates. Native work can overlap later server stages once
 the relevant contracts exist. No existing plan or Proposed ADR is promoted to Accepted
@@ -536,6 +662,28 @@ The implementation's acceptance evidence must demonstrate these outcomes:
 19. Importing the same `.vcf` file twice leaves one contact per card, updated, not two.
     A card without a `UID` creates a new contact each time and the import reports it.
     A contact referenced by a loan or heir assignment cannot be deleted silently.
+20. A car's oil-change schedule of "5,000 miles or 6 months" is due when either is reached.
+    A reading of 4,900 miles after 3 months leaves it not due; 5,000 miles makes it due; with
+    no new reading, 6 months makes it due. Recording the service resets both from the service
+    date and the reading taken at service.
+21. A schedule covering four smoke detectors, with three completed, still shows the fourth
+    as due. A service record whose parts are two stock bookings undoes both once.
+22. A policy with a jewellery sublimit of 1,500 and an unscheduled ring valued at 2,000 is
+    listed by the policy comparison as over the sublimit. Scheduling the ring removes it from
+    that list. An item with no replacement cost is listed as missing, and the category total
+    is marked incomplete rather than understated.
+23. A claim evidence pack taken before an item's replacement cost is edited still shows the
+    earlier value and the photos attached at the time.
+24. "Grandma's china" assigned to Alice, with the teapot excluded and assigned to Ben, gives
+    Alice every other piece, including a plate added later, and gives Ben the teapot. A
+    serving dish in both "Grandma's china" and "Dining room", assigned to Carol, is listed as
+    a conflict. A user without the heir-assignment read right sees none of this.
+25. An inheritance report produced before the teapot is sold still lists it with Ben. A
+    report produced afterwards lists it once as assigned but disposed of.
+26. A Paperless-ngx document whose custom field holds an asset's `vctl` identifier appears
+    on that asset after the workflow webhook fires, and Victual's server makes no request to
+    Paperless-ngx. A webhook call with a credential lacking the document-reference right is
+    refused. A user who cannot see the asset sees no reference to the document.
 
 Use an agreed representative household fixture to measure entry time, item retrieval,
 report generation and migration completeness before and after implementation. Record its
@@ -557,6 +705,10 @@ by this draft, and no usage telemetry is required to establish these acceptance 
 3. Which information can be shared separately: values, receipts, mortgages, insurance and
    intended-heir assignments? Recommendation: a basic inventory share must not imply all of
    these. Maintainer decision; blocks the permission hierarchy and document policy.
+
+   > **Response (partial):** The maintainer decided on 2026-12-27, while answering question
+   > 8, that viewing and recording intended-heir assignments are a right of their own. The
+   > other information types in this question remain open.
 4. Does a tracked battery identify one cell, one pack, or sometimes a set? Should transferring
    an installed battery require explicit confirmation, and should compartment occupancy be
    enforced? Maintainer decision; blocks installation constraints.
@@ -588,17 +740,64 @@ by this draft, and no usage telemetry is required to establish these acceptance 
    > [ADR-0061](../adr/0061-assets-are-individual-records-and-quantity-belongs-to-the-purchase.md).
 6. Which maintenance patterns exceed existing chores/tasks, and which clients deliver
    notifications? Engineering and maintainer decision; blocks stage B's integration design.
+
+   > **Response:** The maintainer answered on 2026-12-03. Time-based maintenance is chores
+   > linked to assets, which can be done now. Usage-based intervals are wanted for all of
+   > engine hours, mileage and gallons, and their readings may later come from an integration
+   > such as Home Assistant. The service record's fields (cost, parts as stock bookings,
+   > contractor, attachments, findings, meter reading) are at least the minimum. Repairs are
+   > ideally service records with a status. One schedule may cover many assets with
+   > per-asset completion. Notifications follow ADR-0042, with no server push. The scope
+   > now includes vehicle maintenance, and the maintainer raised documents again: possibly
+   > an integration with an open-source document management system instead of building
+   > one, which is question 14.
 7. What initial insurance calculations and currencies are required? Supply representative
    policy terms and expected results before committing to a claims calculator.
    Maintainer input; blocks stage D, not the basic inventory report.
+
+   > **Response:** The maintainer answered on 2026-12-03. Stage D is three tiers: an
+   > inventory valuation report, a policy comparison against limits and sublimits, and a
+   > frozen claim evidence pack. A payout calculator is out of scope. All three valuation
+   > bases are kept: purchase price, replacement cost and entered actual cash value. The
+   > household uses a single currency. A representative policy structure for the comparison
+   > fixture has not been supplied yet; stage D's gate still asks for one.
 8. Do intended-heir assignments follow later collection membership changes, and does an
    individual assignment override a collection assignment? What happens to records after
    disposal or account deletion? Maintainer decision; blocks the relevant lifecycle rules.
+
+   > **Response:** The maintainer answered on 2026-12-27. Collection assignments are live,
+   > with membership history. An asset-level assignment overrides a collection one,
+   > exceptions are asset-level entries, and conflicts between collections are flagged, not
+   > resolved. Several heirs may be named jointly with a note, without percentages. A
+   > disposed asset's assignment stays in history and is flagged once. Deleting a contact,
+   > a user heir or the user who recorded an assignment is refused while it is referenced.
+   > The maintainer added two requirements: viewing and recording assignments is its own
+   > right, and the inheritance report is a point-in-time report that can be printed and
+   > stored with documents.
 9. Is importing an existing Under My Roof inventory required for the first release?
    A representative export is needed to assess field mappings and attachment recovery.
    Maintainer input; generic CSV work does not promise source-specific compatibility.
+
+   > **Response:** The maintainer answered on 2026-12-27. There is no Under My Roof data to
+   > import; the first release has generic CSV import only. Under My Roof served as an
+   > example of features; the maintainer has used it, but it is not authoritative.
 10. Which offline and recognition functions belong in the first mobile release, and what
     device capabilities must it support? Client-maintainer decision; blocks stage E scope.
+
+    > **Response:** The maintainer answered on 2026-12-27. The first release includes manual
+    > entry with photos, QR and NFC scanning, NFC tag writing, ISBN and barcode prefill, and
+    > text recognition of nameplates and receipts. It has an offline read cache, with offline
+    > drafts and visible conflicts. Room scans, voice entry and Apple Intelligence extraction
+    > come later and go in the backlog so they can be planned. Devices are iPhone and iPad.
+    >
+    > The maintainer set the minimum on 2026-12-27: iOS 26 for the iPhone and iPad
+    > application. Every first-release feature works from iOS 17. The later features need
+    > iOS 26: the Foundation Models framework, `SpeechAnalyzer` and Vision's document
+    > recognition. These framework minimums are from Apple's published SDKs and were not
+    > rechecked when recorded. Apple Intelligence also needs an iPhone 15 Pro or later, so
+    > it remains a runtime check. The minimum applies to the iPhone and iPad application
+    > target; whether the VictualKit package and the macOS application follow is the
+    > `victual-kit` plan's choice.
 11. Should the property level use a separate record linked to location roots or a typed
     root in the location tree? How should existing roots be assigned, and how should an
     occupied location move between properties? Engineering and maintainer decision;
@@ -630,3 +829,24 @@ by this draft, and no usage telemetry is required to establish these acceptance 
     > **Response:** The maintainer answered on 2026-12-01: CardDAV was a concept, and going
     > through the iOS app is easier. Victual gets no CardDAV client. The phone's own
     > Contacts, which can hold CardDAV accounts, feed the native contact picker.
+14. Should household documents (receipts, manuals, warranties, titles, service invoices) live
+    in Victual's own file storage, or in an open-source document management system that
+    Victual integrates with? Raised by the maintainer on 2026-12-03 with vehicle maintenance;
+    undecided. A server-side client that fetches from a user-configured DMS address adds the
+    outbound-URL surface AGENTS.md rules out. Integrations that avoid it: the DMS pushes to
+    Victual's API, a worker outside the server pulls from the DMS and writes through the API
+    (the label worker's model), or Victual stores a reference to a DMS document without
+    fetching it. Storing files in Victual reuses plan 01's database file storage and
+    [ADR-0048](../adr/0048-a-userfile-is-readable-only-by-callers-every-owning-record-admits.md)'s
+    reader rule. Maintainer decision; blocks the attachment design, and a candidate DMS
+    needs evaluating.
+
+    > **Response:** The maintainer answered on 2026-12-27, choosing Paperless-ngx because it
+    > already supports a large part of the ecosystem. Documents live in Paperless-ngx as an
+    > optional integration, and Victual holds references while keeping asset photos itself.
+    > Paperless-ngx pushes to Victual through a workflow webhook, linked by a custom field
+    > holding the asset's `vctl` identifier. Frozen reports list Paperless-ngx identifiers and
+    > archive serial numbers without copying files. A household without Paperless-ngx can
+    > attach plain files. The maintainer also asked for a Helm deployment of Paperless-ngx,
+    > with a build of their own deployed for at least their household; that is
+    > [plan 46](46-paperless-ngx-deployment.md).
