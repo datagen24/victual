@@ -97,14 +97,23 @@ The principal lives in one table, `victual_auth.principal_context`:
 | `xact_id xid8` | Primary key. The top-level transaction the row belongs to. |
 | `backend_pid` | The server process that wrote it. Used for cleanup and as a second match. |
 | `principal_type` | `user_session`, `user_api_key`, `user_token`, `service` or `special_key`. |
-| `user_id` | The acting user. Set for the three delegated types, null for `service`. |
+| `user_id` | The acting user. Set for the three delegated types, and null for `service` and `special_key`. |
+| `subject_user_id` | Set only for `special_key`: the key's owner, as data a read policy may filter by (for example, whose calendar a feed serves). No permission check reads it. |
 | `service_account_id` | Set for `service`, null otherwise. |
 | `credential_id` | The session, key, grant or service credential row the principal came from. |
 | `ceiling_kind`, `ceiling` | `none` with a null ceiling, or `leaves` with the ceiling's leaf names. |
 | `read_only` | The credential may not write, whatever leaves it holds. |
 
 Check constraints refuse a `service` or `special_key` row with a user, a delegated row without one, and a
-`ceiling_kind` that disagrees with `ceiling`. The table is `UNLOGGED`: its rows mean nothing
+`ceiling_kind` that disagrees with `ceiling`. `subject_user_id` is set exactly when the type is
+`special_key`, and a `special_key` row always has `ceiling_kind` `leaves`, because its ceiling is a
+package.
+
+**`special_key` is an interim service-credential principal** under ADR-0059 decision 3c
+requirement 10 (maintainer, 2026-12-28). It is evaluated by the service rule: the permissions of
+its pinned package version, with no acting user, and with no intersection with or fallback to
+any user's permissions, including those of the key's owner. The owner is a subject the data is
+about, not an actor. The table is `UNLOGGED`: its rows mean nothing
 after their transaction ends, so losing them in a crash loses nothing.
 
 The table is owned by the migrating role. The authorization owner role (decision 6) holds
@@ -127,6 +136,21 @@ user id.
 | `establish_token(grant_id, scopes)` | `user_token` | The scopes' leaves intersected with the grant row's stored ceiling; `read_only` when no write scope (ADR-0055 decision 5) | When ADR-0055 is accepted and its grant table lands |
 | `establish_service(service_credential_id)` | `service` | The pinned package version's stored leaf set (ADR-0057 decision 7) | When ADR-0057's service accounts land |
 | `establish_special_key(api_key_id)` | `special_key` | The stored package version 0 of the key's type | First implementation; retired when each key type moves to a service account |
+
+**Each entry point accepts only its own key types** (maintainer, 2026-12-28, closing a security
+finding of the spike). `api_keys` holds user-issued keys (`default`, `mcp`) and the
+special-purpose keys in the same table, told apart by `key_type`. A registry,
+`victual_auth.api_key_types`, records each type's class, user-issued or special, and a special
+type's package. The entry points read it, and no function body lists types.
+
+- `establish_api_key` accepts only a user-issued type. Any other type is refused with `VC004`,
+  the code for a missing key, so the refusal does not show that the key exists. Without this,
+  a special key would establish a `user_api_key` principal with its owner's whole permission
+  set, possibly `ADMIN`.
+- `establish_special_key` accepts only a special type with a package version 0, and refuses a
+  user-issued type.
+- A type the registry does not list is refused by both. A new key type is classified before any
+  entry point accepts it.
 
 `establish_token` is the one entry point that takes caller-supplied restrictions. The scopes
 come from a token the host validated, so the host can narrow below the grant's ceiling and
@@ -210,8 +234,8 @@ Three functions build on it, all owned by the authorization owner role:
 
 - `effective_leaves()` returns the principal's effective leaves. For a delegated principal
   that is the user's resolved leaves (ADR-0018 and ADR-0057 decision 4), restricted to the
-  ceiling when `ceiling_kind` is `leaves`. For a `service` principal it is the ceiling alone,
-  with no user's permissions at all.
+  ceiling when `ceiling_kind` is `leaves`. For a `service` or `special_key` principal it is the
+  ceiling alone, with no user's permissions at all; `subject_user_id` is never read here.
 - `holds(leaf)` answers one leaf.
 - `require_write(leaf)` raises when the credential is `read_only` or lacks the leaf, and
   returns the principal row so a write can attribute itself.
@@ -285,13 +309,28 @@ cross-cutting infrastructure, which gets its own owner (answered question 1).
 The integration-event outbox is the one such table. Under ADR-0059 decision 3e any domain
 operation may record an integration event, so giving the outbox to `stock_owner` would make
 every other area call into stock to record one. `events_owner` writes only the outbox, through
-one entry point, `record_integration_event(type, version, payload)`:
+one entry point per area, `record_<area>_event(type, version, payload)` (maintainer,
+2026-12-28):
 
-- Every area owner is granted `EXECUTE` on it, and no area owner can write the table.
-- It checks the event type against a registered list that names the owning area, so an area
-  cannot record another area's events.
-- It requires the event version that ADR-0059 decision 3e and issue 1178 require.
+- Each is owned by `events_owner` and carries its area as a constant. Only that area's owner
+  holds `EXECUTE` on it, and `PUBLIC` holds none. No area owner can write the table.
+- Each wraps one private function, `record_integration_event_core(area, type, version,
+  payload)`, that only `events_owner` can execute. The core checks the event type against a
+  registered list that names the owning area, so an area cannot record another area's events.
+- The core requires the event version that ADR-0059 decision 3e and issue 1178 require.
 - The outbox drain keeps updating delivery state through its own infrastructure path.
+
+One function for every area cannot do this. Inside a `SECURITY DEFINER` function
+`current_user` is its owner and `session_user` the login role, and PostgreSQL does not expose
+the calling function's owner, so an area passed as an argument could be any area.
+
+The spike showed it: the single function accepted a labels event from the stock owner (probe 121), and
+the per-area entry points refused it (probes 112 to 115). A `SECURITY INVOKER` function with
+row-level security on the outbox was rejected, because every area owner would then hold
+`INSERT` on the outbox.
+
+Under ADR-0060 the seven functions are seven source files, six from one
+template. A later area adds one wrapper file with its owner role.
 
 All seven owner roles are provisioned by `deploy/postgres/roles.sql` before the first unit, so
 units add no operator step.
@@ -304,8 +343,13 @@ role binding first (decision 7) and stops with a message naming the missing role
 Role names are global to a PostgreSQL server, and the server may be shared (ADR-0059
 decision 5). Every role name is a configured prefix followed by a fixed suffix: `migrate`,
 `app`, and the seven owner suffixes, nine roles in all. The prefix defaults to `victual_`, which reproduces
-today's two names. The login roles' names are the database user names the deployment already
-configures; the migration checks that they match the prefix.
+today's two names. For each of the nine purposes, the resolved name is the per-role setting when one is set,
+and the prefix followed by the suffix otherwise.
+
+The login roles' names are the database user
+names the deployment already configures. The runner checks that the application's connection
+user equals the resolved `app` name and the migrator's equals the resolved `migrate` name, and
+stops with both values named when either differs (maintainer, 2026-12-28).
 
 - `deploy/postgres/roles.sql` takes the prefix as a `psql` variable and creates the nine roles.
 - **A name per role is optional** (answered question 4). `DB_ROLE_PREFIX` defaults to `victual_`.
@@ -415,8 +459,11 @@ session or key for any user: directly while the host keeps write privileges on `
 3. **Database verification of OAuth access tokens** (ADR-0055), if OAuth-only installs become
    the norm, once RS256 in PL/pgSQL has been measured.
 
-None of these removes trust in a compromised host for credentials that pass through it while
-it is compromised. Verification narrows impersonation from any user at any time to the users
+Steps 2 and 3 are the later steps that remove the trust ADR-0059 decision 3c requirement 3
+names: step 2 for Classic credentials, step 3 for OAuth access tokens. After them, the database
+no longer accepts the host's account of which credential it authenticated; it verifies the
+presented secret or token itself. What no step removes is a compromised host's use of the
+credentials presented to it while it is compromised. Verification narrows impersonation from any user at any time to the users
 whose credentials reached the host during the compromise. Token lifetimes bound the third step
 further.
 
@@ -427,8 +474,8 @@ The third step is bounded by three facts:
   been measured. ES256 in PL/pgSQL is not practical. Requirement 7 rules out an extension that
   is not trusted or documented as installed.
 - The workload that installs the signing keys becomes the trust anchor, in place of the host.
-- Classic mode (ADR-0055 decision 9) has sessions and static keys and no token, so the step
-  removes the trust only on OAuth-only installs.
+- Classic mode (ADR-0055 decision 9) has sessions and static keys and no token. On Classic
+  installs, step 2 is the step that removes the trust.
 
 ### 12. Security tests
 
@@ -474,8 +521,10 @@ through PgBouncer in transaction mode.
 | Decision 3 | A superuser session and the migrating role are refused at establishment. |
 | Decision 3 | The host's start check refuses readiness for a superuser or `BYPASSRLS` login, and names the cause. |
 | Decision 2 | Each special-purpose key type's package version 0 grants exactly what today's host checks allow on its routes. A special key holds no leaf outside its package and no `ADMIN`. |
-| Decision 6 | `record_integration_event()` refuses an event type registered to another area, and an event without a version. No area owner can write the outbox directly. |
-| Decision 7 | Two purposes bound to one role, and a configured name that differs from the recorded binding, both stop the runner. |
+| Decision 2 | `establish_api_key` refuses each special-purpose type and an unregistered type with `VC004`. `establish_special_key` refuses each user-issued type and an unregistered type. The registry's user-issued set equals the host's `ApiKeyService::USER_ISSUED_KEY_TYPES`. |
+| Decision 1 | A `special_key` row with `user_id` set, or with `ceiling_kind` `none`, fails its constraint. An `ADMIN` owner's special key holds only its package. |
+| Decision 6 | Each area's entry point refuses an event type registered to another area, and an event without a version. Each wrapper's area constant matches the one owner role holding `EXECUTE` on it. No role but `events_owner` can execute the core. No area owner can write the outbox directly. |
+| Decision 7 | Two purposes bound to one role, and a configured name that differs from the recorded binding, both stop the runner. A per-role login name passes when the connection user matches it, a mismatch in either direction stops the runner, and the prefix alone reproduces `victual_migrate` and `victual_app`. |
 
 ## Requirement traceability
 
@@ -483,22 +532,34 @@ through PgBouncer in transaction mode.
 |---|---|---|
 | 1. Not a custom setting | Decision 1: a table row; decision 9: no check reads a setting | Probes 33, 34 |
 | 2. The actor cannot be replaced | Decisions 1, 3 and 5: set once, top level only, writable only by the owner role, names resolved in `pg_catalog`, failing closed | Probes 4 to 32, 88 to 92 and 102 to 104 |
-| 3. Interim trust documented | Decision 11 | Not applicable |
+| 3. Interim trust documented | Decision 11: steps 2 and 3 remove it, for Classic credentials and OAuth tokens; the residual a compromised host keeps is stated | Not applicable |
 | 4. No direct writes once migrated | Decision 6 gives each area an owner; decision 7 keeps login roles out of owner roles. Revocation stays per unit (issue 1182). | Probes 56, 76 to 79, 130 to 137 |
 | 5. `SECURITY DEFINER` safeguards | Decisions 5 and 6 | Probes 57 to 75, 80 to 87, 122 to 129, 138 to 177; recreate check |
 | 6. Security tests | Decision 12 | The spike probes are the prototype |
 | 7. Database-level privileges only | No setting, library, extension or untrusted language. `roles.sql` is the operator's provisioning step, and today it refuses any role but a superuser, because it switches off statement logging before it sends the passwords. No migration or runtime step needs more than privileges inside the database. | All migrate and probe steps ran as non-superusers |
 | 8. Configurable role names | Decision 6 weighs the split and records it; decision 7 makes the names configurable | Two prefixes on one server, two owner roles named one by one, and the runner's refusals |
 | 9. Safe under pooling | Decision 8 | Probes 35, 36; PgBouncer check |
-| 10. Credential restrictions | Decisions 1, 2 and 4 | Probes 38 to 51, 96 to 109 |
+| 10. Credential restrictions | Decisions 1, 2 and 4; `special_key` is an interim service-credential principal (decision 1) | Probes 38 to 51, 96 to 109 |
 
 ## Consequences
 
-- **Each request costs about 0.6 ms more.** The spike measured 0.495 ms for today's
-  transaction shape and 1.12 ms with establishment and one `holds()` call, at four clients on
-  a local container (2026-12-01; see the spike README for method and limits). Assigning the
-  transaction id and committing cost about 0.03 ms there. The rest is the PL/pgSQL work,
-  which the implementation can reduce, and issue 1159's bounds apply to it.
+- **Each request costs about 0.3 ms for the joint prologue, plus about 0.23 ms per permission
+  check.** Measured on 2026-12-28 with ADR-0062's method (`pgbench -M prepared -c 1`, seven
+  paired rounds; workflow run 52322259342):
+
+  | Part | 15 | 16 |
+  |---|---|---|
+  | ADR-0062's prologue alone | +0.121 ms | +0.087 ms |
+  | Establishing inside that prologue | +0.175 ms | +0.184 ms |
+  | Joint prologue in all | +0.297 ms | +0.271 ms |
+  | Each `holds()` | +0.224 ms | +0.237 ms |
+
+  Establishing in a separate statement would cost about 0.23 ms more than the joint prologue.
+  The per-check term scales with the checks a request makes, so issue 1179 measures whole
+  requests and their `holds()` counts on the busiest read pages against issue 1159's bounds.
+  The 2026-12-01 spike, with four clients and a different method, measured 0.495 ms for
+  today's transaction shape and 1.12 ms with establishment and one `holds()`; assigning the
+  transaction id and committing cost about 0.03 ms there.
 - **Every authenticated request consumes a transaction id and writes one row.** On a
   household instance the transaction-id consumption is far below what autovacuum's
   wraparound protection handles. The table holds about one row per server backend, plus the
@@ -632,10 +693,11 @@ through PgBouncer in transaction mode.
      values and established the principal, in either order. A rollback to a later savepoint kept
      both. A prologue naming an expired session failed whole and aborted the transaction.
 
-   Not met. The `record_integration_event()` case fails as decision 6 is written, and
-   decision 6 needs a maintainer decision before it can pass. The run is at this branch's
-   merge commit, not at the accepting commit. Once the workflow is on `master`, it can be run
-   at the accepting commit with `workflow_dispatch`.
+   Not met yet. The `record_integration_event()` case failed as decision 6 was written. The
+   maintainer decided on 2026-12-28 for one entry point per area, the spike's variant, which
+   passed (probes 112 to 115); probe 121 now shows the rejected design. What remains is a run
+   at the accepting commit, through `workflow_dispatch`, recorded by the accepting pull
+   request.
 3. The requirement traceability table is checked against ADR-0059 decision 3c's text at the
    accepting commit.
 
@@ -656,9 +718,11 @@ through PgBouncer in transaction mode.
    | 9. Safe under pooling | Matches | Decision 8; probes 35 and 36 and the PgBouncer check. |
    | 10. Credential restrictions | Matches, with a question | Decisions 1, 2 and 4 meet every bullet for the two kinds 3c.10 names: a user through a delegated credential, a service account through a service credential. Decision 2's `special_key` is neither; its permissions follow the service rule (probes 96 to 109). The row does not say how it fits 3c.10. |
 
-   The fixes change the table only. The two questions are for the maintainer: whether decision
-   11's steps meet 3c.3's "removes", and whether the interim `special_key` principal is within
-   3c.10. The prerequisite stays open until the maintainer answers them.
+   The fixes change the table only. The two questions were answered on 2026-12-28: decision
+   11's steps 2 and 3 are the steps that remove the trust 3c.3 names, and `special_key` is an
+   interim service-credential principal under 3c.10 (decision 1). Rows 3 and 10 now match.
+
+   **Met 2026-12-28.**
 
 Implementation is issue 1179's remaining work and is not a prerequisite. Its completion
 criteria are in that issue.
@@ -679,7 +743,8 @@ The maintainer answered these on 2026-12-27. The decisions above carry each answ
    strict validation, and a deliberate rename step (decision 7).
 5. **Which later step removes the host's trust?** A sequence: hash session keys at rest
    (issue 1209), then database verification of presented Classic credentials, then of OAuth
-   tokens. None is designed here (decision 11).
+   tokens. None is designed here (decision 11). Steps 2 and 3 are the steps that remove the
+   trust ADR-0059 decision 3c requirement 3 names (maintainer, 2026-12-28).
 6. **Are read-only request transactions needed?** No. Request transactions stay read-write,
    and a hot standby is not a supported target for them. The costs are stated and measured,
    and a future need gets its own record (decision 8).
