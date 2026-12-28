@@ -584,6 +584,83 @@ jobs:
           VICTUAL_REQUIRE_PGBOUNCER: 1
         run: .devtools/pgsql/run-tests.sh
 
+  # ADR-0060 decision 8: a fresh install and an upgrade from the oldest supported release end
+  # with the same schema, on both PostgreSQL versions. It stays here after issue 1157's cut-over,
+  # which moves every view, function and trigger out of the numbered migrations.
+  schema-rehearsal:
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.run-tests == 'true')
+    name: schema-rehearsal (postgres ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16']
+
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: victual
+          POSTGRES_PASSWORD: victual
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U victual"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 5432
+      PGUSER: victual
+      PGPASSWORD: victual
+      REHEARSAL_DISPOSABLE_SERVER: 1
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        env:
+          update: true
+        with:
+          php-version: '8.4'
+          extensions: pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype
+          coverage: none
+
+      - name: Cache Composer packages
+        uses: actions/cache@v6
+        with:
+          path: packages
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      - name: The v0.2.0-MVP tree
+        run: |
+          git fetch --depth 1 origin tag v0.2.0-MVP
+          git worktree add "$RUNNER_TEMP/v020" v0.2.0-MVP
+          composer install --working-dir="$RUNNER_TEMP/v020" --no-interaction --no-progress --no-scripts
+
+      - name: Every view, function and trigger is accounted for
+        run: .devtools/pgsql/schema-rehearsal/inventory.sh "$RUNNER_TEMP/inventory" --check
+
+      - name: A fresh install and an upgrade from v0.2.0-MVP have the same schema
+        run: .devtools/pgsql/schema-rehearsal/rehearse.sh "$RUNNER_TEMP/v020" "$RUNNER_TEMP/rehearsal"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: schema-rehearsal-pg${{ matrix.postgres }}
+          path: |
+            ${{ runner.temp }}/rehearsal/*.log
+            ${{ runner.temp }}/rehearsal/*.txt
+            ${{ runner.temp }}/rehearsal/*.diff
+            ${{ runner.temp }}/inventory/inventory.txt
+
   # The gate this repository has claimed to run since 2026-09-03 and did not: sweep S29's
   # payload probe, which asserts that no page executes a payload it is asked to display.
   # Three documents described this job before it existed, and in the gap two sinks of

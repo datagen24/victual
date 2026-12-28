@@ -41,6 +41,16 @@ CHANGED_BY_LATER_MIGRATIONS = {
     "permission_hierarchy": "migration 0299 adds three permission rows and migration 0308 adds MASTER_DATA_ADD",
 }
 
+# Catalog tables that later migrations add rows to. Every row the source had must still be
+# there with the same values; only additions are allowed.
+GAINS_ROWS = {
+    "permission_fields": "migration 0316 adds the price-interpretation flags",
+    "roles": "migration 0320 adds HOUSEHOLD_MANAGER",
+    "role_permissions": "migration 0320 adds the permission catalog's grants",
+    "user_permissions": "migration 0320 adds the open userfield and userentity grants",
+    "user_settings_defaults": "the runner records the defaults this tree declares",
+}
+
 # Written by the upgrade itself rather than converted: applying migrations is a data change.
 WRITTEN_BY_UPGRADE = {
     "system_db_changed_time": "the upgrade records its own change time",
@@ -116,7 +126,9 @@ def compare_untouched(before, after, legacy, allowed, label):
             if missing:
                 fail(f"{label}: {table} lost rows {sorted(missing)[:5]}")
             continue
-        if len(rows_after) != len(data["rows"]):
+        if table in GAINS_ROWS and len(rows_after) >= len(data["rows"]):
+            pass
+        elif len(rows_after) != len(data["rows"]):
             fail(f"{label}: {table} has {len(rows_after)} rows, had {len(data['rows'])}")
         for key, row in data["rows"].items():
             if key not in rows_after:
@@ -224,7 +236,7 @@ def upgrade(manifest, before, after, again):
     date_values = sum(1 for t, c in dates for r in before["tables"][t]["rows"].values() if r[c] is not None)
     print(f"3. {date_values} date values in {len(dates)} columns unchanged" if not changed else "3. see failures")
     counts = {t: len(before["tables"][t]["rows"]) for t in ("stock", "stock_log", "chores_log", "battery_charge_cycles", "tasks", "meal_plan", "labels")}
-    exceptions = {**CHANGED_BY_LATER_MIGRATIONS, **WRITTEN_BY_UPGRADE, **{t: "rebuilt by 0316, compared by content" for t in REBUILT}}
+    exceptions = {**CHANGED_BY_LATER_MIGRATIONS, **GAINS_ROWS, **WRITTEN_BY_UPGRADE, **{t: "rebuilt by 0316, compared by content" for t in REBUILT}}
     print(f"4. every row of every table kept, other than {'; '.join(f'{t} ({why})' for t, why in exceptions.items())}: {counts}")
     stock_total = {}
     for row in after["tables"]["stock"]["rows"].values():
@@ -317,6 +329,10 @@ def check_selftest(manifest_path, before_path, after_path, again_path):
     def drop_ledger_row(a, g):
         del a["tables"]["stock_log"]["rows"][next(iter(a["tables"]["stock_log"]["rows"]))]
 
+    def change_a_grant(a, g):
+        row = next(iter(before["tables"]["role_permissions"]["rows"]))
+        a["tables"]["role_permissions"]["rows"][row]["permission_id"] = "-1"
+
     def second_run_writes(a, g):
         row = g["tables"]["chores_log"]["rows"][str(repeated["id"])] if repeated["table"] == "chores_log" else next(iter(g["tables"]["chores_log"]["rows"].values()))
         row["tracked_time"] = str(int(row["tracked_time"]) + 3600000000)
@@ -335,6 +351,7 @@ def check_selftest(manifest_path, before_path, after_path, again_path):
         return
     for name, tamper in [("repeated hour read as the later instant", later), ("existing instant moved by 1 us", nudge_instant),
                          (f"{date_table}.{date_column} changed", move_date), ("a ledger row lost", drop_ledger_row),
+                         ("an existing grant changed", change_a_grant),
                          ("second run changed a row", second_run_writes)]:
         a, g = copy.deepcopy(after), copy.deepcopy(again)
         tamper(a, g)

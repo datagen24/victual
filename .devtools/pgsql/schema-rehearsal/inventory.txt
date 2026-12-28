@@ -1,0 +1,234 @@
+function backfill_legacy_stock_label_retirements: 0303
+function cancel_queued_label_jobs: 0296
+function guard_stock_label_retirement_history: 0303
+function hierarchy_depth_limit: 0273
+function label_current_import_epoch: 0269
+function mark_legacy_zero_prices: 0315
+function permission_catalog_gates: 0320
+function permission_catalog_intentional_changes: 0320
+function permission_catalog_leaves: 0320
+function permission_catalog_seed: 0320
+function permission_principal_sets: 0320
+function permission_snapshot_record: 0320
+function permission_upgrade_assert: 0320
+function permission_upgrade_differences: 0320
+function quantity_unit_conversion_factor_in_range: 0318
+function raise_quantity_unit_conversion_out_of_range: 0318
+function rebuild_stock_log_cache_for_product: 0292 0302*
+function reconcile_stock_log_cache: 0292
+function record_stock_label_retirement: 0303
+function refresh_quantity_unit_conversion_cache: 0318
+function retire_battery_labels: 0283 0296
+function retire_chore_labels: 0283 0296
+function retire_location_labels: 0269 0296
+function retire_product_labels: 0283 0296
+function retire_recipe_labels: 0283 0296
+function retire_stock_entry_labels: 0283 0296
+function stock_amounts_equal: 0303
+function stock_label_retirements_incomplete: 0303
+function stock_lineage_backfill: 0304 0309
+function stock_lineage_families: 0304
+function stock_lineage_violations: 0304
+function stock_log_is_addition: 0304
+function stock_log_lineage_delta: 0304
+function trg_cascade_battery_removal: baseline
+function trg_cascade_change_qu_id_stock: baseline 0294 0304 0309
+function trg_cascade_change_qu_id_stock2: baseline 0275
+function trg_cascade_chore_removal: baseline
+function trg_cascade_product_removal: baseline 0279 0295 0296
+function trg_cascade_userfield_removal: baseline
+function trg_consumption_event_transaction_roles: 0310
+function trg_consumption_owner_not_sharee: 0305
+function trg_consumption_refill_date_ends_once: 0307
+function trg_consumption_refill_date_not_before_fill: 0307
+function trg_consumption_refill_fill_immutable: 0307
+function trg_consumption_refill_fill_supersedes_dates: 0307
+function trg_consumption_refill_order_closed_final: 0307
+function trg_consumption_refill_void_ends_dates: 0307
+function trg_consumption_share_not_owner: 0305
+function trg_create_internal_recipe: baseline
+function trg_default_qu_id_consume: baseline
+function trg_default_qu_id_price: baseline
+function trg_default_qu_ins: baseline
+function trg_default_qu_upd: baseline
+function trg_default_start_date_when_empty_ins: baseline 0301
+function trg_default_start_date_when_empty_upd: baseline 0301
+function trg_enforce_min_stock_amount_for_cumulated_childs_ins: baseline
+function trg_enforce_min_stock_amount_for_cumulated_childs_upd: baseline
+function trg_enforce_parent_product_id_null_when_empty_ins: baseline
+function trg_enforce_parent_product_id_null_when_empty_upd: baseline
+function trg_enfore_product_nesting_level: baseline 0277
+function trg_locations_check_parent: 0273
+function trg_locations_guard_children: 0273
+function trg_prevent_adding_barcodes_for_not_existing_products: baseline
+function trg_prevent_adding_no_own_stock_products_to_stock: baseline
+function trg_prevent_empty_userfields_ins: baseline
+function trg_prevent_empty_userfields_upd: baseline
+function trg_prevent_infinite_nested_recipes_ins: baseline
+function trg_prevent_infinite_nested_recipes_upd: baseline
+function trg_prevent_internal_meal_plan_section_removal: baseline
+function trg_prevent_self_nested_recipes_ins: baseline
+function trg_prevent_self_nested_recipes_upd: baseline
+function trg_product_groups_check_parent: 0278
+function trg_product_groups_guard_children: 0278
+function trg_products_default_qu_conversions_ins: baseline
+function trg_products_default_qu_conversions_upd: baseline
+function trg_products_delete: baseline
+function trg_products_ins: baseline
+function trg_products_upd: baseline
+function trg_qu_conversions_custom_constraint_ins: baseline
+function trg_qu_conversions_custom_constraint_upd: baseline
+function trg_quantity_unit_conversions_del: baseline 0318
+function trg_quantity_unit_conversions_ins: baseline 0318
+function trg_quantity_unit_conversions_upd: baseline 0318
+function trg_recipes_desired_servings_default: baseline
+function trg_recipes_pos_qu_id_default: baseline
+function trg_remove_conversions: baseline
+function trg_remove_internal_recipe: baseline
+function trg_remove_items_from_deleted_shopping_list: baseline
+function trg_remove_recipe_from_meal_plans: baseline
+function trg_set_products_default_location_if_empty_stock: baseline
+function trg_set_products_default_location_if_empty_stock_log: baseline
+function trg_shopping_list_defaults_ins: baseline
+function trg_shopping_list_defaults_upd: baseline
+function trg_stock_log_del: baseline 0292 0309
+function trg_stock_log_ins: baseline 0302*
+function trg_stock_log_upd: baseline 0292 0309
+function trg_stock_next_use_del: baseline
+function trg_stock_next_use_ins: baseline 0275 0315
+function trg_stock_next_use_upd: baseline 0275 0315
+function trg_update_internal_recipe: baseline
+function trg_userfield_values_special_handling_ins: baseline
+function victual_barcode_canonicalize: 0319
+function victual_gs1_check_digit: 0319
+function victual_local_to_instant: 0301
+function victual_mealplan_week_name: baseline
+function victual_next_internal_recipe_id: baseline
+function victual_sqlite_percent_w: baseline
+function victual_user_setting: baseline
+trigger batteries/cascade_battery_removal: baseline
+trigger batteries/retire_battery_labels: 0283
+trigger chores/cascade_chore_removal: baseline
+trigger chores/default_start_date_when_empty_ins: baseline
+trigger chores/default_start_date_when_empty_upd: baseline
+trigger chores/retire_chore_labels: 0283
+trigger consumption_events/consumption_event_transaction_roles: 0310
+trigger consumption_recipe_shares/consumption_share_not_owner: 0305
+trigger consumption_recipes/consumption_owner_not_sharee: 0305
+trigger consumption_refill_dates/consumption_refill_date_ends_once: 0307
+trigger consumption_refill_dates/consumption_refill_date_not_before_fill: 0307
+trigger consumption_refill_fills/consumption_refill_fill_immutable: 0307
+trigger consumption_refill_fills/consumption_refill_fill_supersedes_dates: 0307
+trigger consumption_refill_fills/consumption_refill_void_ends_dates: 0307
+trigger consumption_refill_orders/consumption_refill_order_closed_final: 0307
+trigger labels/record_stock_label_retirement: 0303
+trigger locations/check_location_parent: 0273
+trigger locations/guard_location_children: 0273
+trigger locations/retire_location_labels: 0269
+trigger meal_plan/create_internal_recipe: baseline
+trigger meal_plan/remove_internal_recipe: baseline
+trigger meal_plan/update_internal_recipe: baseline
+trigger meal_plan_sections/prevent_internal_meal_plan_section_removal: baseline
+trigger product_barcodes/default_qu_ins: baseline
+trigger product_barcodes/default_qu_upd: baseline
+trigger product_barcodes/prevent_adding_barcodes_for_not_existing_products: baseline
+trigger product_groups/check_product_group_parent: 0278
+trigger product_groups/guard_product_group_children: 0278
+trigger products/cascade_change_qu_id_stock: baseline
+trigger products/cascade_change_qu_id_stock2: baseline
+trigger products/cascade_product_removal: baseline
+trigger products/default_qu_id_consume: baseline
+trigger products/default_qu_id_price: baseline
+trigger products/enforce_min_stock_amount_for_cumulated_childs_ins: baseline
+trigger products/enforce_min_stock_amount_for_cumulated_childs_upd: baseline
+trigger products/enforce_parent_product_id_null_when_empty_ins: baseline
+trigger products/enforce_parent_product_id_null_when_empty_upd: baseline
+trigger products/enfore_product_nesting_level: 0277
+trigger products/products_default_qu_conversions_ins: baseline
+trigger products/products_default_qu_conversions_upd: baseline
+trigger products/products_delete: baseline
+trigger products/products_ins: baseline
+trigger products/products_upd: baseline
+trigger products/retire_product_labels: 0283
+trigger quantity_unit_conversions/qu_conversions_custom_constraint_ins: baseline
+trigger quantity_unit_conversions/qu_conversions_custom_constraint_upd: baseline
+trigger quantity_unit_conversions/quantity_unit_conversions_del: baseline
+trigger quantity_unit_conversions/quantity_unit_conversions_ins: baseline
+trigger quantity_unit_conversions/quantity_unit_conversions_upd: baseline
+trigger quantity_units/remove_conversions: baseline
+trigger recipes/recipes_desired_servings_default: baseline
+trigger recipes/remove_recipe_from_meal_plans: baseline
+trigger recipes/retire_recipe_labels: 0283
+trigger recipes_nestings/prevent_infinite_nested_recipes_ins: baseline
+trigger recipes_nestings/prevent_infinite_nested_recipes_upd: baseline
+trigger recipes_nestings/prevent_self_nested_recipes_ins: baseline
+trigger recipes_nestings/prevent_self_nested_recipes_upd: baseline
+trigger recipes_pos/recipes_pos_qu_id_default: baseline
+trigger shopping_list/shopping_list_defaults_ins: baseline
+trigger shopping_list/shopping_list_defaults_upd: baseline
+trigger shopping_lists/remove_items_from_deleted_shopping_list: baseline
+trigger stock/prevent_adding_no_own_stock_products_to_stock: baseline
+trigger stock/retire_stock_entry_labels: 0283
+trigger stock/set_products_default_location_if_empty_stock: baseline
+trigger stock_label_retirements/guard_stock_label_retirement_history: 0303
+trigger stock_log/set_products_default_location_if_empty_stock_log: baseline
+trigger stock_log/stock_log_del: 0309
+trigger stock_log/stock_log_ins: baseline
+trigger stock_log/stock_log_upd: 0309
+trigger stock_next_use/stock_next_use_del: 0301
+trigger stock_next_use/stock_next_use_ins: 0301
+trigger stock_next_use/stock_next_use_upd: 0301
+trigger userfield_values/prevent_empty_userfields_ins: baseline
+trigger userfield_values/prevent_empty_userfields_upd: baseline
+trigger userfield_values/userfield_values_special_handling_ins: baseline
+trigger userfields/cascade_userfield_removal: baseline
+view batteries_current: 0301
+view chores_assigned_users_resolved: 0301
+view chores_current: 0301
+view chores_execution_average_frequency: 0301
+view chores_execution_timeline: 0301
+view chores_execution_users_statistics: 0301
+view locations_resolved: 0301
+view meal_plan_internal_recipe_relation: 0301
+view permission_tree: 0301
+view product_barcodes_comma_separated: 0301
+view product_barcodes_view: 0301
+view product_groups_missing: 0301
+view product_groups_resolved: 0301
+view product_location_missing: 0301
+view product_qu_relations: 0301
+view product_substitutions_resolved: 0301
+view products_average_price: 0301 0316
+view products_current_price: 0301 0316
+view products_current_substitutions: 0301
+view products_last_purchased: 0301 0316
+view products_price_history: 0301 0316
+view products_resolved: 0301
+view products_view: 0301
+view products_volatile_status: 0301
+view quantity_unit_conversions_resolved: 0301
+view quantity_units_resolved: 0301
+view recipes_missing_product_counts: 0301
+view recipes_nestings_resolved: 0301
+view recipes_pos_resolved: 0301 0316
+view recipes_resolved: 0301 0316
+view shopping_lists_view: 0301
+view stock_average_product_shelf_life: 0301
+view stock_current: 0301 0316
+view stock_current_location_content: 0301
+view stock_current_locations: 0301
+view stock_edited_entries: 0301 0302
+view stock_missing_products: 0301
+view stock_next_use: 0301 0315
+view stock_splits: 0301 0315
+view tasks_current: 0301
+view uihelper_product_details: 0301
+view uihelper_shopping_list: 0301
+view uihelper_stock_current_overview: 0301 0316
+view uihelper_stock_entries: 0301 0317
+view uihelper_stock_journal: 0301
+view uihelper_stock_journal_summary: 0301
+view uihelper_user_permissions: 0301
+view user_permissions_resolved: 0301
+view userfield_values_resolved: 0301
+view users_dto: 0301
