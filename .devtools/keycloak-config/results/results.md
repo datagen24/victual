@@ -2,17 +2,17 @@
 |---|---|---|---|---|
 | U0 | plan 43: apply to an empty instance | exit 0, nothing left unapplied | exit 0; 34 changes; unapplied [] | pass |
 | B1 | ADR-0058 d3: a unique upstream identity creates and links one Keycloak user | token issued; erin has one federated identity at upstream | token 200; federated ["upstream"] | pass |
-| U1 | ADR-0055 q18: upgrade version 1 to version 4 | exit 0, nothing left unapplied | exit 0; 111 changes in 1819 ms, including the read-back pass; unapplied [] | pass |
-| U2 | plan 43: version 4 holds after the upgrade | --check exit 0, no changes | exit 0; 0 changes | pass |
-| U3 | ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed | legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant; browser flow has the local-only gate; realm records version 4 | {"legacyClient":false,"writeScope":false,"ssoMax":28800,"directGrant":"victual-direct-grant","gate":true,"version":"4"} | pass |
+| U1 | ADR-0055 q18: upgrade version 1 to version 5 | exit 0, nothing left unapplied | exit 0; 112 changes in 2904 ms, including the read-back pass; unapplied [] | pass |
+| U2 | plan 43: version 5 holds after the upgrade | --check exit 0, no changes | exit 0; 0 changes | pass |
+| U3 | ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed | legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant, which has the local-only gate; no gate in the browser flow, because no upstream is configured; a password policy; realm records version 5 | {"legacyClient":false,"writeScope":false,"ssoMax":28800,"directGrant":"victual-direct-grant","gate":false,"grantGate":true,"policy":"length(15) and notUsername(undefined) and notEmail(undefined)","version":"5"} | pass |
 | U4 | ADR-0055 q18, q32; ADR-0058 d6: a client registered under recipe 2 is upgraded | client stamped recipe 4 and holding a slot; its own grant scope deleted; offline_access no longer optional | client recipe 4; slot slot-01; own grant scope deleted; optional victual:read,victual:catalog,victual:shopping,victual:stock | pass |
 | U5 | issue 1139: reapplying preserves users, credentials, sessions, SCIM users, links | no user, credential, federated identity, group membership, upstream id or session count changes | 5 users identical | pass |
 | U6 | issue 1139: a session from before the upgrade keeps working | its refresh token refreshes; the break-glass password still logs in | refresh 200; password login code issued | pass |
-| U7 | ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen | version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it | version 1: ["User profile","Email address"]; version 4: ["View the household data you can see in Victual, without changing it"] | pass |
-| M1 | plan 43: a second apply changes nothing | exit 0, zero changes, Keycloak's partial export unchanged | exit 0; 0 changes; export 8a139e404b188bce -> 8a139e404b188bce | pass |
+| U7 | ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen | version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it | version 1: ["User profile","Email address"]; version 5: ["View the household data you can see in Victual, without changing it"] | pass |
+| M1 | plan 43: a second apply changes nothing | exit 0, zero changes, Keycloak's partial export unchanged | exit 0; 0 changes; export 354cd64d5fdac98a -> 354cd64d5fdac98a | pass |
 | M2 | plan 43: a third apply changes nothing | exit 0, zero changes | exit 0; 0 changes | pass |
-| D1 | plan 43: --check reports every drift without writing | exit 2; names all 22 drifts | exit 2; 23 changes; not named: none | pass |
-| D2 | plan 43: apply repairs the drift | exit 0, nothing left unapplied | exit 0; 24 changes; unapplied [] | pass |
+| D1 | plan 43: --check reports every drift without writing | exit 2; names all 23 drifts | exit 2; 24 changes; not named: none | pass |
+| D2 | plan 43: apply repairs the drift | exit 0, nothing left unapplied | exit 0; 25 changes; unapplied [] | pass |
 | D3 | plan 43: the repaired realm is in sync | --check exit 0 | exit 0; 0 changes | pass |
 | D4 | issue 1139: drift repair preserves users, credentials, sessions, SCIM users, links | no difference from the snapshot after U6 | identical | pass |
 | D5 | issue 1139: the session survives the repair (including the secret being reset) | refresh 200 | refresh 200  | pass |
@@ -24,7 +24,7 @@
 | N2b | ADR-0058 d6: no offline token for an adapter-registered MCP client | no Offline refresh token | {"error":"invalid_scope Invalid scopes: openid offline_access"} | pass |
 | N2c | ADR-0058 d6: no offline token at the exempt admin console client | refused or not Offline | {"error":"400 not_allowed Offline tokens not allowed for the user or client"} | pass |
 | N2d | ADR-0058 d6: no offline token through admin-cli's password grant | no Offline refresh token | 400 invalid_scope | pass |
-| N3a | ADR-0058 d7: an ordinary account's password login is refused at the form | no code; the page names provider sign-in | stopped at 401: "Sign in with your organisation&#39;s identity provider." | pass |
+| N3a | ADR-0067 d7: with no upstream configured, an ordinary account signs in with its password | code issued and redeemed, with a 10-character password set before the policy; the token's subject is olive; olive does not hold victual-local-login | code issued; token 200; subject olive; local-login role not held | pass |
 | N3b | ADR-0058 d7: a break-glass account's password login works | code issued | code issued | pass |
 | N3c | ADR-0058 d7: an ordinary account's password grant (admin-cli) is refused | not 200 | 401 {} | pass |
 | N3d | ADR-0058 d7: a break-glass account's password grant (admin-cli) works | 200 | 200 | pass |
@@ -63,6 +63,16 @@
 | G12 | ADR-0055 prerequisite 12: a freed slot is quarantined, then reused | not offered for 360 s; then a new client registers in it and its token names it | offered during quarantine slot-03, after slot-02; registered in slot-02; claim slot-02 | pass |
 | G13 | ADR-0055 prerequisite 12: no registration when every slot is held | no slot offered | 32 held; offered null | pass |
 | G14 | plan 43: the realm is in sync after registrations and deletions | --check exit 0 | exit 0; [] | pass |
+| W1 | ADR-0067 d7: setting ENTRA_TENANT_ID configures the upstream and limits the form in one apply | exit 0; gate and provider present; the gate is written before the provider | exit 0; {"gate":true,"provider":true}; gate is change 1, provider change 2 of 3 | pass |
+| W2 | ADR-0058 d7, ADR-0067 d7: with an upstream configured, an ordinary account is refused at the form | olive refused with the right password, the page names provider sign-in; breakglass gets a code | olive stopped at 401: "Sign in with your organisation&#39;s identity provider."; breakglass code issued | pass |
+| W3 | ADR-0067 d7: a Keycloak session that olive's password opened before the upstream was configured | observation | sign-in with the session's cookie: code issued | obs |
+| W4 | plan 43: with an upstream, a disabled gate is drift | --check exit 2 naming the browser flow; repaired; olive refused | check exit 2 ["flow victual-browser: rebuild (tree or description differs)"]; apply exit 0; olive stopped at 401: "Sign in with your organisation&#39;s identity provider." | pass |
+| W5 | ADR-0067 d7: --check without the variable shows that an apply would open the form and delete the provider | exit 2; both changes named; nothing written | exit 2; ["flow victual-browser: rebuild (tree or description differs)","identity provider entra-id: delete (no longer declared)","realm: record victual.config-digest"]; gate true, provider true | pass |
+| W6 | ADR-0067 d7: removing the upstream opens the form again | exit 0; no gate and no provider; olive gets a code | exit 0; {"gate":false,"provider":false}; olive code issued | pass |
+| W7 | issue 1139: switching the upstream on and off preserves users, credentials and links | no difference apart from session counts | identical | pass |
+| W8 | ADR-0067 d7: the password policy | a 14-character password, the username and the email are refused; 15 characters are accepted | 14 characters refused, username refused, email refused, 15 characters accepted | pass |
+| W9 | ADR-0067 d7: lockout at the open form | after ten wrong passwords, more than a second apart, the right one is refused; it works once the lockout is cleared | after 9: disabled false; after 10: disabled true; right password refused; after clearing code issued | pass |
+| W10 | plan 43: the realm is in sync after the switches | --check exit 0 | exit 0; [] | pass |
 | F1 | ADR-0058 d11: an unset secret refuses the whole configuration | exit 1 naming SCIM_CLIENT_SECRET; nothing written | exit 1; configuration refused: unset variables: SCIM_CLIENT_SECRET; export unchanged; secrets in output false | pass |
 | F2 | plan 43: an unknown key is refused, so a typo is not ignored | exit 1; nothing written | exit 1; configuration refused: unknown top-level keys: realmSettings; export unchanged; secrets in output false | pass |
 | F3 | plan 43: a CHANGE-ME placeholder is refused | exit 1; nothing written | exit 1; configuration refused: CHANGE-ME placeholders at: /clients/0/secret; export unchanged; secrets in output false | pass |
@@ -80,4 +90,4 @@
 | I2 | plan 43 comparison: kc.sh import --override false on an existing realm | observation | import log: already exists; accessTokenLifespan 300 (file said 1234); users 5 | obs |
 | I3 | plan 43 comparison: kc.sh import --override true on an existing realm | observation | accessTokenLifespan 1234; users 5 -> 0; break-glass session refresh 401 unauthorized_client | obs |
 
-79 cases, 0 FAIL; {"started":"2026-12-28T15:06:12.029Z","finished":"2026-12-28T15:08:09.460Z","keycloak":"26.8.1","node":"v22.24.0","base":"fec5afe3 (with uncommitted changes)"}
+89 cases, 0 FAIL; {"started":"2026-12-28T19:22:56.585Z","finished":"2026-12-28T19:25:39.804Z","keycloak":"26.8.1","node":"v22.24.0","base":"01384991"}

@@ -1,8 +1,8 @@
 {
   "drifts": [
     {
-      "name": "access-token lifespan 3600",
-      "expect": "realm: set accessTokenLifespan"
+      "name": "access-token lifespan 3600, password policy removed and lockout off",
+      "expect": "realm: set ,bruteForceProtected,passwordPolicy,accessTokenLifespan"
     },
     {
       "name": "offline_access optional on victual",
@@ -25,7 +25,11 @@
       "expect": "client scope victual-mcp-audience: set attributes.display.on.consent.screen"
     },
     {
-      "name": "deny step disabled in the browser flow",
+      "name": "deny step disabled in the direct grant",
+      "expect": "flow victual-direct-grant: rebuild"
+    },
+    {
+      "name": "provider step disabled in the browser flow",
       "expect": "flow victual-browser: rebuild"
     },
     {
@@ -90,12 +94,13 @@
     }
   ],
   "check": [
-    "realm: set accessTokenLifespan",
+    "realm: set bruteForceProtected,passwordPolicy,accessTokenLifespan",
     "default roles: remove offline_access",
     "client scope victual:stock: set attributes.display.on.consent.screen",
     "client scope victual-mcp-audience: set attributes.display.on.consent.screen,attributes.consent.screen.text",
     "client scope victual-groups: create mapper groups",
     "flow victual-browser: rebuild (tree or description differs)",
+    "flow victual-direct-grant: rebuild (tree or description differs)",
     "realm flow bindings: set browserFlow",
     "client victual: set redirectUris,attributes.pkce.code.challenge.method",
     "client victual: set secret",
@@ -115,12 +120,13 @@
     "user profile: upstreamId"
   ],
   "apply": [
-    "realm: set accessTokenLifespan",
+    "realm: set bruteForceProtected,passwordPolicy,accessTokenLifespan",
     "default roles: remove offline_access",
     "client scope victual:stock: set attributes.display.on.consent.screen",
     "client scope victual-mcp-audience: set attributes.display.on.consent.screen,attributes.consent.screen.text",
     "client scope victual-groups: create mapper groups",
     "flow victual-browser: rebuild (tree or description differs)",
+    "flow victual-direct-grant: rebuild (tree or description differs)",
     "realm flow bindings: set browserFlow",
     "client victual: set redirectUris,attributes.pkce.code.challenge.method",
     "client victual: set secret",

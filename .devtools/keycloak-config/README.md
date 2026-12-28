@@ -2,9 +2,9 @@
 
 Tests [`deploy/keycloak/`](../../deploy/keycloak/README.md) against a live Keycloak: the
 reconciler's idempotency, drift repair, preservation of users and sessions, upgrade between
-configuration versions and refusals, and the positive and negative cases of the policies the
-realm configures, including what the consent screen names and who may
-use the password form with and without an upstream. [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) states what
+configuration versions and refusals. It also tests the positive and negative cases of the policies
+the realm configures, including what the consent screen names and who may use the password form
+with and without an upstream. [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) states what
 the results establish.
 
 The harness deletes and rebuilds the realms `victual` and `upstream` on the instance it runs
