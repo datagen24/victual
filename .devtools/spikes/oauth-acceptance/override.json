@@ -1,0 +1,4 @@
+{
+  "registration_endpoint": "http://localhost:3000/register",
+  "scopes_supported": ["openid", "victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+}
