@@ -282,6 +282,7 @@ its plan, a function by the tuples it reads (see the next section).
 | `chores_execution_average_frequency` | view | `chores_current` reads it | `scaling/003-chores-batteries-tasks.sql` |
 | `chores_execution_timeline` | view | `chores_execution_average_frequency` reads it | `scaling/003-chores-batteries-tasks.sql` |
 | `batteries_current` | view | MQTT battery state | `scaling/003-chores-batteries-tasks.sql` |
+| `batteries_details` | view | `GET /api/batteries/{id}` | `053-batteries-details.sql` |
 | `tasks_current` | view | MQTT task state | `scaling/003-chores-batteries-tasks.sql` |
 
 Views the paths read that are not on the list read no growth table: `products_resolved`,

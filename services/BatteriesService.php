@@ -17,21 +17,17 @@ class BatteriesService extends BaseService
 	 */
 	public function GetBatteryDetails(int $batteryId)
 	{
-		if (!$this->BatteryExists($batteryId))
+		$details = $this->DB->batteries_details($batteryId);
+		if ($details === null)
 		{
 			throw new \Exception('Battery does not exist');
 		}
 
-		$battery = $this->DB->batteries($batteryId);
-		$batteryChargeCyclesCount = $this->DB->battery_charge_cycles()->where('battery_id = :1 AND undone = 0', $batteryId)->count();
-		$batteryLastChargedTime = $this->DB->battery_charge_cycles()->where('battery_id = :1 AND undone = 0', $batteryId)->max('tracked_time');
-		$nextChargeTime = $this->DB->batteries_current()->where('battery_id', $batteryId)->min('next_estimated_charge_time');
-
 		return [
-			'battery' => $battery,
-			'last_charged' => $batteryLastChargedTime,
-			'charge_cycles_count' => $batteryChargeCyclesCount,
-			'next_estimated_charge_time' => $nextChargeTime
+			'battery' => $this->DB->batteries($batteryId),
+			'last_charged' => $details->last_charged,
+			'charge_cycles_count' => (int)$details->charge_cycles_count,
+			'next_estimated_charge_time' => $details->next_estimated_charge_time
 		];
 	}
 
@@ -43,11 +39,16 @@ class BatteriesService extends BaseService
 	 */
 	public function GetCurrent()
 	{
-		$batteries = $this->DB->batteries()->where('active = 1')->orderBy('name', 'COLLATE NOCASE');
-		$currentBatteries = $this->DB->batteries_current();
+		$currentBatteries = $this->DB->batteries_current()->execute();
+		$batteriesById = [];
+		foreach ($this->DB->batteries()->where('active = 1') as $battery)
+		{
+			$batteriesById[$battery->id] = $battery;
+		}
+
 		foreach ($currentBatteries as $currentBattery)
 		{
-			$currentBattery->battery = FindObjectInArrayByPropertyValue($batteries, 'id', $currentBattery->battery_id);
+			$currentBattery->battery = $batteriesById[$currentBattery->battery_id] ?? null;
 		}
 
 		return $currentBatteries;
