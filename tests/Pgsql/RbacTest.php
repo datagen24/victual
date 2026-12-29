@@ -187,7 +187,7 @@ class RbacTest extends PgsqlSchemaTestCase
 		return (int)$stmt->fetchColumn();
 	}
 
-	/** Runs the given rbac-subprocess-helper.php scenario against this class's own schema. */
+	/** Runs the given rbac-subprocess-helper.php scenario against this class's own database. */
 	private static function runSubprocess(array $args): array
 	{
 		// $_SERVER carries non-scalar entries (argv among them) that proc_open's env
@@ -628,11 +628,11 @@ class RbacTest extends PgsqlSchemaTestCase
 	{
 		self::grant(['ADMIN']);
 		$before = self::$roles->GetPermissionIds(self::$editor);
-		self::$db->exec("CREATE FUNCTION rbac_fail_grant() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN IF NEW.permission_id = " . self::permissionId('STOCK_VIEW') . " THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END \$\$;
+		self::MigratorPdo()->exec("CREATE FUNCTION rbac_fail_grant() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN IF NEW.permission_id = " . self::permissionId('STOCK_VIEW') . " THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END \$\$;
 CREATE TRIGGER rbac_fail_grant BEFORE INSERT ON role_permissions FOR EACH ROW EXECUTE FUNCTION rbac_fail_grant()");
 		$this->expectStatus(fn() => self::$roleApi->SetPermissions(self::request('PUT', ['permissions' => [self::permissionId('USERS_READ'), self::permissionId('STOCK_VIEW')]]), new Response(), ['roleId' => self::$editor]), 400, 'Injected failure reported');
 		self::assertSame($before, self::$roles->GetPermissionIds(self::$editor), 'Permission replacement rolled back');
-		self::$db->exec('DROP TRIGGER rbac_fail_grant ON role_permissions; DROP FUNCTION rbac_fail_grant()');
+		self::MigratorPdo()->exec('DROP TRIGGER rbac_fail_grant ON role_permissions; DROP FUNCTION rbac_fail_grant()');
 		$new = UsersService::GetInstance()->CreateUser('rbac-new', null, null, 'fixture password');
 		self::$newUserId = (int)$new->id;
 		// Since ADR-0057 piece 2 a new user holds the self-service definition reads, which every

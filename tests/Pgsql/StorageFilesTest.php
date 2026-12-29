@@ -624,13 +624,23 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 		$storage = self::Storage('database', [$group]);
 		$storage->Write($group, 'present.png', self::$png);
 
-		// Granted before the table goes: every statement inside an aborted transaction
-		// fails, so the fixture has to be in place first.
 		self::grant(['STOCK_VIEW']);
 
-		self::$db->beginTransaction();
-		self::$db->exec('DROP TABLE files');
+		self::MigratorPdo()->exec('ALTER TABLE files RENAME TO files_out_of_reach');
+		try
+		{
+			$this->AssertAnUnreachableStoreSaysSo($storage, $group);
+		}
+		finally
+		{
+			self::MigratorPdo()->exec('ALTER TABLE files_out_of_reach RENAME TO files');
+		}
 
+		self::assertTrue($storage->Exists($group, 'present.png'), 'The store is reachable again once its table is back');
+	}
+
+	private function AssertAnUnreachableStoreSaysSo(FileStorage $storage, string $group): void
+	{
 		$failed = null;
 		try
 		{
@@ -665,10 +675,6 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 			'An unreachable store is an error, not a 404'
 		);
 		self::assertStringNotContainsString('files', (string)$response->getBody(), 'and the driver message does not reach the caller');
-
-		self::$db->rollBack();
-
-		self::assertTrue($storage->Exists($group, 'present.png'), 'The store is reachable again once the transaction is undone');
 	}
 
 	// -------------------------------------------------------------------------------

@@ -280,7 +280,7 @@ class ImporterPrintJobLockConcurrencyTest extends PgsqlSchemaTestCase
 			// Always drained and waited for too, even when the assertion above already
 			// failed: otherwise both subprocesses are still running - still holding open
 			// connections into this test's schema - when PHPUnit moves straight on to
-			// tearDownAfterClass()'s DROP SCHEMA ... CASCADE, which can then deadlock
+			// tearDownAfterClass()'s dropping of this class's database, which can then deadlock
 			// against the import subprocess's own still-in-flight TRUNCATE
 			// (SQLSTATE 40P01, observed before this method reaped both processes
 			// unconditionally here).

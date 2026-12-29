@@ -4124,7 +4124,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		// products_default_qu_conversions_INS) and only prove that PostgreSQL rolls back a
 		// single failed statement on its own, which needs no transaction of ours - this has
 		// to fail a later, separate statement to prove the multi-write atomicity.
-		self::$db->exec(
+		self::MigratorPdo()->exec(
 			"CREATE FUNCTION coverage_fail_barcode_insert() RETURNS trigger LANGUAGE plpgsql AS \$\$ "
 			. "BEGIN IF NEW.barcode = '" . self::FAILED_ADD_BARCODE . "' THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END \$\$;"
 			. 'CREATE TRIGGER coverage_fail_barcode_insert BEFORE INSERT ON product_barcodes '
@@ -4157,7 +4157,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		finally
 		{
 			@unlink($pluginFile);
-			self::$db->exec('DROP TRIGGER coverage_fail_barcode_insert ON product_barcodes; DROP FUNCTION coverage_fail_barcode_insert()');
+			self::MigratorPdo()->exec('DROP TRIGGER coverage_fail_barcode_insert ON product_barcodes; DROP FUNCTION coverage_fail_barcode_insert()');
 		}
 	}
 
@@ -4401,7 +4401,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		// Logs every insert and delete on quantity_unit_conversions, so "updated in place"
 		// is shown by the id the trigger gave the row and by the absence of any delete,
 		// not inferred from the final table alone.
-		self::$db->exec(
+		self::MigratorPdo()->exec(
 			'CREATE TABLE coverage_conversion_log (op text, id integer, product_id integer, from_qu_id integer, to_qu_id integer);'
 			. 'CREATE FUNCTION coverage_log_conversion() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN '
 			. "IF TG_OP = 'DELETE' THEN INSERT INTO coverage_conversion_log VALUES ('DELETE', OLD.id, OLD.product_id, OLD.from_qu_id, OLD.to_qu_id); RETURN OLD; END IF; "
@@ -4442,7 +4442,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		finally
 		{
 			@unlink($pluginFile);
-			self::$db->exec('DROP TRIGGER coverage_log_conversion ON quantity_unit_conversions; DROP FUNCTION coverage_log_conversion(); DROP TABLE coverage_conversion_log');
+			self::MigratorPdo()->exec('DROP TRIGGER coverage_log_conversion ON quantity_unit_conversions; DROP FUNCTION coverage_log_conversion(); DROP TABLE coverage_conversion_log');
 		}
 	}
 
@@ -4587,7 +4587,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 	#[Depends('testCreatesTheSubprocessApiKey')]
 	public function testAFailedConversionWriteLeavesNoProductAndNoBarcode(): void
 	{
-		self::$db->exec(
+		self::MigratorPdo()->exec(
 			'CREATE FUNCTION coverage_fail_conversion_write() RETURNS trigger LANGUAGE plpgsql AS $$ '
 			. "BEGIN IF NEW.product_id IS NOT NULL AND ABS(NEW.factor - 7.77) < 0.000001 THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$;"
 			. 'CREATE TRIGGER coverage_fail_conversion_write BEFORE INSERT OR UPDATE ON quantity_unit_conversions '
@@ -4610,7 +4610,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		finally
 		{
 			@unlink($pluginFile);
-			self::$db->exec('DROP TRIGGER coverage_fail_conversion_write ON quantity_unit_conversions; DROP FUNCTION coverage_fail_conversion_write()');
+			self::MigratorPdo()->exec('DROP TRIGGER coverage_fail_conversion_write ON quantity_unit_conversions; DROP FUNCTION coverage_fail_conversion_write()');
 		}
 	}
 
@@ -4751,7 +4751,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 	public function testAFailedPictureNameUpdateRemovesTheFileThisCallCreated(string $backend): void
 	{
 		$barcode = $backend === 'database' ? '4000417745011' : '4000417745001';
-		self::$db->exec(
+		self::MigratorPdo()->exec(
 			'CREATE FUNCTION coverage_fail_picture_update() RETURNS trigger LANGUAGE plpgsql AS $$ '
 			. "BEGIN IF NEW.picture_file_name IS NOT NULL AND NEW.name LIKE 'Coverage Update Fail %' THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END \$\$;"
 			. 'CREATE TRIGGER coverage_fail_picture_update BEFORE UPDATE ON products FOR EACH ROW EXECUTE FUNCTION coverage_fail_picture_update()'
@@ -4782,7 +4782,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		finally
 		{
 			@unlink($pluginFile);
-			self::$db->exec('DROP TRIGGER coverage_fail_picture_update ON products; DROP FUNCTION coverage_fail_picture_update()');
+			self::MigratorPdo()->exec('DROP TRIGGER coverage_fail_picture_update ON products; DROP FUNCTION coverage_fail_picture_update()');
 			self::removePicture($backend, $barcode . '.gif');
 		}
 	}

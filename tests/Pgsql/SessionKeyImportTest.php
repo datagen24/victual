@@ -24,6 +24,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class SessionKeyImportTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	/** @var string[] scratch copies of the fixtures, removed in tearDown() */
 	private array $files = [];
 

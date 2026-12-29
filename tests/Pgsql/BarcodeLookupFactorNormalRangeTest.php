@@ -354,7 +354,7 @@ PLUGIN);
 	public function testSharedStatementPreservesDirectPdoFloatAndOtherParameterValues(): void
 	{
 		$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
-		$pdo->exec('CREATE TEMP TABLE factor_binding_probe (id integer, factor double precision, integer_value integer, text_value text, boolean_value boolean, null_value text)');
+		self::MigratorPdo()->exec('CREATE TABLE factor_binding_probe (id integer, factor double precision, integer_value integer, text_value text, boolean_value boolean, null_value text)');
 
 		$factor = self::neighbour(PHP_FLOAT_MIN, 1);
 		$insert = $pdo->prepare('INSERT INTO factor_binding_probe VALUES (?, ?, ?, ?, ?, ?)');

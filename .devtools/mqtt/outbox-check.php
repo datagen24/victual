@@ -36,6 +36,7 @@ use Victual\Services\DatabaseService;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Outbox\OutboxService;
 use Victual\Services\StockService;
+use Victual\Tests\Support\SuiteConnection;
 
 if (PHP_SAPI !== 'cli')
 {
@@ -258,8 +259,10 @@ echo "5. The enqueue is part of the booking, not a best effort beside it" . PHP_
 $ledgerBefore = (int)DatabaseService::GetInstance()->ExecuteDbQuery('SELECT COUNT(*) FROM stock_log')->fetchColumn();
 
 // The outbox taken away underneath the booking. Renaming rather than dropping, so the
-// probe can put it back and the rest of the run continues against a real database.
-DatabaseService::GetInstance()->ExecuteDbStatement('ALTER TABLE outbox RENAME TO outbox_hidden');
+// probe can put it back and the rest of the run continues against a real database. On PostgreSQL
+// the probe runs as the application's login, which may not rename a table.
+$schemaConnection = VICTUAL_DB_DRIVER === 'pgsql' ? SuiteConnection::AsMigrator(VICTUAL_DB_NAME) : DatabaseService::GetInstance()->GetDbConnectionRaw();
+$schemaConnection->exec('ALTER TABLE outbox RENAME TO outbox_hidden');
 
 $bookingThrew = false;
 
@@ -272,7 +275,7 @@ catch (\Throwable $ex)
 	$bookingThrew = true;
 }
 
-DatabaseService::GetInstance()->ExecuteDbStatement('ALTER TABLE outbox_hidden RENAME TO outbox');
+$schemaConnection->exec('ALTER TABLE outbox_hidden RENAME TO outbox');
 
 $ledgerAfter = (int)DatabaseService::GetInstance()->ExecuteDbQuery('SELECT COUNT(*) FROM stock_log')->fetchColumn();
 

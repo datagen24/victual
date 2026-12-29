@@ -9,6 +9,7 @@ use Victual\Services\Labels\LabelIdentityService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * ADR-0037 acceptance prerequisite 5: the races of section 7 on two real connections.
@@ -103,7 +104,8 @@ class StockLabelRevivalRaceTest extends PgsqlSchemaTestCase
 	 */
 	private static function waitBlocked(string $applicationName, float $timeoutSeconds = 10.0): void
 	{
-		$check = self::$db->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'");
+		// The importer is another role's session, whose state only a superuser is shown.
+		$check = SuiteConnection::AsAdmin()->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'");
 		$deadline = microtime(true) + $timeoutSeconds;
 		do
 		{

@@ -256,7 +256,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	 * rather than going through ApiKeyService::GetInstance()->CreateApiKey(): that
 	 * singleton is process-wide (BaseService::GetInstance()), and BootstrapAdminTest,
 	 * which shares this PHPUnit process as the first file in the same testsuite, already
-	 * constructed it bound to its own now-dropped schema by the time this class's tests
+	 * constructed it bound to its own now-dropped database by the time this class's tests
 	 * run. StoredValueOf() alone is used from ApiKeyService - a pure hash, not an
 	 * instance method - so it carries no such staleness.
 	 */
@@ -276,7 +276,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * One request through the helper, against this class's schema. Uses this test's own
+	 * One request through the helper, against this class's database. Uses this test's own
 	 * password-rotation-subprocess-helper.php, a copy of the shared
 	 * request-subprocess-helper.php that also reports every setcookie() call
 	 * SessionCookie::Set()/Clear() made - captured by shadowing
@@ -424,16 +424,16 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	 * reads VICTUAL_USER_ID, not the authenticated row's actual id. A real deployment
 	 * only ever satisfies both at once because its first-ever admin is the lowest id
 	 * there will ever be *and* is created by a fresh id sequence starting at 1; nothing
-	 * about this schema's other fixtures guarantees the second half, so this targets id
+	 * about this database's other fixtures guarantees the second half, so this targets id
 	 * 1 directly rather than querying for "the lowest id" and risking a mismatch
 	 * against what VICTUAL_USER_ID will actually be.
 	 *
-	 * This class gets its own schema, the same as every other Pgsql test class - it does
+	 * This class gets its own database, the same as every other Pgsql test class - it does
 	 * not share BootstrapAdminTest's. Id 1 in *this* one belongs to a fixture of this
 	 * class's own making: not one of the explicit-id fixtures above (9700+), but the
 	 * account testDisableAuthCreateWithoutAPasswordStoresAnUnusableOneInstead plants
 	 * with a real POST /api/users that names no id at all. Explicit-id inserts never
-	 * advance this schema's id sequence, so the first row that relies on it for its id
+	 * advance this database's id sequence, so the first row that relies on it for its id
 	 * lands at 1 - and since that test runs before the edit tests below it, its
 	 * "rotation-disable-auth-created" account is what this helper finds and restores.
 	 * This class has no reason to know what that fixture holds beyond that, so it
@@ -1152,7 +1152,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 	{
 		$originalHash = self::storedPasswordHash(self::DEFERRED_COMMIT_FAILURE);
 
-		self::$db->exec('CREATE OR REPLACE FUNCTION rotation_test_block_new_session() RETURNS trigger AS $$
+		self::MigratorPdo()->exec('CREATE OR REPLACE FUNCTION rotation_test_block_new_session() RETURNS trigger AS $$
 			BEGIN
 				IF NEW.user_id = ' . self::DEFERRED_COMMIT_FAILURE . ' THEN
 					RAISE EXCEPTION \'rotation test: deferred commit failure\';
@@ -1160,7 +1160,7 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 				RETURN NEW;
 			END;
 			$$ LANGUAGE plpgsql');
-		self::$db->exec('CREATE CONSTRAINT TRIGGER rotation_test_block_new_session_trigger
+		self::MigratorPdo()->exec('CREATE CONSTRAINT TRIGGER rotation_test_block_new_session_trigger
 			AFTER INSERT ON sessions
 			DEFERRABLE INITIALLY DEFERRED
 			FOR EACH ROW
@@ -1191,8 +1191,8 @@ class PasswordRotationTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('DROP TRIGGER IF EXISTS rotation_test_block_new_session_trigger ON sessions');
-			self::$db->exec('DROP FUNCTION IF EXISTS rotation_test_block_new_session()');
+			self::MigratorPdo()->exec('DROP TRIGGER IF EXISTS rotation_test_block_new_session_trigger ON sessions');
+			self::MigratorPdo()->exec('DROP FUNCTION IF EXISTS rotation_test_block_new_session()');
 		}
 	}
 

@@ -27,6 +27,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class MasterDataAddMigrationTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	/** Fixture accounts that hold MASTER_DATA_EDIT or ADMIN, and so must gain MASTER_DATA_ADD. */
 	private const HOLDERS = [9604, 9605, 9608];
 

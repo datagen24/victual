@@ -48,7 +48,7 @@ class BaselineSeedingAtomicityTest extends PgsqlSchemaTestCase
 		static::Boot();
 
 		$dsn = 'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME');
-		$pdo = new FaultInjectingPdo($dsn, getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+		$pdo = new FaultInjectingPdo($dsn, getenv('SUITE_MIGRATE_USER'), getenv('SUITE_MIGRATE_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 
 		DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 

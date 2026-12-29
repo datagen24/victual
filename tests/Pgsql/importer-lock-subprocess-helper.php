@@ -41,8 +41,8 @@ $gateObject = (int)$argv[3];
 
 $target = new PDO(
 	'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
-	getenv('PGUSER'),
-	getenv('PGPASSWORD'),
+	getenv('SUITE_MIGRATE_USER'),
+	getenv('SUITE_MIGRATE_PASSWORD'),
 	[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
 );
 $target->exec('SET search_path TO ' . getenv('RBAC_TEST_SCHEMA') . ', public');

@@ -462,7 +462,7 @@ class UserSettingContextTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A second physical connection to this class's schema.
+	 * A second physical connection to this class's database.
 	 */
 	protected static function freshConnection(): PDO
 	{

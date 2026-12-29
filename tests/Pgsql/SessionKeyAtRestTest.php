@@ -4,7 +4,6 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use Victual\Services\Database\StoredSessionKeyHasher;
-use Victual\Services\DatabaseMigrationService;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
@@ -301,7 +300,7 @@ class SessionKeyAtRestTest extends PgsqlSchemaTestCase
 		// that has not run every migration the code ships, so new code never meets these rows
 		self::assertSame(503, self::statusFor($plaintextLive), 'the schema gate refuses to serve before 0321 has run');
 
-		DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		self::MigrateAsMigrator();
 
 		self::assertSame(1, (int)self::$db->query('SELECT count(*) FROM migrations WHERE migration = 321')->fetchColumn(), '0321 is recorded as applied');
 		self::assertSame(

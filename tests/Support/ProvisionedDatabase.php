@@ -35,7 +35,7 @@ class ProvisionedDatabase
 		$this->DataPath = sys_get_temp_dir() . '/' . $this->Name;
 		mkdir($this->DataPath, 0700, true);
 
-		$this->Admin = self::Connection(getenv('PHPUNIT_DB_NAME'), getenv('PGUSER'), getenv('PGPASSWORD'));
+		$this->Admin = SuiteConnection::AsAdmin();
 		$this->Admin->exec('CREATE DATABASE ' . $this->Name . ($Template === null ? '' : ' TEMPLATE ' . $Template->Name));
 
 		// A copy has the objects' privileges and not the database's own.
@@ -47,7 +47,8 @@ class ProvisionedDatabase
 	{
 		$finished = Subprocess::Completed(Subprocess::run(
 			['psql', '--no-psqlrc', '--quiet', '-v', 'ON_ERROR_STOP=1', '-v', 'db=' . $this->Name, '-v', 'role_prefix=' . $this->Prefix, '-f', VICTUAL_ROOT_PATH . '/deploy/postgres/roles.sql'],
-			['PGDATABASE' => $this->Name, 'MIGRATE_PASSWORD' => self::PASSWORDS['migrate'], 'APP_PASSWORD' => self::PASSWORDS['app']] + getenv()
+			['PGDATABASE' => $this->Name, 'PGUSER' => getenv('SUITE_ADMIN_USER'), 'PGPASSWORD' => getenv('SUITE_ADMIN_PASSWORD'),
+				'MIGRATE_PASSWORD' => self::PASSWORDS['migrate'], 'APP_PASSWORD' => self::PASSWORDS['app']] + getenv()
 		));
 
 		if ($finished['exit'] !== 0)
@@ -59,7 +60,7 @@ class ProvisionedDatabase
 	/** Connected as the suite's superuser. */
 	public function AsAdmin(): PDO
 	{
-		return self::Connection($this->Name, getenv('PGUSER'), getenv('PGPASSWORD'));
+		return SuiteConnection::AsAdmin($this->Name);
 	}
 
 	/** @param string $purpose "migrate" or "app" */

@@ -247,7 +247,7 @@ class LabelRetirementCancelsClaimedJobRaceTest extends PgsqlSchemaTestCase
 			// failed, for the same reason ImporterPrintJobLockConcurrencyTest reaps both of
 			// its own subprocesses unconditionally here: otherwise both are still running -
 			// still holding open connections into this test's schema - when PHPUnit moves
-			// straight on to tearDownAfterClass()'s DROP SCHEMA ... CASCADE.
+			// straight on to tearDownAfterClass()'s dropping of this class's database.
 			$claimResult = self::finishSubprocess($claimProcess);
 
 			if ($deleteProcess !== null)

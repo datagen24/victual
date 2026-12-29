@@ -22,6 +22,8 @@ use Victual\Tests\Support\Subprocess;
  */
 class ChoreConsumeFlagCheckTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private const CONSTRAINT = 'chores_consume_product_on_execution_check';
 	private const USER_ID = 9230;
 

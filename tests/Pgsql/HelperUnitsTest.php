@@ -3199,7 +3199,7 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	public function testAnUnencodableResponseInsideARequestTransactionRollsTheWriteBack()
 	{
 		$pdo = self::Pdo();
-		$pdo->exec('CREATE TABLE helperunits_rollback_probe (id integer PRIMARY KEY)');
+		self::MigratorPdo()->exec('CREATE TABLE helperunits_rollback_probe (id integer PRIMARY KEY)');
 
 		try
 		{
@@ -3223,7 +3223,7 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			$pdo->exec('DROP TABLE helperunits_rollback_probe');
+			self::MigratorPdo()->exec('DROP TABLE helperunits_rollback_probe');
 		}
 	}
 
