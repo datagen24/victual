@@ -24,6 +24,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class StockLineageBackfillTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private static PDO $db;
 	private static array $fixture;
 

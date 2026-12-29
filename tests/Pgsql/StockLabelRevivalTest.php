@@ -196,14 +196,14 @@ class StockLabelRevivalTest extends PgsqlSchemaTestCase
 	 */
 	private static function rewriteEvent(int $eventId, string $assignments): void
 	{
-		self::$db->exec('ALTER TABLE stock_label_retirements DISABLE TRIGGER guard_stock_label_retirement_history');
+		self::MigratorPdo()->exec('ALTER TABLE stock_label_retirements DISABLE TRIGGER guard_stock_label_retirement_history');
 		try
 		{
 			self::$db->exec("UPDATE stock_label_retirements SET $assignments WHERE id = $eventId");
 		}
 		finally
 		{
-			self::$db->exec('ALTER TABLE stock_label_retirements ENABLE TRIGGER guard_stock_label_retirement_history');
+			self::MigratorPdo()->exec('ALTER TABLE stock_label_retirements ENABLE TRIGGER guard_stock_label_retirement_history');
 		}
 	}
 

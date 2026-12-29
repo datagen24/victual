@@ -10,6 +10,7 @@ use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * The first administrator on a fresh installation, and what an account that has to change
@@ -82,16 +83,16 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * One request through the helper, against $schema (default: this class's).
+	 * One request through the helper, against $database (default: this class's).
 	 *
 	 * @return array{status: int, location: string, body: string, cookies: array}
 	 */
-	private static function request(array $spec, ?string $schema = null): array
+	private static function request(array $spec, ?string $database = null): array
 	{
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 		$env = array_merge($inherited, [
-			'RBAC_TEST_SCHEMA' => $schema ?? self::Schema(),
-			'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'),
+			'RBAC_TEST_SCHEMA' => self::Schema(),
+			'PHPUNIT_DB_NAME' => $database ?? getenv('PHPUNIT_DB_NAME'),
 			'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
 			'PGHOST' => getenv('PGHOST'),
 			'PGPORT' => getenv('PGPORT'),
@@ -127,12 +128,12 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * The must_change_password flag of the user, read from $schema or from the test schema when
+	 * The must_change_password flag of the user, read over $connection or over this class's when
 	 * none is given.
 	 */
-	private static function flag(int $userId, ?string $schema = null): int
+	private static function flag(int $userId, ?PDO $connection = null): int
 	{
-		$stmt = self::$db->prepare('SELECT must_change_password FROM ' . ($schema ?? self::Schema()) . '.users WHERE id = ?');
+		$stmt = ($connection ?? self::$db)->prepare('SELECT must_change_password FROM users WHERE id = ?');
 		$stmt->execute([$userId]);
 
 		return (int)$stmt->fetchColumn();
@@ -155,13 +156,13 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * With no operator password, a fresh schema's migration generates a random admin password,
+	 * With no operator password, a fresh database's migration generates a random admin password,
 	 * reports it exactly once, stores it flagged for a forced change, and still forces the change
 	 * on a retry after an interrupted first run.
 	 */
 	public function testWithoutAnOperatorPasswordOneIsGeneratedReportedOnceAndMustBeChanged(): void
 	{
-		$schema = 'phpunit_bootstrap_' . bin2hex(random_bytes(6));
+		$database = SuiteConnection::CreateEmptyDatabase();
 		$supplied = getenv(InitialDataSeeder::BOOTSTRAP_PASSWORD_ENV);
 		$reports = [];
 		$capture = function (string $username, string $password) use (&$reports)
@@ -169,14 +170,7 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 			$reports[] = [$username, $password];
 		};
 
-		$pdo = new PDO(
-			'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
-			getenv('PGUSER'),
-			getenv('PGPASSWORD'),
-			[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-		);
-		$pdo->exec('CREATE SCHEMA ' . $schema);
-		$pdo->exec('SET search_path TO ' . $schema . ', public');
+		$pdo = SuiteConnection::AsMigrator($database);
 		DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 
 		try
@@ -225,16 +219,16 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 			{
 				self::pointDatabaseServiceAt(self::$db);
 			}
-			self::assertSame(1, self::flag((int)$admin['id'], $schema), 'a retry after an interrupted first run still forces the change');
+			self::assertSame(1, self::flag((int)$admin['id'], $pdo), 'a retry after an interrupted first run still forces the change');
 			self::assertSame(0, (int)$pdo->query("SELECT COUNT(*) FROM user_settings WHERE key = '" . InitialDataSeeder::PENDING_FORCED_CHANGE_KEY . "'")->fetchColumn());
 			self::assertCount(1, $reports, 'and does not report a password again');
 
 			// Full stack: log in with it. The flag survives the login (login only raises it),
 			// and the session that login created is refused by the API.
-			$login = self::request(['method' => 'POST', 'path' => '/login', 'form' => ['username' => 'admin', 'password' => $generated]], $schema);
+			$login = self::request(['method' => 'POST', 'path' => '/login', 'form' => ['username' => 'admin', 'password' => $generated]], $database);
 			self::assertSame(302, $login['status']);
 			self::assertSame('http://localhost/', $login['location'], 'the generated password logs in');
-			self::assertSame(1, self::flag((int)$admin['id'], $schema), 'logging in with the generated password does not lift the forced change');
+			self::assertSame(1, self::flag((int)$admin['id'], $pdo), 'logging in with the generated password does not lift the forced change');
 
 			$session = self::sessionCookieOf($login);
 			self::assertNotNull($session, 'the login set a session cookie');
@@ -243,16 +237,16 @@ class BootstrapAdminTest extends PgsqlSchemaTestCase
 				$pdo->query('SELECT session_key FROM sessions WHERE user_id = ' . (int)$admin['id'])->fetchColumn(),
 				'the login created the session its cookie names'
 			);
-			$api = self::request(['method' => 'POST', 'path' => '/api/users', 'cookie' => $session, 'json' => ['username' => 'planted', 'password' => 'planted-password-1']], $schema);
+			$api = self::request(['method' => 'POST', 'path' => '/api/users', 'cookie' => $session, 'json' => ['username' => 'planted', 'password' => 'planted-password-1']], $database);
 			self::assertSame(403, $api['status'], 'the session cannot create a second administrator before the password is changed');
 			self::assertSame(0, (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'planted'")->fetchColumn());
 
-			$refused = self::request(['method' => 'POST', 'path' => '/login', 'form' => ['username' => 'admin', 'password' => 'admin']], $schema);
+			$refused = self::request(['method' => 'POST', 'path' => '/login', 'form' => ['username' => 'admin', 'password' => 'admin']], $database);
 			self::assertSame('http://localhost/login?invalid=true', $refused['location'], 'admin/admin does not log into a fresh installation');
 		}
 		finally
 		{
-			$pdo->exec('DROP SCHEMA ' . $schema . ' CASCADE');
+			SuiteConnection::DropDatabase($database);
 		}
 	}
 

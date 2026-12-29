@@ -80,7 +80,9 @@ class PasswordLogin
 			return false;
 		}
 
-		if (!password_verify($inputPassword, $user->password))
+		// A disabled user (ADR-0067 decision 6) is answered and counted like a wrong password,
+		// after the same work, so the form says nothing about the account or the guess
+		if (!password_verify($inputPassword, $user->password) || $user->disabled_at !== null)
 		{
 			$throttle->RecordFailedAttempt($username);
 

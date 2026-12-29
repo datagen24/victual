@@ -10,15 +10,14 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 
 /**
  * Regression coverage for issue #533: PgsqlSchemaTestCase's centralized reset must stop a
- * process-global cache from carrying one PHPUnit test class's schema-bound data into the
- * next class sharing this PHPUnit process (see PgsqlSchemaTestCase's own docblock for why
+ * process-global cache from carrying one PHPUnit test class's data into the next class sharing this PHPUnit process (see PgsqlSchemaTestCase's own docblock for why
  * classes share a process within one testsuite).
  *
  * This class and SchemaIsolationSecondTest are peers, identical in shape. Each seeds a
  * product, a user_settings row and a permission_fields row that share their *keys* with the
  * other's - the same (user_id, key) pair for the setting, the same (permission_name, entity)
  * pair for the policy row - but different *values*. A cache that merely fails to throw (the
- * row exists in both schemas, so there is no missing-table exception to notice) is exactly
+ * row exists in both databases, so there is no missing-table exception to notice) is exactly
  * what reused keys are for: the wrong, stale value is the only symptom. StockService's own
  * cached-singleton write is included too (issue #533's original reproduction, and the one
  * case a missing-table error *would* have caught), so this pair covers both the loud and the
@@ -31,10 +30,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  * is dirtied here: a second Opus validation of this PR found that dirtying them across the
  * class boundary the way the three tests below do is either unreliable (BaseApiController and
  * FileStorage are dirtied by only one of the two classes, so a missing reset was caught in
- * only one of the two registered orders) or structurally impossible (DatabaseService's,
- * DatabaseMigrationService's and LocalizationService's are unavoidably touched by every
- * class's own MigrateDatabase() call regardless of any leak - see SchemaIsolationSecondTest's
- * own docblock). All five are instead covered by self-contained tests on
+ * only one of the two registered orders) or was hidden by the migration every class then ran in
+ * its own setup. All five are instead covered by self-contained tests on
  * SchemaIsolationSecondTest that dirty the state, call the same
  * PgsqlSchemaTestCase::ResetSchemaBoundState() setUpBeforeClass() calls, and assert it is
  * clean - independent of class order because nothing about them depends on a peer class.
@@ -79,7 +76,7 @@ class SchemaIsolationFirstTest extends PgsqlSchemaTestCase
 
 		// Reused key (user_id, key): SchemaIsolationSecondTest inserts the same pair with
 		// its own value. UsersService::$UserSettingsCache is keyed on exactly this pair, so
-		// a leaked cache answers with the peer schema's value instead of an absent row.
+		// a leaked cache answers with the peer class's value instead of an absent row.
 		self::insertRow('user_settings', ['user_id' => 9000, 'key' => 'schema_isolation_marker', 'value' => self::MARKER]);
 
 		// Reused key (permission_name, entity): SchemaIsolationSecondTest inserts the same
@@ -88,7 +85,7 @@ class SchemaIsolationFirstTest extends PgsqlSchemaTestCase
 		self::insertRow('permission_fields', ['permission_name' => 'STOCK_PRICES_VIEW', 'entity' => 'schema_isolation_test', 'field' => self::MARKER . '-field']);
 
 		// A real write through the cached BaseService singleton (issue #533's own
-		// reproduction): StockService::GetInstance() must reach this class's schema rather
+		// reproduction): StockService::GetInstance() must reach this class's database rather
 		// than a previous class's dropped one. Done here, in setUpBeforeClass(), rather than
 		// in a test method, purely to stay next to the fixture rows above; nothing below
 		// depends on it running first.
@@ -107,12 +104,12 @@ class SchemaIsolationFirstTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Confirms the booking made in setUpBeforeClass() landed in this class's own schema.
+	 * Confirms the booking made in setUpBeforeClass() landed in this class's own database.
 	 */
 	public function testStockWasBookedInOwnSchema(): void
 	{
 		$amount = self::$db->query('SELECT COALESCE(SUM(amount), 0) FROM stock WHERE product_id = ' . self::$productId)->fetchColumn();
-		self::assertSame(3.0, (float)$amount, "the booking must land in this class's own schema");
+		self::assertSame(3.0, (float)$amount, "the booking must land in this class's own database");
 	}
 
 	/**
@@ -123,7 +120,7 @@ class SchemaIsolationFirstTest extends PgsqlSchemaTestCase
 	{
 		$value = UsersService::GetInstance()->GetUserSetting(9000, 'schema_isolation_marker');
 
-		self::assertNotSame(self::PEER_MARKER, $value, "a leaked UsersService::\$UserSettingsCache entry would answer with the peer schema's value");
+		self::assertNotSame(self::PEER_MARKER, $value, "a leaked UsersService::\$UserSettingsCache entry would answer with the peer class's value");
 		self::assertSame(self::MARKER, $value);
 	}
 
@@ -135,6 +132,6 @@ class SchemaIsolationFirstTest extends PgsqlSchemaTestCase
 	{
 		$redacted = FieldPolicy::GetInstance()->RedactedFieldsFor('schema_isolation_test');
 
-		self::assertSame([self::MARKER . '-field'], $redacted, "a leaked FieldPolicy::\$RowsByEntity entry would name the peer schema's field instead");
+		self::assertSame([self::MARKER . '-field'], $redacted, "a leaked FieldPolicy::\$RowsByEntity entry would name the peer class's field instead");
 	}
 }

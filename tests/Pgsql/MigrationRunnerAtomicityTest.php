@@ -10,6 +10,7 @@ use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\ProvisionedDatabase;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * Issue #487 findings H6 (#495) and M17 (#517): the migration runner's atomicity and its
@@ -44,8 +45,7 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 	{
 		static::Boot();
 
-		$dsn = 'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME');
-		$pdo = new PDO($dsn, getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+		$pdo = SuiteConnection::AsMigrator();
 
 		DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 
@@ -231,7 +231,7 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 			self::$Pdo->exec('CREATE TABLE migrations (migration integer NOT NULL PRIMARY KEY)');
 			self::$Pdo->exec('INSERT INTO migrations (migration) VALUES (255)');
 
-			self::$Pdo->exec('CREATE ROLE ' . $role);
+			SuiteConnection::AsAdmin()->exec('CREATE ROLE ' . $role . '; GRANT ' . $role . ' TO "' . getenv('SUITE_MIGRATE_USER') . '"');
 			$roleCreated = true;
 			self::$Pdo->exec('GRANT USAGE ON SCHEMA ' . $schema . ' TO ' . $role);
 			self::$Pdo->exec('GRANT SELECT ON ALL TABLES IN SCHEMA ' . $schema . ' TO ' . $role);
@@ -264,8 +264,7 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 
 			if ($roleCreated)
 			{
-				self::$Pdo->exec('DROP OWNED BY ' . $role);
-				self::$Pdo->exec('DROP ROLE ' . $role);
+				SuiteConnection::AsAdmin()->exec('DROP OWNED BY ' . $role . '; DROP ROLE ' . $role);
 			}
 
 			$this->DropProbeSchema($schema);
@@ -286,7 +285,7 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 
 		try
 		{
-			self::$Pdo->exec('CREATE ROLE ' . $role);
+			SuiteConnection::AsAdmin()->exec('CREATE ROLE ' . $role . '; GRANT ' . $role . ' TO "' . getenv('SUITE_MIGRATE_USER') . '"');
 			$roleCreated = true;
 			self::$Pdo->exec('GRANT USAGE ON SCHEMA ' . $schema . ' TO ' . $role);
 
@@ -323,8 +322,7 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 
 			if ($roleCreated)
 			{
-				self::$Pdo->exec('DROP OWNED BY ' . $role);
-				self::$Pdo->exec('DROP ROLE ' . $role);
+				SuiteConnection::AsAdmin()->exec('DROP OWNED BY ' . $role . '; DROP ROLE ' . $role);
 			}
 
 			$this->DropProbeSchema($schema);
@@ -540,12 +538,7 @@ PHP);
 			$this->assertInstanceOf(\TypeError::class, $thrown, 'the real failure must surface, not be masked by a later error while releasing the lock');
 			$this->assertFalse(self::$Pdo->inTransaction(), 'no open transaction should remain after the failure');
 
-			$peer = new PDO(
-				'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
-				getenv('PGUSER'),
-				getenv('PGPASSWORD'),
-				[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-			);
+			$peer = SuiteConnection::AsMigrator();
 
 			$gotLock = false;
 
@@ -588,17 +581,11 @@ PHP);
 
 	/**
 	 * The set of table names and the migration bookkeeping in $database, for asserting a run
-	 * changed nothing. Connects as the suite's own superuser-equivalent PGUSER, never as
-	 * either role under test.
+	 * changed nothing. Connects as the suite's superuser, never as either role under test.
 	 */
 	private function FingerprintDatabase(string $database): array
 	{
-		$pdo = new PDO(
-			'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . $database,
-			getenv('PGUSER'),
-			getenv('PGPASSWORD'),
-			[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-		);
+		$pdo = SuiteConnection::AsAdmin($database);
 
 		return [
 			'tables' => $pdo->query("SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")->fetchAll(PDO::FETCH_COLUMN),

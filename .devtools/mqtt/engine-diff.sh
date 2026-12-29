@@ -28,7 +28,7 @@
 # Connection settings come from the environment, with the same names the differential suite
 # uses:
 #
-#   PGHOST, PGPORT, PGUSER, PGPASSWORD   PostgreSQL connection (libpq's own names)
+#   PGHOST, PGPORT, PGUSER, PGPASSWORD   PostgreSQL connection (libpq's own names), as a superuser
 #   MQTTDIFF_PGSQL_DB                    database to build     (default victual_mqttdiff)
 #   SUITE_SCRATCH                        where the throwaway SQLite database goes
 #
@@ -44,6 +44,13 @@ export PGHOST="${PGHOST:-127.0.0.1}"
 export PGPORT="${PGPORT:-5432}"
 export PGUSER="${PGUSER:-victual}"
 export PGPASSWORD="${PGPASSWORD:-victual}"
+
+# The roles run-tests.sh uses, and its migrated database, made here when this is run on its own.
+export VICTUAL_ROOT="$ROOT" SUITE_SCRATCH="$SCRATCH"
+. "$ROOT/.devtools/pgsql/suite-roles.sh"
+suite_roles_use
+mkdir -p "$SCRATCH"
+[ -n "${SUITE_TEMPLATES_READY:-}" ] || { suite_roles_provision && build_migrated_template; }
 
 SQLITE_DATA="$SCRATCH/mqtt-sqlite"
 PGSQL_DATA="$SCRATCH/mqtt-pgsql"
@@ -79,9 +86,7 @@ foreach (array_filter(array_map("trim", explode(";\n", $sql))) as $statement)
 ' "$SQLITE_DATA" "$ROOT/.devtools/mqtt/fixture.sql"
 
 echo "== PostgreSQL: recreate $PGDB =="
-psql -v ON_ERROR_STOP=1 -d postgres -c "DROP DATABASE IF EXISTS $PGDB" > /dev/null
-psql -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE $PGDB" > /dev/null
-"$ROOT/.devtools/pgsql/provision-roles.sh"
+migrated_database "$PGDB"
 
 cat > "$PGSQL_DATA/config.php" <<PHPCONF
 <?php
@@ -89,13 +94,12 @@ Setting('DB_DRIVER', 'pgsql');
 Setting('DB_HOST', '$PGHOST');
 Setting('DB_PORT', $PGPORT);
 Setting('DB_NAME', '$PGDB');
-Setting('DB_USER', '$PGUSER');
-Setting('DB_PASSWORD', '$PGPASSWORD');
+Setting('DB_USER', getenv('PGUSER'));
+Setting('DB_PASSWORD', getenv('PGPASSWORD'));
 PHPCONF
 
-echo "== PostgreSQL: migrate and import =="
-VICTUAL_DATAPATH="$PGSQL_DATA" php "$ROOT/bin/victual-migrate" --quiet
-VICTUAL_DATAPATH="$PGSQL_DATA" php "$ROOT/bin/victual-db-import" "$SQLITE_DATA/victual.db" --force > /dev/null
+echo "== PostgreSQL: import =="
+VICTUAL_DATAPATH="$PGSQL_DATA" as_migrate php "$ROOT/bin/victual-db-import" "$SQLITE_DATA/victual.db" --force > /dev/null
 
 echo "== Assemble on both =="
 VICTUAL_DATAPATH="$SQLITE_DATA" php "$ROOT/.devtools/mqtt/assemble.php" --pretty > "$SCRATCH/payload-sqlite.json"

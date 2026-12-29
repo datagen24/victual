@@ -157,7 +157,7 @@ class OutboxRequeueTest extends PgsqlSchemaTestCase
 		return array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 	}
 
-	/** The environment a real bin/ script needs to reach this class's schema - the shape StockMaintenanceCompactionTest uses for bin/victual-compact-stock. */
+	/** The environment a real bin/ script needs to reach this class's database - the shape StockMaintenanceCompactionTest uses for bin/victual-compact-stock. */
 	private static function cliEnv(): array
 	{
 		return array_merge(self::inheritedEnv(), [

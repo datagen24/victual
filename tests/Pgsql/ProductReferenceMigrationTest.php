@@ -15,6 +15,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ProductReferenceMigrationTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private const COLUMNS = ['location_id', 'qu_id_purchase', 'qu_id_stock', 'qu_id_consume', 'qu_id_price', 'product_group_id'];
 
 	protected function setUp(): void
@@ -109,14 +111,14 @@ class ProductReferenceMigrationTest extends PgsqlSchemaTestCase
 	private static function WithoutUserTriggers(callable $work): void
 	{
 		$db = self::Pdo();
-		$db->exec('SET session_replication_role = replica');
+		$db->exec('ALTER TABLE products DISABLE TRIGGER USER');
 		try
 		{
 			$work($db);
 		}
 		finally
 		{
-			$db->exec('SET session_replication_role = DEFAULT');
+			$db->exec('ALTER TABLE products ENABLE TRIGGER USER');
 		}
 	}
 }

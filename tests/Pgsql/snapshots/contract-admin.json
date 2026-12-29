@@ -3868,6 +3868,14 @@
         "status": 204,
         "shape": "empty"
     },
+    "POST /api/users/{userId}/disable": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/users/{userId}/enable": {
+        "status": 204,
+        "shape": "empty"
+    },
     "POST /api/users/{userId}/permissions": {
         "status": 204,
         "shape": "empty"

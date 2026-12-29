@@ -20,12 +20,6 @@ use Victual\Services\DatabaseService;
  * supports that in transaction mode from 1.21 with `max_prepared_statements` above zero,
  * which this configuration sets; older versions are refused below rather than tested.
  *
- * The schema: the harness puts each class in its own schema with a session-level
- * search_path, which a transaction-mode pooler does not carry between server connections.
- * So this class sets it on the phase's database instead (ALTER DATABASE ... SET), which every
- * server connection PgBouncer opens picks up, and resets it afterwards. The phase's database
- * is its own, so nothing else reads that setting.
- *
  * The pgbouncer binary is not a dependency of the suite. Without it the cases skip with a
  * reason; VICTUAL_REQUIRE_PGBOUNCER=1, which CI sets, turns that into a failure.
  */
@@ -55,7 +49,6 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 
 		try
 		{
-			self::Pdo()->exec('ALTER DATABASE ' . self::quotedDatabase() . ' SET search_path TO ' . self::Schema() . ', public');
 			self::startPgBouncer();
 			self::install(self::pooledConnection());
 		}
@@ -80,11 +73,6 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 
 		self::stopPgBouncer();
 
-		if (self::Schema() !== '')
-		{
-			self::Pdo()->exec('ALTER DATABASE ' . self::quotedDatabase() . ' RESET search_path');
-		}
-
 		parent::tearDownAfterClass();
 	}
 
@@ -107,11 +95,6 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 		}
 
 		return null;
-	}
-
-	private static function quotedDatabase(): string
-	{
-		return '"' . str_replace('"', '""', (string)getenv('PHPUNIT_DB_NAME')) . '"';
 	}
 
 	private static function startPgBouncer(): void

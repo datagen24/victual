@@ -17,6 +17,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class StockLabelRevivalImportTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private static PDO $db;
 	private static int $location;
 	private array $files = [];

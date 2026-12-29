@@ -3,9 +3,11 @@
 require_once dirname(__DIR__,2).'/packages/autoload.php';
 use Victual\Services\DatabaseService;
 use Victual\Services\Labels\{ArtifactService,DriverRegistryService,LabelTemplateService,MediaProfileService,PrinterConfigurationService,PrintAttemptService,RenderRequestService,LabelOperationsService};
-function labelDb(string $schema): PDO
+// As the application's login, or as the migrating role, which owns the fixture's tables.
+function labelDb(string $schema,bool $migrator=false): PDO
 {
- $db=new PDO(getenv('LABEL_TEST_DSN'),getenv('PGUSER'),getenv('PGPASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
+ $login=$migrator?'SUITE_MIGRATE_':'PG';
+ $db=new PDO(getenv('LABEL_TEST_DSN'),getenv($login.'USER'),getenv($login.'PASSWORD'),[PDO::ATTR_ERRMODE=>PDO::ERRMODE_EXCEPTION]);
  $db->exec('SET search_path TO '.$schema);$db->exec("SET statement_timeout='8s'");return $db;
 }
 function fixture(PDO $db): void
@@ -195,7 +197,15 @@ function encodeIndexedPng(array $pixels,int $width,int $height,array $palette): 
 }
 function runLabelTests(callable $tests): void
 {
- global $assertions;$assertions=0;$schema='label_test_'.bin2hex(random_bytes(8));$db=labelDb('public');$db->exec('CREATE SCHEMA '.$schema);
- try{$db=labelDb($schema);fixture($db);$tests($db,$schema);echo 'PASS '.$assertions." assertions\n";}
- finally{if($db->inTransaction())$db->rollBack();$db->exec('DROP SCHEMA '.$schema.' CASCADE');}
+ global $assertions;$assertions=0;$schema='label_test_'.bin2hex(random_bytes(8));$migrator=labelDb('public',true);$migrator->exec('CREATE SCHEMA '.$schema);
+ $migrator->exec('SET search_path TO '.$schema);$db=null;
+ try
+ {
+  fixture($migrator);
+  // What deploy/postgres/roles.sql gives the application in the schema it is run against.
+  $app='"'.getenv('PGUSER').'"';
+  $migrator->exec("GRANT USAGE ON SCHEMA $schema TO $app;GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA $schema TO $app;GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA $schema TO $app;GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA $schema TO $app");
+  $db=labelDb($schema);$tests($db,$schema);echo 'PASS '.$assertions." assertions\n";
+ }
+ finally{if($db!==null&&$db->inTransaction())$db->rollBack();if($migrator->inTransaction())$migrator->rollBack();$migrator->exec('DROP SCHEMA '.$schema.' CASCADE');}
 }

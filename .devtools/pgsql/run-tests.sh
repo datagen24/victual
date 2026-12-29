@@ -223,7 +223,10 @@
 # disjoint variable namespaces (DIFFTEST_* and TRIGTEST_*) and this is where they are
 # reconciled onto one set, so that running the suite is a command rather than a recipe.
 #
-#   PGHOST, PGPORT, PGUSER, PGPASSWORD   PostgreSQL connection (libpq's own names)
+#   PGHOST, PGPORT, PGUSER, PGPASSWORD   PostgreSQL connection (libpq's own names). The user is a
+#                                        superuser, which makes the databases and roles; every
+#                                        test runs as a role deploy/postgres/roles.sql makes
+#   SUITE_ROLE_PREFIX                    what those roles' names start with (default victual_)
 #   SUITE_PGSQL_VIEW_DB                  database for the view tests    (default victual_full)
 #   SUITE_PGSQL_TRIGGER_DB               database for the trigger tests (default victual_trig)
 #   SUITE_PGSQL_MIGRATE_DB               database for the migration test (default victual_migrate)
@@ -270,10 +273,14 @@ export PGHOST PGPORT PGUSER PGPASSWORD
 
 # JIT compilation is off for every connection the suite opens. The planner overestimates the
 # cost of statements over the larger views and compiles them for longer than they run: on
-# 2026-12-28 one INSERT in the migrations took 2,124 ms with JIT and 58 ms without, and every
-# PHPUnit class runs the migrations. JIT changes how a plan is executed, not the plan or its
-# result. A test that sets PGOPTIONS for a child process keeps what is already in it.
+# 2026-12-28 one INSERT in the migrations took 2,124 ms with JIT and 58 ms without. JIT changes
+# how a plan is executed, not the plan or its result. A test that sets PGOPTIONS for a child
+# process keeps what is already in it.
 export PGOPTIONS="${PGOPTIONS:+$PGOPTIONS }-c jit=off"
+
+# From here on PGUSER is the application's login, and as_admin and as_migrate are the other two.
+. "$SUITE_DIR/suite-roles.sh"
+suite_roles_use
 
 # The first administrator's password on every database this suite migrates. Without it
 # each fresh database would get a generated one, reported through error_log() - a line of
@@ -332,8 +339,8 @@ command -v php >/dev/null || fail 'php not found on PATH'
 mkdir -p "$SUITE_SCRATCH"
 
 # `all` starts this script once per phase, with this set. What the phases share - the roles,
-# the coverage directory, the pristine SQLite database - is built by the first process, before
-# any phase starts, and the phases only read it.
+# the migrated template, the coverage directory, the pristine SQLite database - is built by the
+# first process, before any phase starts, and the phases only read or copy it.
 SUITE_CHILD="${SUITE_CHILD:-0}"
 
 if [ "$WHICH" != all ]; then
@@ -344,10 +351,8 @@ if [ "$WHICH" != all ]; then
 	[ "$known" = 1 ] || fail "unknown target: $WHICH (expected all, or one of: ${PHASES[*]})"
 fi
 
-# bin/victual-migrate refuses to start without its database roles (ADR-0060 decision 6). The
-# suite connects as a superuser, which needs them to exist and nothing more.
 if [ "$SUITE_CHILD" = 0 ]; then
-	"$SUITE_DIR/provision-roles.sh" || fail 'could not create the database roles'
+	suite_roles_provision || fail 'could not create the database roles'
 fi
 
 # --- Coverage ---------------------------------------------------------------------
@@ -398,6 +403,11 @@ if [ "${SUITE_COVERAGE:-0}" = "1" ] && [ "$SUITE_CHILD" = 0 ]; then
 	say "measuring coverage into $COVERAGE_DIR"
 fi
 
+# After coverage is on: this is the run's one ordinary migration of an empty database.
+if [ "$SUITE_CHILD" = 0 ]; then
+	build_migrated_template || fail 'could not migrate the database the others are copied from'
+fi
+
 # --- The pristine SQLite database -------------------------------------------------
 #
 # Built here rather than expected at an operator-known path, so that the suite has no
@@ -430,57 +440,25 @@ build_pristine() {
 
 # --- The PostgreSQL side ----------------------------------------------------------
 #
-# Each target database is dropped and rebuilt from the migrations, so a run never
-# inherits state from the last one. A suite that can pass because of what a previous
+# Each target database is dropped and copied from one that this run's bin/victual-migrate built,
+# so a run never inherits state from the last one. A suite that can pass because of what a previous
 # run left behind is not measuring anything.
 
 build_pgsql() {
-	local dbname="$1"
-	local datapath="$SUITE_SCRATCH/pg-data-$dbname"
-
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
-
-	rm -rf "$datapath"
-	mkdir -p "$datapath"
-
-	# The connection settings are read from the environment rather than interpolated
-	# into the file. A password with a quote in it would otherwise produce a config.php
-	# that is either broken or executing something it should not be, and the database
-	# name is the only value this function actually chooses.
-	cat > "$datapath/config.php" <<-'PHPCONFIG'
-		<?php
-		Setting('DB_DRIVER', 'pgsql');
-		Setting('DB_HOST', getenv('PGHOST'));
-		Setting('DB_PORT', intval(getenv('PGPORT')));
-		Setting('DB_NAME', getenv('DIFFTEST_DB_NAME'));
-		Setting('DB_USER', getenv('PGUSER'));
-		Setting('DB_PASSWORD', getenv('PGPASSWORD'));
-	PHPCONFIG
-
-	VICTUAL_DATAPATH="$datapath" DIFFTEST_DB_NAME="$dbname" php "$VICTUAL_ROOT/bin/victual-migrate" --quiet \
-		|| fail "could not migrate $dbname"
-
-	rm -rf "$datapath"
+	migrated_database "$1"
 }
 
 failures=0
 
 # PostgreSQL-only role and read model, alongside the frozen differential contract.
 #
-# ADR-0025 spike 2: ported to PHPUnit (tests/Pgsql/RbacTest.php). Unlike every other
-# phase above, the database this creates is never itself migrated - ADR-0025 decision 2
-# gives each PHPUnit test class its own schema, migrated on demand
-# (Victual\Tests\Support\PgsqlSchemaTestCase), so several classes can eventually share
-# one throwaway database without their tables colliding. Migrating the database itself
-# here as well, the way build_pgsql() does for every differential phase, would build a
-# public schema nothing then reads. This is the one place decision 3's "nothing else
-# does [change]" needed a small addendum once a phase actually made the switch; see the
-# spike's evidence in .devtools/adr0025/RESULTS.md.
+# ADR-0025 spike 2: ported to PHPUnit (tests/Pgsql/RbacTest.php). Unlike the differential
+# phases above, the database this creates is never migrated: each PHPUnit test class makes its
+# own, a copy of the migrated template (ADR-0069, Victual\Tests\Support\PgsqlSchemaTestCase).
+# This one only gives the process something to connect to before its first class starts.
 run_rbac_tests() {
 	local dbname="victual_rbac"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/rbac-data"
 	rm -rf "$datapath"
@@ -506,13 +484,12 @@ run_rbac_tests() {
 
 # --- Response-contract snapshot (plan 14 piece 2, issue #83) -----------------------
 #
-# Same shape as run_rbac_tests(): an empty database PgsqlSchemaTestCase migrates itself,
-# per class, into its own schema.
+# Same shape as run_rbac_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_contract_tests() {
 	local dbname="victual_contract"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/contract-data"
 	rm -rf "$datapath"
@@ -556,8 +533,7 @@ run_contract_tests() {
 
 run_shopliststores_tests() {
 	local dbname="victual_shopliststores"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/shopliststores-data"
 	rm -rf "$datapath"
@@ -593,8 +569,7 @@ run_shopliststores_tests() {
 # create roles, which the suite's PGUSER is everywhere the suite runs.
 run_credentialsplit_tests() {
 	local dbname="victual_credentialsplit"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/credentialsplit-data"
 	rm -rf "$datapath"
@@ -621,12 +596,12 @@ run_credentialsplit_tests() {
 
 # GET /mealplan rendered for a role that may and a role that may not see the price-bearing
 # recipes_resolved fields (plan 19 piece 2's redaction, issue #176 item 4). Tier 1 like
-# shopliststores: an empty database PgsqlSchemaTestCase migrates itself into its own schema.
+# shopliststores: an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_mealplan_tests() {
 	local dbname="victual_mealplan"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/mealplan-data"
 	rm -rf "$datapath"
@@ -657,14 +632,13 @@ run_mealplan_tests() {
 # (tests/Pgsql/RootEntryTest.php). It answered HTTP 500 for both until root learned to
 # identify the caller: the route is public, so VICTUAL_USER_ID did not exist, and
 # Root() asked per-user permissions to pick the entry page. Same shape as
-# run_shopliststores_tests(): an empty database PgsqlSchemaTestCase migrates itself,
-# per class, into its own schema. Its subprocess helper is a production-mode app, so the
+# run_shopliststores_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase). Its subprocess helper is a production-mode app, so the
 # data path needs the view cache directory and nothing else.
 
 run_rootentry_tests() {
 	local dbname="victual_rootentry"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/rootentry-data"
 	rm -rf "$datapath"
@@ -698,8 +672,7 @@ run_rootentry_tests() {
 # generalises to any request.
 run_mcpauth_tests() {
 	local dbname="victual_mcpauth"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/mcpauth-data"
 	rm -rf "$datapath"
@@ -733,8 +706,7 @@ run_mcpauth_tests() {
 
 run_bootstrapadmin_tests() {
 	local dbname="victual_bootstrapadmin"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/bootstrapadmin-data"
 	rm -rf "$datapath"
@@ -783,8 +755,7 @@ run_uploadclamp_tests() {
 # a rolled-back write do not. Same shape as run_mcpauth_tests().
 run_labeltracking_tests() {
 	local dbname="victual_labeltracking"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/labeltracking-data"
 	rm -rf "$datapath"
@@ -820,8 +791,7 @@ run_labeltracking_tests() {
 # returns. Same shape as run_mcpauth_tests().
 run_bookingidempotency_tests() {
 	local dbname="victual_bookingidempotency"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/bookingidempotency-data"
 	rm -rf "$datapath"
@@ -848,8 +818,7 @@ run_bookingidempotency_tests() {
 
 run_wirecontract_tests() {
 	local dbname="victual_wirecontract"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/wirecontract-data"
 	rm -rf "$datapath"
@@ -1177,52 +1146,34 @@ run_apikey_tests() {
 # Turns autovacuum off on every table in a database, so nothing analyzes a table while
 # pgTAP files are measuring plans in it.
 disable_autovacuum() {
-	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$1" -v ON_ERROR_STOP=1 -q <<-'SQL' || fail "could not turn autovacuum off in $1"
+	as_admin psql -h "$PGHOST" -p "$PGPORT" -d "$1" -v ON_ERROR_STOP=1 -q <<-'SQL' || fail "could not turn autovacuum off in $1"
 		SELECT format('ALTER TABLE %I.%I SET (autovacuum_enabled = false)', schemaname, relname)
 		FROM pg_stat_user_tables
 		\gexec
 	SQL
 }
 
-#
 # The database is migrated the way a deployment is: by the migrating role that
-# deploy/postgres/roles.sql made, without superuser, under names that are not the defaults.
-# 043-managed-schema-privileges.sql reads what that leaves. The other files run as the suite's
-# superuser, as before.
+# deploy/postgres/roles.sql made, without superuser. 043-managed-schema-privileges.sql reads what
+# that leaves. pg_prove itself connects as the superuser, because the files create extensions,
+# roles and fixtures.
 run_pgtap_tests() {
 	local dbname="victual_pgtap"
-	local prefix="victual_pgtap_"
-	local datapath="$SUITE_SCRATCH/pg-data-$dbname"
-	local migrate_login app_login
-	migrate_login=$(php -r 'echo bin2hex(random_bytes(16));')
-	app_login=$(php -r 'echo bin2hex(random_bytes(16));')
-
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
-	PGDATABASE="$dbname" MIGRATE_PASSWORD="$migrate_login" APP_PASSWORD="$app_login" \
-		psql -X -q -v ON_ERROR_STOP=1 -v db="$dbname" -v role_prefix="$prefix" -f "$VICTUAL_ROOT/deploy/postgres/roles.sql" \
-		|| fail "could not create the roles of $dbname"
-
-	rm -rf "$datapath"
-	mkdir -p "$datapath"
-	VICTUAL_DATAPATH="$datapath" VICTUAL_DB_DRIVER=pgsql VICTUAL_DB_HOST="$PGHOST" VICTUAL_DB_PORT="$PGPORT" VICTUAL_DB_NAME="$dbname" \
-		VICTUAL_DB_USER="${prefix}migrate" VICTUAL_DB_PASSWORD="$migrate_login" VICTUAL_DB_ROLE_PREFIX="$prefix" \
-		php "$VICTUAL_ROOT/bin/victual-migrate" --quiet || fail "could not migrate $dbname"
-	rm -rf "$datapath"
+	migrated_database "$dbname"
 
 	say ""
-	if ! php "$SUITE_DIR/check-schema-files.php" --database="$dbname"; then
+	if ! as_migrate php "$SUITE_DIR/check-schema-files.php" --database="$dbname"; then
 		failures=$((failures + 1))
 	fi
 
 	command -v pg_prove >/dev/null || fail 'pg_prove not found on PATH (postgresql extension "pgtap" and its pg_prove client)'
 
-	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' \
+	as_admin psql -h "$PGHOST" -p "$PGPORT" -d "$dbname" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' \
 		|| fail "could not install the pgtap extension into $dbname"
 	disable_autovacuum "$dbname"
 
 	say ""
-	if ! pg_prove -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" "$SUITE_DIR/../pgtap/"*.sql; then
+	if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" --set app_login="$PGUSER" "$SUITE_DIR/../pgtap/"*.sql; then
 		failures=$((failures + 1))
 	fi
 
@@ -1231,15 +1182,10 @@ run_pgtap_tests() {
 	# The hot list's closure is read from the schema the migrations built, so the check
 	# gets the database pg_prove just ran against.
 	say ""
-	if ! php "$SUITE_DIR/../pgtap/check-pgtap-coverage.php" --database="$dbname"; then
+	if ! as_migrate php "$SUITE_DIR/../pgtap/check-pgtap-coverage.php" --database="$dbname"; then
 		failures=$((failures + 1))
 	fi
 
-	dropdb "$dbname" || fail "could not drop $dbname"
-	local purpose
-	for purpose in app migrate auth_owner access_owner stock_owner household_owner catalog_owner labels_owner events_owner; do
-		psql -X -q -d postgres -v ON_ERROR_STOP=1 -c "DROP ROLE \"$prefix$purpose\"" || fail "could not drop the role $prefix$purpose"
-	done
 }
 
 # The scaling bounds for hot views and functions (issue #1159; .devtools/pgtap/README.md,
@@ -1282,19 +1228,19 @@ run_pgtap_scaling_tests() {
 	say "generating a stock ledger in $dbname ($products products, $days days)"
 	# Every booking commits on its own; nothing here needs it to be durable.
 	PGOPTIONS="$PGOPTIONS -c synchronous_commit=off" VICTUAL_DATAPATH="$datapath" DIFFTEST_DB_NAME="$dbname" \
-		php "$SUITE_DIR/ledger-generator.php" --products="$products" --days="$days" --reconcile \
+		as_migrate php "$SUITE_DIR/ledger-generator.php" --products="$products" --days="$days" --reconcile \
 		|| fail "could not generate the stock ledger in $dbname"
 	rm -rf "$datapath"
 
 	disable_autovacuum "$dbname"
-	psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' -c 'ANALYZE;' \
+	as_admin psql -h "$PGHOST" -p "$PGPORT" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'CREATE EXTENSION IF NOT EXISTS pgtap;' -c 'ANALYZE;' \
 		|| fail "could not prepare $dbname"
 
 	local file
 	for file in "$SUITE_DIR/../pgtap/scaling/"*.sql; do
-		psql -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'VACUUM;' || fail "could not vacuum $dbname"
+		as_admin psql -h "$PGHOST" -p "$PGPORT" -d "$dbname" -v ON_ERROR_STOP=1 -q -c 'VACUUM;' || fail "could not vacuum $dbname"
 		say ""
-		if ! pg_prove -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" "$file"; then
+		if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" "$file"; then
 			failures=$((failures + 1))
 		fi
 	done
@@ -1336,8 +1282,10 @@ run_view_tests() {
 	build_pgsql "$VIEW_DB"
 
 	export DIFFTEST_PGSQL_DSN="pgsql:host=$PGHOST;port=$PGPORT;dbname=$VIEW_DB"
-	export DIFFTEST_PGSQL_USER="$PGUSER"
-	export DIFFTEST_PGSQL_PASSWORD="$PGPASSWORD"
+	# The migrating role, because each seed reaches PostgreSQL through the importer, which truncates
+	# and turns triggers off.
+	export DIFFTEST_PGSQL_USER="$SUITE_MIGRATE_USER"
+	export DIFFTEST_PGSQL_PASSWORD="$SUITE_MIGRATE_PASSWORD"
 
 	for seed in "${seeds[@]}"; do
 		local views
@@ -1429,7 +1377,7 @@ run_rollback_tests() {
 	# holds rows unless told. Those particular rows are exactly what this import replaces —
 	# it truncates before it copies — so overwriting them is the intent, not a risk.
 	DIFFTEST_DB_NAME="$ROLLBACK_DB" VICTUAL_DATAPATH="$pgdatapath" \
-		php "$VICTUAL_ROOT/bin/victual-db-import" "$sqlite_db" --force > /dev/null \
+		as_migrate php "$VICTUAL_ROOT/bin/victual-db-import" "$sqlite_db" --force > /dev/null \
 		|| fail 'could not import the rollback fixture into PostgreSQL'
 
 	say ""
@@ -1463,8 +1411,9 @@ run_filter_tests() {
 
 	export FILTERDIFF_SQLITE_PATH="$sqlite_db"
 	export FILTERDIFF_PGSQL_DSN="pgsql:host=$PGHOST;port=$PGPORT;dbname=$FILTER_DB"
-	export FILTERDIFF_PGSQL_USER="$PGUSER"
-	export FILTERDIFF_PGSQL_PASSWORD="$PGPASSWORD"
+	# The migrating role, for the table the script makes for itself.
+	export FILTERDIFF_PGSQL_USER="$SUITE_MIGRATE_USER"
+	export FILTERDIFF_PGSQL_PASSWORD="$SUITE_MIGRATE_PASSWORD"
 
 	if ! php "$SUITE_DIR/filterdifftest.php"; then
 		failures=$((failures + 1))
@@ -1516,8 +1465,11 @@ run_schema_tests() {
 		Setting('DB_PASSWORD', getenv('PGPASSWORD'));
 	PHPCONFIG
 
+	# As the migrating role: the script breaks the migrations table and then runs the migrator to
+	# repair what it did. That the application's login is refused service by the same check is
+	# AuthStackTest's and SessionKeyAtRestTest's to show.
 	say ""
-	if ! VICTUAL_DATAPATH="$pgdatapath" DIFFTEST_DB_NAME="$SCHEMA_DB" php "$SUITE_DIR/schemagatetest.php"; then
+	if ! VICTUAL_DATAPATH="$pgdatapath" DIFFTEST_DB_NAME="$SCHEMA_DB" as_migrate php "$SUITE_DIR/schemagatetest.php"; then
 		failures=$((failures + 1))
 	fi
 
@@ -1575,8 +1527,9 @@ run_richtext_tests() {
 	PHPCONFIG
 
 	say ""
+	# As the migrating role, which is the one that imports.
 	if ! VICTUAL_DATAPATH="$pgdatapath" DIFFTEST_DB_NAME="$RICHTEXT_DB" \
-		php "$SUITE_DIR/richtext-tests.php" --source "$sourcedb"; then
+		as_migrate php "$SUITE_DIR/richtext-tests.php" --source "$sourcedb"; then
 		failures=$((failures + 1))
 	fi
 
@@ -1598,8 +1551,9 @@ run_trigger_tests() {
 	export TRIGTEST_SQLITE_PATH="$SUITE_SCRATCH/trigtest.db"
 	export TRIGTEST_PRISTINE_PATH="$PRISTINE"
 	export TRIGTEST_PGSQL_DSN="pgsql:host=$PGHOST;port=$PGPORT;dbname=$TRIGGER_DB"
-	export TRIGTEST_PGSQL_USER="$PGUSER"
-	export TRIGTEST_PGSQL_PASSWORD="$PGPASSWORD"
+	# The migrating role, because the starting rows reach PostgreSQL through the importer.
+	export TRIGTEST_PGSQL_USER="$SUITE_MIGRATE_USER"
+	export TRIGTEST_PGSQL_PASSWORD="$SUITE_MIGRATE_PASSWORD"
 
 	if ! php "$SUITE_DIR/trigdifftest.php" "${scripts[@]}"; then
 		failures=$((failures + 1))
@@ -1775,15 +1729,12 @@ run_mqtt_probe_on_both_engines() {
 
 	local dbname="${MQTT_DB}_$(printf '%s' "$probe" | tr -c 'a-z0-9' '_')"
 
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	migrated_database "$dbname"
 
 	write_pgsql_config "$scratch/pgsql"
 
-	VICTUAL_DATAPATH="$scratch/pgsql" DIFFTEST_DB_NAME="$dbname" php "$VICTUAL_ROOT/bin/victual-migrate" --quiet \
-		|| fail "could not migrate $dbname"
 	VICTUAL_DATAPATH="$scratch/pgsql" DIFFTEST_DB_NAME="$dbname" \
-		php "$VICTUAL_ROOT/bin/victual-db-import" "$scratch/sqlite/victual.db" --force > /dev/null \
+		as_migrate php "$VICTUAL_ROOT/bin/victual-db-import" "$scratch/sqlite/victual.db" --force > /dev/null \
 		|| fail "could not import into $dbname"
 
 	# The InfluxDB settings on top of the connection ones, appended so the file keeps both
@@ -1915,7 +1866,7 @@ run_import_tests() {
 	build_pgsql "$IMPORT_DB"
 
 	say ""
-	if ! IMPORTTEST_DB_NAME="$IMPORT_DB" php "$SUITE_DIR/import-tests.php"; then
+	if ! IMPORTTEST_DB_NAME="$IMPORT_DB" as_migrate php "$SUITE_DIR/import-tests.php"; then
 		failures=$((failures + 1))
 	fi
 }
@@ -2013,12 +1964,11 @@ run_chores_assignment_tests() {
 
 	# Issue #506 (#487 remediation): ChoresService::UndoChoreExecution()'s regression
 	# coverage for undoing the stock consumption an execution booked. Same shape as
-	# run_stockcoverage_tests() - an empty database PgsqlSchemaTestCase migrates itself
-	# into its own schema - kept in this phase (rather than a new one) because it is
+	# run_stockcoverage_tests() - an empty phase database, and a
+	# migrated one for each class (PgsqlSchemaTestCase) - kept in this phase (rather than a new one) because it is
 	# ChoresService coverage, matching the "chores" testsuite name to this target.
 	local phpunit_dbname="victual_chores_phpunit"
-	dropdb --if-exists "$phpunit_dbname" || fail "could not drop $phpunit_dbname"
-	createdb "$phpunit_dbname" || fail "could not create $phpunit_dbname"
+	fresh_database "$phpunit_dbname"
 
 	local phpunit_datapath="$SUITE_SCRATCH/chores-phpunit-data"
 	rm -rf "$phpunit_datapath"
@@ -2080,13 +2030,12 @@ fi
 # and what it refuses to. Called directly, the way MealPlanRedactionTest calls one, so the
 # subject is the controller's own page data rather than Slim's routing.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_stockpages_tests() {
 	local dbname="victual_stockpages"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/stockpages-data"
 	rm -rf "$datapath"
@@ -2116,13 +2065,12 @@ run_stockpages_tests() {
 # The rest of the Blade page controllers - chores, tasks, batteries, equipment, calendar,
 # the generic entity pages, and the system and user pages.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_householdpages_tests() {
 	local dbname="victual_householdpages"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/householdpages-data"
 	rm -rf "$datapath"
@@ -2153,13 +2101,12 @@ run_householdpages_tests() {
 # services directly; these five controllers are what a client actually reaches, and with them
 # the permission checks and the request validation that live above the services.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_labelapi_tests() {
 	local dbname="victual_labelapi"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/labelapi-data"
 	rm -rf "$datapath"
@@ -2189,13 +2136,12 @@ run_labelapi_tests() {
 # Label services the artifact and identity phases do not reach: assets, render requests,
 # printer status, worker authorization, template documents and print evidence.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_labelservices_tests() {
 	local dbname="victual_labelservices"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/labelservices-data"
 	rm -rf "$datapath"
@@ -2225,13 +2171,12 @@ run_labelservices_tests() {
 # Authentication and the middleware above it: the schema-version refusal, the reverse-proxy
 # authenticator, the session cookie, the API key authenticator, password login and CORS.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_authstack_tests() {
 	local dbname="victual_authstack"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/authstack-data"
 	rm -rf "$datapath"
@@ -2262,13 +2207,12 @@ run_authstack_tests() {
 # extensions.php, the prerequisite checker, Grocycode parsing, the configuration validator,
 # the logger, the cache paths, the URL manager, calendar rendering and localization.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_helperunits_tests() {
 	local dbname="victual_helperunits"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/helperunits-data"
 	rm -rf "$datapath"
@@ -2299,13 +2243,12 @@ run_helperunits_tests() {
 # made: the base class's fetch seam is the boundary, and the plugins are asked what they do
 # with a payload rather than whether they can reach a third party.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_barcodelookup_tests() {
 	local dbname="victual_barcodelookup"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/barcodelookup-data"
 	rm -rf "$datapath"
@@ -2336,13 +2279,12 @@ run_barcodelookup_tests() {
 # the file API applies above them, and the refusals - missing data, a name that escapes its
 # directory, a size over the clamp.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_storagefiles_tests() {
 	local dbname="victual_storagefiles"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/storagefiles-data"
 	rm -rf "$datapath"
@@ -2372,13 +2314,12 @@ run_storagefiles_tests() {
 # The stock write and read paths the differential suite's rollback and contract phases do not
 # reach: the booking variants, the corrections, the reports, and the refusals each one owes.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_stockcoverage_tests() {
 	local dbname="victual_stockcoverage"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/stockcoverage-data"
 	rm -rf "$datapath"
@@ -2405,8 +2346,7 @@ run_stockcoverage_tests() {
 
 run_stocklocations_tests() {
 	local dbname="victual_stocklocations"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/stocklocations-data"
 	rm -rf "$datapath"
@@ -2437,13 +2377,12 @@ run_stocklocations_tests() {
 # WeighLocation() booking paths into an explicit maintenance command
 # (bin/victual-compact-stock), restricted to rows with no real due date and no live label,
 # and WeighLocation() corrects a location's stock TOTAL rather than requiring one merged row.
-# Same shape as run_stockcoverage_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_stockcoverage_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_stockmaintenance_tests() {
 	local dbname="victual_stockmaintenance"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/stockmaintenance-data"
 	rm -rf "$datapath"
@@ -2473,13 +2412,12 @@ run_stockmaintenance_tests() {
 # ADR-0040 and ADR-0041 (plan 22, issue #698): private consumption recipes, their shares and
 # the consumption events. Migration 0305's constraints, the generic-API exclusion and the
 # importer lists, then the service, its rights and the routes as they land. Same shape as
-# run_stockmaintenance_tests(): PgsqlSchemaTestCase migrates an empty database itself, per class,
-# into its own schema.
+# run_stockmaintenance_tests(): an empty phase database, and a migrated one for each
+# class (PgsqlSchemaTestCase).
 
 run_consumption_tests() {
 	local dbname="victual_consumption"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/consumption-data"
 	rm -rf "$datapath"
@@ -2515,13 +2453,12 @@ run_consumption_tests() {
 # so it blocks on that lock, the phase polls pg_stat_activity until it is actually
 # waiting, and only then does the second connection commit its competing write.
 #
-# Same shape as run_stockcoverage_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_stockcoverage_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_stockconcurrency_tests() {
 	local dbname="victual_stockconcurrency"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/stockconcurrency-data"
 	rm -rf "$datapath"
@@ -2562,8 +2499,7 @@ run_stockconcurrency_tests() {
 
 run_demodata_tests() {
 	local dbname="victual_demodata"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/demodata-data"
 	rm -rf "$datapath"
@@ -2598,8 +2534,7 @@ run_demodata_tests() {
 
 run_dialectpolicy_tests() {
 	local dbname="victual_dialectpolicy"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/dialectpolicy-data"
 	rm -rf "$datapath"
@@ -2636,8 +2571,7 @@ run_dialectpolicy_tests() {
 
 run_usercontext_tests() {
 	local dbname="victual_usercontext"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/usercontext-data"
 	rm -rf "$datapath"
@@ -2681,8 +2615,7 @@ run_usercontext_tests() {
 
 run_httpboot_tests() {
 	local dbname="victual_httpboot"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/httpboot-data"
 	rm -rf "$datapath"
@@ -2721,8 +2654,7 @@ run_httpboot_tests() {
 
 run_mqttcoverage_tests() {
 	local dbname="victual_mqttcoverage"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/mqttcoverage-data"
 	rm -rf "$datapath"
@@ -2756,13 +2688,12 @@ run_mqttcoverage_tests() {
 # regex operators are refused on a non-text field on both engines rather than left to
 # disagree (hazard 16).
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_genericquery_tests() {
 	local dbname="victual_genericquery"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/genericquery-data"
 	rm -rf "$datapath"
@@ -2793,13 +2724,12 @@ run_genericquery_tests() {
 # unfulfilled ingredients to the shopping list, and consuming a recipe in one transaction.
 # Both go through StockService, so what they owe is an exact ledger.
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_recipeoperations_tests() {
 	local dbname="victual_recipeoperations"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/recipeoperations-data"
 	rm -rf "$datapath"
@@ -2830,13 +2760,12 @@ run_recipeoperations_tests() {
 # victual.openapi.json it is built from: the entity enums DocumentationSpec() derives, and
 # the installation metadata it stamps (issue #799).
 #
-# Same shape as run_wirecontract_tests(): an empty database PgsqlSchemaTestCase migrates
-# itself, per class, into its own schema.
+# Same shape as run_wirecontract_tests(): an empty phase database, and a
+# migrated one for each class (PgsqlSchemaTestCase).
 
 run_openapidocument_tests() {
 	local dbname="victual_openapidocument"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/openapidocument-data"
 	rm -rf "$datapath"
@@ -2868,8 +2797,7 @@ run_openapidocument_tests() {
 # deploy/postgres/roles.sql, and connect as the migrating role rather than as a superuser.
 run_managedschema_tests() {
 	local dbname="victual_managedschema"
-	dropdb --if-exists "$dbname" || fail "could not drop $dbname"
-	createdb "$dbname" || fail "could not create $dbname"
+	fresh_database "$dbname"
 
 	local datapath="$SUITE_SCRATCH/managedschema-data"
 	rm -rf "$datapath"

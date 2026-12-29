@@ -51,11 +51,11 @@ class ReverseProxyAuthenticator extends Authenticator
 			// password_verify('', $thatHash) is true - safe today only because
 			// PasswordLogin::Process() and UsersService::CheckCurrentPassword() both refuse
 			// an empty submitted password before ever calling password_verify() against it.
-			// Cryptographically random bytes, discarded immediately after CreateUser()
-			// hashes them, cannot be guessed regardless of what a future caller does or does
-			// not guard against - the same convention UsersApiController::CreatedUserPassword()
+			// Without a password CreateUser() stores a hash of random bytes it discards,
+			// which cannot be guessed regardless of what a future caller does or does not
+			// guard against - the same convention UsersApiController::CreatedUserPassword()
 			// already uses for POST /users under the same "no local password to check" logic.
-			$user = UsersService::GetInstance()->CreateUser($username, '', '', random_bytes(32));
+			$user = UsersService::GetInstance()->CreateUser($username, '', '', null);
 		}
 
 		return $user;

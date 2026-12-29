@@ -71,6 +71,7 @@ use Victual\Services\Database\PostgresDialect;
 use Victual\Services\DatabaseService;
 use Victual\Services\Mqtt\MqttPublisher;
 use Victual\Services\Mqtt\MqttStatePublicationService;
+use Victual\Tests\Support\SuiteConnection;
 
 // The application classes below (LockFailureInjectingDialect extends PostgresDialect,
 // ThrowingMqttDatabaseService extends DatabaseService) are declared at the top level of this
@@ -425,7 +426,7 @@ function RunBroker(int $port, string $logFile, string $behaviour): void
 // -------------------------------------------------------------------------------------
 
 /**
- * Boots the application against the calling test class's schema and runs the steps.
+ * Boots the application against the calling test class's database and runs the steps.
  */
 function RunScenario(array $steps, string $resultFile): void
 {
@@ -450,6 +451,8 @@ function RunScenario(array $steps, string $resultFile): void
 		[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
 	);
 	$pdo->exec('SET search_path TO ' . getenv('RBAC_TEST_SCHEMA') . ', public');
+	// For the steps that break the schema on purpose, which the application's login cannot.
+	$migrator = SuiteConnection::AsMigrator();
 	DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 	(new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, $pdo);
 	(new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);
@@ -493,27 +496,27 @@ function RunScenario(array $steps, string $resultFile): void
 					break;
 
 				case 'breakledger':
-					$pdo->exec('ALTER TABLE mqtt_published_entities RENAME TO mqtt_published_entities_hidden');
+					$migrator->exec('ALTER TABLE mqtt_published_entities RENAME TO mqtt_published_entities_hidden');
 					$ledgerRenamed = true;
 					$value = true;
 					break;
 
 				case 'restoreledger':
-					$pdo->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
+					$migrator->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
 					$ledgerRenamed = false;
 					$value = true;
 					break;
 
 				case 'breakledgerwrite':
-					$pdo->exec('CREATE FUNCTION mqtt_ledger_write_blocked() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION \'ledger write blocked\'; END $$');
+					$migrator->exec('CREATE FUNCTION mqtt_ledger_write_blocked() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION \'ledger write blocked\'; END $$');
 					$ledgerWriteBroken = true;
-					$pdo->exec('CREATE TRIGGER mqtt_published_entities_write_blocked BEFORE INSERT OR UPDATE ON mqtt_published_entities FOR EACH ROW EXECUTE FUNCTION mqtt_ledger_write_blocked()');
+					$migrator->exec('CREATE TRIGGER mqtt_published_entities_write_blocked BEFORE INSERT OR UPDATE ON mqtt_published_entities FOR EACH ROW EXECUTE FUNCTION mqtt_ledger_write_blocked()');
 					$value = true;
 					break;
 
 				case 'restoreledgerwrite':
-					$pdo->exec('DROP TRIGGER mqtt_published_entities_write_blocked ON mqtt_published_entities');
-					$pdo->exec('DROP FUNCTION mqtt_ledger_write_blocked()');
+					$migrator->exec('DROP TRIGGER mqtt_published_entities_write_blocked ON mqtt_published_entities');
+					$migrator->exec('DROP FUNCTION mqtt_ledger_write_blocked()');
 					$ledgerWriteBroken = false;
 					$value = true;
 					break;
@@ -609,13 +612,13 @@ function RunScenario(array $steps, string $resultFile): void
 					// connection, and the publication lock is released through the same
 					// connection on the way out, so the rollback would have to happen
 					// before the code under test finished with it.
-					$pdo->exec('ALTER VIEW uihelper_stock_current_overview RENAME TO uihelper_stock_current_overview_hidden');
+					$migrator->exec('ALTER VIEW uihelper_stock_current_overview RENAME TO uihelper_stock_current_overview_hidden');
 					$renamed = true;
 					$value = true;
 					break;
 
 				case 'restoreassembly':
-					$pdo->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
+					$migrator->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
 					$renamed = false;
 					$value = true;
 					break;
@@ -638,18 +641,18 @@ function RunScenario(array $steps, string $resultFile): void
 		// it down with it, and the failure would read as a defect in whatever ran next.
 		if ($renamed)
 		{
-			$pdo->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
+			$migrator->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
 		}
 
 		if ($ledgerRenamed)
 		{
-			$pdo->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
+			$migrator->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
 		}
 
 		if ($ledgerWriteBroken)
 		{
-			$pdo->exec('DROP TRIGGER IF EXISTS mqtt_published_entities_write_blocked ON mqtt_published_entities');
-			$pdo->exec('DROP FUNCTION IF EXISTS mqtt_ledger_write_blocked()');
+			$migrator->exec('DROP TRIGGER IF EXISTS mqtt_published_entities_write_blocked ON mqtt_published_entities');
+			$migrator->exec('DROP FUNCTION IF EXISTS mqtt_ledger_write_blocked()');
 		}
 
 		if ($lockDialectSwapped)

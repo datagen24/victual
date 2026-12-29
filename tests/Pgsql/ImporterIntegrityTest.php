@@ -40,6 +40,8 @@ use Victual\Tests\Support\Subprocess;
  */
 class ImporterIntegrityTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 
 	/** Restores whatever a test punched into the shared target, so method order cannot matter. */

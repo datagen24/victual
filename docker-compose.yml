@@ -60,6 +60,9 @@ services:
       # runner — setting the two namespaces here as well would look tidy and be dead, since
       # the runner overwrites them. PGHOST in particular has to be the service name, or the
       # runner falls back to 127.0.0.1 and dials a database that is not there.
+      #
+      # PGUSER is a superuser because the runner makes databases and roles with it. The tests
+      # themselves connect as the application's login or the migrating role, which are neither.
       PGHOST: postgres
       PGPORT: 5432
       PGUSER: victual

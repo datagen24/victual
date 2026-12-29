@@ -1,10 +1,11 @@
 -- migrations/0322.pgsql.php and db/pgsql/schema/ (issue #1157, ADR-0060 decisions 3 and 6, ADR-0063
 -- decisions 5 to 7): who owns, may execute and may read what the migration runner put in place.
 --
--- run-tests.sh migrates this database as the migrating role that deploy/postgres/roles.sql made, with
--- names that are not the defaults. The names come from victual_auth.role_binding, as they do in a
--- deployment. What the runner does to these privileges when it replaces an object, or drops and
--- creates it again, is tests/Pgsql/ManagedSchemaPassTest.php, which can run the runner.
+-- run-tests.sh migrates this database as the migrating role that deploy/postgres/roles.sql made, and
+-- passes the application login's name in app_login. The CI suite job uses names that are not the
+-- defaults. The others come from victual_auth.role_binding, as they do in a deployment. What the
+-- runner does to these privileges when it replaces an object, or drops and creates it again, is
+-- tests/Pgsql/ManagedSchemaPassTest.php, which can run the runner.
 --
 -- The file changes roles, so everything is in one transaction that rolls back.
 
@@ -29,7 +30,7 @@ SELECT purpose, role_name::NAME AS role_name FROM victual_auth.role_binding WHER
 
 SELECT is((SELECT COUNT(*)::INTEGER FROM victual_auth.role_binding), 9, 'binding: nine purposes are bound');
 SELECT is((SELECT COUNT(*)::INTEGER FROM owner_roles), 7, 'binding: seven of them are owner roles');
-SELECT isnt(pg_temp.bound('app'), 'victual_app'::NAME, 'binding: this database uses names other than the defaults');
+SELECT is(pg_temp.bound('app'), :'app_login'::NAME, 'binding: the application is bound to the login the suite was given');
 SELECT is((SELECT COUNT(*)::INTEGER FROM pg_tables WHERE schemaname = 'public' AND tableowner <> pg_temp.bound('migrate')), 0,
 	'migrating role: owns every table');
 SELECT is((SELECT COUNT(*)::INTEGER FROM pg_roles r JOIN owner_roles o ON o.role_name = r.rolname WHERE r.rolcanlogin OR r.rolinherit OR r.rolsuper OR r.rolcreaterole OR r.rolbypassrls), 0,

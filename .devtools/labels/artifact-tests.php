@@ -1,8 +1,7 @@
 <?php
 // Plan 27: templates, captures, renders, artifacts, idempotency and the operations.
 //
-//   LABEL_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=victual' PGUSER=... PGPASSWORD=... \
-//     php .devtools/labels/artifact-tests.php
+//   see README.md for the variables, then with-suite-roles.sh victual_label_tests php .devtools/labels/artifact-tests.php
 //
 // The renderer here is a fixture that does the real thing - claims a durable request, paints
 // the module matrix Victual computed, submits indexed PNG bytes - and every artifact it
@@ -76,14 +75,14 @@ runLabelTests(function (PDO $db, string $schema) {
     // hierarchy_depth_limit() before the row is ever written - so building the chain that
     // produces the condition means disabling the guard this fixture is not testing, for
     // exactly as long as it takes to build it.
-    $db->exec('ALTER TABLE locations DISABLE TRIGGER check_location_parent');
+    labelDb($schema,true)->exec('ALTER TABLE locations DISABLE TRIGGER check_location_parent');
     $parentId = null;
     for ($level = 0; $level <= 6; $level++) {
         $id = 100 + $level;
         $db->exec('INSERT INTO locations (id, name, parent_location_id) VALUES (' . $id . ', ' . $db->quote('Deep ' . $level) . ', ' . ($parentId ?? 'NULL') . ')');
         $parentId = $id;
     }
-    $db->exec('ALTER TABLE locations ENABLE TRIGGER check_location_parent');
+    labelDb($schema,true)->exec('ALTER TABLE locations ENABLE TRIGGER check_location_parent');
     $deepId = 106;
     check((int)$db->query("SELECT count(*) FROM locations_resolved WHERE descendant_location_id = $deepId")->fetchColumn() === 0, 'A location past hierarchy_depth_limit() has no self row');
     refused(fn () => tx($db, fn () => (new LabelCaptureService($db))->Capture('location', $deepId, null, ['location.path'], 'en', 'UTC', null)), 'field_unavailable');

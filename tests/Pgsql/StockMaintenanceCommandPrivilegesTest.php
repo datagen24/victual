@@ -11,6 +11,7 @@ use Victual\Controllers\Api\StockApiController;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * ADR-0033 acceptance prerequisite 3 / round 3c item 1/3: bin/victual-compact-stock's own
@@ -208,10 +209,11 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 		$role = 'v580r3_priv_' . bin2hex(random_bytes(4));
 		$product = self::seedMergeableProduct('Privileges Run ' . $role);
 
-		self::$db->exec("CREATE ROLE $role NOLOGIN");
+		$admin = SuiteConnection::AsAdmin();
+		$admin->exec("CREATE ROLE $role NOLOGIN; GRANT $role TO \"" . getenv('PGUSER') . '"');
 		try
 		{
-			self::$db->exec("GRANT USAGE ON SCHEMA $schema TO $role");
+			$admin->exec("GRANT USAGE ON SCHEMA $schema TO $role");
 
 			foreach (self::GRANTS as [$template, $label])
 			{
@@ -220,7 +222,7 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 					continue;
 				}
 				$sql = str_replace(['%SCHEMA%', '%ROLE%'], [$schema, $role], $template);
-				self::$db->exec($sql);
+				$admin->exec($sql);
 			}
 
 			$changedTimeBefore = self::changedTime();
@@ -268,8 +270,7 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 				self::$db->rollBack();
 			}
 			self::$db->exec('RESET ROLE');
-			self::$db->exec("DROP OWNED BY $role");
-			self::$db->exec("DROP ROLE $role");
+			$admin->exec("DROP OWNED BY $role; DROP ROLE $role");
 		}
 	}
 

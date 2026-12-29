@@ -47,7 +47,7 @@ class ObjectRoundTripTest extends PgsqlSchemaTestCase
 	private static \DI\Container $container;
 	private static array $controllerCache = [];
 
-	/** A stock entry id no fixture in this class's schema ever produces. */
+	/** A stock entry id no fixture in this class's database ever produces. */
 	private const UNKNOWN_STOCK_ENTRY_ID = 987654;
 
 	public static function setUpBeforeClass(): void

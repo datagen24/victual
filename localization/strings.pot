@@ -3875,3 +3875,24 @@ msgstr ""
 
 msgid "Version %s with the real values of record %s, as a print of it would come out."
 msgstr ""
+
+msgid "Access"
+msgstr ""
+
+msgid "A disabled user cannot log in, and their API keys, calendar link and label workers stop working. Everything they recorded stays."
+msgstr ""
+
+msgid "Are you sure you want to disable this user?"
+msgstr ""
+
+msgid "Disable user"
+msgstr ""
+
+msgid "This user is disabled. Enabling them lets them log in again, and their API keys, calendar link and label workers work again."
+msgstr ""
+
+msgid "Enable user"
+msgstr ""
+
+msgid "The user was not changed"
+msgstr ""

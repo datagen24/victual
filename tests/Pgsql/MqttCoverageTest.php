@@ -848,7 +848,7 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Environment every child gets: this class's schema, the database, and nothing of the
+	 * Environment every child gets: this class's database, the database, and nothing of the
 	 * caller's MQTT configuration.
 	 *
 	 * The is_scalar filter is required - $_SERVER['argv'] is an array and proc_open rejects

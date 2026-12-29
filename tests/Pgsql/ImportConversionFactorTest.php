@@ -24,6 +24,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ImportConversionFactorTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 
 	private function source(int $version, array $factors): PDO

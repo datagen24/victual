@@ -16,43 +16,46 @@ use Victual\Services\Storage\FileStorage;
 use Victual\Services\UsersService;
 
 /**
- * Base class for tier 1 (ADR-0025): a PostgreSQL schema of its own per test class,
- * migrated the way the application migrates one, with DatabaseService's singleton
- * connection pointed at it by reflection.
+ * Base class for tier 1 (ADR-0025): a migrated PostgreSQL database of its own per test class, with
+ * DatabaseService's singleton connection pointed at it by reflection.
  *
- * The schema lives inside whatever database PHPUNIT_DB_NAME names - a database
- * run-tests.sh creates empty for the whole phpunit phase, the way it creates one per
- * differential phase, except this one is never itself migrated: migrating happens per
- * class, into a schema, so several test classes can share one throwaway database
- * without their tables colliding. The injection is the same one
- * .devtools/labels/test-support.php does for the label suites
- * (label_test_<random>, search_path, ReflectionProperty on DbConnectionRaw), extended to
- * run the real migration path (DatabaseMigrationService::MigrateDatabase(), the same
- * method bin/victual-migrate calls) rather than a handful of hand-picked files.
+ * The database is a copy of one that run-tests.sh built once with bin/victual-migrate as the
+ * migrating role. A class had a schema inside a shared database before; it has a database because
+ * the database functions that run with their owner's privileges name their tables with the schema,
+ * `public` (ADR-0063 decision 5), and would not see tables anywhere else.
+ *
+ * Pdo(), the connection the application uses and every helper process are the application's login,
+ * which cannot change the schema. A test that has to add a trigger or alter a table does that
+ * through MigratorPdo(), and one that asks about roles or other sessions through
+ * SuiteConnection::AsAdmin().
  */
 abstract class PgsqlSchemaTestCase extends TestCase
 {
-	private static ?PDO $SchemaConnection = null;
-	private static string $SchemaName = '';
+	/**
+	 * A class whose subject is a migration or the importer sets this. The connection the services use
+	 * is then the migrating role's, which is what a deployment runs those two as.
+	 */
+	protected const RUNS_AS_MIGRATOR = false;
+
+	private static ?PDO $Connection = null;
+	private static ?PDO $MigratorConnection = null;
+	private static ?string $DatabaseName = null;
+
+	/** What PHPUNIT_DB_NAME was before the first class of the process, which a class that makes its own schemas uses. */
+	private static ?string $PhaseDatabase = null;
 
 	public static function setUpBeforeClass(): void
 	{
-		static::Boot();
-
-		self::$SchemaName = 'phpunit_' . bin2hex(random_bytes(8));
+		self::$PhaseDatabase ??= (string)getenv('PHPUNIT_DB_NAME');
 
 		try
 		{
-			$pdo = self::Connect();
-			$pdo->exec('CREATE SCHEMA ' . self::$SchemaName);
-
-			// Recorded as soon as the schema exists, rather than after everything below
-			// succeeds, so that any failure from here on - OnConnected(), the reflection
-			// swap, a reset, or the migration itself - still finds a schema to drop in the
-			// catch block: TearDownSchema() only attempts the DROP when this is non-null.
-			self::$SchemaConnection = $pdo;
-
-			$pdo->exec('SET search_path TO ' . self::$SchemaName . ', public');
+			// Recorded as soon as the database exists, so that any failure from here on still finds
+			// one to drop. Before Boot(), whose config.php reads the variable.
+			self::$DatabaseName = SuiteConnection::CreateMigratedDatabase();
+			self::UseDatabase(self::$DatabaseName);
+			static::Boot();
+			$pdo = self::$Connection = static::RUNS_AS_MIGRATOR ? SuiteConnection::AsMigrator() : SuiteConnection::AsApplication();
 
 			// DatabaseService::GetDbConnectionRaw() is bypassed entirely (the reflection below
 			// hands it a connection instead of letting it call CreateConnection()), so what
@@ -72,8 +75,6 @@ abstract class PgsqlSchemaTestCase extends TestCase
 			// ready would leave a window where the reset itself could construct a service
 			// against the connection this class is replacing.
 			self::ResetSchemaBoundState();
-
-			DatabaseMigrationService::GetInstance()->MigrateDatabase();
 		}
 		catch (\Throwable $ex)
 		{
@@ -103,8 +104,8 @@ abstract class PgsqlSchemaTestCase extends TestCase
 	}
 
 	/**
-	 * Drops this class's schema, if it got far enough to have one, and detaches
-	 * DatabaseService from it - unconditionally, via finally, so a schema that fails to
+	 * Drops this class's database, if it got far enough to have one, and detaches
+	 * DatabaseService from it - unconditionally, via finally, so a database that fails to
 	 * drop still does not leave a stale connection behind for the next class's
 	 * setUpBeforeClass() to find. Shared by tearDownAfterClass() and setUpBeforeClass()'s
 	 * own catch block, which needs exactly the same cleanup a normal teardown does.
@@ -113,9 +114,9 @@ abstract class PgsqlSchemaTestCase extends TestCase
 	{
 		try
 		{
-			if (self::$SchemaConnection !== null)
+			if (self::$DatabaseName !== null)
 			{
-				self::$SchemaConnection->exec('DROP SCHEMA ' . self::$SchemaName . ' CASCADE');
+				SuiteConnection::DropDatabase(self::$DatabaseName);
 			}
 		}
 		finally
@@ -123,8 +124,10 @@ abstract class PgsqlSchemaTestCase extends TestCase
 			(new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, null);
 			(new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);
 
-			self::$SchemaConnection = null;
-			self::$SchemaName = '';
+			self::$Connection = null;
+			self::$MigratorConnection = null;
+			self::$DatabaseName = null;
+			self::UseDatabase(self::$PhaseDatabase);
 		}
 	}
 
@@ -179,14 +182,52 @@ abstract class PgsqlSchemaTestCase extends TestCase
 		DatabaseService::ResetForTest();
 	}
 
-	protected static function Schema(): string
+	/** Names the database for this process and for any it starts, whether that one is given getenv()'s values or $_SERVER's. */
+	private static function UseDatabase(string $name): void
 	{
-		return self::$SchemaName;
+		putenv('PHPUNIT_DB_NAME=' . $name);
+		$_SERVER['PHPUNIT_DB_NAME'] = $_ENV['PHPUNIT_DB_NAME'] = $name;
 	}
 
+	/** The schema the application's tables are in, for a query of the catalog or a helper that sets search_path. */
+	protected static function Schema(): string
+	{
+		return 'public';
+	}
+
+	/** The connection the application uses in this process, as the application's login. */
 	protected static function Pdo(): PDO
 	{
-		return self::$SchemaConnection;
+		return self::$Connection;
+	}
+
+	/** This class's database as the role that owns its tables, for changing the schema and nothing else. */
+	protected static function MigratorPdo(): PDO
+	{
+		return self::$MigratorConnection ??= SuiteConnection::AsMigrator();
+	}
+
+	/**
+	 * Runs bin/victual-migrate's own call as the migrating role, and then gives the services their
+	 * connection back, for a class that is otherwise about the application.
+	 */
+	protected static function MigrateAsMigrator(): void
+	{
+		$raw = new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw');
+		$wrapped = new ReflectionProperty(DatabaseService::class, 'DbConnection');
+		$application = $raw->getValue();
+
+		try
+		{
+			$raw->setValue(null, self::MigratorPdo());
+			$wrapped->setValue(null, null);
+			DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		}
+		finally
+		{
+			$raw->setValue(null, $application);
+			$wrapped->setValue(null, null);
+		}
 	}
 
 	/**
@@ -224,12 +265,5 @@ abstract class PgsqlSchemaTestCase extends TestCase
 
 		require_once VICTUAL_DATAPATH . '/config.php';
 		require_once VICTUAL_ROOT_PATH . '/config-dist.php';
-	}
-
-	private static function Connect(): PDO
-	{
-		$dsn = 'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME');
-
-		return new PDO($dsn, getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 	}
 }

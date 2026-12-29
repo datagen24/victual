@@ -300,6 +300,9 @@ jobs:
           SUITE_COVERAGE: 1
           SUITE_COVERAGE_CLOVER: clover.xml
           VICTUAL_REQUIRE_PGBOUNCER: 1
+          # Not the default, so that anything which spells a role's name instead of resolving it
+          # fails here (ADR-0063 decision 7).
+          SUITE_ROLE_PREFIX: grocery_
         run: .devtools/pgsql/run-tests.sh
 
       # The served OpenAPI document only exists once the application has derived it, and
@@ -349,45 +352,53 @@ jobs:
       # rather than measured in isolation.
       - name: Label identity and import concurrency
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-identity
-        run: php .devtools/labels/identity-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/identity-tests.php
 
       # Same reason as the identity phase above: this is most of TemplateDocument and
       # FieldCatalogue's real exercise, and it was invisible to the coverage number until now.
       - name: Label templates, renders and artifacts
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-artifacts
-        run: php .devtools/labels/artifact-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/artifact-tests.php
 
       - name: Label print jobs and fences
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-print-jobs
-        run: php .devtools/labels/print-job-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/print-job-tests.php
 
       - name: Label kinds (plan 32 - product, stock_entry, recipe, chore, battery)
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-kinds
-        run: php .devtools/labels/kinds-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/kinds-tests.php
 
       # The check neither repository can make alone: the real renderer's output, fed to the
       # verifier that will accept or refuse it in production. Both would pass on their own if
@@ -409,7 +420,9 @@ jobs:
 
       - name: The renderer and the verifier agree about geometry
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_RENDERER_BIN: .agreement/target/release/victual-label-renderer
@@ -417,27 +430,31 @@ jobs:
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: renderer-agreement
-        run: php .devtools/labels/renderer-agreement-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/renderer-agreement-tests.php
 
       - name: Label worker API and credentials
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-worker-api
-        run: php .devtools/labels/worker-api-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/worker-api-tests.php
 
       - name: Label registry and configuration
         env:
-          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual'
+          LABEL_TEST_DSN: 'pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
           PGUSER: victual
           PGPASSWORD: victual
           VICTUAL_COVERAGE_DIR: ${{ env.SUITE_SCRATCH }}/coverage
           PHP_INI_SCAN_DIR: ':${{ env.SUITE_SCRATCH }}/coverage-ini'
           VICTUAL_COVERAGE_LABEL: label-registry
-        run: php .devtools/labels/registry-tests.php
+        run: .devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/registry-tests.php
 
       # The instrument's own controls, ahead of the step that reads it. A directory whose
       # expected steps are all present proves nothing unless a missing one would have been
@@ -691,6 +708,10 @@ jobs:
       # The config is written rather than copied from config-dist.php, which is what this
       # step used to do: the distributed defaults name a PostgreSQL server on localhost with
       # no password, and the one this job has is the service container above.
+      #
+      # Every instance in this job is migrated as the migrating role and served as the
+      # application's login, neither of them a superuser. suite-roles.sh makes the two and points
+      # PGUSER at the second.
       - name: Boot a demo instance
         env:
           PGHOST: 127.0.0.1
@@ -698,6 +719,9 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          suite_roles_provision
+          fresh_database victual
           VDATA=$(mktemp -d)
           cat > "$VDATA/config.php" <<'PHPCONFIG'
           <?php
@@ -708,8 +732,7 @@ jobs:
           Setting('DB_USER', getenv('PGUSER'));
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           PHPCONFIG
-          .devtools/pgsql/provision-roles.sh
-          VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php bin/victual-migrate --quiet
+          VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" \
             php -S 127.0.0.1:8085 -t public > /tmp/php-server.log 2>&1 &
           for i in $(seq 1 30); do
@@ -744,7 +767,8 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_labels
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          fresh_database victual_labels
           LDATA=$(mktemp -d)
           cat > "$LDATA/config.php" <<'PHPCONFIG'
           <?php
@@ -757,7 +781,7 @@ jobs:
           Setting('FEATURE_FLAG_LABELS', true);
           Setting('FILE_STORAGE', 'database');
           PHPCONFIG
-          VICTUAL_MODE=dev VICTUAL_DATAPATH="$LDATA" php bin/victual-migrate --quiet
+          VICTUAL_MODE=dev VICTUAL_DATAPATH="$LDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=dev VICTUAL_DATAPATH="$LDATA" \
             php -S 127.0.0.1:8087 -t public > /tmp/php-labels.log 2>&1 &
           for i in $(seq 1 30); do
@@ -785,9 +809,10 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_mealplan_child
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_mealplan_guest
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_mealplan_full
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          fresh_database victual_mealplan_child
+          fresh_database victual_mealplan_guest
+          fresh_database victual_mealplan_full
 
           CDATA=$(mktemp -d)
           cat > "$CDATA/config.php" <<PHPCONFIG
@@ -799,7 +824,7 @@ jobs:
           Setting('DB_USER', getenv('PGUSER'));
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           PHPCONFIG
-          VICTUAL_MODE=dev VICTUAL_DATAPATH="$CDATA" php bin/victual-migrate --quiet
+          VICTUAL_MODE=dev VICTUAL_DATAPATH="$CDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=dev VICTUAL_DATAPATH="$CDATA" \
             php -S 127.0.0.1:8090 -t public > /tmp/php-mealplan-child.log 2>&1 &
 
@@ -813,7 +838,7 @@ jobs:
           Setting('DB_USER', getenv('PGUSER'));
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           PHPCONFIG
-          VICTUAL_MODE=dev VICTUAL_DATAPATH="$GDATA" php bin/victual-migrate --quiet
+          VICTUAL_MODE=dev VICTUAL_DATAPATH="$GDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=dev VICTUAL_DATAPATH="$GDATA" \
             php -S 127.0.0.1:8091 -t public > /tmp/php-mealplan-guest.log 2>&1 &
 
@@ -827,7 +852,7 @@ jobs:
           Setting('DB_USER', getenv('PGUSER'));
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           PHPCONFIG
-          VICTUAL_MODE=dev VICTUAL_DATAPATH="$FDATA" php bin/victual-migrate --quiet
+          VICTUAL_MODE=dev VICTUAL_DATAPATH="$FDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=dev VICTUAL_DATAPATH="$FDATA" \
             php -S 127.0.0.1:8092 -t public > /tmp/php-mealplan-full.log 2>&1 &
 
@@ -885,11 +910,12 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
           if [ -f /tmp/mealplan-probe-instance-pids.txt ]; then
             kill $(cat /tmp/mealplan-probe-instance-pids.txt) 2>/dev/null || true
           fi
           for dbname in victual_mealplan_child victual_mealplan_guest victual_mealplan_full; do
-            PGPASSWORD=$PGPASSWORD dropdb --if-exists -h $PGHOST -p $PGPORT -U $PGUSER "$dbname" || true
+            as_admin dropdb --if-exists "$dbname" || true
           done
 
       # Issue #549. Whether userform.js sends password_base64 at all is entirely a
@@ -962,7 +988,8 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_consumption_inbox
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          fresh_database victual_consumption_inbox
           IDATA=$(mktemp -d)
           cat > "$IDATA/config.php" <<PHPCONFIG
           <?php
@@ -974,7 +1001,7 @@ jobs:
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           Setting('FILE_STORAGE', 'database');
           PHPCONFIG
-          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$IDATA" php bin/victual-migrate --quiet
+          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$IDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=production VICTUAL_DATAPATH="$IDATA" \
             php -S 127.0.0.1:8093 -t public > /tmp/php-consumption-inbox.log 2>&1 &
           echo $! > /tmp/consumption-inbox-pid.txt
@@ -999,10 +1026,11 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
           if [ -f /tmp/consumption-inbox-pid.txt ]; then
             kill $(cat /tmp/consumption-inbox-pid.txt) 2>/dev/null || true
           fi
-          PGPASSWORD=$PGPASSWORD dropdb --if-exists -h $PGHOST -p $PGPORT -U $PGUSER victual_consumption_inbox || true
+          as_admin dropdb --if-exists victual_consumption_inbox || true
 
       # Issue #701. The prescription refills page needs people who sign in with different rights on
       # one recipe (an owner, a member who can only read, one who can edit, one with no stock
@@ -1017,7 +1045,8 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_consumption_refills
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          fresh_database victual_consumption_refills
           RDATA=$(mktemp -d)
           cat > "$RDATA/config.php" <<PHPCONFIG
           <?php
@@ -1029,7 +1058,7 @@ jobs:
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           Setting('FILE_STORAGE', 'database');
           PHPCONFIG
-          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$RDATA" php bin/victual-migrate --quiet
+          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$RDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=production VICTUAL_DATAPATH="$RDATA" \
             php -S 127.0.0.1:8094 -t public > /tmp/php-consumption-refills.log 2>&1 &
           echo $! > /tmp/consumption-refills-pid.txt
@@ -1054,10 +1083,11 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
           if [ -f /tmp/consumption-refills-pid.txt ]; then
             kill $(cat /tmp/consumption-refills-pid.txt) 2>/dev/null || true
           fi
-          PGPASSWORD=$PGPASSWORD dropdb --if-exists -h $PGHOST -p $PGPORT -U $PGUSER victual_consumption_refills || true
+          as_admin dropdb --if-exists victual_consumption_refills || true
 
       # Issue #1007 (decision D5). The Medication flyout in the sidebar must be hidden from a user who
       # can see none of its children and shown to one who can, so the probe needs people who sign in
@@ -1071,7 +1101,8 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
-          PGPASSWORD=$PGPASSWORD createdb -h $PGHOST -p $PGPORT -U $PGUSER victual_medication_sidebar
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
+          fresh_database victual_medication_sidebar
           MDATA=$(mktemp -d)
           cat > "$MDATA/config.php" <<PHPCONFIG
           <?php
@@ -1083,7 +1114,7 @@ jobs:
           Setting('DB_PASSWORD', getenv('PGPASSWORD'));
           Setting('FILE_STORAGE', 'database');
           PHPCONFIG
-          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$MDATA" php bin/victual-migrate --quiet
+          VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=probe-admin-password-only VICTUAL_MODE=production VICTUAL_DATAPATH="$MDATA" as_migrate php bin/victual-migrate --quiet
           VICTUAL_MODE=production VICTUAL_DATAPATH="$MDATA" \
             php -S 127.0.0.1:8095 -t public > /tmp/php-medication-sidebar.log 2>&1 &
           echo $! > /tmp/medication-sidebar-pid.txt
@@ -1108,10 +1139,11 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
         run: |
+          . .devtools/pgsql/suite-roles.sh; suite_roles_use
           if [ -f /tmp/medication-sidebar-pid.txt ]; then
             kill $(cat /tmp/medication-sidebar-pid.txt) 2>/dev/null || true
           fi
-          PGPASSWORD=$PGPASSWORD dropdb --if-exists -h $PGHOST -p $PGPORT -U $PGUSER victual_medication_sidebar || true
+          as_admin dropdb --if-exists victual_medication_sidebar || true
 
       # Plan 30. Against the demo instance on 8085 for the same reason the nested location
       # checks are: the parent picker, the path shown in a group dropdown, and the delete

@@ -17,6 +17,27 @@ Assign roles and direct grants on a user's edit page (`/user/{id}`) or its permi
 set what a newly created user starts with — empty by default, deliberately, so creating a
 user grants nothing until someone chooses to grant it.
 
+## Disabling a user
+
+Disable a user to keep them out without losing what they recorded. Use the **Disable user**
+button on `/user/{id}`, or `POST /api/users/{userId}/disable`. **Enable user** and
+`POST /api/users/{userId}/enable` undo it.
+
+From their next request on, a disabled user is refused whatever they use: password, session, API
+key, calendar link, label worker credential or a proxy-supplied identity. Their sessions
+end. Their records, permissions and API keys stay, and the keys work again once the user is
+enabled.
+
+- It needs `USER_ACCOUNTS_UPDATE`, which `USERS_EDIT` includes, and every permission the user
+  holds. The button is on the edit page, which itself needs `USERS_EDIT`.
+- A label worker uses the credential of the user who set it up, so it stops printing when that user is
+  disabled. To keep it, set it up again from another account first.
+- The last enabled administrator with a usable local password cannot be disabled. An account
+  created without a password, such as one created by an authenticating proxy, does not count
+  until a password is set. Victual did not record this before migration 0323, so an older account of that
+  kind does count. Check that another administrator can log in before you disable one.
+- With `DISABLE_AUTH`, nobody is asked for a credential, so the flag has no effect.
+
 ## Prices
 
 Prices are their own permission, `STOCK_PRICES_VIEW`, which sits under `STOCK_PURCHASE` —

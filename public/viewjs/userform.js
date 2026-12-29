@@ -323,6 +323,52 @@ $("#delete-current-user-picture-button").on("click", function (e)
 	$("#user-picture-label-none").removeClass("d-none");
 });
 
+// Disables or enables the user. Takes effect at once and does not save the form, so the page
+// is reloaded to show the new state.
+$('#change-user-state-button').on('click', function ()
+{
+	var button = $(this);
+
+	var changeState = function ()
+	{
+		button.attr('disabled', true);
+
+		Victual.Api.Post('users/' + Victual.EditObjectId + '/' + button.attr('data-action'), {},
+			function ()
+			{
+				window.location.reload();
+			},
+			function (xhr)
+			{
+				button.attr('disabled', false);
+				Victual.FrontendHelpers.ShowApiError('The user was not changed', xhr);
+			}
+		);
+	};
+
+	if (button.attr('data-action') === 'enable')
+	{
+		changeState();
+		return;
+	}
+
+	bootbox.confirm({
+		message: Victual.FrontendHelpers.EscapeHtml(button.attr('data-confirm')),
+		closeButton: false,
+		buttons: {
+			confirm: { label: __t('Yes'), className: 'btn-success' },
+			cancel: { label: __t('No'), className: 'btn-danger' }
+		},
+		callback: function (result)
+		{
+			if (result === true)
+			{
+				changeState();
+			}
+		}
+	});
+});
+
 // Enables the password fields only once "change password" is checked
 $("#change_password").click(function ()
 {

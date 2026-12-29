@@ -117,6 +117,7 @@ function RunImport(string $dataPath, string $source, array $flags = []): array
 		'PGPORT' => getenv('PGPORT'),
 		'PGUSER' => getenv('PGUSER'),
 		'PGPASSWORD' => getenv('PGPASSWORD'),
+		'VICTUAL_DB_ROLE_PREFIX' => getenv('VICTUAL_DB_ROLE_PREFIX'),
 		'VICTUAL_DATAPATH' => $dataPath
 	];
 
