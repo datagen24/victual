@@ -5,6 +5,7 @@ namespace Victual\Middleware\Auth;
 use DI\Container;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalReference;
+use Victual\Services\UsersService;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteContext;
 
@@ -83,7 +84,7 @@ class ApiKeyAuthenticator extends Authenticator
 				$apiKeyService->SetActingApiKey($apiKeyRow);
 				$this->Principal = PrincipalReference::ApiKey((int)$apiKeyRow->id);
 
-				return $apiKeyService->GetUserByApiKey($headerKey, $apiKeyRow->key_type);
+				return UsersService::GetInstance()->FindUser((int)$apiKeyRow->user_id);
 			}
 		}
 
@@ -95,7 +96,7 @@ class ApiKeyAuthenticator extends Authenticator
 		{
 			$this->Principal = PrincipalReference::SpecialKey((int)$calendarKeyRow->id);
 
-			return $apiKeyService->GetUserByApiKey($calendarKey, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL);
+			return UsersService::GetInstance()->FindUser((int)$calendarKeyRow->user_id);
 		}
 
 		return null;

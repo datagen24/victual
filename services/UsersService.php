@@ -266,6 +266,12 @@ class UsersService extends BaseService
 		return $user !== null && (int)$user->must_change_password === 1;
 	}
 
+	/** The user's row, or null when there is none. */
+	public function FindUser(int $userId)
+	{
+		return $this->DB->users($userId);
+	}
+
 	/**
 	 * Whether the user is disabled (ADR-0067 decision 6). Read from the database for every
 	 * request, so that disabling somebody takes effect on their next one. A user that does

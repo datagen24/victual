@@ -4,6 +4,7 @@ namespace Victual\Middleware\Auth;
 
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\SessionService;
+use Victual\Services\UsersService;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -36,6 +37,6 @@ class SessionAuthenticator extends Authenticator
 
 		$this->Principal = PrincipalReference::Session((int)$session->id);
 
-		return $sessionService->GetUserBySessionKey($sessionKey);
+		return UsersService::GetInstance()->FindUser((int)$session->user_id);
 	}
 }
