@@ -218,15 +218,20 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(2, self::Number('SELECT count(*) FROM oauth_grants'), 'the next client in the slot has a grant of its own');
 	}
 
+	private static function createStockProduct(): void
+	{
+		self::$db->exec("INSERT INTO locations (id, name) VALUES (9650, 'token-shelf') ON CONFLICT DO NOTHING");
+		self::$db->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9650, 'token-piece', 'token-pieces') ON CONFLICT DO NOTHING");
+		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (9650, 'token-product', 9650, 9650, 9650, 9650, 9650) ON CONFLICT DO NOTHING");
+	}
+
 	/**
 	 * No entry point of ADR-0063 takes a token yet, so its transactions act for nobody. A key of the
 	 * same user, making the same request, shows that the request does open one.
 	 */
 	public function testATokensTransactionsActForNobody(): void
 	{
-		self::$db->exec("INSERT INTO locations (id, name) VALUES (9650, 'token-shelf') ON CONFLICT DO NOTHING");
-		self::$db->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9650, 'token-piece', 'token-pieces') ON CONFLICT DO NOTHING");
-		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (9650, 'token-product', 9650, 9650, 9650, 9650, 9650) ON CONFLICT DO NOTHING");
+		self::createStockProduct();
 		$booking = ['amount' => 1, 'transaction_type' => 'purchase'];
 		$principals = fn () => self::MigratorPdo()->query('SELECT principal_type, user_id FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_NUM);
 
@@ -238,6 +243,75 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$response = self::send('POST', '/api/stock/products/9650/add', ['VICTUAL-API-KEY' => self::$apiKey], $booking);
 		self::assertSame(200, $response['status'], $response['body']);
 		self::assertSame([['user_api_key', self::USER]], $principals());
+	}
+
+	public function testABarcodeReadUsesTheUsersPricePermissionForBothCredentials(): void
+	{
+		self::createStockProduct();
+		$id = self::Number("INSERT INTO product_barcodes (product_id, barcode, last_price)
+			VALUES (9650, 'token-price', NULL) RETURNING id");
+		$path = '/api/objects/product_barcodes/' . $id;
+		$pricedPath = '/api/objects/product_barcodes/' . self::Number("INSERT INTO product_barcodes (product_id, barcode, last_price)
+			VALUES (9650, 'token-priced', 3.125) RETURNING id");
+		$credentials = [['Authorization' => 'Bearer ' . self::token()], ['VICTUAL-API-KEY' => self::$apiKey]];
+
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('STOCK_VIEW');
+		foreach ($credentials as $headers)
+		{
+			$response = self::send('GET', $path, $headers);
+			self::assertSame(200, $response['status'], $response['body']);
+			self::assertSame($id, $response['json']['id']);
+			self::assertArrayNotHasKey('last_price', $response['json']);
+			$priced = self::send('GET', $pricedPath, $headers);
+			self::assertSame(200, $priced['status'], $priced['body']);
+			self::assertArrayNotHasKey('last_price', $priced['json']);
+		}
+
+		self::grant('STOCK_PRICES_VIEW');
+		foreach ($credentials as $headers)
+		{
+			$response = self::send('GET', $path, $headers);
+			self::assertSame(200, $response['status'], $response['body']);
+			self::assertArrayHasKey('last_price', $response['json']);
+			self::assertNull($response['json']['last_price']);
+			$priced = self::send('GET', $pricedPath, $headers);
+			self::assertSame(200, $priced['status'], $priced['body']);
+			self::assertSame(3.125, $priced['json']['last_price']);
+		}
+	}
+
+	public function testTwoClientsOfOneUserKeepTheirOwnCeilingsAndRevocations(): void
+	{
+		self::client('slot-02', self::ALL_SCOPES);
+		$scopes = ['victual:read', 'victual:shopping'];
+		$first = self::token($scopes);
+		$second = self::token(claims: ['victual_client' => 'slot-02', 'scope' => implode(' ', [...$scopes, 'victual-grant:slot-02'])]);
+		$capabilities = fn (string $token) => self::withToken($token, path: '/api/user/capabilities');
+
+		$before = $capabilities($second);
+		self::assertSame(200, $before['status'], $before['body']);
+		self::assertFalse($before['json']['read_only']);
+		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read']
+			WHERE oauth_client_id = (SELECT id FROM oauth_clients WHERE slot = 'slot-02')");
+
+		$write = $capabilities($first);
+		self::assertSame(200, $write['status'], $write['body']);
+		self::assertFalse($write['json']['read_only']);
+		self::assertContains('SHOPPINGLIST_ITEMS_ADD', $write['json']['permissions']);
+
+		$read = $capabilities($second);
+		self::assertSame(200, $read['status'], $read['body']);
+		self::assertTrue($read['json']['read_only']);
+		self::assertNotContains('SHOPPINGLIST_ITEMS_ADD', $read['json']['permissions']);
+		self::assertSame($write['json']['user_permissions'], $read['json']['user_permissions']);
+
+		self::$db->exec("UPDATE oauth_grants SET revoked_at = now()
+			WHERE oauth_client_id = (SELECT id FROM oauth_clients WHERE slot = 'slot-01')");
+		$revoked = $capabilities($first);
+		self::assertSame(401, $revoked['status']);
+		self::assertStringContainsString('error="invalid_token"', $revoked['challenge']);
+		self::assertSame($read['json'], $capabilities($second)['json']);
 	}
 
 	/**
