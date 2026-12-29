@@ -4,6 +4,7 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Victual\Helpers\RequestIdentifier;
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgBouncer;
@@ -38,6 +39,14 @@ class PrincipalPgBouncerTest extends TestCase
 	private static function Backend(PDO $client): int
 	{
 		return (int)$client->query('SELECT pg_backend_pid()')->fetchColumn();
+	}
+
+	private static function RequestId(PDO $client): string
+	{
+		[$id, $name] = array_map('strval', $client->query("SELECT current_setting('victual.request_id', true), current_setting('application_name')")->fetch(PDO::FETCH_NUM));
+		self::assertSame($id === '' ? '' : 'victual/' . $id, $name);
+
+		return $id;
 	}
 
 	private static function Actor(PDO $client): int
@@ -117,10 +126,13 @@ class PrincipalPgBouncerTest extends TestCase
 				foreach ($requests as [$client, $session, $user])
 				{
 					$raw->setValue(null, $client);
+					$this->assertSame('', self::RequestId($client), 'the identifier of another request was left on the server connection');
 					$service->SetPrincipal(PrincipalReference::Session($session));
+					RequestIdentifier::StartRequest();
 					$service->InTransaction(function () use ($client, $user, &$backends)
 					{
 						$this->assertSame($user, self::Actor($client));
+						$this->assertSame(RequestIdentifier::Current(), self::RequestId($client));
 						$backends[] = self::Backend($client);
 					});
 				}

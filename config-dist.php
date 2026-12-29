@@ -50,6 +50,10 @@ Setting('DB_ROLE_CATALOG_OWNER', '');
 Setting('DB_ROLE_LABELS_OWNER', '');
 Setting('DB_ROLE_EVENTS_OWNER', '');
 
+// Whether database logic writes a trace of each request to the PostgreSQL server log
+// (ADR-0062). "off" is the only value this version accepts
+Setting('DB_TRACE', 'off');
+
 // Where the compiled Blade templates, the route cache and the HTMLPurifier definition
 // cache go. Everything here is derived from the source tree and can be thrown away and
 // rebuilt at any time - nothing in it is data.

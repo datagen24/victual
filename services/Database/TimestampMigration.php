@@ -352,7 +352,7 @@ class TimestampMigration
 	 */
 	public function PreflightStandalone(string $zone): array
 	{
-		$this->pdo->beginTransaction();
+		\Victual\Services\DatabaseService::GetInstance()->GetDialect()->BeginTransaction($this->pdo);
 		try
 		{
 			$this->pdo->exec(self::FUNCTION_SQL);

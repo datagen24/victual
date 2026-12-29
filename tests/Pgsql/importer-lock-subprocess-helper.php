@@ -49,6 +49,8 @@ $target->exec('SET search_path TO ' . getenv('RBAC_TEST_SCHEMA') . ', public');
 // So a calling test can find this backend in pg_stat_activity when it waits on a lock
 // (StockLabelRevivalRaceTest, ADR-0037 example C3).
 $target->exec("SET application_name = 'importer-lock-helper'");
+// A transaction renames its connection after the request (ADR-0062 decision 2)
+(new ReflectionProperty(Victual\Helpers\RequestIdentifier::class, 'Id'))->setValue(null, 'importer-lock-helper');
 DatabaseService::GetInstance()->GetDialect()->OnConnected($target);
 (new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, $target);
 (new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);

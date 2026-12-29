@@ -5,6 +5,7 @@ namespace Victual\Middleware;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
+use Victual\Helpers\RequestIdentifier;
 use Victual\Services\OAuth\OAuthSettings;
 
 /**
@@ -70,7 +71,7 @@ class CorsMiddleware extends BaseMiddleware
 		}));
 	}
 
-	/** Adds the CORS headers for an allowed origin: the methods, the request headers a browser may send (the API key and Idempotency-Key), and the response headers it may read (label revival, Idempotent-Replayed). With an OAuth issuer configured it may also send a token and read the challenge. */
+	/** Adds the CORS headers for an allowed origin: the methods, the request headers a browser may send (the API key and Idempotency-Key), and the response headers it may read (label revival, Idempotent-Replayed, X-Request-Id). With an OAuth issuer configured it may also send a token and read the challenge. */
 	private function WithCorsHeaders(Request $request, Response $response): Response
 	{
 		$allowedOrigins = self::AllowedOrigins();
@@ -100,6 +101,6 @@ class CorsMiddleware extends BaseMiddleware
 			->withHeader('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key, ' . $this->AppContainer->get('ApiKeyHeaderName') . ($oauth ? ', Authorization' : ''))
 			->withHeader('Access-Control-Max-Age', '600')
 			// ADR-0037 section 12a: a cross-origin client may read an undo's label revival counts.
-			->withHeader('Access-Control-Expose-Headers', \Victual\Controllers\Api\BaseApiController::LABEL_REVIVAL_HEADER . ', Idempotent-Replayed' . ($oauth ? ', WWW-Authenticate' : ''));
+			->withHeader('Access-Control-Expose-Headers', \Victual\Controllers\Api\BaseApiController::LABEL_REVIVAL_HEADER . ', Idempotent-Replayed, ' . RequestIdentifier::HEADER . ($oauth ? ', WWW-Authenticate' : ''));
 	}
 }

@@ -76,6 +76,6 @@ class JsonBody
 		($logger ?? new StderrLogger())->error($message . $ex->getMessage(), [
 			'json_error_code' => $ex->getCode(),
 			'body_type' => get_debug_type($data)
-		]);
+		] + RequestIdentifier::LogContext());
 	}
 }

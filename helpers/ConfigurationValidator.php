@@ -13,7 +13,7 @@ class EInvalidConfig extends \Exception
 }
 
 /**
- * Validates the VICTUAL_* configuration constants (mode, database driver, file storage,
+ * Validates the VICTUAL_* configuration constants (mode, database driver, database trace mode, file storage,
  * locale, currency, installation country, entry page, week start days, auto night mode
  * range, the CORS origins, the OAuth issuer, the audit retention, and the MQTT and InfluxDB outbound targets) on application startup, in that order.
  */
@@ -29,6 +29,7 @@ class ConfigurationValidator
 		self::checkMode();
 		self::checkAuthClass();
 		self::checkDatabaseDriver();
+		self::checkDatabaseTrace();
 		self::checkFileStorage();
 		self::checkLabelSubsystem();
 		self::checkDefaultLocale();
@@ -365,6 +366,18 @@ class ConfigurationValidator
 		if (filter_var(VICTUAL_AUTH_AUDIT_RETENTION_DAYS, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 36500]]) === false)
 		{
 			throw new EInvalidConfig('Invalid AUTH_AUDIT_RETENTION_DAYS "' . VICTUAL_AUTH_AUDIT_RETENTION_DAYS . '" - it has to be a whole number of days from 1 to 36500');
+		}
+	}
+
+	/**
+	 * Tracing can write credentials to the server log until the code that handles them suppresses
+	 * it, so no other value is accepted yet (ADR-0062 decision 4).
+	 */
+	private function checkDatabaseTrace()
+	{
+		if (VICTUAL_DB_TRACE !== 'off')
+		{
+			throw new EInvalidConfig('Invalid DB_TRACE "' . VICTUAL_DB_TRACE . '" - "off" is the only value this version accepts');
 		}
 	}
 

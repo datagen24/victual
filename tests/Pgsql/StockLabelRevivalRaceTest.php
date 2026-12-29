@@ -105,11 +105,11 @@ class StockLabelRevivalRaceTest extends PgsqlSchemaTestCase
 	private static function waitBlocked(string $applicationName, float $timeoutSeconds = 10.0): void
 	{
 		// The importer is another role's session, whose state only a superuser is shown.
-		$check = SuiteConnection::AsAdmin()->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = ? AND wait_event_type = 'Lock'");
+		$check = SuiteConnection::AsAdmin()->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name IN (?, 'victual/' || ?) AND wait_event_type = 'Lock'");
 		$deadline = microtime(true) + $timeoutSeconds;
 		do
 		{
-			$check->execute([$applicationName]);
+			$check->execute([$applicationName, $applicationName]);
 			if ($check->fetchColumn() !== false)
 			{
 				return;

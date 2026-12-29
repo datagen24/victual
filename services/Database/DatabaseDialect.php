@@ -491,13 +491,42 @@ abstract class DatabaseDialect
 	}
 
 	/**
-	 * Sends the one statement that has to come straight after a request transaction's BEGIN
-	 * (ADR-0063 decision 3): it establishes who the transaction acts for. Anything else a
-	 * transaction needs from its start (ADR-0062 decision 2) belongs in the same statement.
+	 * Opens a transaction on $pdo and sends its prologue. Every transaction this application opens
+	 * starts here, except on the SQLite file an import reads. When this throws, no transaction is
+	 * open.
 	 *
-	 * @throws PrincipalNotEstablishedError When the database refuses, or the statement fails
+	 * @throws PrincipalNotEstablishedError See SendTransactionPrologue()
 	 */
-	public function SendTransactionPrologue(\PDO $pdo, PrincipalReference $principal): void
+	final public function BeginTransaction(\PDO $pdo, ?PrincipalReference $principal = null): void
+	{
+		$pdo->beginTransaction();
+
+		try
+		{
+			$this->SendTransactionPrologue($pdo, $principal);
+		}
+		catch (\Throwable $ex)
+		{
+			// A dropped connection has already ended the transaction
+			if ($pdo->inTransaction())
+			{
+				$pdo->rollBack();
+			}
+
+			throw $ex;
+		}
+	}
+
+	/**
+	 * Sends the one statement that has to come straight after a request transaction's BEGIN
+	 * (ADR-0062 decision 2, ADR-0063 decision 3): it names the request, and establishes who the
+	 * transaction acts for when somebody is known. Anything else a transaction needs from its
+	 * start belongs in the same statement.
+	 *
+	 * @throws PrincipalNotEstablishedError When there is a principal and the database refuses it,
+	 *                                      or the statement fails
+	 */
+	protected function SendTransactionPrologue(\PDO $pdo, ?PrincipalReference $principal): void
 	{
 	}
 

@@ -59,7 +59,7 @@ class BaseApiController extends BaseController
 			$this->ResponseEncodingLogger()->error('An API response body could not be encoded as JSON: ' . $ex->getMessage(), [
 				'json_error_code' => $ex->getCode(),
 				'body_type' => get_debug_type($data)
-			]);
+			] + \Victual\Helpers\RequestIdentifier::LogContext());
 
 			throw new EResponseNotEncodable(EResponseNotEncodable::CLIENT_MESSAGE, 500, $ex);
 		}

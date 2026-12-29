@@ -8,17 +8,19 @@ PSR-15 middleware that runs before a route's controller. Classes are in the
 `app.php` registers most of the stack, and Slim runs the last-added middleware first. A
 request passes through these layers from the outside in:
 
-1. `CorsMiddleware` answers an API preflight and adds CORS headers for an allowed origin.
-2. `ResourceMetadataMiddleware` serves the API's OAuth metadata, when an issuer is configured.
-3. `JsonMiddleware` sets `Content-Type: application/json` on an API response that has none.
-4. Slim's error middleware, with `ExceptionController` as the error handler.
-5. `SchemaVersionMiddleware` refuses to serve when the migrations applied to the database
+1. `RequestIdMiddleware` gives the request its identifier and every response the `X-Request-Id`
+   header.
+2. `CorsMiddleware` answers an API preflight and adds CORS headers for an allowed origin.
+3. `ResourceMetadataMiddleware` serves the API's OAuth metadata, when an issuer is configured.
+4. `JsonMiddleware` sets `Content-Type: application/json` on an API response that has none.
+5. Slim's error middleware, with `ExceptionController` as the error handler.
+6. `SchemaVersionMiddleware` refuses to serve when the migrations applied to the database
    differ from the set the code expects.
-6. Slim's routing and body-parsing middleware.
-7. The authentication middleware named by the `VICTUAL_AUTH_CLASS` setting.
-8. `LocaleMiddleware` defines `VICTUAL_LOCALE` for the request.
-9. `PathParameterMiddleware`, on the `/api` route group in `routes.php` only, answers 400 when
-   an integer path parameter is not an integer.
+7. Slim's routing and body-parsing middleware.
+8. The authentication middleware named by the `VICTUAL_AUTH_CLASS` setting.
+9. `LocaleMiddleware` defines `VICTUAL_LOCALE` for the request.
+10. `PathParameterMiddleware`, on the `/api` route group in `routes.php` only, answers 400 when
+    an integer path parameter is not an integer.
 
 `CorsMiddleware` and `JsonMiddleware` decide by path whether a request is an API request, so
 rendered pages are unaffected. The comments in `app.php` explain why both sit outside
