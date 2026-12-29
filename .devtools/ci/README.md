@@ -1,32 +1,61 @@
 # CI change selection
 
-Markdown-only changes (including ADR lifecycle bookkeeping) run the `lint` job in
-`tests.yml`. The differential suite, frontend security probe, development image build,
-and Psalm analysis skip them. Mixed changes run those checks; files other than `.md`
-are conservatively treated as test inputs, including configuration, dependencies,
-SQL, assets, and workflow definitions. The existing lint checks are PHP syntax,
-runtime SQL portability, documented CI job references, and the classifier regression
-tests; this does not introduce a Markdown style linter.
+## The test suite
 
-`changes.yml` shares the classifier across workflows. Pull requests compare the head
-against its merge base with the target branch; pushes compare the before and after
-commits. Full Git history avoids changed-file API limits. Rename detection is disabled
-so renaming code into a Markdown file still counts as deleting code. An unavailable
-comparison, a new branch, or a scheduled run requests all checks. Consumer jobs also
-run if classification fails, so a failure cannot silently bypass the suite.
+Each phase of [run-tests.sh](../pgsql/run-tests.sh) is a job of its own, named for the phase, so
+the checks list shows which phases are running and which one failed. The `suite` job waits for
+them, fails if one failed, and merges their coverage.
+
+| Trigger | Phases | Versions | Coverage ratchet |
+|---|---|---|---|
+| Pull request | those the change can affect | PostgreSQL 16, PHP 8.4 | when every phase was selected |
+| Push to `master` | all | PostgreSQL 16, PHP 8.4 | yes |
+| Nightly, or `nightly.yml` started by hand on a branch | all | PostgreSQL 15, PHP 8.5 | no |
+
+[select_checks.py](select_checks.py) selects the phases. It needs no list of what each phase tests.
+While a phase runs, [prepend.php](../coverage/prepend.php) records every PHP file and Blade view
+that it loads. The last push to `master` on which every phase passed publishes the result as the
+`phase-map` artifact. A pull request runs the phases that loaded a file it changes.
+
+The selection falls back to every phase when it cannot place a file:
+
+- The file is not in the map: a new class, a migration, a file under `db/pgsql/schema/`.
+- The file was loaded to migrate the database that every phase copies.
+- There is no map, or the map cannot be read.
+
+Three kinds of file have rules in `select_checks.py`:
+
+- Files no phase reads, such as `nix/` and `mcp/`, select nothing.
+- A change to the list of files in a `phpunit.xml` suite selects that suite.
+- Some tests read source files as text. `SOURCE_READERS` names their phases, which run for
+  every change to such a file. Add a phase there when a test in it starts to do so.
+
+The map can be wrong for a phase that would load a file only because of the change itself. The
+push to `master` runs every phase and finds that.
+
+The summary page of each `tests` run lists the selected phases and the file that selected each one.
+
+The same script decides whether `schema-rehearsal`, `frontend-security`, `mcp` and `images` run.
+The `lint` job always runs.
+
+## Other workflows
+
+`changes.yml` tells the Nix and Psalm workflows whether a change contains anything other than
+Markdown. Pull requests compare the head against its merge base with the target branch; pushes
+compare the before and after commits. Rename detection is disabled so renaming code into a
+Markdown file still counts as deleting code. An unavailable comparison, a new branch, or a
+scheduled run requests all checks. The jobs also run if classification fails, so a failure cannot
+silently bypass them.
 
 Nix retains its existing build-input path filters, excluding Markdown under `nix/`;
 changes to its workflow or the shared classifier also trigger it. Its job uses the
 same Markdown-only guard. Psalm's weekly scheduled scan remains unconditional.
 
-Run the classifier regression checks locally:
+Run the regression checks of both scripts locally:
 
 ```sh
 python3 -m unittest discover -s .devtools/ci
 ```
-
-The workflows retain their existing PR and master-push events. A merge still runs
-checks for non-Markdown changes: it verifies the resulting master commit.
 
 ## ADR headers
 

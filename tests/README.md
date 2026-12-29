@@ -41,8 +41,9 @@ Each `<testsuite>` in [phpunit.xml](../phpunit.xml) is also a phase of
 ```
 
 `all` runs one phase per processor at a time, up to four. Set `SUITE_JOBS` to change that; `SUITE_JOBS=1`
-runs them one after another. The output of each phase is printed after the last one finishes,
-and is in `$SUITE_SCRATCH/phases/` while they run.
+runs them one after another. A phase that fails prints its log when it ends, and every log is
+in `$SUITE_SCRATCH/phases/`. CI runs each phase in a job of its own and, on a pull request, only the
+phases the change can affect ([CI change selection](../.devtools/ci/README.md)).
 
 `run-tests.sh` also runs phases that are not PHPUnit suites: the SQLite-against-PostgreSQL
 differential checks, `pgtap`, and `check-migrations.php`. Its header comment lists every
