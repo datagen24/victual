@@ -1,0 +1,38 @@
+# The whole suite on the versions the pull request jobs do not use: the oldest PostgreSQL the
+# application starts on (PostgresDialect::MINIMUM_MAJOR_VERSION) and the PHP of the development
+# image. It runs every night, changed or not, because some defects depend on the date.
+#
+# To run every phase against a branch, start this workflow by hand on it.
+
+name: nightly
+
+on:
+  schedule:
+    # 03:17 in New York in winter. Not on the hour, when GitHub delays scheduled runs.
+    - cron: '17 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    outputs:
+      phases: ${{ steps.select.outputs.phases }}
+    steps:
+      - uses: actions/checkout@v7
+      # Not a pull request, so it names every phase.
+      - id: select
+        run: python3 .devtools/ci/select_checks.py none
+
+  oldest-postgres:
+    needs: list
+    uses: ./.github/workflows/phases.yml
+    with:
+      phases: ${{ needs.list.outputs.phases }}
+      postgres: '15'
+      php: '8.5'

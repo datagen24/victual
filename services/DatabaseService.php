@@ -64,11 +64,11 @@ class DatabaseService
 	private static $BeforeOutermostCommitListeners = [];
 
 	/**
-	 * Executes a SQL query and returns its result set.
+	 * Executes a SQL query once and returns its result set.
 	 *
-	 * The statement is executed twice by design (once via ExecuteDbStatement for
-	 * logging/change tracking, once to obtain the result), so only use this for
-	 * side-effect free SELECTs.
+	 * Logging, the acting user's context and change tracking are the same as for
+	 * ExecuteDbStatement(), so a statement that writes and returns rows (INSERT ...
+	 * RETURNING) can be run through here too. $sql has to be a single statement.
 	 *
 	 * Pass $params for anything that would otherwise be interpolated into $sql -
 	 * notably date cut-offs, which have to be computed in PHP because the engines
@@ -82,12 +82,9 @@ class DatabaseService
 	{
 		$pdo = $this->GetDbConnectionRaw();
 
-		if ($this->ExecuteDbStatement($sql, $params) !== true)
-		{
-			return false;
-		}
+		$this->LogQuery($sql, $params ?? []);
 
-		return $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
+		$result = $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
 		{
 			if (empty($params))
 			{
@@ -102,6 +99,13 @@ class DatabaseService
 
 			return $cmd;
 		});
+
+		if ($result !== false)
+		{
+			$this->TrackRawWrite($sql);
+		}
+
+		return $result;
 	}
 
 	/**
@@ -140,19 +144,27 @@ class DatabaseService
 			}
 		});
 
-		// Raw SQL bypasses LessQL, so the changed time has to be maintained here too
+		$this->TrackRawWrite($sql);
+
+		return true;
+	}
+
+	/**
+	 * Records that $sql, which has just succeeded, changed data - if it is a write and not
+	 * bookkeeping. Raw SQL bypasses LessQL, whose query callback does this for its own writes.
+	 */
+	private function TrackRawWrite(string $sql): void
+	{
 		$dialect = $this->GetDialect();
 		if ($dialect->IsWriteStatement($sql) && !$this->IsBookkeeping())
 		{
 			if ($dialect->RequiresChangeTracking())
 			{
-				$dialect->MarkDbChanged($pdo);
+				$dialect->MarkDbChanged($this->GetDbConnectionRaw());
 			}
 
 			$this->MarkDataChanged();
 		}
-
-		return true;
 	}
 
 	/**

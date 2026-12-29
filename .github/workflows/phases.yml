@@ -1,0 +1,164 @@
+# The phases of .devtools/pgsql/run-tests.sh, one in each job. Called by tests.yml and nightly.yml.
+
+name: phases
+
+on:
+  workflow_call:
+    inputs:
+      phases:
+        description: The phases to run, as a JSON list
+        type: string
+        required: true
+      postgres:
+        description: The major version of the server
+        type: string
+        required: true
+      php:
+        type: string
+        required: true
+      coverage:
+        description: Whether each phase leaves its coverage in an artifact named for it
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  phase:
+    name: ${{ matrix.phase }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # One failure says nothing about the other phases.
+      fail-fast: false
+      matrix:
+        phase: ${{ fromJSON(inputs.phases) }}
+
+    env:
+      SUITE_SCRATCH: /tmp/victual-suite
+
+    services:
+      postgres:
+        image: postgres:${{ inputs.postgres }}
+        env:
+          POSTGRES_USER: victual
+          POSTGRES_PASSWORD: victual
+          POSTGRES_DB: victual
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U victual"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        env:
+          update: true
+        with:
+          php-version: ${{ inputs.php }}
+          extensions: pdo_sqlite, pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype
+          coverage: ${{ inputs.coverage && 'pcov' || 'none' }}
+
+      # setup-php installs the newest patch of a major.minor only with update: true, and
+      # cannot pin one, so assert the PHP2Shell floor (#1043): ~8.4.27 || ^8.5.12.
+      - name: Check the PHP floor
+        run: |
+          php -v
+          php -r 'exit(version_compare(PHP_VERSION, PHP_MINOR_VERSION === 4 ? "8.4.27" : "8.5.12", ">=") ? 0 : 1);' \
+            || { echo "::error::PHP $(php -r 'echo PHP_VERSION;') is below the PHP2Shell floor (#1043)"; exit 1; }
+
+      - name: Cache Composer packages
+        uses: actions/cache@v6
+        with:
+          path: packages
+          key: composer-${{ hashFiles('composer.lock') }}
+
+      - name: Install dependencies
+        run: composer install --no-interaction --no-progress --no-scripts
+
+      # ADR-0025 tier 2. pg_prove runs here, and the pgtap extension goes into the service's
+      # database per decision 6: the stock image does not ship it, and production images get no
+      # surface for it at all. usercontext runs two pgTAP files through its pooler.
+      - name: Install pgTAP
+        if: matrix.phase == 'pgtap' || matrix.phase == 'usercontext'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libtap-parser-sourcehandler-pgtap-perl
+          docker exec "${{ job.services.postgres.id }}" \
+            bash -c 'apt-get update && apt-get install -y --no-install-recommends postgresql-${{ inputs.postgres }}-pgtap'
+
+      # The usercontext phase starts its own transaction-mode PgBouncer in front of the
+      # postgres service to show that the acting user does not cross clients sharing a
+      # server connection (issue #1183). It needs 1.21 or newer for prepared statements in
+      # transaction mode; the runner's Ubuntu 24.04 ships 1.22. The package's own service
+      # is stopped: the phase runs its own instance on a port it picks.
+      - name: Install PgBouncer
+        if: matrix.phase == 'usercontext'
+        run: |
+          sudo apt-get install -y --no-install-recommends pgbouncer
+          sudo systemctl stop pgbouncer || true
+          pgbouncer --version
+
+      # The check neither repository can make alone: the real renderer's output, given to the
+      # verifier that will accept or refuse it in production. The revision is the one flake.lock
+      # pins, so this checks the binary the images are built from.
+      - name: Check out the pinned renderer
+        if: matrix.phase == 'rendereragreement'
+        uses: actions/checkout@v7
+        with:
+          repository: datagen24/victual-label-renderer
+          ref: 13586c824db0bd6b82c644a2ed04bbb4723847ea
+          path: .agreement
+
+      - name: Build the pinned renderer
+        if: matrix.phase == 'rendereragreement'
+        working-directory: .agreement
+        run: |
+          cargo build --release
+          echo "VICTUAL_RENDERER_BIN=$PWD/target/release/victual-label-renderer" >> "$GITHUB_ENV"
+          echo "VICTUAL_RENDERER_FONT=$PWD/tests/fixtures/NotoSans-Regular.ttf" >> "$GITHUB_ENV"
+
+      # The same entry point a contributor runs locally.
+      - name: Run the ${{ matrix.phase }} phase
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: 5432
+          PGUSER: victual
+          PGPASSWORD: victual
+          SUITE_COVERAGE: ${{ inputs.coverage && '1' || '0' }}
+          SUITE_COVERAGE_REPORT: 0
+          VICTUAL_REQUIRE_PGBOUNCER: 1
+          VICTUAL_REQUIRE_RENDERER: 1
+          # Not the default, so that anything which spells a role's name instead of resolving it
+          # fails here (ADR-0063 decision 7).
+          SUITE_ROLE_PREFIX: grocery_
+        run: .devtools/pgsql/run-tests.sh ${{ matrix.phase }}
+
+      # The served OpenAPI document only exists once the application has derived it, and
+      # opis/json-schema cannot evaluate the OAS 3.2 schema, so OpenApiDocumentTest leaves
+      # it in the scratch directory for the same script that gates the committed document.
+      # A missing file is a failure (the script reports it unreadable), so a skipped or
+      # renamed test cannot pass this step.
+      - name: Check the served OpenAPI document
+        if: matrix.phase == 'openapidocument'
+        run: |
+          pip install --quiet jsonschema==4.25.1
+          python3 .devtools/ci/check_openapi_document.py "$SUITE_SCRATCH/served-openapi.json"
+
+      - name: Reduce the phase's coverage to one file
+        if: always() && inputs.coverage
+        run: php .devtools/coverage/collect.php "$SUITE_SCRATCH/coverage" "${{ matrix.phase }}" "$SUITE_SCRATCH/collected"
+
+      # Overwritten when a failed phase is run again.
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.coverage
+        with:
+          name: phase-${{ matrix.phase }}
+          path: ${{ env.SUITE_SCRATCH }}/collected
+          overwrite: true
+          retention-days: 7

@@ -9,9 +9,9 @@
 # So the suite still builds a SQLite side, through an escape hatch no installation has (see
 # DIFFTEST_SQLITE_RUNTIME below), and everything here goes when that snapshot lands.
 #
-#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext]
+#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext|canonicaljson|pathparameters|labelidentity|labelartifacts|labelprintjobs|labelkinds|labelworkerapi|labelregistry|rendereragreement]
 #
-# Fifty kinds of check. Views are compared by what they return, because
+# Many kinds of check. Views are compared by what they return, because
 # that is all a view is. Triggers cannot be compared that way — what a trigger does is
 # change other rows — so those scripts are applied to both engines and every table is
 # compared afterwards.
@@ -327,6 +327,8 @@ PHASES=(
 	pricevisibility errors average groupminstock locations productgroups substitutions
 	openmeasure workingcontainer apikeys shopliststores rootentry mcpauth uploadclamp
 	labeltracking serverversion openapisecurity barcodelookup storagefiles openapidocument
+	canonicaljson pathparameters labelidentity labelartifacts labelprintjobs labelkinds
+	labelworkerapi labelregistry rendereragreement
 )
 
 say() { printf '%s\n' "$*"; }
@@ -404,8 +406,15 @@ if [ "${SUITE_COVERAGE:-0}" = "1" ] && [ "$SUITE_CHILD" = 0 ]; then
 fi
 
 # After coverage is on: this is the run's one ordinary migration of an empty database.
+# prepend.php puts the label in the name of what it writes, which is how report.php knows that a
+# phase was measured and collect.php which files it loaded. What the phases share is
+# labelled "shared".
+export VICTUAL_COVERAGE_LABEL=shared
 if [ "$SUITE_CHILD" = 0 ]; then
 	build_migrated_template || fail 'could not migrate the database the others are copied from'
+fi
+if [ "$WHICH" != all ]; then
+	export VICTUAL_COVERAGE_LABEL="$WHICH"
 fi
 
 # --- The pristine SQLite database -------------------------------------------------
@@ -2843,6 +2852,42 @@ run_managedschema_tests() {
 # Each phase's output goes to a file and is printed whole, in the order of PHASES, once every
 # phase has finished. While they run there is one line per finished phase.
 
+# --- Tests that are plain scripts -----------------------------------------------------
+
+run_script_test() {
+	say ""
+	if ! php "$VICTUAL_ROOT/$1"; then
+		failures=$((failures + 1))
+	fi
+}
+
+# Every path parameter the route table has is typed in victual.openapi.json, and the middleware
+# that reads those types refuses a value of the wrong one (issue #48).
+run_pathparameters_tests() {
+	run_script_test .devtools/check-path-id-validation.php
+	run_script_test .devtools/middleware/path-parameter-tests.php
+}
+
+# The label scripts make their own schemas, in a database that starts empty.
+run_label_test() {
+	local dbname="victual_$WHICH"
+	fresh_database "$dbname"
+	export LABEL_TEST_DSN="pgsql:host=$PGHOST;port=$PGPORT;dbname=$dbname"
+	run_script_test "$1"
+}
+
+# The real renderer's output, given to the verifier that accepts or refuses it in production. The
+# renderer is another repository's program: without VICTUAL_RENDERER_BIN there is nothing to check,
+# which is a failure where VICTUAL_REQUIRE_RENDERER is set, as CI sets it.
+run_rendereragreement_tests() {
+	if [ -z "${VICTUAL_RENDERER_BIN:-}" ]; then
+		[ -z "${VICTUAL_REQUIRE_RENDERER:-}" ] || fail 'VICTUAL_REQUIRE_RENDERER is set and VICTUAL_RENDERER_BIN is not'
+		say 'skipped: VICTUAL_RENDERER_BIN names no renderer'
+		return
+	fi
+	run_label_test .devtools/labels/renderer-agreement-tests.php
+}
+
 run_all_phases() {
 	# At most four unless asked: a PHPUnit phase keeps the connections of the classes it has
 	# finished, and four phases together held 39 of PostgreSQL's default 100 on 2026-12-28.
@@ -2857,29 +2902,36 @@ run_all_phases() {
 	say ""
 	say "running ${#PHASES[@]} phases, $jobs at a time"
 
+	# A phase that fails prints its log when it ends; the others leave theirs in $PHASE_LOGS. The lock
+	# keeps two phases that end together from mixing their output.
+	#
 	# xargs returns non-zero when a phase does. The .ok files decide the result, so that a phase
 	# that never ran counts as failed too.
 	printf '%s\n' "${PHASES[@]}" | SUITE_CHILD=1 xargs -P "$jobs" -I '{}' bash -c '
 		SECONDS=0
 		if bash "$0" "$1" > "$PHASE_LOGS/$1.log" 2>&1 < /dev/null; then
 			: > "$PHASE_LOGS/$1.ok"
-			result=passed
+			printf "%s passed in %ds\n" "$1" "$SECONDS"
 		else
-			result=FAILED
+			took=$SECONDS
+			(
+				flock 9
+				printf "\n===== %s FAILED in %ds\n" "$1" "$took"
+				cat "$PHASE_LOGS/$1.log"
+				printf "===== end of %s\n\n" "$1"
+			) 9> "$PHASE_LOGS/lock"
 		fi
-		printf "%s %s in %ds\n" "$1" "$result" "$SECONDS"
 	' "$SUITE_DIR/run-tests.sh" '{}' || true
 
 	local phase failed=()
 	for phase in "${PHASES[@]}"; do
-		say ""
-		say "===== phase: $phase"
-		cat "$PHASE_LOGS/$phase.log" || true
 		if [ ! -e "$PHASE_LOGS/$phase.ok" ]; then
 			failed+=("$phase")
 		fi
 	done
 
+	say ""
+	say "the log of every phase is in $PHASE_LOGS"
 	failures=${#failed[@]}
 	if [ "$failures" -gt 0 ]; then
 		say ""
@@ -2947,6 +2999,15 @@ case "$WHICH" in
 	genericquery) run_genericquery_tests ;;
 	recipeoperations) run_recipeoperations_tests ;;
 	openapidocument) run_openapidocument_tests ;;
+	canonicaljson) run_script_test .devtools/labels/canonical-json-tests.php ;;
+	pathparameters) run_pathparameters_tests ;;
+	labelidentity) run_label_test .devtools/labels/identity-tests.php ;;
+	labelartifacts) run_label_test .devtools/labels/artifact-tests.php ;;
+	labelprintjobs) run_label_test .devtools/labels/print-job-tests.php ;;
+	labelkinds) run_label_test .devtools/labels/kinds-tests.php ;;
+	labelworkerapi) run_label_test .devtools/labels/worker-api-tests.php ;;
+	labelregistry) run_label_test .devtools/labels/registry-tests.php ;;
+	rendereragreement) run_rendereragreement_tests ;;
 	*) fail "phase $WHICH is listed in PHASES and has no function" ;;
 esac
 
@@ -2955,7 +3016,8 @@ if [ "$SUITE_CHILD" = 1 ]; then
 	exit 0
 fi
 
-if [ -n "$COVERAGE_DIR" ]; then
+# A CI job runs one phase and leaves its measurements for the job that merges them all.
+if [ -n "$COVERAGE_DIR" ] && [ "${SUITE_COVERAGE_REPORT:-1}" = 1 ]; then
 	say ""
 	say "== coverage"
 
