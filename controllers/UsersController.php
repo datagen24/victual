@@ -91,6 +91,8 @@ class UsersController extends BaseController
 			return $this->RenderPage($response, 'userform', [
 				'user' => $this->DB->users($args['userId']),
 				'mode' => 'edit',
+				// Offered only where the API would accept it, and never for the own account
+				'canChangeState' => $args['userId'] != VICTUAL_USER_ID && User::MayAdminister((int)$args['userId']),
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
 				'userfieldValues' => UserfieldsService::GetInstance()->GetAllValues('users')
 			]);

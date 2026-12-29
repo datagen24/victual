@@ -388,6 +388,26 @@ class User
 	}
 
 	/**
+	 * The ids of every user who holds the permission (resolved). What the users hold and not
+	 * what a credential may use, so the acting user is not limited by the ceiling here: this
+	 * answers questions about the installation, such as who its administrators are.
+	 *
+	 * @param string $permission One of the PERMISSION_* constants
+	 * @return int[]
+	 */
+	public static function IdsOfUsersHolding(string $permission): array
+	{
+		$ids = [];
+
+		foreach ((new self())->DB->user_permissions_resolved()->where('permission_name', $permission) as $row)
+		{
+			$ids[] = (int)$row->user_id;
+		}
+
+		return array_values(array_unique($ids));
+	}
+
+	/**
 	 * Static convenience wrapper around GetPermissionList().
 	 *
 	 * @return Result|array[] The current user's rows from the uihelper_user_permissions view

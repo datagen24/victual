@@ -8,6 +8,8 @@ Users, roles, custom data, and the pages that don't belong to any one household 
   view a list, `USERS_CREATE`/`USERS_EDIT` to change one — see
   [Roles and permissions](../operator/roles-permissions.md) for what each permission
   actually gates.
+- **Disabling a user** — the **Disable user** button on `/user/{id}`. See
+  [Disabling a user](../operator/roles-permissions.md#disabling-a-user).
 - **`/user/{id}/permissions`** — the individual permission grants for one user, separate
   from the role-bundle grants below.
 - **`/roles`** / **`/role/{id}`** — role bundles: a named set of permissions granted or

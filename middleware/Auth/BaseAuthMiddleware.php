@@ -11,6 +11,7 @@ use Victual\Services\UsersService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
+use Slim\Exception\HttpForbiddenException;
 use Slim\Routing\RouteContext;
 
 /**
@@ -57,7 +58,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		if ($routeName !== null && isset(ApiKeyAuthenticator::LABEL_ROUTE_KEY_TYPES[$routeName]) && $routeName !== 'labels-pair')
 		{
 			$worker = (new ApiKeyAuthenticator($this->AppContainer))->AuthenticateLabelWorker($request);
-			if ($worker === null)
+			if ($worker === null || UsersService::GetInstance()->IsDisabled((int)$worker['user_id']))
 			{
 				$response = $this->ResponseFactory->createResponse(401);
 				$response->getBody()->write(json_encode(['error_message' => 'Unauthorized']));
@@ -84,7 +85,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			// with MIGRATE_ON_ROOT_REQUEST on, Root() is what creates the schema, so there
 			// may be no sessions table to ask yet; SchemaVersionMiddleware lets this one
 			// route through unchecked for the same reason.
-			$user = (VICTUAL_MIGRATE_ON_ROOT_REQUEST || defined('VICTUAL_USER_ID')) ? null : $this->AuthenticateRequest($request);
+			$user = (VICTUAL_MIGRATE_ON_ROOT_REQUEST || defined('VICTUAL_USER_ID')) ? null : $this->AuthenticateEnabledUser($request);
 
 			if ($user === null)
 			{
@@ -124,7 +125,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		{
 			// Normal authentication flow (up to specific middleware implementation)
 
-			$user = $this->AuthenticateRequest($request);
+			$user = $this->AuthenticateEnabledUser($request);
 
 			if ($user === null)
 			{
@@ -174,6 +175,34 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 				return $handler->handle($request);
 			}
 		}
+	}
+
+	/**
+	 * The user the request authenticates as, or null when no credential is accepted or the
+	 * user it belongs to is disabled (ADR-0067 decision 6).
+	 *
+	 * Here rather than in each authenticator, so that a backend or a credential type added
+	 * later cannot leave the check out. A disabled user is answered like a caller without a
+	 * credential. The one exception is a page behind an authenticating proxy: the login form
+	 * is no way in there, so the page answers 403 instead of redirecting to it.
+	 *
+	 * @throws HttpForbiddenException For a page requested by a disabled user behind a proxy
+	 */
+	private function AuthenticateEnabledUser(Request $request)
+	{
+		$user = $this->AuthenticateRequest($request);
+
+		if ($user === null || !UsersService::GetInstance()->IsDisabled((int)$user->id))
+		{
+			return $user;
+		}
+
+		if (!$this->IsApiRoute && defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION'))
+		{
+			throw new HttpForbiddenException($request, 'This account is disabled');
+		}
+
+		return null;
 	}
 
 	/**

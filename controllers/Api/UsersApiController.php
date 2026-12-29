@@ -128,6 +128,43 @@ class UsersApiController extends BaseApiController
 	}
 
 	/**
+	 * POST /api/users/{userId}/disable - refuses every credential of the user from their next
+	 * request on and ends their sessions (ADR-0067 decision 6). Requires the
+	 * USER_ACCOUNTS_UPDATE permission, which USERS_EDIT confers, and that the caller may administer the user (403 otherwise). Returns 204,
+	 * also for a user who is already disabled, or a 400 error response, in particular for
+	 * the last enabled administrator with a usable local password.
+	 */
+	public function DisableUser(Request $request, Response $response, array $args)
+	{
+		return $this->ChangeUserState($request, $response, (int)$args['userId'], fn(int $userId) => UsersService::GetInstance()->DisableUser($userId));
+	}
+
+	/**
+	 * POST /api/users/{userId}/enable - lets a disabled user in again. Requires what
+	 * disabling requires. Returns 204, also for a user who is enabled, or a 400 error response.
+	 */
+	public function EnableUser(Request $request, Response $response, array $args)
+	{
+		return $this->ChangeUserState($request, $response, (int)$args['userId'], fn(int $userId) => UsersService::GetInstance()->EnableUser($userId));
+	}
+
+	private function ChangeUserState(Request $request, Response $response, int $userId, callable $change): Response
+	{
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_UPDATE);
+
+		return $this->HandleApiCall($response, function () use ($request, $response, $userId, $change)
+		{
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USER_ACCOUNTS_UPDATE, function () use ($request, $response, $userId, $change)
+			{
+				User::CheckMayAdminister($request, $userId);
+				$change($userId);
+
+				return $this->EmptyApiResponse($response);
+			});
+		});
+	}
+
+	/**
 	 * PUT /api/users/{userId} - updates the given user with the body fields username,
 	 * first_name, last_name, password (alternatively password_base64) and
 	 * picture_file_name. Requires USERS_EDIT_SELF when editing the own account,
@@ -514,9 +551,9 @@ class UsersApiController extends BaseApiController
 	 * issue #549's class of defect, twice over). Every mode but the three below still
 	 * requires the client to supply a real one via RequiredField(); under externally
 	 * managed (reverse-proxy) authentication, or with authentication disabled, or on an
-	 * embedded install, a missing or blank submission is accepted instead, and
-	 * cryptographically random bytes - discarded immediately after password_hash() runs
-	 * on them in UsersService::CreateUser() - are stored in its place. The predicate is
+	 * embedded install, a missing or blank submission is accepted instead and answered with
+	 * null, for which UsersService::CreateUser() stores a hash of random bytes it discards
+	 * and marks the account password_unusable. The predicate is
 	 * deliberately the exact negation of userform.blade.php's own outer condition for
 	 * rendering a real password field at all
 	 * (`!VICTUAL_IS_EMBEDDED_INSTALL && !VICTUAL_DISABLE_AUTH`, further gated by
@@ -539,8 +576,7 @@ class UsersApiController extends BaseApiController
 	 *
 	 * This mirrors, and since issue #556's fix is now the same convention
 	 * ReverseProxyAuthenticator itself uses when it auto-provisions a user on first
-	 * sight of a username: random_bytes(32), discarded immediately after
-	 * UsersService::CreateUser() hashes it, in place of the empty string that method
+	 * sight of a username: no password at all, in place of the empty string that method
 	 * used to be given there. Random bytes do not depend on any caller remembering to
 	 * guard against the value stored, the way an empty string depended on
 	 * PasswordLogin::Process() refusing an empty submitted password before ever
@@ -548,7 +584,7 @@ class UsersApiController extends BaseApiController
 	 *
 	 * @throws EInvalidApiQuery
 	 */
-	private static function CreatedUserPassword(array $requestBody): string
+	private static function CreatedUserPassword(array $requestBody): ?string
 	{
 		$submitted = $requestBody['password'] ?? null;
 		$hasNoLocalPasswordToCheck = defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION')
@@ -557,7 +593,7 @@ class UsersApiController extends BaseApiController
 
 		if ($hasNoLocalPasswordToCheck && (!is_string($submitted) || trim($submitted) === ''))
 		{
-			return random_bytes(32);
+			return null;
 		}
 
 		return self::RequiredField($requestBody, 'password');

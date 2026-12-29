@@ -334,6 +334,7 @@ services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	STOCK_VIEW	1
 services/RecipesService.php	RecipesService::ConsumeRecipe	STOCK_PURCHASE	3
 services/RolesService.php	RolesService::SetPermissions	USERS_EDIT	1
 services/RolesService.php	RolesService::SetUserRoles	USERS_EDIT	1
+services/UsersService.php	UsersService::GetEnabledPasswordAdministratorIds	ADMIN	1
 views/batteries.blade.php	(template)	MASTER_DATA_EDIT	3
 views/batteriesoverview.blade.php	(template)	MASTER_DATA_EDIT	2
 views/choresoverview.blade.php	(template)	CHORES	1

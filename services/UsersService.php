@@ -2,6 +2,7 @@
 
 namespace Victual\Services;
 
+use Victual\Controllers\Api\EInvalidApiQuery;
 use Victual\Controllers\Users\User;
 use Victual\Services\Time\Instant;
 
@@ -164,9 +165,13 @@ class UsersService extends BaseService
 	 * is (User::CheckMayGrant() in UsersApiController::CreateUser()): the creator does not choose
 	 * it, every account receives it, and it confers reads every account has always had.
 	 *
+	 * @param string|null $password Null for an account that is not to have a local password.
+	 *                              Random bytes are hashed in its place and discarded, so
+	 *                              nothing can ever match, and the account is marked
+	 *                              password_unusable
 	 * @return \LessQL\Row The new users row
 	 */
-	public function CreateUser(string $username, ?string $firstName, ?string $lastName, string $password, ?string $pictureFileName = null)
+	public function CreateUser(string $username, ?string $firstName, ?string $lastName, ?string $password, ?string $pictureFileName = null)
 	{
 		return DatabaseService::GetInstance()->InTransaction(function () use ($username, $firstName, $lastName, $password, $pictureFileName)
 		{
@@ -174,7 +179,8 @@ class UsersService extends BaseService
 				'username' => $username,
 				'first_name' => $firstName,
 				'last_name' => $lastName,
-				'password' => password_hash($password, PASSWORD_ARGON2ID),
+				'password' => password_hash($password ?? random_bytes(32), PASSWORD_ARGON2ID),
+				'password_unusable' => $password === null ? 1 : 0,
 				'picture_file_name' => $pictureFileName
 			]);
 			$newUserRow = $newUserRow->save();
@@ -261,6 +267,95 @@ class UsersService extends BaseService
 	}
 
 	/**
+	 * Whether the user is disabled (ADR-0067 decision 6). Read from the database for every
+	 * request, so that disabling somebody takes effect on their next one. A user that does
+	 * not exist is not disabled: no credential resolves to one.
+	 */
+	public function IsDisabled(int $userId): bool
+	{
+		return $this->DB->users($userId)?->disabled_at !== null;
+	}
+
+	/**
+	 * Disables the user, which refuses every credential they have from the next request on,
+	 * and ends their sessions, so that enabling them again does not bring an old browser
+	 * session back. Everything else stays, API keys included: those work again once the
+	 * user is enabled. A user who is already disabled keeps the original time.
+	 *
+	 * Call it inside RolesService::Mutate(), whose lock serialises it with other changes to
+	 * who is an administrator. Without the lock two administrators could disable each other.
+	 *
+	 * @throws EInvalidApiQuery When the user does not exist, or is the last enabled
+	 *                          administrator who can log in with a password
+	 */
+	public function DisableUser(int $userId): void
+	{
+		$user = $this->DB->users($userId);
+
+		if ($user === null)
+		{
+			throw new EInvalidApiQuery('User does not exist');
+		}
+
+		if ($user->disabled_at !== null)
+		{
+			return;
+		}
+
+		if ($this->GetEnabledPasswordAdministratorIds() === [$userId])
+		{
+			throw new EInvalidApiQuery('The last enabled administrator with a usable local password cannot be disabled');
+		}
+
+		$user->update(['disabled_at' => Instant::Now()]);
+		SessionService::GetInstance()->RemoveOtherSessions($userId);
+	}
+
+	/**
+	 * Enables a disabled user again. Does nothing for a user who is enabled.
+	 *
+	 * @throws EInvalidApiQuery When the user does not exist
+	 */
+	public function EnableUser(int $userId): void
+	{
+		$user = $this->DB->users($userId);
+
+		if ($user === null)
+		{
+			throw new EInvalidApiQuery('User does not exist');
+		}
+
+		if ($user->disabled_at !== null)
+		{
+			$user->update(['disabled_at' => null]);
+		}
+	}
+
+	/**
+	 * The enabled users who hold ADMIN and whose stored password is one somebody can log in
+	 * with: a password hash, and not one made from random bytes (password_unusable).
+	 *
+	 * @return int[]
+	 */
+	private function GetEnabledPasswordAdministratorIds(): array
+	{
+		$ids = [];
+
+		foreach (User::IdsOfUsersHolding(User::PERMISSION_ADMIN) as $id)
+		{
+			$user = $this->DB->users($id);
+
+			if ($user !== null && $user->disabled_at === null && (int)$user->password_unusable === 0
+				&& password_get_info((string)$user->password)['algo'] !== null)
+			{
+				$ids[] = $id;
+			}
+		}
+
+		return $ids;
+	}
+
+	/**
 	 * Deletes the users row (only that row - related rows like sessions or
 	 * permissions are not cleaned up here).
 	 */
@@ -336,7 +431,8 @@ class UsersService extends BaseService
 			// Whatever it is now, it is not the seeded default any more - unless somebody
 			// deliberately set it back to that, which the next login will notice. Written
 			// in the same update as the password so the two cannot come apart.
-			'must_change_password' => 0
+			'must_change_password' => 0,
+			'password_unusable' => 0
 		]);
 
 		$sessionService = SessionService::GetInstance();
