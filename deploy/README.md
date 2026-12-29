@@ -379,6 +379,19 @@ or `VICTUAL_DB_ROLE_PREFIX`. Four consequences follow:
 - `bin/victual-db-import`, which `TRUNCATE`s, belongs with the migrate credential, never
   the app's.
 
+The script also sets `jit = off` on both logins. PostgreSQL compiles a plan whose estimated cost
+exceeds `jit_above_cost`, and it overestimates the larger views, so compiling took far longer than
+the query. A deployment whose roles predate this setting keeps working and stays slow until the
+script runs again.
+
+The setting belongs to the role for two reasons. The server applies it at login, so it holds behind
+a transaction-mode pooler, where [ADR-0059](../docs/adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
+decision 8 does not let the application use a session `SET`. It also leaves other roles and
+databases on the server unchanged.
+
+A pooler that logs in to PostgreSQL as a role of its own needs the setting on that role:
+`ALTER ROLE <role> SET jit = off`.
+
 The application had to change for this to work. `PostgresDialect::OnConnected()` used to run
 `CREATE TABLE IF NOT EXISTS` on every connection, and PostgreSQL checks `CREATE` on the schema
 before it checks whether the table exists, so a role with no `CREATE` could not connect.

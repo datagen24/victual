@@ -172,6 +172,24 @@ for `bin/victual-db-import` — this only applies once, when bringing an existin
 pre-retirement Victual SQLite database onto PostgreSQL for the first time. There is no
 ongoing SQLite runtime mode to migrate between; PostgreSQL is the only engine going forward.
 
+## Turning JIT compilation off for an existing deployment
+
+Run [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql) again, or run these two
+statements as a PostgreSQL superuser. Use your own role names if you changed the prefix:
+
+```sql
+ALTER ROLE victual_app SET jit = off;
+ALTER ROLE victual_migrate SET jit = off;
+```
+
+Without this, PostgreSQL's just-in-time compilation makes the stock overview and stock entries
+pages several times slower. The setting
+applies to connections opened afterwards. No migration makes this change, because the migrating
+role may not alter the application's role. Behind a pooler, reconnect its server connections, for
+example with PgBouncer's `RECONNECT`.
+
+To check it, connect as `victual_app` and run `SHOW jit`.
+
 ## Warming the view cache
 
 `bin/victual-warm-cache` precompiles Blade templates, the route cache and the HTML

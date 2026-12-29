@@ -69,7 +69,7 @@ suite_roles_provision() {
 	attributes=$(as_admin psql -X -At -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v app="$PGUSER" -v migrate="$SUITE_MIGRATE_USER" <<-'SQL'
 		SELECT rolname FROM pg_roles
 		WHERE rolname IN (:'app', :'migrate')
-			AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication OR rolconfig IS NOT NULL
+			AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls OR rolreplication OR NOT COALESCE(rolconfig, '{}') <@ ARRAY['jit=off']
 				OR EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid WHERE m.member = pg_roles.oid AND g.rolname LIKE 'pg\_%')
 				OR EXISTS (SELECT 1 FROM pg_parameter_acl p, aclexplode(p.paracl) AS a WHERE a.grantee IN (pg_roles.oid, 0)))
 	SQL
@@ -80,7 +80,7 @@ suite_roles_provision() {
 		return 1
 	fi
 
-	printf 'the application runs as %s and migrations as %s; neither is a superuser, can create roles or databases, or holds a server setting\n' \
+	printf 'the application runs as %s and migrations as %s; neither is a superuser, can create roles or databases, or holds a server setting other than jit=off\n' \
 		"$PGUSER" "$SUITE_MIGRATE_USER"
 }
 
