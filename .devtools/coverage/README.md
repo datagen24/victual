@@ -10,9 +10,9 @@ The runner prints a summary and writes `clover.xml`. Omit
 `SUITE_COVERAGE_CLOVER` if you only need terminal output. For suite prerequisites and
 phase selection, see the [runner usage notes](../pgsql/run-tests.sh).
 
-The runner's report covers only the processes it starts. CI runs additional PHP tests
-and merges their results before enforcing the coverage threshold. Use that complete run
-when establishing or raising the CI baseline.
+CI enforces the threshold on the same phases. `rendereragreement` is skipped locally unless
+`VICTUAL_RENDERER_BIN` and `VICTUAL_RENDERER_FONT` name the renderer and a font. Use a CI run when
+establishing or raising the baseline.
 
 ## Coverage requirements
 
@@ -30,8 +30,8 @@ For each pull request:
 - Cover new code with tests. New files must reach at least 75%.
 - Keep files already at or above 75% at or above that floor.
 - Improve touched files that are below 75%, or bring them up to the floor.
-- Do not lower aggregate coverage. Include the relevant file counts and complete-run
-  results in the pull request's Verification section.
+- Do not lower aggregate coverage. Include the relevant file counts in the pull request's
+  Verification section, and the total if the complete suite ran.
 
 CI enforces the aggregate ratchet. Per-file compliance is reviewed using the inventory;
 automated per-file enforcement remains optional under
@@ -89,30 +89,16 @@ The workflow also uploads `clover.xml` as the `coverage-clover` artifact when av
 
 ## CI aggregation and enforcement
 
-The `suite` job in [tests.yml](../../.github/workflows/tests.yml) merges the runner's
-coverage with these separately measured steps:
+Each phase of the suite runs in its own CI job and is measured there. [collect.php](collect.php)
+merges what the phase's processes left into one file, and the `suite` job in
+[tests.yml](../../.github/workflows/tests.yml) merges the phases. `run-tests.sh` sets
+`VICTUAL_COVERAGE_LABEL` to the phase's name.
 
-| Tests | Coverage label |
-|---|---|
-| `canonical-json-tests.php` | `canonical-json` |
-| `renderer-agreement-tests.php` | `renderer-agreement` |
-| `path-parameter-tests.php` | `path-parameter` |
-| `identity-tests.php` | `label-identity` |
-| `artifact-tests.php` | `label-artifacts` |
-| `print-job-tests.php` | `label-print-jobs` |
-| `kinds-tests.php` | `label-kinds` |
-| `worker-api-tests.php` | `label-worker-api` |
-| `registry-tests.php` | `label-registry` |
-
-Each step uses the shared `VICTUAL_COVERAGE_DIR` and `PHP_INI_SCAN_DIR`, and sets its own
-`VICTUAL_COVERAGE_LABEL`. The canonical JSON tests compare 2,068 documents with an
-ECMAScript oracle. Renderer agreement checks pass the real renderer's bytes to the
-production verifier. The path-parameter tests dispatch a request through a real Slim
-application using the constrained route pattern from `routes.php`.
-
-After those steps finish, CI runs `report.php` with `--clover`, `--expect`, and `--min`.
-The workflow contains the exact invocation and is the authority for the configured
-threshold and expected labels.
+When every phase ran, the `suite` job runs `report.php` with `--clover`, `--expect` and `--min`.
+That is the case on each push to `master`, and on a pull request whose change needs every phase.
+A pull request that needs fewer has no total, and the ratchet applies when it reaches `master`.
+[CI change selection](../ci/README.md) describes the selection. The workflow contains the exact
+invocation and is the authority for the configured threshold.
 
 | Result | Exit code |
 |---|---:|
@@ -168,7 +154,7 @@ They report all 140 executable files at or above 75%, with four additional files
 no executable lines. The configured ratchet is `96.31198844487241217394`.
 
 These figures are the implementation's reported results. Reproduce the measurement by
-running the complete CI `suite` job, including the separate steps above. Delivery status
+running every phase. Delivery status
 belongs in the [plan index](../../docs/plans/README.md).
 
 Earlier baselines were 3857/10201 (37.81%) at `6133e15` on 2026-09-17, recorded in

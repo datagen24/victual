@@ -85,7 +85,7 @@ if (getenv('VICTUAL_COVERAGE_DIR') === false)
 
 	$coverage->start('suite');
 
-	register_shutdown_function(function () use ($coverage, $outputDir)
+	register_shutdown_function(function () use ($coverage, $outputDir, $root)
 	{
 		$coverage->stop();
 
@@ -126,6 +126,26 @@ if (getenv('VICTUAL_COVERAGE_DIR') === false)
 		}
 
 		$path = $outputDir . '/' . $prefix . getmypid() . '-' . uniqid() . '.cov';
+
+		// Every file of this repository the process loaded, for collect.php. Coverage alone would
+		// miss a file that has only constants or an interface in it. A compiled Blade view ends with
+		// the path of the template it was compiled from.
+		$loaded = [];
+		foreach (get_included_files() as $file)
+		{
+			if (!str_starts_with($file, $root . '/') || str_contains($file, '/viewcache/'))
+			{
+				$tail = (string)@file_get_contents($file, false, null, max(0, (int)@filesize($file) - 1024));
+				$file = preg_match('~/\*\*PATH (\S+) ENDPATH\*\*/~', $tail, $matches) === 1 ? $matches[1] : '';
+			}
+
+			if (str_starts_with($file, $root . '/') && !str_starts_with($file, $root . '/packages/'))
+			{
+				$loaded[] = substr($file, strlen($root) + 1);
+			}
+		}
+
+		@file_put_contents($path . '.loaded', implode("\n", $loaded) . "\n");
 
 		try
 		{

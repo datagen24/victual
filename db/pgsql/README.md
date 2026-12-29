@@ -246,8 +246,8 @@ Authoritative reference for porting Victual's schema. Every rule below exists be
 breaking it changes what the REST API returns, which would break the iOS app and the
 Home Assistant integration. **API compatibility is the hard constraint.**
 
-Target: PostgreSQL 15+. CI runs the differential suite on 16, and installs and upgrades the
-schema on 15, the minimum, and on 16; the maintainer has also run the suite on 17. The minimum is enforced: `PostgresDialect::OnConnected()`
+Target: PostgreSQL 15+. CI runs the differential suite on 16, and every night on 15, the
+minimum. It installs and upgrades the schema on both; the maintainer has also run the suite on 17. The minimum is enforced: `PostgresDialect::OnConnected()`
 refuses an older server with a message naming its version, and `PostgresDialect::MINIMUM_MAJOR_VERSION`
 is the lowest version in the matrix of the `schema-rehearsal` CI job.
 
