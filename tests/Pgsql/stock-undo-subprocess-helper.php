@@ -41,6 +41,8 @@ $pdo = new PDO(
 );
 $pdo->exec('SET search_path TO ' . getenv('RBAC_TEST_SCHEMA') . ', public');
 $pdo->prepare('SELECT set_config(\'application_name\', ?, false)')->execute([getenv('VICTUAL_TEST_APPLICATION_NAME') ?: 'stock-undo-helper']);
+// A transaction renames its connection after the request (ADR-0062 decision 2)
+(new ReflectionProperty(Victual\Helpers\RequestIdentifier::class, 'Id'))->setValue(null, getenv('VICTUAL_TEST_APPLICATION_NAME') ?: 'stock-undo-helper');
 // Bounded: a lock that is never released fails this run after 20 s instead of hanging the suite.
 $pdo->exec("SET statement_timeout = '20s'");
 DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
