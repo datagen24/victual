@@ -69,7 +69,7 @@ class ClientRegistrations extends BaseService
 		try
 		{
 			$token = $this->Keycloak->Create($clientId, $redirectUris, $slot);
-			$this->Run('UPDATE oauth_clients SET registration_token = ? WHERE client_id = ?', [RegistrationTokenCipher::Encrypt($token, $clientId), $clientId]);
+			$this->Write('UPDATE oauth_clients SET registration_token = ? WHERE client_id = ?', [RegistrationTokenCipher::Encrypt($token, $clientId), $clientId]);
 		}
 		catch (\Exception $ex)
 		{
@@ -120,7 +120,7 @@ class ClientRegistrations extends BaseService
 		}
 
 		// A freed row matters while its slot is in quarantine, and to a grant that names it
-		$this->Run("DELETE FROM oauth_clients c WHERE freed_at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.oauth_client_id = c.id)", []);
+		$this->Write("DELETE FROM oauth_clients c WHERE freed_at < now() - interval '1 day' AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.oauth_client_id = c.id)", []);
 	}
 
 	/**
@@ -254,7 +254,13 @@ class ClientRegistrations extends BaseService
 	/** Gives the slot back, into its quarantine. */
 	private function Free(string $clientId): void
 	{
-		$this->Run('UPDATE oauth_clients SET freed_at = clock_timestamp(), registration_token = NULL WHERE client_id = ? AND freed_at IS NULL', [$clientId]);
+		$this->Write('UPDATE oauth_clients SET freed_at = clock_timestamp(), registration_token = NULL WHERE client_id = ? AND freed_at IS NULL', [$clientId]);
+	}
+
+	/** Runs one write in the open transaction, or in one of its own (ADR-0062 decision 2). */
+	private function Write(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement
+	{
+		return DatabaseService::GetInstance()->InTransaction(fn () => $this->Run($sql, $parameters));
 	}
 
 	private function Run(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement

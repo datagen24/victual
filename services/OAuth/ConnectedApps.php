@@ -34,7 +34,9 @@ class ConnectedApps extends BaseService
 	 */
 	public function Revoke(int $userId, int $grantId): void
 	{
-		$clientId = $this->Run('UPDATE oauth_grants SET revoked_at = now() WHERE id = ? AND user_id = ? AND revoked_at IS NULL RETURNING oauth_client_id', [$grantId, $userId])->fetchColumn();
+		// Committed before Keycloak is asked, so that nothing there can undo it
+		$clientId = DatabaseService::GetInstance()->InTransaction(fn () => $this->Run('UPDATE oauth_grants SET revoked_at = now()
+			WHERE id = ? AND user_id = ? AND revoked_at IS NULL RETURNING oauth_client_id', [$grantId, $userId])->fetchColumn());
 
 		if ($clientId === false)
 		{
