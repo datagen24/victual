@@ -150,7 +150,7 @@ class GenericEntityApiController extends BaseApiController
 				// than a throw, and would commit it; that is precisely the failure mode audit
 				// correction 8 describes ("an outer transaction that sees a normal return can
 				// still commit").
-				return $this->InRequestTransaction($request, function () use ($args, $requestBody, $response)
+				$newObjectId = $this->InRequestTransaction($request, function () use ($args, $requestBody)
 				{
 					if ($args['entity'] === 'locations')
 					{
@@ -206,10 +206,10 @@ class GenericEntityApiController extends BaseApiController
 					// and a fabricated id that looks like a real answer would be worse than the
 					// type this fixes - see $newObjectId's own comment above for why null is
 					// not believed to be reachable here today, and why the guard stays anyway.
-					return $this->ApiResponse($response, [
-						'created_object_id' => $newObjectId === null ? null : (int)$newObjectId
-					]);
+					return $newObjectId === null ? null : (int)$newObjectId;
 				});
+
+				return $this->ApiResponse($response, ['created_object_id' => $newObjectId]);
 			});
 		}
 		else
