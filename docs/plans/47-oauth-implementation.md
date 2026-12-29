@@ -6,7 +6,7 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 3
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 4
 are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 and 0328. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
@@ -301,7 +301,40 @@ Evidence for gate B, 2026-12-29:
 | `AuthStackTest` with an issuer configured | Passes, with `VICTUAL_OAUTH_ISSUER` and `VICTUAL_OAUTH_API_AUDIENCE` set for the `authstack` phase |
 | Linking, linking again and unlinking against a real Keycloak | By hand in a browser, against Keycloak 26.8.1 with configuration version 5 |
 
-The sidecar has no issuer setting before piece 4, so its half of gate B is still open.
+The sidecar's half of gate B came with piece 4.
+
+### Piece 4 progress
+
+| Part | State |
+|---|---|
+| The token branch, the exchange, the metadata and the step-up answer | Built, 2026-12-29. Off while `OAUTH_ISSUER` is empty. |
+| The sidecar's service account and projected token in the chart | Built, 2026-12-29. Rendered only with an issuer and a public address for the sidecar. |
+
+Settled while building it:
+
+- **The cache is also keyed by scope.** ADR-0055 decision 7 has the sidecar request only the scope
+  names a call needs, so one user's token can have a few exchanged tokens. Each has its own row in
+  the authentication audit.
+- **The grant's scope is always requested.** `victual-grant:<slot>` is what puts the
+  `victual_client` claim into the exchanged token. The returned claim has to equal the user's.
+- **The returned token has to be for `/api` alone.** A second audience is refused, because the
+  token could then be used somewhere else.
+- **Step-up is asked for only when it would help.** If the user does not hold the permission, the
+  call goes on to Victual's own refusal. The sidecar cannot see the grant's ceiling, so a client
+  that registered fewer scopes can be asked to log in once and then be refused.
+- **The application gets its service account in piece 5.** Nothing uses it before the
+  registration endpoint.
+
+Evidence, 2026-12-29:
+
+| Gate | Check | Result |
+|---|---|---|
+| B | `mcp/tests/tools/server.test.mjs` with an issuer configured | Passes (`server-with-issuer.test.mjs`) |
+| C | A stand-in issuer returns a wider token, and ones for another user, grant, audience and client; a recording of the requests to Victual | Each is refused, and no user's token is in the recording (`oauth.test.mjs`) |
+| A, C | `.devtools/keycloak-config/sidecar.mjs`: Keycloak 26.8.1 with this realm, Victual from source, and the sidecar as `nix build .#mcp` makes it, on its image's Node | 12 of 12 cases pass |
+
+Gate A is still open. It asks for the images themselves, and this run used the application's source
+and the sidecar's package.
 
 ## Verification
 
