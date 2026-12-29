@@ -6,9 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. The
-realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md), configuration version 5), and so is
-piece 1. The plan accepts and amends no record. It claims migrations 0323 and 0325. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 3
+are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 and 0328. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -269,6 +268,40 @@ Three things were settled while building the first part:
 - **`victual:catalog` does not delete.** The list leaves out `DELETE` for master data, so the scope
   matches its consent text without waiting for plan 42 piece 3.
 - **Only the sidecar's tokens are accepted.** `azp` must be `victual-mcp`, as question 6 decided.
+
+### Piece 3 progress
+
+| Part | State |
+|---|---|
+| The realm version that opens the password form without an upstream | Built, 2026-12-28, as configuration version 5. |
+| Linking by the user and by an administrator, unlinking, their audit rows and the account page | Built, 2026-12-29. Migration 0328 adds the table for a link attempt in progress. Off while `OAUTH_ISSUER` is empty. |
+
+Settled while building it:
+
+- **Keycloak always asks for a sign-in.** The request sends `prompt=login`. A household browser
+  may still be signed in to Keycloak as someone else, and without it that account would be linked
+  with no question asked.
+- **The attempt is a database row, one for each browser session.** It holds a hash of the `state`,
+  the nonce and the PKCE verifier for 10 minutes, and the first answer uses it up. The importer
+  does not copy it.
+- **Nobody links their own account by typing a subject.** An administrator goes through Keycloak
+  for their own account like everyone else, so a link always shows either control of the Keycloak
+  account or another person's decision.
+- **Unlinking your own account needs the password.** ADR-0067 decision 2 asks for it to link. A
+  borrowed session could otherwise cut off the user's apps.
+- **Deleting a user writes no `unlink` row.** The links go with the user.
+- **The client secret is optional.** Without `OAUTH_CLIENT_SECRET` only administrators can link.
+
+Evidence for gate B, 2026-12-29:
+
+| Check | Result |
+|---|---|
+| Permissions are equal before and after linking | `OAuthTest`, `oauth` phase |
+| The bootstrap administrator and a second `ADMIN` log in with Keycloak unreachable | `OAuthTest`; also by hand in a browser, with the realm harness's Keycloak 26.8.1 stopped |
+| `AuthStackTest` with an issuer configured | Passes, with `VICTUAL_OAUTH_ISSUER` and `VICTUAL_OAUTH_API_AUDIENCE` set for the `authstack` phase |
+| Linking, linking again and unlinking against a real Keycloak | By hand in a browser, against Keycloak 26.8.1 with configuration version 5 |
+
+The sidecar has no issuer setting before piece 4, so its half of gate B is still open.
 
 ## Verification
 

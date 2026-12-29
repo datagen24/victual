@@ -1434,7 +1434,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('Idempotency-Key', self::header($response, 'Access-Control-Allow-Headers'));
 		// ADR-0037 section 12a: a cross-origin client may read an undo's label revival counts,
 		// and ADR-0046: whether a keyed booking was a replay.
-		self::assertSame('Victual-Label-Revival, Idempotent-Replayed', self::header($response, 'Access-Control-Expose-Headers'));
+		self::assertSame('Victual-Label-Revival, Idempotent-Replayed' . (getenv('VICTUAL_OAUTH_ISSUER') ? ', WWW-Authenticate' : ''), self::header($response, 'Access-Control-Expose-Headers'));
 	}
 
 	/**

@@ -47,8 +47,8 @@ by deleting your MCP keys, without touching the keys your other clients use.
 
 An access token is sent as `Authorization: Bearer`. The token alone decides the request: a bad
 one is answered `401` even if the request also has a valid session, and a token together with an
-API key is answered `400`. A token acts as the user its account is linked to, narrowed by its
-scopes:
+API key is answered `400`. A token acts as the user [its account is linked
+to](roles-permissions.md#keycloak-accounts), narrowed by its scopes:
 
 | Scope | Allows |
 |---|---|

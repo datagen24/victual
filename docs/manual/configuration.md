@@ -145,14 +145,16 @@ expiry and rotation story and are unaffected.
 
 These settings let the API accept access tokens from a Keycloak set up from
 [`deploy/keycloak`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md).
-The feature is not finished: there is no page yet to link an account or register a client, so
-leave `OAUTH_ISSUER` empty.
+The feature is not finished: users can [link their Keycloak
+account](operator/roles-permissions.md#keycloak-accounts), but there is no way yet to register a
+client, so leave `OAUTH_ISSUER` empty unless you are testing it.
 
 | Setting | Default | Notes |
 |---|---|---|
 | `OAUTH_ISSUER` | *(empty)* | The issuer exactly as its tokens name it, e.g. `https://id.example.com/realms/victual`. Empty (the default) turns access tokens off. Must be https, except on localhost. |
 | `OAUTH_API_AUDIENCE` | *(empty)* | The public address of this installation's API, e.g. `https://victual.example.com/api`. A token issued for another address is refused. Required with `OAUTH_ISSUER`, and must be https (except on localhost) and end in `/api`. |
 | `OAUTH_DISCOVERY_URL` | *(empty)* | Where to read the issuer's discovery document if Victual cannot reach the public address, e.g. `http://keycloak:8080/realms/victual/.well-known/openid-configuration`. Use http only on a network you trust: whoever can change the answer can sign tokens for any linked user. |
+| `OAUTH_CLIENT_SECRET` | *(empty)* | The secret of Victual's own client in the realm, `VICTUAL_CLIENT_SECRET` in the realm's configuration. Users need it to link their own account; without it, only an administrator can link accounts. The redirect address registered for that client must be `OAUTH_API_AUDIENCE` with `/oauth/callback` in place of `/api`, e.g. `https://victual.example.com/oauth/callback`. The Helm chart passes this secret from the Secret named in `keycloakSetup.realmSecret`. |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | How many days the [authentication audit](operator/roles-permissions.md#authentication-audit) keeps a row. `bin/victual-migrate` deletes older rows each time it runs, so it needs this setting too, and a row can stay longer than this. |
 
 If Victual is served below a path, route `/.well-known/oauth-protected-resource` on the same host

@@ -8,6 +8,7 @@ use Victual\Controllers\Api\ConsumptionRecipesApiController;
 use Victual\Controllers\Api\ConsumptionRefillsApiController;
 use Victual\Controllers\Api\FilesApiController;
 use Victual\Controllers\Api\GenericEntityApiController;
+use Victual\Controllers\Api\IdentitiesApiController;
 use Victual\Controllers\Api\OpenApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
@@ -31,6 +32,7 @@ use Victual\Controllers\ConsumptionRefillsController;
 use Victual\Controllers\ChoresController;
 use Victual\Controllers\EquipmentController;
 use Victual\Controllers\GenericEntityController;
+use Victual\Controllers\IdentitiesController;
 use Victual\Controllers\LoginController;
 use Victual\Controllers\RecipesController;
 use Victual\Controllers\StockController;
@@ -71,6 +73,10 @@ $app->group('', function (RouteCollectorProxy $group)
 	$group->get('/user/{userId}', [UsersController::class, 'UserEditForm']);
 	$group->get('/user/{userId}/permissions', [UsersController::class, 'PermissionList']);
 	$group->get('/usersettings', [UsersController::class, 'UserSettings']);
+
+	// Account links (404 while no OAuth issuer is configured)
+	$group->get('/user/{userId}/identities', [IdentitiesController::class, 'IdentitiesPage']);
+	$group->get('/oauth/callback', [IdentitiesController::class, 'Callback']);
 
 	$group->get('/roles', [UsersController::class, 'RolesList']);
 	$group->get('/role/{roleId}', [UsersController::class, 'RoleEditForm']);
@@ -218,6 +224,12 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/users/{userId}/permissions', [UsersApiController::class, 'AddPermission']);
 	$group->put('/users/{userId}/permissions', [UsersApiController::class, 'SetPermissions']);
 	$group->get('/auth-audit', [UsersApiController::class, 'ListAuthAudit']);
+
+	// Account links (404 while no OAuth issuer is configured)
+	$group->get('/users/{userId}/identities', [IdentitiesApiController::class, 'ListIdentities']);
+	$group->post('/users/{userId}/identities', [IdentitiesApiController::class, 'LinkIdentity']);
+	$group->post('/users/{userId}/identities/{identityId}/unlink', [IdentitiesApiController::class, 'UnlinkIdentity']);
+	$group->post('/user/identities/start-link', [IdentitiesApiController::class, 'StartLink']);
 
 	// Role bundles
 	$group->get('/roles', [RolesApiController::class, 'ListRoles']);

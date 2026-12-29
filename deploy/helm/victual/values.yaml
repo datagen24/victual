@@ -146,7 +146,7 @@ keycloakSetup:
   #                when entra.tenantId is set.
   adminSecret: victual-keycloak-admin
   realmSecret: victual-keycloak-realm
-  # Victual's browser-login redirect URI, registered on its Keycloak client.
+  # Victual's redirect URI, registered on its Keycloak client: <baseUrl>/oauth/callback.
   redirectUri: ""
   # Where Keycloak sends the browser after logout. Empty is <baseUrl>/.
   postLogoutRedirectUri: ""
@@ -171,6 +171,8 @@ keycloakSetup:
 # Every setting in docs/manual/configuration.md, by its name there (no VICTUAL_ prefix).
 # The database, URL, MQTT and InfluxDB settings come from the sections above and are
 # refused here, as are MODE, DB_DRIVER and FILE_STORAGE, which this chart fixes.
+# OAUTH_CLIENT_SECRET is a secret, so it is refused too: with OAUTH_ISSUER set here, the
+# application reads VICTUAL_CLIENT_SECRET from the Secret keycloakSetup.realmSecret names.
 settings: {}
 
 # --- Passwords and tokens ------------------------------------------------------------------

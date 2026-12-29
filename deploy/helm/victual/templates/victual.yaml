@@ -176,6 +176,18 @@ spec:
             - secretRef:
                 name: {{ .Values.secrets.names.influxdb }}
                 optional: {{ not (include "victual.wantsInfluxdbSecret" .) }}
+          {{- if .Values.settings.OAUTH_ISSUER }}
+          env:
+            # The realm client's secret, from the Secret the Keycloak setup Job reads. One key of
+            # it by name, because the others are not this container's to hold. Optional: without
+            # it, users cannot link their own account and everything else works.
+            - name: VICTUAL_OAUTH_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloakSetup.realmSecret }}
+                  key: VICTUAL_CLIENT_SECRET
+                  optional: true
+          {{- end }}
           volumeMounts:
             - name: tmp-app
               mountPath: /tmp

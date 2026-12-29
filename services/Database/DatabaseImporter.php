@@ -242,10 +242,12 @@ class DatabaseImporter
 	 * - `user_identities` and `oauth_grants` (0325, plan 47): who an identity provider's subject is
 	 *   here, and what each user let a client do. Both name `users` rows, which this import replaces,
 	 *   so a surviving row could sign a person in as someone else.
+	 * - `oauth_link_requests` (0328, plan 47): the account links browser sessions have started. They
+	 *   hang from `sessions`, which this import replaces.
 	 */
 	const DERIVED_STATE_TABLES = ['mqtt_product_entities', 'login_attempts', 'stock_entry_origins', 'stock_row_lots', 'stock_booking_lots', 'consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events',
 		'stock_booking_idempotency_keys', 'consumption_event_lines', 'consumption_mappings', 'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks',
-		'user_identities', 'oauth_grants'];
+		'user_identities', 'oauth_grants', 'oauth_link_requests'];
 
 	/**
 	 * The SQLite-dialect migration numbers above DatabaseMigrationService::BASELINE_MIGRATION_ID

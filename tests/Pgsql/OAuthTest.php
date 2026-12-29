@@ -14,8 +14,8 @@ use Victual\Tests\Support\RouteInventory;
 use Victual\Tests\Support\Subprocess;
 
 /**
- * OAuth access tokens on /api (plan 47 piece 2, ADR-0055 decisions 3, 5 and 6, ADR-0067 decision
- * 9), through the whole middleware stack in production mode against a stand-in issuer
+ * OAuth access tokens on /api and the links they are resolved through (plan 47 pieces 2 and 3,
+ * ADR-0055 decisions 3, 5 and 6, ADR-0067 decisions 2 and 9), through the whole middleware stack in production mode against a stand-in issuer
  * (oauth-issuer-helper.php). The real Keycloak is gate A's harness.
  *
  * Every request is its own process, as in McpAuthTest, and so is every configuration.
@@ -106,7 +106,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 		return [
 			'VICTUAL_OAUTH_ISSUER' => self::ISSUER,
 			'VICTUAL_OAUTH_API_AUDIENCE' => self::AUDIENCE,
-			'VICTUAL_OAUTH_DISCOVERY_URL' => self::$issuerUrl . self::DISCOVERY_PATH
+			'VICTUAL_OAUTH_DISCOVERY_URL' => self::$issuerUrl . self::DISCOVERY_PATH,
+			'VICTUAL_OAUTH_CLIENT_SECRET' => 'the-secret'
 		];
 	}
 
@@ -991,5 +992,411 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$rows->execute([$tokenId]);
 
 		return $rows->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	// ------------------------------------------------------------------ account links (plan 47 piece 3)
+
+	private const PASSWORD = 'correct horse battery';
+	private const REDIRECT_URI = 'https://victual.example.test/oauth/callback';
+	private const AUTHORIZATION_ENDPOINT = 'https://id.example.test/realms/victual/protocol/openid-connect/auth';
+	private const TOKEN_PATH = '/realms/victual/token';
+	private const PAGE = '/user/' . self::USER . '/identities';
+	private const IDENTITIES = '/api/users/' . self::USER . '/identities';
+	private const OTHER_IDENTITIES = '/api/users/9601/identities';
+	private const START = '/api/user/identities/start-link';
+
+	/** Gives the user a password, the right to change the own account and no link. */
+	private static function linkable(): void
+	{
+		self::$db->exec('DELETE FROM user_identities');
+		self::$db->exec('DELETE FROM oauth_link_requests');
+		self::$db->exec('DELETE FROM login_attempts');
+		self::$db->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([password_hash(self::PASSWORD, PASSWORD_DEFAULT), self::USER]);
+		self::grant('USERS_EDIT_SELF');
+		self::provide();
+	}
+
+	/** Makes the issuer offer the code flow, and answer a code with the given body. */
+	private static function provide(?array $token = null, array $discovery = []): void
+	{
+		self::serve([
+			self::DISCOVERY_PATH => ['body' => $discovery + ['issuer' => self::ISSUER, 'jwks_uri' => self::$issuerUrl . self::JWKS_PATH,
+				'authorization_endpoint' => self::AUTHORIZATION_ENDPOINT, 'token_endpoint' => self::$issuerUrl . self::TOKEN_PATH]],
+			self::JWKS_PATH => ['body' => ['keys' => [self::$keys['rsa']['jwk']]]],
+			self::TOKEN_PATH => $token ?? ['status' => 400, 'body' => ['error' => 'invalid_grant']]
+		]);
+	}
+
+	private static function startLink(?array $body = null, array $env = [], ?string $cookie = 'oauth-session', array $headers = []): array
+	{
+		return self::send('POST', self::START, $headers, $body ?? ['current_password' => self::PASSWORD], $cookie, $env);
+	}
+
+	/** @return array<string, string> The parameters the browser takes to the authorization server */
+	private static function started(): array
+	{
+		$response = self::startLink();
+		self::assertSame(200, $response['status'], $response['body'] . $response['errors']);
+		[$endpoint, $query] = explode('?', $response['json']['authorization_url'], 2);
+		self::assertSame(self::AUTHORIZATION_ENDPOINT, $endpoint);
+		parse_str($query, $parameters);
+
+		return $parameters;
+	}
+
+	private static function idToken(array $request, array $claims = [], string $key = 'rsa'): string
+	{
+		return self::token(claims: $claims + ['aud' => 'victual', 'azp' => 'victual', 'typ' => 'ID', 'nonce' => $request['nonce'], 'sub' => 'person-1',
+			'scope' => null, 'victual_client' => null], key: $key);
+	}
+
+	/** The outcome the callback sends the browser to its account page with. */
+	private static function answered(array $query, ?string $cookie = 'oauth-session'): string
+	{
+		$response = self::send('GET', '/oauth/callback?' . http_build_query($query), cookie: $cookie);
+		self::assertSame(302, $response['status'], $response['body'] . $response['errors']);
+		$page = 'http://localhost' . self::PAGE . '?link=';
+		self::assertStringStartsWith($page, $response['headers']['Location'][0]);
+
+		return substr($response['headers']['Location'][0], strlen($page));
+	}
+
+	/** @return array<int, array<string, mixed>> */
+	private static function links(): array
+	{
+		return self::$db->query('SELECT issuer, subject, user_id, created_by_user_id FROM user_identities ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	/** @return array<int, array<string, mixed>> The link events since setUp() */
+	private static function linkEvents(): array
+	{
+		$events = self::$db->query('SELECT event, user_id, issuer, subject, actor_user_id FROM victual_auth.auth_audit ORDER BY id OFFSET ' . self::$auditRows)->fetchAll(PDO::FETCH_ASSOC);
+
+		return array_values(array_filter($events, fn (array $row) => in_array($row['event'], ['link', 'unlink'], true)));
+	}
+
+	/** Gate B: the whole flow links the identity and changes nothing else about the account. */
+	public function testAUserLinksTheirOwnAccount(): void
+	{
+		self::linkable();
+		$account = fn () => [
+			self::$db->query('SELECT to_jsonb(u) FROM users u WHERE id = ' . self::USER)->fetchColumn(),
+			self::$db->query('SELECT jsonb_agg(permission_name ORDER BY permission_name) FROM user_permissions_resolved WHERE user_id = ' . self::USER)->fetchColumn(),
+			self::$db->query('SELECT jsonb_agg(to_jsonb(k)) FROM api_keys k WHERE user_id = ' . self::USER)->fetchColumn(),
+			self::$db->query('SELECT jsonb_agg(session_key ORDER BY id) FROM sessions WHERE user_id = ' . self::USER)->fetchColumn()
+		];
+		$before = $account();
+
+		$request = self::started();
+		self::assertSame(['response_type' => 'code', 'client_id' => 'victual', 'redirect_uri' => self::REDIRECT_URI, 'scope' => 'openid'], array_slice($request, 0, 4));
+		self::assertSame('S256', $request['code_challenge_method']);
+		self::assertSame('login', $request['prompt'], 'a shared browser may be signed in as somebody else');
+		$stored = self::$db->query('SELECT * FROM oauth_link_requests')->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(1, $stored);
+		self::assertStringNotContainsString($request['state'], json_encode($stored), 'only the hash of state is stored');
+
+		self::provide(['body' => ['id_token' => self::idToken($request), 'access_token' => 'unused']]);
+		self::assertSame('linked', self::answered(['code' => 'the-code', 'state' => $request['state'], 'iss' => self::ISSUER, 'session_state' => 'x']));
+
+		$post = json_decode(file_get_contents(self::$directory . '/log.post'), true);
+		self::assertSame(self::TOKEN_PATH, $post['path']);
+		self::assertSame($request['code_challenge'], JWT::urlsafeB64Encode(hash('sha256', $post['fields']['code_verifier'], true)));
+		unset($post['fields']['code_verifier']);
+		self::assertSame(['grant_type' => 'authorization_code', 'code' => 'the-code', 'redirect_uri' => self::REDIRECT_URI, 'client_id' => 'victual', 'client_secret' => 'the-secret'], $post['fields']);
+
+		self::assertSame([['issuer' => self::ISSUER, 'subject' => 'person-1', 'user_id' => self::USER, 'created_by_user_id' => self::USER]], self::links());
+		self::assertSame([['event' => 'link', 'user_id' => self::USER, 'issuer' => self::ISSUER, 'subject' => 'person-1', 'actor_user_id' => self::USER]], self::linkEvents());
+		self::assertSame($before, $account(), 'no permission, password, key or session changed');
+		self::assertSame(200, self::withToken(self::token(claims: ['sub' => 'person-1']))['status'], 'and a token of that identity acts as the user');
+
+		// The answer counts once, and the same identity can be linked again without effect
+		self::assertSame('expired', self::answered(['code' => 'the-code', 'state' => $request['state']]));
+		$request = self::started();
+		self::provide(['body' => ['id_token' => self::idToken($request)]]);
+		self::assertSame('already_linked', self::answered(['code' => 'c', 'state' => $request['state']]));
+		self::assertCount(1, self::linkEvents());
+	}
+
+	/** An answer counts only in the session that asked, with its state, in time. */
+	public function testAnAnswerThatBelongsToNoAttemptLinksNothing(): void
+	{
+		self::linkable();
+		$request = self::started();
+		self::provide(['body' => ['id_token' => self::idToken($request)]]);
+		$answer = ['code' => 'c', 'state' => $request['state']];
+
+		self::assertSame('expired', self::answered(['code' => 'c', 'state' => 'other']));
+		self::assertSame('expired', self::answered(['code' => 'c']));
+		self::assertSame('expired', self::answered(['code' => 'c', 'state' => ['x']]));
+
+		// Another session of the same user, then none at all
+		self::$db->prepare("INSERT INTO sessions (session_key, user_id, expires) VALUES (?, ?, now() + interval '1 day') ON CONFLICT DO NOTHING")
+			->execute([SessionService::HashKey('second-session'), self::USER]);
+		self::assertSame('expired', self::answered($answer, 'second-session'));
+		$anonymous = self::send('GET', '/oauth/callback?' . http_build_query($answer));
+		self::assertSame(302, $anonymous['status']);
+		self::assertStringContainsString('/login', $anonymous['headers']['Location'][0]);
+		self::assertSame(1, self::Number('SELECT count(*) FROM oauth_link_requests'), 'none of them used the attempt up');
+
+		self::$db->exec("UPDATE oauth_link_requests SET expires_at = now() - interval '1 second'");
+		self::assertSame('expired', self::answered($answer));
+
+		// A second start replaces the first
+		$first = self::started();
+		$second = self::started();
+		self::provide(['body' => ['id_token' => self::idToken($second)]]);
+		self::assertSame('expired', self::answered(['code' => 'c', 'state' => $first['state']]));
+		self::assertSame([], self::links());
+		self::assertSame('linked', self::answered(['code' => 'c', 'state' => $second['state']]));
+
+		// Ending the session ends its attempt
+		self::startLink(cookie: 'second-session');
+		self::$db->prepare('DELETE FROM sessions WHERE session_key = ?')->execute([SessionService::HashKey('second-session')]);
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_link_requests'));
+	}
+
+	/** Whatever is wrong with the answer, nothing is linked and the attempt is over. */
+	public function testARefusedAnswerLinksNothing(): void
+	{
+		self::linkable();
+		$claims = [
+			'another issuer' => ['iss' => 'https://other.example.test'],
+			'another client' => ['aud' => self::AUDIENCE],
+			'a further audience' => ['aud' => ['victual', 'other']],
+			'another authorized party' => ['azp' => 'victual-mcp'],
+			'another attempt' => ['nonce' => 'other'],
+			'no nonce' => ['nonce' => null],
+			'an access token' => ['typ' => 'Bearer'],
+			'expired' => ['exp' => time() - 3600],
+			'no expiry' => ['exp' => null],
+			'no subject' => ['sub' => null],
+			'a subject that is too long' => ['sub' => str_repeat('s', 256)]
+		];
+
+		foreach ($claims as $what => $changed)
+		{
+			$request = self::started();
+			self::provide(['body' => ['id_token' => self::idToken($request, $changed)]]);
+			self::assertSame('failed', self::answered(['code' => 'c', 'state' => $request['state']]), $what);
+		}
+
+		$request = self::started();
+		self::provide(['body' => ['id_token' => self::idToken($request, key: 'other')]]);
+		self::assertSame('failed', self::answered(['code' => 'c', 'state' => $request['state']]), 'an unknown key');
+
+		foreach ([['body' => ['access_token' => 'x']], ['status' => 400, 'body' => ['error' => 'invalid_grant']]] as $answer)
+		{
+			$request = self::started();
+			self::provide($answer);
+			self::assertSame('failed', self::answered(['code' => 'c', 'state' => $request['state']]));
+		}
+
+		foreach ([['iss' => 'https://other.example.test', 'code' => 'c'], ['error' => 'server_error'], []] as $answer)
+		{
+			self::assertSame('failed', self::answered($answer + ['state' => self::started()['state']]));
+		}
+
+		self::assertSame('cancelled', self::answered(['error' => 'access_denied', 'state' => self::started()['state']]));
+		self::assertSame([], self::links());
+		self::assertSame([], self::linkEvents());
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_link_requests'));
+	}
+
+	/** An identity is one user's. */
+	public function testAnIdentityOfAnotherUserIsRefused(): void
+	{
+		self::linkable();
+		self::link('person-1', 9601);
+		$request = self::started();
+		self::provide(['body' => ['id_token' => self::idToken($request)]]);
+		self::assertSame('taken', self::answered(['code' => 'c', 'state' => $request['state']]));
+
+		self::grant('USERS_EDIT');
+		self::link('person-2', self::USER);
+		$response = self::send('POST', self::OTHER_IDENTITIES, body: ['subject' => 'person-2'], cookie: 'oauth-session');
+		self::assertSame(400, $response['status']);
+		self::assertStringContainsString('already linked to another user', $response['body']);
+		self::assertSame([9601, self::USER], array_column(self::links(), 'user_id'));
+		self::assertSame([], self::linkEvents());
+	}
+
+	/** Starting a link needs the password, the browser session and the right to change the own account. */
+	public function testStartingALinkNeedsThePassword(): void
+	{
+		self::linkable();
+
+		foreach ([[], ['current_password' => 'wrong'], ['current_password' => ['x']], ['current_password_base64' => base64_encode('wrong')]] as $body)
+		{
+			$response = self::startLink($body);
+			self::assertSame(400, $response['status'], json_encode($body));
+			self::assertStringContainsString('required to change your account links', $response['json']['error_message']);
+		}
+
+		self::assertSame(2, self::Number("SELECT count(*) FROM login_attempts WHERE username = 'token-user'"), 'a wrong password counts as a failed login');
+		self::assertSame(200, self::startLink(['current_password_base64' => base64_encode(self::PASSWORD)])['status']);
+
+		self::assertSame(400, self::startLink(cookie: null, headers: ['VICTUAL-API-KEY' => self::$apiKey])['status'], 'an API key has no browser');
+		self::assertSame(400, self::startLink(env: ['VICTUAL_OAUTH_CLIENT_SECRET' => ''])['status']);
+		self::assertSame(403, self::startLink(headers: ['Origin' => 'https://evil.example.test'])['status']);
+
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::assertSame(403, self::startLink()['status']);
+		self::assertSame(403, self::send('GET', '/oauth/callback', cookie: 'oauth-session')['status']);
+	}
+
+	/** Without Keycloak, or with an endpoint a browser may not be sent to, no link is started. */
+	public function testStartingALinkWithoutKeycloak(): void
+	{
+		self::linkable();
+
+		foreach (['http://id.example.test/auth', 'javascript:alert(1)', null] as $endpoint)
+		{
+			self::provide(discovery: ['authorization_endpoint' => $endpoint]);
+			$response = self::startLink();
+			self::assertSame(502, $response['status'], $response['body']);
+			self::assertStringContainsString('Keycloak could not be reached', $response['body']);
+			self::assertStringContainsString('authorization_endpoint', $response['errors']);
+		}
+
+		self::provide(discovery: ['issuer' => 'https://other.example.test']);
+		self::assertSame(502, self::startLink()['status']);
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_link_requests'));
+	}
+
+	/** Gate B: the link is what a token is resolved through, so removing it counts from the next request on. */
+	public function testAUserUnlinksTheirOwnAccount(): void
+	{
+		self::linkable();
+		self::link('subject-1', self::USER);
+		$token = self::token();
+		self::assertSame(200, self::withToken($token)['status']);
+
+		$list = self::send('GET', self::IDENTITIES, cookie: 'oauth-session');
+		self::assertSame(200, $list['status'], $list['body']);
+		self::assertSame(['subject-1'], array_column($list['json'], 'subject'));
+		$path = self::IDENTITIES . '/' . $list['json'][0]['id'] . '/unlink';
+
+		self::assertSame(400, self::send('POST', $path, cookie: 'oauth-session')['status']);
+		self::assertSame(400, self::send('POST', $path, body: ['current_password' => 'wrong'], cookie: 'oauth-session')['status']);
+		self::assertSame(200, self::withToken($token)['status']);
+
+		$response = self::send('POST', $path, body: ['current_password' => self::PASSWORD], cookie: 'oauth-session');
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame(401, self::withToken($token)['status']);
+		self::assertSame('unlink', self::$db->query('SELECT event FROM victual_auth.auth_audit ORDER BY id DESC LIMIT 1')->fetchColumn());
+		self::assertSame(404, self::send('POST', $path, body: ['current_password' => self::PASSWORD], cookie: 'oauth-session')['status']);
+	}
+
+	/** An administrator links and unlinks an account they may administer, by its subject and without a password. */
+	public function testAnAdministratorLinksAnotherAccount(): void
+	{
+		self::linkable();
+		$link = fn (mixed $subject, string $path = self::OTHER_IDENTITIES) => self::send('POST', $path, body: ['subject' => $subject], cookie: 'oauth-session')['status'];
+
+		self::assertSame(403, $link('person-9'), 'USERS_READ is not enough');
+		self::grant('USERS_EDIT');
+		self::assertSame(204, $link('person-9'));
+		self::assertSame(204, $link('person-9'), 'again changes nothing');
+		self::assertSame([['issuer' => self::ISSUER, 'subject' => 'person-9', 'user_id' => 9601, 'created_by_user_id' => self::USER]], self::links());
+
+		foreach (['', ' ', "a\n", 'a b', str_repeat('s', 256), 'é', ['x'], null] as $subject)
+		{
+			self::assertSame(400, $link($subject), json_encode($subject));
+		}
+
+		self::assertSame(400, $link('person-9', self::IDENTITIES), 'the own account is linked by signing in');
+		self::assertSame(404, $link('person-9', '/api/users/987654/identities'));
+
+		$id = self::Number('SELECT id FROM user_identities');
+		self::assertSame(404, self::send('POST', self::IDENTITIES . '/' . $id . '/unlink', body: ['current_password' => self::PASSWORD], cookie: 'oauth-session')['status'], 'under another user');
+
+		// ADR-0014: not somebody who holds more
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9601, id FROM permission_hierarchy WHERE name = 'ADMIN'");
+		self::assertSame(403, $link('person-10'));
+		self::assertSame(403, self::send('GET', self::OTHER_IDENTITIES, cookie: 'oauth-session')['status']);
+		self::assertSame(403, self::send('POST', self::OTHER_IDENTITIES . '/' . $id . '/unlink', cookie: 'oauth-session')['status']);
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = 9601');
+
+		self::assertSame(204, self::send('POST', self::OTHER_IDENTITIES . '/' . $id . '/unlink', cookie: 'oauth-session')['status']);
+		self::assertSame([], self::links());
+		self::assertSame([['link', self::USER, 9601], ['unlink', self::USER, 9601]], array_map(fn ($row) => [$row['event'], $row['actor_user_id'], $row['user_id']], self::linkEvents()));
+	}
+
+	/** A token manages no links, whatever its scopes. */
+	public function testATokenReachesNoLink(): void
+	{
+		self::grant('USERS_EDIT', 'USERS_EDIT_SELF');
+
+		foreach ([['GET', self::IDENTITIES], ['POST', self::OTHER_IDENTITIES], ['POST', self::IDENTITIES . '/1/unlink'], ['POST', self::START]] as [$method, $path])
+		{
+			$response = self::withToken(self::token(self::ALL_SCOPES), $method, $path, $method === 'POST' ? ['subject' => 'x'] : null);
+			self::assertSame(403, $response['status'], $path);
+			self::assertStringContainsString('not available to an access token', $response['body'], $path);
+		}
+	}
+
+	/** The page offers what the API would accept. */
+	public function testTheLinkedAccountsPage(): void
+	{
+		self::linkable();
+		self::link('subject-1', self::USER);
+		self::link('old-subject', self::USER, 'https://old.example.test');
+		$page = fn (string $path = self::PAGE, array $env = []) => self::send('GET', $path, cookie: 'oauth-session', env: $env);
+
+		$own = $page();
+		self::assertSame(200, $own['status'], $own['errors']);
+		self::assertStringContainsString('subject-1', $own['body']);
+		self::assertStringContainsString('Not in use: from https://old.example.test', $own['body']);
+		self::assertStringContainsString('id="current_password"', $own['body']);
+		self::assertStringContainsString('id="link-identity-button"', $own['body']);
+		self::assertStringNotContainsString('id="subject"', $own['body']);
+		self::assertStringNotContainsString('id="link-identity-button"', $page(env: ['VICTUAL_OAUTH_CLIENT_SECRET' => ''])['body']);
+
+		foreach (['linked' => 'was linked.', 'already_linked' => 'linked already', 'taken' => 'linked to another user', 'cancelled' => 'was cancelled', 'expired' => 'no longer valid', 'failed' => 'could not be linked'] as $outcome => $message)
+		{
+			self::assertStringContainsString($message, $page(self::PAGE . '?link=' . $outcome)['body']);
+		}
+		self::assertStringNotContainsString('<script>x', $page(self::PAGE . '?link=' . urlencode('<script>x'))['body']);
+
+		self::assertSame(403, $page('/user/9601/identities')['status']);
+		self::grant('USERS_EDIT');
+		$other = $page('/user/9601/identities');
+		self::assertStringContainsString('id="subject"', $other['body']);
+		self::assertStringNotContainsString('id="current_password"', $other['body']);
+		self::assertStringContainsString('/user/9601/identities', $page('/user/9601')['body']);
+		self::assertStringContainsString(self::PAGE, $page('/user/' . self::USER)['body']);
+		self::assertSame(404, $page('/user/new/identities')['status']);
+		self::assertSame(404, $page('/user/987654/identities')['status']);
+	}
+
+	/** Gate B: whoever holds ADMIN logs in with their password while Keycloak is stopped. */
+	public function testAdministratorsLogInWithoutKeycloak(): void
+	{
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT u.id, p.id FROM users u, permission_hierarchy p WHERE u.id IN (1, " . self::USER . ") AND p.name = 'ADMIN' ON CONFLICT DO NOTHING");
+		self::$db->prepare('UPDATE users SET password = ?, must_change_password = 0 WHERE id IN (1, ?)')->execute([password_hash(self::PASSWORD, PASSWORD_DEFAULT), self::USER]);
+		$sessions = self::Number('SELECT count(*) FROM sessions');
+
+		foreach (self::$db->query('SELECT username FROM users WHERE id IN (1, ' . self::USER . ')')->fetchAll(PDO::FETCH_COLUMN) as $i => $username)
+		{
+			$response = self::send('POST', '/login', body: ['username' => $username, 'password' => self::PASSWORD], env: ['VICTUAL_OAUTH_DISCOVERY_URL' => 'http://127.0.0.1:1/']);
+			self::assertStringEndsNotWith('invalid=true', $response['headers']['Location'][0], $username);
+			self::assertSame($sessions + $i + 1, self::Number('SELECT count(*) FROM sessions'), $username);
+		}
+		self::assertSame(1, $i);
+	}
+
+	/** Without an issuer there are no links to manage. */
+	public function testWithoutAnIssuerThereAreNoLinkRoutes(): void
+	{
+		self::linkable();
+		self::grant('USERS_EDIT');
+		$classic = array_fill_keys([...array_keys(self::configuration())], '');
+
+		foreach ([['GET', self::PAGE], ['GET', '/oauth/callback'], ['GET', self::IDENTITIES], ['POST', self::OTHER_IDENTITIES], ['POST', self::IDENTITIES . '/1/unlink'], ['POST', self::START]] as [$method, $path])
+		{
+			self::assertSame(404, self::send($method, $path, body: $method === 'POST' ? ['subject' => 'x'] : null, cookie: 'oauth-session', env: $classic)['status'], $path);
+		}
+
+		self::assertStringNotContainsString('/identities', self::send('GET', '/user/' . self::USER, cookie: 'oauth-session', env: $classic)['body']);
 	}
 }

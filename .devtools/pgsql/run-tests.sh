@@ -522,6 +522,10 @@ run_contract_tests() {
 		// real device path (/dev/usb/lp0) - pointed at a scratch file instead so the
 		// suite never touches hardware.
 		Setting('TPRINTER_CONNECTOR', '$datapath/printer-out');
+		// The account link routes answer 404 without an issuer. The test never asks this one.
+		Setting('OAUTH_ISSUER', 'https://id.example.test/realms/victual');
+		Setting('OAUTH_API_AUDIENCE', 'https://victual.example.test/api');
+		Setting('OAUTH_CLIENT_SECRET', 'contract');
 	PHPCONFIG
 
 	say ""

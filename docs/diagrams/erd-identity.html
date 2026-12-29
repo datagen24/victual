@@ -53,9 +53,9 @@
     <p class="eyebrow">ER · VICTUAL</p>
     <h1>Identity · users, sessions, API keys, OAuth</h1>
     <div class="scroll">
-    <svg viewBox="0 0 1200 880" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="erd-identity-title erd-identity-desc">
+    <svg viewBox="0 0 1200 1000" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="erd-identity-title erd-identity-desc">
       <title id="erd-identity-title">Victual identity data model</title>
-      <desc id="erd-identity-desc">Users hold sessions, API keys and per-user settings by convention; an API key can record the key it was rotated from, through a declared self-referencing foreign key. The OAuth tables link an identity provider's subjects to users, and record what each user lets a client do. Which permissions a user holds is a separate diagram.</desc>
+      <desc id="erd-identity-desc">Users hold sessions, API keys and per-user settings by convention; an API key can record the key it was rotated from, through a declared self-referencing foreign key. The OAuth tables link an identity provider's subjects to users, and record what each user lets a client do. A session that is linking an account holds one attempt. Which permissions a user holds is a separate diagram.</desc>
       <rect width="100%" height="100%" fill="#f2e7d3"/>
     <path d="M 440,150 H 320" fill="none" stroke="#4a6459" stroke-width="1" stroke-dasharray="4,3"/>
     <rect x="416" y="130" width="16" height="12" rx="2" fill="#f2e7d3"/>
@@ -250,16 +250,38 @@
     <text x="744" y="724" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">timestamp</text>
     <text x="456" y="744" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">attempted_at</text>
     <text x="744" y="744" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">timestamp</text>
-    <line x1="40" y1="800" x2="1160" y2="800" stroke="rgba(23,75,58,0.12)" stroke-width="0.8"/>
-    <text x="40" y="816" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
-    <rect x="40" y="834" width="16" height="12" rx="2" fill="rgba(200,90,61,0.04)" stroke="#c85a3d" stroke-width="1"/>
-    <text x="64" y="844" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Hub entity</text>
-    <line x1="146" y1="840" x2="170" y2="840" stroke="#4a6459" stroke-width="1"/>
-    <text x="178" y="844" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Declared FOREIGN KEY</text>
-    <line x1="306" y1="840" x2="330" y2="840" stroke="#4a6459" stroke-width="1" stroke-dasharray="4,3"/>
-    <text x="338" y="844" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Convention only — no constraint</text>
-    <text x="516" y="844" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace" font-weight="600">#</text>
-    <text x="536" y="844" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Primary key</text>
+    <path d="M 40,160 H 28 Q 20,160 20,168 V 784 Q 20,792 28,792 H 40" fill="none" stroke="#4a6459" stroke-width="1"/>
+    <rect x="20" y="140" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="28" y="150" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+    <rect x="20" y="772" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="28" y="782" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+    <rect x="40" y="728" width="280" height="164" rx="6" fill="#f2e7d3"/>
+    <rect x="40" y="728" width="280" height="164" rx="6" fill="#ffffff" stroke="#174b3a" stroke-width="1"/>
+    <rect x="40" y="728" width="280" height="44" rx="6" fill="rgba(23,75,58,0.04)" stroke="none"/>
+    <rect x="40" y="764" width="280" height="8" fill="rgba(23,75,58,0.04)"/>
+    <line x1="40" y1="772" x2="320" y2="772" stroke="rgba(23,75,58,0.22)" stroke-width="1"/>
+    <text x="56" y="744" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">ENTITY</text>
+    <text x="56" y="762" fill="#174b3a" font-size="16" font-weight="600" font-family="'Geist', sans-serif">oauth_link_requests</text>
+    <text x="56" y="792" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace"># → session_id</text>
+    <text x="304" y="792" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+    <text x="56" y="812" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">state_hash</text>
+    <text x="304" y="812" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+    <text x="56" y="832" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">nonce</text>
+    <text x="304" y="832" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+    <text x="56" y="852" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">code_verifier</text>
+    <text x="304" y="852" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
+    <text x="56" y="872" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">expires_at</text>
+    <text x="304" y="872" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">timestamp</text>
+    <line x1="40" y1="920" x2="1160" y2="920" stroke="rgba(23,75,58,0.12)" stroke-width="0.8"/>
+    <text x="40" y="936" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+    <rect x="40" y="954" width="16" height="12" rx="2" fill="rgba(200,90,61,0.04)" stroke="#c85a3d" stroke-width="1"/>
+    <text x="64" y="964" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Hub entity</text>
+    <line x1="146" y1="960" x2="170" y2="960" stroke="#4a6459" stroke-width="1"/>
+    <text x="178" y="964" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Declared FOREIGN KEY</text>
+    <line x1="306" y1="960" x2="330" y2="960" stroke="#4a6459" stroke-width="1" stroke-dasharray="4,3"/>
+    <text x="338" y="964" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Convention only — no constraint</text>
+    <text x="516" y="964" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace" font-weight="600">#</text>
+    <text x="536" y="964" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Primary key</text>
     </svg>
     </div>
   </div>

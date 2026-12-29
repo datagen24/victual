@@ -2232,6 +2232,383 @@
 				}
 			}
 		},
+		"/users/{userId}/identities": {
+			"get": {
+				"summary": "Returns the Keycloak accounts linked to the given user",
+				"description": "Requires USER_ACCOUNTS_UPDATE and every permission the user holds, or USERS_EDIT_SELF for the caller's own account. Not available to an OAuth access token.",
+				"tags": [
+					"User management"
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "userId",
+						"required": true,
+						"description": "A valid user id",
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "The links, oldest first",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/UserIdentity"
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "The authenticated user lacks a permission this operation requires",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			},
+			"post": {
+				"summary": "Links a Keycloak account to another user by its subject",
+				"description": "Requires USER_ACCOUNTS_UPDATE and every permission the user holds. The caller's own account cannot be linked this way (400): see */user/identities/start-link*. A subject that is linked to another user is refused (400). One that is linked to this user already changes nothing.",
+				"tags": [
+					"User management"
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "userId",
+						"required": true,
+						"description": "A valid user id",
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"subject": {
+										"type": "string",
+										"minLength": 1,
+										"maxLength": 255,
+										"description": "The subject (sub) of the Keycloak account, which its admin console shows as the ID of the user"
+									}
+								},
+								"required": [
+									"subject"
+								]
+							}
+						}
+					}
+				},
+				"responses": {
+					"204": {
+						"description": "The operation was successful"
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "The authenticated user lacks a permission this operation requires",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
+		"/users/{userId}/identities/{identityId}/unlink": {
+			"post": {
+				"summary": "Removes the link to a Keycloak account",
+				"description": "Requires USER_ACCOUNTS_UPDATE and every permission the user holds, or for the caller's own account USERS_EDIT_SELF and their password. Takes effect on the next request made with an access token.",
+				"tags": [
+					"User management"
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "userId",
+						"required": true,
+						"description": "A valid user id",
+						"schema": {
+							"type": "integer"
+						}
+					},
+					{
+						"in": "path",
+						"name": "identityId",
+						"required": true,
+						"description": "The id of the link",
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"requestBody": {
+					"required": false,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"current_password": {
+										"type": "string",
+										"description": "The caller's Victual password"
+									},
+									"current_password_base64": {
+										"type": "string",
+										"description": "The same, base64-encoded; takes precedence"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"204": {
+						"description": "The operation was successful"
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "The authenticated user lacks a permission this operation requires",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
+		"/user/identities/start-link": {
+			"post": {
+				"summary": "Starts linking the caller's own account to a Keycloak account",
+				"description": "Returns the address to send the browser to. Keycloak asks the user to sign in there and sends the browser back to Victual, which stores the link. Requires USERS_EDIT_SELF, the caller's password and a browser session: an API key cannot start a link. The attempt is valid for ten minutes, and a new one replaces it.",
+				"tags": [
+					"Current user"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"properties": {
+									"current_password": {
+										"type": "string",
+										"description": "The caller's Victual password"
+									},
+									"current_password_base64": {
+										"type": "string",
+										"description": "The same, base64-encoded; takes precedence"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"200": {
+						"description": "Where to send the browser",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"authorization_url": {
+											"type": "string",
+											"format": "uri"
+										}
+									},
+									"required": [
+										"authorization_url"
+									]
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "The authenticated user lacks a permission this operation requires",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"502": {
+						"description": "Keycloak could not be reached",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/auth-audit": {
 			"get": {
 				"summary": "Returns the authentication audit, newest first",
@@ -17101,6 +17478,40 @@
 						"format": "date-time",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
+					}
+				}
+			},
+			"UserIdentity": {
+				"type": "object",
+				"description": "A Keycloak account that is linked to a user",
+				"required": [
+					"id",
+					"issuer",
+					"subject",
+					"created_at",
+					"created_by_user_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"issuer": {
+						"type": "string"
+					},
+					"subject": {
+						"type": "string"
+					},
+					"created_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"created_by_user_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Who made the link, null when that user was deleted"
 					}
 				}
 			},

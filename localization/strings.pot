@@ -3896,3 +3896,78 @@ msgstr ""
 
 msgid "The user was not changed"
 msgstr ""
+
+msgid "Your linked Keycloak accounts"
+msgstr ""
+
+msgid "Linked Keycloak accounts of %s"
+msgstr ""
+
+msgid "The Keycloak account was linked."
+msgstr ""
+
+msgid "This Keycloak account was linked already."
+msgstr ""
+
+msgid "This Keycloak account is linked to another user. Nothing was changed."
+msgstr ""
+
+msgid "The sign-in was cancelled. Nothing was changed."
+msgstr ""
+
+msgid "This link attempt is no longer valid. Start it again."
+msgstr ""
+
+msgid "The Keycloak account could not be linked. The server log has the reason."
+msgstr ""
+
+msgid "An app that signs in with a linked Keycloak account acts as this user. Linking does not change the password or the permissions."
+msgstr ""
+
+msgid "No Keycloak account is linked."
+msgstr ""
+
+msgid "Subject"
+msgstr ""
+
+msgid "Linked"
+msgstr ""
+
+msgid "Not in use: from %s"
+msgstr ""
+
+msgid "Unlink"
+msgstr ""
+
+msgid "Keycloak subject"
+msgstr ""
+
+msgid "The ID on the details page of the user in the Keycloak admin console"
+msgstr ""
+
+msgid "A subject is required"
+msgstr ""
+
+msgid "Link Keycloak account"
+msgstr ""
+
+msgid "Another administrator has to change your links, because you did not log in with a Victual password."
+msgstr ""
+
+msgid "Your Victual password is required to change your links"
+msgstr ""
+
+msgid "Only an administrator can link your account on this installation."
+msgstr ""
+
+msgid "Are you sure you want to unlink this Keycloak account? Apps that use it lose access at once."
+msgstr ""
+
+msgid "Linked Keycloak accounts"
+msgstr ""
+
+msgid "Manage linked Keycloak accounts"
+msgstr ""
+
+msgid "The account links were not changed"
+msgstr ""

@@ -106,12 +106,13 @@ class UsersService extends BaseService
 	 * PasswordLogin treats an empty login password: it is not a guess and should not cost
 	 * one.
 	 *
+	 * @param string $purpose What the password is asked for, for the message
 	 * @throws \Victual\Controllers\Users\PermissionMissingException Never - see below
 	 * @throws \Exception When the password does not match, so that the answer is the same
 	 *                    400 as any other refused edit rather than a 403, which would say
 	 *                    "you are allowed, but" about a credential check
 	 */
-	public function CheckCurrentPassword(int $userId, ?string $currentPassword, bool $throttle = false): void
+	public function CheckCurrentPassword(int $userId, ?string $currentPassword, bool $throttle = false, string $purpose = 'to change the password'): void
 	{
 		$user = $this->DB->users($userId);
 
@@ -122,7 +123,7 @@ class UsersService extends BaseService
 
 		if ($currentPassword === null || $currentPassword === '')
 		{
-			throw new \Exception('The current password is required to change the password, and did not match');
+			throw new \Exception('The current password is required ' . $purpose . ', and did not match');
 		}
 
 		if ($throttle && !LoginThrottleService::GetInstance()->IsAttemptAllowed($user->username))
@@ -130,7 +131,7 @@ class UsersService extends BaseService
 			// Answered exactly like a wrong password - see PasswordLogin's own comment on
 			// DUMMY_PASSWORD_HASH: telling a guesser they hit the limit tells them the
 			// limit exists and roughly where it is.
-			throw new \Exception('The current password is required to change the password, and did not match');
+			throw new \Exception('The current password is required ' . $purpose . ', and did not match');
 		}
 
 		if (!password_verify($currentPassword, $user->password))
@@ -140,7 +141,7 @@ class UsersService extends BaseService
 				LoginThrottleService::GetInstance()->RecordFailedAttempt($user->username);
 			}
 
-			throw new \Exception('The current password is required to change the password, and did not match');
+			throw new \Exception('The current password is required ' . $purpose . ', and did not match');
 		}
 
 		if ($throttle)

@@ -2262,6 +2262,12 @@
             "error_message": "string"
         }
     },
+    "GET /api/users/{userId}/identities": {
+        "status": 403,
+        "shape": {
+            "error_message": "string"
+        }
+    },
     "GET /api/users/{userId}/permissions": {
         "status": 403,
         "shape": {

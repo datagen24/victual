@@ -259,10 +259,10 @@ special case, since `product_group_id` and `parent_product_group_id` are indepen
 (ADR-0023 decision 6) — `Garlic` can be both a product's group and a subgroup's parent in the
 same row.
 
-**Identity & access (16)** — `users`, `user_settings`, `user_settings_defaults`,
+**Identity & access (17)** — `users`, `user_settings`, `user_settings_defaults`,
 `sessions`, `api_keys`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
 `roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
-`oauth_grants`, `oauth_signing_keys`.
+`oauth_grants`, `oauth_signing_keys`, `oauth_link_requests`.
 
 `sessions.origin` is `login` for a session somebody logged in to. The other values are for sessions
 the host keeps for a user no login page asked, one per user and origin: `reverse_proxy` and
@@ -284,8 +284,13 @@ access tokens need. The API reads them when an OAuth issuer is configured. None 
   and never widen, and when the grant was revoked.
 - `oauth_signing_keys` caches each issuer's key set, with the time of the last fetch attempt.
 
-An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
-keeps the other two, which describe this installation's own identity provider.
+Migration 0328 (piece 3) adds `oauth_link_requests`, the account link a browser session has started
+and not finished. A session has at most one, which ends with the session, when it is used, or after
+ten minutes. It holds the hash of `state`, the nonce and the PKCE verifier.
+
+An import clears `user_identities`, `oauth_grants` and `oauth_link_requests`, because it replaces the
+users and sessions they name. It keeps the other two, which describe this installation's own identity
+provider.
 
 **Schema `victual_auth` (6, outside `public`)** — `role_binding`, `principal_context`,
 `api_key_types`, `package_versions`, `event_types`, `auth_audit`. `principal_context` holds who each running transaction acts for,

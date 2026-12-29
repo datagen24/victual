@@ -1726,6 +1726,7 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		self::assertConfigurationAccepted(['OAUTH_ISSUER' => 'http://localhost:8080/realms/victual', 'OAUTH_API_AUDIENCE' => 'http://127.0.0.1:8000/api'], 'http on this computer');
 
 		self::assertConfigurationRefused(['OAUTH_API_AUDIENCE' => $valid['OAUTH_API_AUDIENCE']], 'without OAUTH_ISSUER', 'half a configuration');
+		self::assertConfigurationRefused(['OAUTH_CLIENT_SECRET' => 'x'], 'without OAUTH_ISSUER', 'a secret for nothing');
 		self::assertConfigurationRefused(['OAUTH_ISSUER' => $valid['OAUTH_ISSUER']], 'Invalid OAUTH_API_AUDIENCE', 'without an audience any token of the issuer would do');
 
 		foreach (['http://id.example.test/realms/victual', 'id.example.test', 'https://id.example.test/?realm=victual', 'https://user@id.example.test/', 'http://localhost.example.test/', 'https://id.example.test/"x'] as $issuer)
