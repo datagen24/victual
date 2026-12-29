@@ -94,7 +94,7 @@ const oauthSchema = z
 
 export type OAuthConfig = z.infer<typeof oauthSchema>;
 
-const OAUTH_VARIABLES = Object.keys(oauthSchema.in.shape);
+const ISSUER_SETTINGS = Object.keys(oauthSchema.in.shape);
 
 const envSchema = z.object({
   VICTUAL_BASE_URL: z.string().url(),
@@ -149,16 +149,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 
 function loadOAuthConfig(env: NodeJS.ProcessEnv): OAuthConfig | undefined {
   // An empty value is an unset one, as in Victual's own settings.
-  const set = Object.fromEntries(OAUTH_VARIABLES.filter((name) => env[name]).map((name) => [name, env[name]]));
-  if (Object.keys(set).length === 0) return undefined;
+  const names = ISSUER_SETTINGS.filter((name) => env[name]);
+  if (names.length === 0) return undefined;
 
-  const parsed = oauthSchema.safeParse(set);
+  const parsed = oauthSchema.safeParse(Object.fromEntries(names.map((name) => [name, env[name]])));
   if (parsed.success) return parsed.data;
 
+  // Names and rules only, never a value.
   console.error(
-    set.OAUTH_ISSUER
+    names.includes("OAUTH_ISSUER")
       ? "victual-mcp: invalid OAuth configuration"
-      : `victual-mcp: ${Object.keys(set).join(", ")} without OAUTH_ISSUER`,
+      : `victual-mcp: ${names.join(", ")} without OAUTH_ISSUER`,
   );
   for (const issue of parsed.error.issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
   process.exit(1);

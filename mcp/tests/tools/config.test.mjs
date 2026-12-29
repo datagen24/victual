@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { loadConfig } from "../../dist/config.js";
 
 const base = { VICTUAL_BASE_URL: "http://victual:8080" };
-const oauth = {
+const settings = {
   OAUTH_ISSUER: "https://id.example.com/realms/victual",
   OAUTH_MCP_AUDIENCE: "https://mcp.example.com/mcp",
   OAUTH_API_AUDIENCE: "https://victual.example.com/api",
@@ -33,7 +33,7 @@ test("OAuth is off without its settings, and an empty value is an unset one", ()
 });
 
 test("the discovery address comes from the issuer unless it is set", () => {
-  assert.deepEqual(loadConfig({ ...base, ...oauth }).oauth, {
+  assert.deepEqual(loadConfig({ ...base, ...settings }).oauth, {
     issuer: "https://id.example.com/realms/victual",
     mcpAudience: "https://mcp.example.com/mcp",
     apiAudience: "https://victual.example.com/api",
@@ -41,13 +41,13 @@ test("the discovery address comes from the issuer unless it is set", () => {
     assertionFile: "/var/run/secrets/keycloak/token",
   });
   const inside = "http://keycloak:8080/realms/victual/.well-known/openid-configuration";
-  assert.equal(loadConfig({ ...base, ...oauth, OAUTH_DISCOVERY_URL: inside }).oauth.discoveryUrl, inside);
+  assert.equal(loadConfig({ ...base, ...settings, OAUTH_DISCOVERY_URL: inside }).oauth.discoveryUrl, inside);
 });
 
 test("an incomplete or wrong OAuth setting stops the start and is named", () => {
-  assert.match(refusal({ OAUTH_MCP_AUDIENCE: oauth.OAUTH_MCP_AUDIENCE }), /OAUTH_MCP_AUDIENCE without OAUTH_ISSUER/);
+  assert.match(refusal({ OAUTH_MCP_AUDIENCE: settings.OAUTH_MCP_AUDIENCE }), /OAUTH_MCP_AUDIENCE without OAUTH_ISSUER/);
   for (const name of ["OAUTH_MCP_AUDIENCE", "OAUTH_API_AUDIENCE", "OAUTH_ASSERTION_FILE"]) {
-    assert.match(refusal({ ...oauth, [name]: "" }), new RegExp(name));
+    assert.ok(refusal({ ...settings, [name]: "" }).includes(name));
   }
   for (const [name, value] of [
     ["OAUTH_ISSUER", "http://id.example.com/realms/victual"],
@@ -58,6 +58,8 @@ test("an incomplete or wrong OAuth setting stops the start and is named", () => 
     ["OAUTH_DISCOVERY_URL", "file:///etc/passwd"],
     ["OAUTH_ASSERTION_FILE", "token"],
   ]) {
-    assert.match(refusal({ ...oauth, [name]: value }), new RegExp(`${name}: has to`), `${name}=${value}`);
+    const printed = refusal({ ...settings, [name]: value });
+    assert.ok(printed.includes(`${name}: has to`), printed);
+    assert.ok(!printed.includes(value), "a refused value is not printed");
   }
 });
