@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["image", "url", "database", "replicas"],
+  "required": ["url", "database", "replicas"],
   "definitions": {
     "origin": {
       "type": "string",
@@ -22,7 +22,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "repository": {"type": "string", "minLength": 1, "not": {"pattern": "CHANGE-ME"}},
+        "repository": {"type": "string", "minLength": 1},
         "tag": {"type": "string"}
       }
     },

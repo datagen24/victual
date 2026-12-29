@@ -666,7 +666,7 @@ preceded the split. The two tables above state what applies now.
 
    On the maintainer's decision the same day, the spike image deletes the unused MySQL and
    MariaDB drivers, and the rebuilt image started and issued a token on amd64. Reproduce with the
-   commands in plan 44 and `.devtools/spikes/oauth-keycloak/licences/`.
+   commands in plan 44 and `nix/licences/keycloak/`.
 
    **Licence rulings, 2026-12-28.** The maintainer accepted plan 44's recommendations 3 to 5:
    ship licence texts in every image, publish the matching source with each release, and correct

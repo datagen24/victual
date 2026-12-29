@@ -2,8 +2,10 @@
 // implements discovery, authorize, token and jwks, nothing else. It has no login screen: it
 // treats every authorize request as coming from an already signed-in Victual user, whose claims
 // the probe sets with `stub.identity`. Not Victual code and not a model of Victual's design.
-// Listens on 127.0.0.1 only; the Keycloak container reaches it as host.containers.internal.
+// Listens on 127.0.0.1; the Keycloak container reaches it as host.containers.internal. Podman forwards
+// that name to loopback. Docker gives it the bridge's address, so with Docker it listens there too.
 import { createHash, createSign, generateKeyPairSync, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import http from "node:http";
 
 export const PORT = 8190;
@@ -27,7 +29,7 @@ export function startStub() {
     return `${head}.${body}.${b64(sig)}`;
   };
   const json = (res, status, obj) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
-  stub.server = http.createServer(async (req, res) => {
+  const handle = async (req, res) => {
     const u = new URL(req.url, stub.issuer);
     stub.log.push(`${req.method} ${u.pathname}`);
     if (u.pathname === "/.well-known/openid-configuration") {
@@ -59,6 +61,11 @@ export function startStub() {
       return json(res, 200, { access_token: b64(randomBytes(16)), token_type: "Bearer", expires_in: 300, id_token });
     }
     json(res, 404, { error: "not_found" });
-  });
+  };
+  stub.server = http.createServer(handle);
+  if (process.env.CONTAINER_ENGINE === "docker") {
+    const bridge = JSON.parse(execFileSync("docker", ["network", "inspect", "bridge"], { encoding: "utf8" }))[0].IPAM.Config[0].Gateway;
+    http.createServer(handle).listen(PORT, bridge).unref();
+  }
   return new Promise((resolve) => stub.server.listen(PORT, "127.0.0.1", () => resolve(stub)));
 }

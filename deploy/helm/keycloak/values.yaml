@@ -3,11 +3,10 @@
 
 # --- Which image ---------------------------------------------------------------------------
 image:
-  # No Keycloak image is published yet (plan 47 piece 7), so name the one you built:
-  # registry/name, without a tag. It has to be built like nix/image.nix in
-  # .devtools/spikes/oauth-keycloak/, which has the PostgreSQL, health and clustering options in it.
-  repository: ""
-  # Empty means the chart's appVersion.
+  # registry/name, without a tag. Another image has to be built like nix/keycloak.nix, with its
+  # PostgreSQL, health and clustering options: the chart starts Keycloak without a build step.
+  repository: ghcr.io/datagen24/victual-keycloak
+  # Empty means the chart's version, which the image is published under.
   tag: ""
 
 # --- How people reach it -------------------------------------------------------------------

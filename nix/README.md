@@ -47,6 +47,8 @@ of the signal check (9), and the K3S apply.
 | `.#image-label-worker` | the label delivery worker, a Rust binary | pinned from `datagen24/victual-label-worker` |
 | `.#image-mcp` | `victual-mcp`, the read-only MCP sidecar | a Node process built from `mcp/` in this repository — **unbuilt**; see [issue #86](https://github.com/datagen24/victual/issues/86) |
 | `.#image-keycloak-setup` | `reconcile.mjs`, the Keycloak realm reconciler, a hook Job | the sidecar's Node and `deploy/keycloak/` ([plan 43](../docs/plans/43-keycloak-realm-configuration.md)) |
+| `.#image-keycloak` | Keycloak, for [`deploy/helm/keycloak`](../deploy/helm/keycloak/) | nixpkgs' Keycloak built for PostgreSQL, and a headless JDK. Its tag is the version of its chart |
+| `.#image-sources` | the source of what the images above contain. Nothing runs it | [Licences and source](#licences-and-source) |
 
 All run as uid 65532, contain no shell and no package manager, and are built from
 `scratch` — there is no base image and therefore no base image's CVEs.
@@ -161,6 +163,40 @@ anything — a supply-chain input that belongs under review like any other. The 
 workflow runs `nix flake metadata --no-update-lock-file`, so a stale lock is a failed job
 rather than a silent update.
 
+## Licences and source
+
+Each image has the licence texts of everything it contains in `/share/licenses`, with a list in its
+`README.txt`. The matching source is the image `victual-sources` of the same Victual version: what each
+package's authors published, the patches applied to it, and nixpkgs. To read them:
+
+```bash
+docker create --name sources ghcr.io/datagen24/victual-sources:<version>
+docker cp sources:/sources . && docker rm sources
+docker create --name app ghcr.io/datagen24/victual-app:<version>
+docker cp -L app:/share/licenses . && docker rm app
+```
+
+[`licences.nix`](licences.nix) lists the packages. An image that contains a package without an entry does
+not build, and the error names it. Usually `{ pkg = pkgs.<name>; }` is enough. The header of that file
+explains the other fields. Name what is linked into a binary in the image's `static` list, because Nix
+cannot see it there.
+
+### The Keycloak image
+
+The Keycloak in nixpkgs, `appVersion` in `deploy/helm/keycloak/Chart.yaml`, `keycloakVersion` in
+`deploy/keycloak/realm.json` and the inventory of its jars have to name one version. The build stops when
+nixpkgs moves ahead. To upgrade:
+
+1. Set the new version in `Chart.yaml` (`-r1` again) and `realm.json`.
+2. Make the inventory again with the three scripts in [`licences/keycloak/`](licences/keycloak/), as
+   [plan 44](../docs/plans/44-keycloak-licence-and-image.md) describes, and name the new file in
+   `licences.nix`. Review each copyleft row that is new, and pin its source under `copyleftJars`.
+3. Compare the entry point in [`keycloak.nix`](keycloak.nix) with the new `kc.sh`.
+4. Run the core probe, as the `keycloak` job in `.github/workflows/nix.yml` does.
+
+A change to the image without a new Keycloak, such as a newer JDK, is published only after `-r<n>` is
+raised in `Chart.yaml`.
+
 ## The tree
 
 ```
@@ -177,6 +213,9 @@ nix/
   webcheck.nix         /opt/victual/webcheck, the web tier's — statically linked
   php-launcher.nix     /opt/victual/php, so a Job can name the interpreter (app, migrate)
   mcp.nix              the MCP sidecar, buildNpmPackage over mcp/ — unbuilt, see above
+  keycloak.nix         Keycloak, built for PostgreSQL at build time
+  licences.nix         every package in an image: its licence texts and its source
+  licences/            the scripts behind it, and the inventory of Keycloak's jars
   checks.nix           what `nix flake check` proves
   runtime/
     php-ini.nix        production php.ini, applied to every SAPI
@@ -186,6 +225,7 @@ nix/
   images/
     lib.nix            uid, labels, the shared half of the OCI config
     app.nix / web.nix / migrate.nix / label-renderer.nix / label-worker.nix / mcp.nix
+    keycloak-setup.nix / keycloak.nix / sources.nix
     load.nix           `nix run .#load`
 ```
 

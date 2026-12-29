@@ -6,7 +6,7 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 6
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 7
 are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325 and 0327 to 0329. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
@@ -388,10 +388,10 @@ As for gate A, the run used the application's source and the sidecar's package, 
 
 | Part | State |
 |---|---|
-| Keycloak's chart, `deploy/helm/keycloak/`, and its database script, `deploy/postgres/keycloak.sql` | Built, 2026-12-29. It has no default image until piece 7 publishes one. |
+| Keycloak's chart, `deploy/helm/keycloak/`, and its database script, `deploy/postgres/keycloak.sql` | Built, 2026-12-29. |
 | The all-in-one pair of values files for kind, and `deploy/kind/up.sh all-in-one` | Built, 2026-12-29. |
 | Backup, restore and upgrade instructions | Written in [`deploy/keycloak/README.md`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md); the restore was rehearsed. |
-| An all-in-one pair for `deploy/talos/` | Not built. It needs an image for `linux/arm64`, which is piece 7. |
+| An all-in-one pair for `deploy/talos/` | Not built. It can follow the first release that publishes the arm64 image. |
 
 Settled while building it:
 
@@ -431,6 +431,40 @@ migrate `5b92a82225068`, mcp `de7729af19997`, keycloak-setup `d54f26bff1c6d`, ke
 `33b62ff528404`. Two things differ from an installation. The machine has no IPv6, so the web image's
 nginx ran without its IPv6 listener. Both pods shared one node, so the loss of a real node was
 imitated by cutting a pod's network.
+
+### Piece 7 progress
+
+| Part | State |
+|---|---|
+| Keycloak's image, `nix build .#image-keycloak`, and the chart's default | Built, 2026-12-29 |
+| Licence texts in `/share/licenses` of all eight images, and corrected licence labels | Built, 2026-12-29 |
+| Their source, as the image `victual-sources` | Built, 2026-12-29 |
+| The release workflow publishes the three, and Keycloak's chart | Built, 2026-12-29. No release has run it. |
+
+Settled while building it:
+
+- **One list serves the texts and the source.** `nix/licences.nix` has an entry for every package in
+  an image. An image that contains a package without one does not build, so a nixpkgs update cannot
+  add a package without its licence and source.
+- **The source is an image in the same registry.** GPL-2.0 section 3 asks for access "from the same
+  place". The release pushes it first, and pushes nothing else until anyone can pull it.
+- **Packages from npm, Composer and crates.io are not in it.** They are permissive, or, for three PHP
+  packages under the LGPL, in the image as source. The build refuses a crate that is not permissive.
+- **Keycloak's image has its chart's version as its tag.** A release publishes each version once.
+  A newer JDK under the same Keycloak is published when the chart's `-r<n>` is raised.
+- **The label said MIT for every image.** Victual's own code is under MIT and BSD-3-Clause, and the
+  images contain much more. Each label now names the main components' licences.
+- **The JDK is not trimmed.** Plan 44's recommendation 6 is still open.
+
+Evidence, 2026-12-29:
+
+| Gate | Check | Result |
+|---|---|---|
+| F | The core probe against `victual-keycloak:26.8.1-r1` on amd64, with Docker and a read-only root | 123 cases, each with the verdict of the 2026-10-28 run |
+| F | The same on arm64 | The `keycloak` job runs it for a change to the release workflow and for each release |
+| F | The sources and patches that Nix records for the 109 store paths of the eight images, compared with the bundle | All of them are in it. Two patches are inside its copy of nixpkgs |
+| - | The publishing steps of `release.yml`, run twice against a local registry with stand-in images | The second run left Keycloak's image and chart alone |
+| - | The refusals of the licence scripts | `.devtools/ci/test_licences.py` |
 
 ## Verification
 

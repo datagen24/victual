@@ -14,7 +14,6 @@
 # grocy SQLite migration, for instance.
 {
   lib,
-  dockerTools,
   phpMigrate,
   phpMigrateLauncher,
   appRoot,
@@ -24,11 +23,12 @@
   dataPath ? "/data",
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-migrate";
-
+imageLib.build
+  {
+    component = "migrate";
+    licence = "MIT AND BSD-3-Clause AND PHP-3.01 AND LGPL-3.0-only";
+  }
+  {
     contents = [
       # /opt/victual/php, for a Job that runs another bin/ command from this image: the
       # upgrade preflight, which the Helm chart's pre-upgrade hook runs.
@@ -57,8 +57,5 @@ dockerTools.streamLayeredImage (
       Env = imageLib.commonConfig.Env ++ [
         "VICTUAL_DATAPATH=${dataPath}"
       ];
-
-      Labels = imageLib.labels "migrate";
     };
   }
-)

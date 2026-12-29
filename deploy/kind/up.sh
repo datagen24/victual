@@ -51,7 +51,7 @@ esac
 # The label workers are off in values.yaml, so their two images are not needed.
 IMAGES=("victual-app:$VERSION" "victual-web:$VERSION" "victual-migrate:$VERSION" "victual-mcp:$VERSION")
 [ -z "$ALL_IN_ONE" ] \
-	|| IMAGES+=("victual-keycloak-setup:$VERSION" "victual-keycloak:$(sed -n 's/^appVersion: *"\(.*\)"/\1/p' deploy/helm/keycloak/Chart.yaml)")
+	|| IMAGES+=("victual-keycloak-setup:$VERSION" "victual-keycloak:$(sed -n 's/^version: *//p' deploy/helm/keycloak/Chart.yaml)")
 for image in "${IMAGES[@]}"; do
 	log "loading localhost/$image into kind cluster $CLUSTER"
 	kind load docker-image "localhost/$image" --name "$CLUSTER"

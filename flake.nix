@@ -93,6 +93,7 @@
             labelWorker
             mcp
             keycloakSetup
+            keycloakServer
             ;
         }
         // lib.optionalAttrs (builtins.elem system linuxSystems) {
@@ -104,6 +105,8 @@
             image-label-worker
             image-mcp
             image-keycloak-setup
+            image-keycloak
+            image-sources
             ;
           # `nix build` with no attribute gives the thing most people want first.
           default = v.image-app;

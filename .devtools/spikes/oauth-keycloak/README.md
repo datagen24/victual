@@ -426,6 +426,12 @@ image's core run above (101 pass; the same 22 FAIL and n/a). K4g restarted the c
 23 s. I1 reads `uid 65532 (PID 1 user keycloak; no id in the image)`; the image has no `id`, so I1
 now falls back to podman's view of PID 1.
 
+The production image, `nix build .#image-keycloak`, was run the same way on amd64 on 2026-12-29, with
+Docker (`CONTAINER_ENGINE=docker KEYCLOAK_IMAGE=victual-keycloak:26.8.1-r1 ./run.sh nix-up`): 101 pass,
+21 FAIL and 1 n/a of 123, the verdicts of the core run. `verdicts.json` records them, and
+`verdicts.mjs` compares a run with it. The `keycloak` job of `.github/workflows/nix.yml` does so on
+amd64, and on arm64 too for a release.
+
 ## Findings
 
 1. **Exchange meets decision 7 without a Preview feature, apart from `act` and the scope

@@ -28,6 +28,7 @@
   labelWorker,
   mcp,
   keycloakSetup,
+  keycloakServer,
   runtime,
   imageLib,
   version,
@@ -171,6 +172,21 @@ in
 
         echo "The Keycloak setup closure holds no shell and no interpreter other than Node."
         wc -l < "$closure/store-paths" | sed 's/^/store paths: /'
+        touch $out
+      '';
+
+  # Keycloak's closure: the server and its JDK. kc.sh is deleted, and with it the reason for a shell.
+  keycloak-image-has-no-shell =
+    runCommand "victual-check-keycloak-no-shell"
+      { closure = closureInfo { rootPaths = keycloakServer.entrypointRoots; }; }
+      ''
+        for forbidden in ${lib.escapeShellArgs forbiddenInRuntimeClosure}; do
+          if grep -E "^/nix/store/[a-z0-9]{32}-$forbidden(-[0-9]|\$)" "$closure/store-paths"; then
+            echo "is in the Keycloak image's closure. Find the reference with:" >&2
+            echo "  nix why-depends .#keycloakServer <that path>" >&2
+            exit 1
+          fi
+        done
         touch $out
       '';
 

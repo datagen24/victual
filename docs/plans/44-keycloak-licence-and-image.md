@@ -15,7 +15,9 @@ Status: draft, 2026-11-27. On the maintainer's 2026-11-27 decision (recommendati
 `nix/image.nix` deletes the MySQL and MariaDB drivers. No production image, workflow or flake
 output is changed. ADR-0055 was accepted 2026-12-28, and its gate F covers this work. The
 same day the maintainer accepted recommendations 3 to 5 and ruled that the first Keycloak image
-waits for its source (question 1). None of the three is built yet. Recommendations 6 and 7 are not decided.
+waits for its source (question 1). All of it was built 2026-12-29 as piece 7 of
+[plan 47](47-oauth-implementation.md#piece-7-progress), except the link to an SBOM, which needs plan 40.
+Recommendations 6 and 7 are not decided.
 
 ## Summary
 
@@ -102,7 +104,7 @@ The list matches the release zip that nixpkgs fetches, `keycloak-26.8.1.zip`
 `find . -name '*.jar' | sort` in both trees.
 
 Quarkus names each jar `<groupId>.<artifactId>-<version>.jar`. Most jars carry no licence of
-their own, so the scripts in `.devtools/spikes/oauth-keycloak/licences/` take it from the
+their own, so the scripts in `nix/licences/keycloak/` take it from the
 following sources, in order:
 
 1. The jar's embedded `META-INF/maven/**/pom.xml` `<licenses>`: 71 jars.
@@ -122,11 +124,11 @@ The three Quarkus build outputs have no artifact of their own. `quarkus-run.jar`
 runner from the release build, and `generated-bytecode.jar` and `transformed-bytecode.jar`
 are written from the jars above. All 482 jars resolve: 479 to a licence and 3 to build
 output. The scripts map the strings to SPDX identifiers and write one row per jar to
-[`keycloak-26.8.1-jars.tsv`](../../.devtools/spikes/oauth-keycloak/licences/keycloak-26.8.1-jars.tsv):
+[`keycloak-26.8.1-jars.tsv`](../../nix/licences/keycloak/keycloak-26.8.1-jars.tsv):
 
 ```bash
-cd .devtools/spikes/oauth-keycloak/licences
-KC=$(nix-build ../nix/image.nix -A keycloak --no-out-link)
+cd nix/licences/keycloak
+KC=$(nix build ../../..#keycloakServer --no-link --print-out-paths)
 python3 -I jarlic.py "$KC" > /tmp/jars.tsv            # in-jar evidence
 python3 -I resolve.py /tmp/jars.tsv > /tmp/resolved.tsv  # Maven Central for the rest (about 40 s)
 python3 -I group.py /tmp/resolved.tsv keycloak-26.8.1-jars.tsv
@@ -336,7 +338,7 @@ only by `kc.sh build`, which has already run. That saving was not measured as an
    - For the JDK, glibc, the GCC runtime and the other Nix packages, the bundle also needs the
      patches and build instructions that nixpkgs applies.
 
-   The size of the bundle has not been measured.
+   The bundle is 672 MB, measured 2026-12-29.
 
    > **Response:** datagen24, 2026-12-28: accepted, for all seven images, with the correction
    > above.

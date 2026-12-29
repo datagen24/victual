@@ -260,11 +260,11 @@ Victual ([ADR-0068](../../docs/adr/0068-keycloak-is-a-supporting-service-beside-
 two pods that share a PostgreSQL database and hold no volume. It is a Helm release of its own, so
 upgrading Victual does not touch it. If you already run Keycloak, skip this section.
 
-**No Keycloak image is published yet.** [Plan 47](../../docs/plans/47-oauth-implementation.md)
-piece 7 does that. Until then, build it from the recipe in
-[`.devtools/spikes/oauth-keycloak/nix/`](../../.devtools/spikes/oauth-keycloak/nix/image.nix) and push
-it to a registry of your own. Nobody else should be able to pull it, because its licence review is
-part of piece 7 too. `deploy/kind/up.sh all-in-one` runs everything below on a local kind cluster.
+The chart runs `ghcr.io/datagen24/victual-keycloak`, which is Keycloak built for PostgreSQL
+([`nix/keycloak.nix`](../../nix/keycloak.nix)), for amd64 and arm64. Its tag is the chart's version. The
+first Victual release after 0.5.5 publishes both. Until then, build the image with
+`nix build .#image-keycloak` and push it to a registry of your own. `deploy/kind/up.sh all-in-one` runs
+everything below on a local kind cluster.
 
 1. **Create the database**, with a role that can use nothing else. The header of
    [`keycloak.sql`](../postgres/keycloak.sql) shows how to give it the password. Put the same

@@ -110,7 +110,7 @@ spec:
         {{- end }}
       containers:
         - name: keycloak
-          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.Version) }}
           {{- if .Values.victualUrl }}
           args:
             - --spi-well-known--openid-configuration--openid-configuration-override=/etc/keycloak/discovery.json

@@ -7,15 +7,17 @@
 # executable shell through CPython's own subprocess.py, and removing it means rebuilding the
 # package set under an interpreter that breaks the test suites of everything that shells out.
 {
-  dockerTools,
   imageLib,
   labelRenderer,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-label-renderer";
+imageLib.build
+  {
+    component = "label-renderer";
+    licence = "BSD-3-Clause";
+    static = [ "rust" "label-renderer-crates" ];
+  }
+  {
     contents = [
       labelRenderer
       imageLib.passwd
@@ -29,7 +31,5 @@ dockerTools.streamLayeredImage (
       # /tmp because it is the only directory this image contains, the same answer
       # web.nix gives. scaffold creates it; nothing else exists to start in.
       WorkingDir = "/tmp";
-      Labels = imageLib.labels "label-renderer";
     };
   }
-)
