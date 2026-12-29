@@ -13,7 +13,7 @@ use Victual\Services\DatabaseService;
  * for the whole installation: a row lock makes concurrent requests wait for one fetch, and the
  * time of the last attempt counts whether it succeeded or not. A set older than an hour is also
  * fetched again, so that a key the issuer withdrew stops working. If that fails, the old set
- * stays in use.
+ * stays in use, but a key it does not have cannot be judged until a fetch succeeds.
  */
 class SigningKeyStore extends BaseService
 {
@@ -34,10 +34,10 @@ class SigningKeyStore extends BaseService
 	}
 
 	/**
-	 * The public key with the given id as a JWK, or null when the issuer has none.
+	 * The public key with the given id as a JWK, or null when the issuer does not have it.
 	 *
 	 * @return array<string, string>|null
-	 * @throws SigningKeysUnavailableException When no key set has ever been read
+	 * @throws SigningKeysUnavailableException When the key is not cached and the issuer could not be asked for it
 	 */
 	public function FindKey(string $keyId): ?array
 	{
@@ -48,12 +48,15 @@ class SigningKeyStore extends BaseService
 			$row = $this->Refresh($keyId, $row);
 		}
 
-		if ($row === null || $row['key_set'] === null)
+		$key = self::KeyIn($row, $keyId);
+
+		// A fetch that is still due did not happen: another request held the row for too long
+		if ($key === null && (self::MayFetch($row) || $row['last_fetch_failed']))
 		{
 			throw new SigningKeysUnavailableException('The signing keys of the authorization server could not be read');
 		}
 
-		return self::KeyIn($row, $keyId);
+		return $key;
 	}
 
 	/**
@@ -118,26 +121,27 @@ class SigningKeyStore extends BaseService
 		}
 	}
 
-	/** Records the attempt, and the key set when there is one. The time is the statement's, because the fetch took some. */
+	/** Records the attempt, and the key set when there is one. The time is the statement's, because the fetch took some. After a success the two times are equal, which Row() relies on. */
 	private function Store(\PDO $pdo, ?array $keySet): void
 	{
 		if ($keySet === null)
 		{
-			$pdo->prepare('UPDATE oauth_signing_keys SET attempted_at = clock_timestamp() WHERE issuer = ?')->execute([VICTUAL_OAUTH_ISSUER]);
+			$pdo->prepare('UPDATE oauth_signing_keys SET attempted_at = statement_timestamp() WHERE issuer = ?')->execute([VICTUAL_OAUTH_ISSUER]);
 
 			return;
 		}
 
-		$pdo->prepare('UPDATE oauth_signing_keys SET key_set = ?::jsonb, fetched_at = clock_timestamp(), attempted_at = clock_timestamp() WHERE issuer = ?')
+		$pdo->prepare('UPDATE oauth_signing_keys SET key_set = ?::jsonb, fetched_at = statement_timestamp(), attempted_at = statement_timestamp() WHERE issuer = ?')
 			->execute([json_encode($keySet, JSON_THROW_ON_ERROR), VICTUAL_OAUTH_ISSUER]);
 	}
 
-	/** @return array{key_set: ?string, age: ?float, since_attempt: ?float}|null */
+	/** @return array{key_set: ?string, age: ?float, since_attempt: ?float, last_fetch_failed: bool}|null */
 	private function Row(string $lock = ''): ?array
 	{
 		$statement = DatabaseService::GetInstance()->GetDbConnectionRaw()->prepare("SELECT key_set,
 				EXTRACT(EPOCH FROM clock_timestamp() - fetched_at)::float AS age,
-				CASE WHEN isfinite(attempted_at) THEN EXTRACT(EPOCH FROM clock_timestamp() - attempted_at)::float END AS since_attempt
+				CASE WHEN isfinite(attempted_at) THEN EXTRACT(EPOCH FROM clock_timestamp() - attempted_at)::float END AS since_attempt,
+				fetched_at IS NULL OR attempted_at > fetched_at AS last_fetch_failed
 			FROM oauth_signing_keys WHERE issuer = ?" . $lock);
 		$statement->execute([VICTUAL_OAUTH_ISSUER]);
 

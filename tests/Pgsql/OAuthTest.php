@@ -320,6 +320,21 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read"', $response['challenge']);
 	}
 
+	/** Behind a reverse proxy the refusal is an exception, and it carries the same challenge. */
+	public function testAMissingProxyIdentityIsChallenged(): void
+	{
+		$proxy = ['VICTUAL_AUTH_CLASS' => 'Victual\\Middleware\\Auth\\ReverseProxyAuthMiddleware', 'VICTUAL_REVERSE_PROXY_AUTH_USE_ENV' => 'true'];
+
+		$response = self::send('GET', '/api/stock', env: $proxy);
+		self::assertSame(401, $response['status'], $response['body']);
+		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read"', $response['challenge']);
+		self::assertSame(200, self::send('GET', '/api/stock', ['Authorization' => 'Bearer ' . self::token()], env: $proxy)['status']);
+
+		$classic = ['VICTUAL_OAUTH_ISSUER' => null, 'VICTUAL_OAUTH_API_AUDIENCE' => null, 'VICTUAL_OAUTH_DISCOVERY_URL' => null];
+		$response = self::send('GET', '/api/stock', env: $proxy + $classic);
+		self::assertSame([401, ''], [$response['status'], $response['challenge']]);
+	}
+
 	/** A bad token is refused although the request also carries a valid session. */
 	public function testABadTokenNeverFallsBackToTheSession(): void
 	{
@@ -675,6 +690,28 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(1, self::keyFetches());
 	}
 
+	/** A key that is missing from the cached set cannot be judged while the issuer is down: 503, until a fetch succeeds. */
+	public function testAnUnknownKeyWhileTheIssuerIsUnreachable(): void
+	{
+		self::assertSame(200, self::withToken(self::token())['status']);
+		self::serve([]);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '2 minutes', fetched_at = now() - interval '2 minutes'");
+
+		for ($i = 0; $i < 2; $i++)
+		{
+			$response = self::withToken(self::token(key: 'other'));
+			self::assertSame(503, $response['status'], $response['body']);
+			self::assertSame(['60'], $response['headers']['Retry-After']);
+		}
+		self::assertSame(1, self::keyFetches(), 'the second request came before the next fetch was allowed');
+		self::assertSame(200, self::withToken(self::token())['status'], 'a cached key keeps working');
+
+		self::issue(['rsa']);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '2 minutes', fetched_at = now() - interval '3 minutes'");
+		self::assertInvalid(self::token(key: 'other'), 'unknown key', 'the issuer answered and does not have it');
+		self::assertInvalid(self::token(key: 'other'), 'unknown key');
+	}
+
 	/** A key the issuer withdrew stops working once the cached set is an hour old. */
 	public function testAWithdrawnKeyStopsWorking(): void
 	{
@@ -701,7 +738,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 			self::assertLessThan(8, microtime(true) - $started);
 
 			// One that needs a new key waits, and gives up in the end
-			self::assertInvalid(self::token(key: 'other'), 'unknown key');
+			self::assertSame(503, self::withToken(self::token(key: 'other'))['status']);
 		}
 		finally
 		{

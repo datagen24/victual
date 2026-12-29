@@ -263,7 +263,9 @@ Three things were settled while building the first part:
 - **Permissions alone do not contain a token.** Some operations that change data check only a view
   permission (sharing a consumption recipe) or none (user settings, deleting one's own API key).
   `OAuthScopes` therefore also lists the operations a token may use to change something, and
-  refuses the rest. A new route is closed to tokens until it is listed.
+  refuses the rest. A new route that changes data is closed to tokens until it is listed. A new
+  read route is not: a token with `victual:read` may use it, subject to the permission its
+  controller checks, unless `OAuthScopes` lists it as refused. `HEAD` counts as `GET`.
 - **`victual:catalog` does not delete.** The list leaves out `DELETE` for master data, so the scope
   matches its consent text without waiting for plan 42 piece 3.
 - **Only the sidecar's tokens are accepted.** `azp` must be `victual-mcp`, as question 6 decided.

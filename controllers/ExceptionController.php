@@ -6,6 +6,7 @@ use DI\Container;
 use Victual\Controllers\Api\BaseApiController;
 use Victual\Services\ApplicationService;
 use Victual\Services\DatabaseService;
+use Victual\Services\OAuth\OAuthSettings;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use Psr\Log\LoggerInterface;
@@ -78,6 +79,13 @@ class ExceptionController extends BaseApiController
 		if ($isApiRoute)
 		{
 			$status = self::HttpStatusOf($exception);
+
+			// The reverse proxy authenticator refuses by throwing, so BaseAuthMiddleware does
+			// not get to add the challenge an OAuth client looks for
+			if ($status === 401 && OAuthSettings::IsEnabled())
+			{
+				$response = $response->withHeader('WWW-Authenticate', OAuthSettings::Challenge());
+			}
 
 			// The same rule GenericErrorResponse() applies to a caught exception, applied
 			// to one that escaped: an uncaught PDOException is a server fault and stays a

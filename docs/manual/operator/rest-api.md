@@ -57,6 +57,12 @@ scopes:
 | `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and editing a stock entry |
 | `victual:catalog` | Creating and editing master data, and the external barcode lookup |
 
+These operations need `victual:read` as well as the scope in the table:
+
+- all stock operations of `victual:stock`
+- the external barcode lookup
+- adding missing products, or the missing ingredients of a recipe, to a shopping list
+
 Anything else that changes data is closed to a token, whatever the user may do. That includes
 users, roles, API keys, user settings, medication presets and deleting master data. If a token
 lacks a scope that would help, the `403` has a `WWW-Authenticate` header that names the scopes to
