@@ -51,15 +51,32 @@ place of its model. It takes about 40 seconds. It needs:
 node sidecar.mjs             # one line per case; exit 1 when one fails
 ```
 
+## Two replicas on kind
+
+`cluster.mjs` is ADR-0055's gate E: two Keycloak pods behind the chart's Service, with one or both
+killed at the worst moments, and a backup restored. It needs a kind cluster on Linux with
+`deploy/kind/up.sh all-in-one` run on it, and `kubectl`. It takes about four minutes.
+
+```sh
+KIND_CLUSTER=<name> node cluster.mjs   # one line per case; exit 1 when one fails
+```
+
+`KIND_EXPERIMENTAL_PROVIDER` is `podman` unless set, as for `up.sh`. Ports 3000, 8080 and 8180 must
+be free. The script kills pods, drops and restores Keycloak's database, and makes the Service a
+NodePort while it runs. Requests go through that Service, except where a case names the pod.
+
+A pod is lost in two ways. In the H cases its process is killed and its connections close. In N1
+its network goes first, as when a node loses power, and the other pod has to notice the silence.
+
 ## What stands in for what
 
 | Real component | Stand-in |
 |---|---|
-| The cluster's service-account issuer | A stub in `lib.mjs` on 127.0.0.1:8199: OIDC discovery, a JWKS, and RS256 tokens shaped like projected service-account tokens |
+| The cluster's service-account issuer | None in `cluster.mjs`, which uses the cluster's own. Elsewhere, a stub in `lib.mjs` on 127.0.0.1:8199: OIDC discovery, a JWKS, and RS256 tokens shaped like projected service-account tokens |
 | An upstream identity provider (Entra ID in production) | A second realm, `upstream`, on the same Keycloak, brokered over OIDC |
 | The upstream's SCIM provisioning service | `fetch` calls with the `victual-scim` client's token |
-| Victual's registration adapter | In `test.mjs`, `deploy/keycloak/adapter.mjs`. `sidecar.mjs` uses the real one |
-| Victual, the sidecar and the label workloads | In `test.mjs`, token requests made by the harness. `sidecar.mjs` runs the first two |
+| Victual's registration adapter | In `test.mjs`, `deploy/keycloak/adapter.mjs`. `sidecar.mjs` and `cluster.mjs` use the real one |
+| Victual, the sidecar and the label workloads | In `test.mjs`, token requests made by the harness. `sidecar.mjs` and `cluster.mjs` run the first two |
 
 ## Files
 
@@ -70,6 +87,7 @@ node sidecar.mjs             # one line per case; exit 1 when one fails
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
 | `test.mjs` | The cases, in phases U, M, D, N, G, W, F and I |
 | `sidecar.mjs`, `claude.mjs` | The MCP sidecar end to end, and Claude Code for it |
+| `cluster.mjs` | Two replicas on kind, and the restore of a backup |
 | `discovery.json` | What `run.sh` has Keycloak's discovery documents say, so that clients find Victual's registration endpoint |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
 | `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |

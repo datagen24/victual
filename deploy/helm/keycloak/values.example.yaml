@@ -1,0 +1,20 @@
+# The Keycloak half of an all-in-one install (ADR-0068): copy it, replace every CHANGE-ME and
+# `helm install -f` the copy. A CHANGE-ME left behind is refused. The Victual half is in
+# deploy/keycloak/README.md, "Run Keycloak in the cluster". values.yaml explains each value.
+
+image:
+  # registry/name without a tag. None is published yet.
+  repository: CHANGE-ME/victual-keycloak
+
+url: https://CHANGE-ME-auth.example.com
+victualUrl: https://CHANGE-ME-victual.example.com
+adminUrl: http://localhost:8180
+
+ingress:
+  enabled: true
+  className: traefik
+  tls:
+    secretName: keycloak-tls
+
+database:
+  host: CHANGE-ME

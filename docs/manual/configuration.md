@@ -181,7 +181,8 @@ with a file such as this one:
 }
 ```
 
-Start Keycloak with both of these options:
+The [Keycloak chart](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md#run-keycloak-in-the-cluster)
+does this when `victualUrl` is set. Otherwise start Keycloak with both of these options:
 
 ```sh
 --spi-well-known--openid-configuration--openid-configuration-override=/path/to/discovery.json

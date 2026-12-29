@@ -1,0 +1,62 @@
+# Keycloak beside Victual (ADR-0068). deploy/keycloak/README.md, "Run Keycloak in the cluster",
+# is the walkthrough. An operator who already runs Keycloak does not need this chart.
+
+# --- Which image ---------------------------------------------------------------------------
+image:
+  # No Keycloak image is published yet (plan 47 piece 7), so name the one you built:
+  # registry/name, without a tag. It has to be built like nix/image.nix in
+  # .devtools/spikes/oauth-keycloak/, which has the PostgreSQL, health and clustering options in it.
+  repository: ""
+  # Empty means the chart's appVersion.
+  tag: ""
+
+# --- How people reach it -------------------------------------------------------------------
+# Keycloak's public address, scheme included and without a path. <url>/realms/victual is the issuer:
+# Victual's settings.OAUTH_ISSUER, and part of every token. Changing it disconnects every app.
+url: ""
+# Where the admin console is used from, when that is not `url`. The Ingress below does not publish
+# the console, so with it on, this is where you port-forward to, e.g. http://localhost:8180.
+adminUrl: ""
+
+ingress:
+  # Publishes only what signing in needs: the realm `victual` and Keycloak's static files. The admin
+  # console, the admin API and the master realm stay inside the cluster.
+  enabled: false
+  className: traefik
+  # The hostname is `url`'s.
+  tls:
+    # An existing TLS Secret. Empty leaves the certificate to the ingress controller, e.g. through
+    # the annotations.
+    secretName: ""
+  annotations: {}
+
+# --- The database: a database and a role of its own ------------------------------------------
+# Not in this chart (ADR-0066). deploy/postgres/keycloak.sql creates both.
+database:
+  host: ""
+  port: 5432
+  name: keycloak
+  # Empty uses the driver's default (prefer). verify-full also needs a certificate the image trusts.
+  sslmode: ""
+  # A Secret you create, with KC_DB_USERNAME and KC_DB_PASSWORD.
+  secret: keycloak-db
+
+# --- The first administrator ---------------------------------------------------------------
+# A Secret you create, with KEYCLOAK_ADMIN_USERNAME and KEYCLOAK_ADMIN_PASSWORD: the same Secret
+# Victual's keycloakSetup.adminSecret reads. Keycloak uses it only when it creates its database.
+# Delete the Secret afterwards; the pods start without it.
+adminSecret: victual-keycloak-admin
+
+# --- Letting apps register at Victual --------------------------------------------------------
+# Victual's public address. Keycloak's discovery documents then name <victualUrl>/oauth/register, for
+# every realm on this Keycloak. Empty leaves Keycloak's own endpoint there, which refuses apps.
+victualUrl: ""
+
+# Each needs its own node to survive the loss of one. They share the database and find each other
+# through it.
+replicas: 2
+
+resources:
+  # The JVM takes up to 70% of the limit for its heap.
+  requests: {cpu: 250m, memory: 768Mi}
+  limits: {memory: 1280Mi}

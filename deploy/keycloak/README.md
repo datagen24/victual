@@ -248,7 +248,120 @@ and recipe, on the MCP sidecar's Node. The Job is off by default. Turn it on for
 `keycloakSetup.checkOnly: true` runs `--check` instead: it writes nothing, and fails the helm
 command when the realm has drifted.
 
-The chart does not run Keycloak itself yet. The Job applies the realm to whatever Keycloak `url`
-names, which is the distributed values file's case (ADR-0055 answer 27). Plan 43's
+The Job applies the realm to whatever Keycloak `url` names: one you already run, or the one the
+next section installs. Plan 43's
 [Executed](../../docs/plans/43-keycloak-realm-configuration.md#executed) section records what
 was verified and what remains.
+
+## Run Keycloak in the cluster
+
+If you have no Keycloak, the chart in [`deploy/helm/keycloak/`](../helm/keycloak/) runs one beside
+Victual ([ADR-0068](../../docs/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md)):
+two pods that share a PostgreSQL database and hold no volume. It is a Helm release of its own, so
+upgrading Victual does not touch it. If you already run Keycloak, skip this section.
+
+**No Keycloak image is published yet.** [Plan 47](../../docs/plans/47-oauth-implementation.md)
+piece 7 does that. Until then, build it from the recipe in
+[`.devtools/spikes/oauth-keycloak/nix/`](../../.devtools/spikes/oauth-keycloak/nix/image.nix) and push
+it to a registry of your own. Nobody else should be able to pull it, because its licence review is
+part of piece 7 too. `deploy/kind/up.sh all-in-one` runs everything below on a local kind cluster.
+
+1. **Create the database**, with a role that can use nothing else. The header of
+   [`keycloak.sql`](../postgres/keycloak.sql) shows how to give it the password. Put the same
+   password in a Secret:
+
+   ```sh
+   kubectl -n victual create secret generic keycloak-db \
+     --from-literal=KC_DB_USERNAME=keycloak --from-literal=KC_DB_PASSWORD=...
+   ```
+
+2. **Create the two Secrets of the previous section**, with `KEYCLOAK_ADMIN_USERNAME` and
+   `KEYCLOAK_ADMIN_PASSWORD` in `victual-keycloak-admin`. Keycloak creates its first administrator
+   from them.
+3. **Install Keycloak** with your copy of
+   [`values.example.yaml`](../helm/keycloak/values.example.yaml), and wait until it is ready:
+
+   ```sh
+   helm upgrade --install keycloak deploy/helm/keycloak -f my-keycloak.yaml -n victual --wait --timeout 10m
+   ```
+
+4. **Install or upgrade Victual** with these values added to its own. `keycloakSetup` applies the
+   realm:
+
+   ```yaml
+   settings:
+     OAUTH_ISSUER: https://auth.example.com/realms/victual
+     OAUTH_API_AUDIENCE: https://victual.example.com/api
+     # Optional: keeps Victual's own requests to Keycloak inside the cluster
+     OAUTH_DISCOVERY_URL: http://keycloak:8080/realms/victual/.well-known/openid-configuration
+   keycloakSetup:
+     enabled: true
+     url: https://auth.example.com
+     adminUrl: http://keycloak:8080
+     redirectUri: https://victual.example.com/oauth/callback
+     kubernetesIssuer: https://kubernetes.default.svc.cluster.local
+   ```
+
+5. **Turn `keycloakSetup.enabled` off again and delete `victual-keycloak-admin`.** The pods start
+   without it. Keep the password somewhere safe: it is Keycloak's administrator.
+
+People need an account in the realm. The Ingress does not publish the admin console, so reach it
+through a port-forward. Set `adminUrl: http://localhost:8180` in the Keycloak values, run
+`kubectl -n victual port-forward svc/keycloak 8180:8080` and open `http://localhost:8180/admin`.
+
+### Upgrade Keycloak
+
+The realm configuration is pinned to one Keycloak version, and the reconciler refuses another. A
+release that raises it raises the chart's version too. Back up the database, upgrade the `keycloak`
+release, and run the realm setup from the Victual release that names the new version. The two pods
+stop together before the new ones start, because two versions must not share a cluster. Signing in
+and refreshing fail meanwhile, for about 20 seconds when only the configuration changed. Tokens that
+were already issued go on working.
+
+### Back up and restore Keycloak's database
+
+Accounts, passwords, sessions, consents, registered apps and Keycloak's signing keys are in its
+database and nowhere else. The realm configuration in this directory restores none of them. A dump
+therefore holds everything needed to impersonate any user, so protect it like a password.
+
+Take the dump while Keycloak runs:
+
+```sh
+pg_dump -Fc -d "postgresql://<superuser>@<host>/keycloak" -f keycloak.dump
+```
+
+Take one of Victual's database at about the same time. Victual keeps the list of registered apps and
+linked accounts, and Keycloak keeps the clients and accounts themselves. After restoring only one of
+the two, apps that registered in between have to be connected again.
+
+To restore:
+
+```sh
+kubectl -n victual scale deployment/keycloak --replicas=0
+kubectl -n victual wait --for=delete pod -l app.kubernetes.io/name=keycloak --timeout=90s
+# FORCE ends connections that a lost pod left open
+psql "postgresql://<superuser>@<host>/postgres" -c 'DROP DATABASE keycloak WITH (FORCE)'
+# keycloak.sql creates it again; see its header for the password
+psql -v ON_ERROR_STOP=1 -f deploy/postgres/keycloak.sql "postgresql://<superuser>@<host>/postgres"
+pg_restore --exit-on-error -d "postgresql://<superuser>@<host>/keycloak" keycloak.dump
+kubectl -n victual scale deployment/keycloak --replicas=2
+```
+
+**Rehearse this before you rely on it**, against a second database and with the dump you really
+take.
+
+### When a pod is lost
+
+| What happens | What users see |
+|---|---|
+| One pod crashes or is replaced | Nothing. The other finishes logins that were under way |
+| One pod's node loses power or network | Up to about 50 seconds in which signing in and refreshing can fail. No app has to be connected again |
+| Both pods crash at once, as after a power cut | No sign-in for about a minute. Apps stay connected. A login that was under way starts again |
+
+After both crashed at once, the pods can start as two separate clusters. Keycloak notices, takes one
+of them out of service and joins them within about two minutes. From then on, they notice a crash as
+late as a lost node. Restart them once to end that:
+
+```sh
+kubectl -n victual rollout restart deployment/keycloak
+```

@@ -6,7 +6,7 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 5
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 6
 are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325 and 0327 to 0329. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
@@ -383,6 +383,54 @@ Evidence, 2026-12-29:
 | D | Prerequisite 11's audience tests, with a client Victual's own adapter registered | The same run |
 
 As for gate A, the run used the application's source and the sidecar's package, not the images.
+
+### Piece 6 progress
+
+| Part | State |
+|---|---|
+| Keycloak's chart, `deploy/helm/keycloak/`, and its database script, `deploy/postgres/keycloak.sql` | Built, 2026-12-29. It has no default image until piece 7 publishes one. |
+| The all-in-one pair of values files for kind, and `deploy/kind/up.sh all-in-one` | Built, 2026-12-29. |
+| Backup, restore and upgrade instructions | Written in [`deploy/keycloak/README.md`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md); the restore was rehearsed. |
+| An all-in-one pair for `deploy/talos/` | Not built. It needs an image for `linux/arm64`, which is piece 7. |
+
+Settled while building it:
+
+- **The two pods are replaced together.** Two Keycloak versions, or two configurations, must not
+  share a cluster. A replacement took 18 seconds on kind. A node drain still takes one pod at a time.
+- **The Ingress publishes the realm, and neither the admin console nor the master realm.** An
+  operator reaches those through a port-forward.
+- **Pods ask Keycloak through its Service.** Keycloak answers them with its internal addresses, and
+  the issuer stays the public one. The kind pair depends on this, because no pod can reach a
+  port-forward.
+- **Keycloak trusts the cluster without configuration.** Its pod mounts a service-account token and
+  the cluster's CA, and reads the signing keys with them. This is the first run against a real
+  cluster's issuer: until now a stub stood in for it.
+- **A pod can be lost in two ways.** When its process dies, the other pod notices at once and no
+  login fails. When its network goes first, as with a node that loses power, the other pod waits for
+  a heartbeat that JGroups gives 40 seconds. Requests in that time can fail after 15 seconds. No
+  grant is lost.
+- **Two pods that crash together can start as two clusters.** Each first tries to join the dead ones.
+  Keycloak takes one of the two out of service and merges them within two minutes. The merged pair
+  has no FD_SOCK2 connection, so it notices every later loss by the heartbeat only. A restart of
+  both ends that, and the README says so. The chart does not replace Keycloak's own cache stack to
+  shorten the heartbeat.
+- **The images did not start on containerd 2.2.0**, which kind 0.31 ships. It refuses an
+  `/etc/passwd` that links to an absolute path, as in every image Nix built here. The files are now
+  real ones, in Victual's images too.
+
+Evidence, 2026-12-29, kind 0.31 with Kubernetes 1.34.3 on one node:
+
+| Gate | Check | Result |
+|---|---|---|
+| E | `.devtools/keycloak-config/cluster.mjs`, after `deploy/kind/up.sh all-in-one`: the cases of `ha.mjs` through the chart's Service, with Victual's own registration and the cluster's service-account tokens | 15 of 15 cases pass |
+| E | A backup taken while Keycloak runs is restored into an empty database. A refresh token from before it works, and the client keeps its slot | The same run |
+| - | The chart's manifests, its refusals and the agreement of the two values files | `.devtools/ci/test_keycloak_chart.py` |
+
+Nix built the images from this piece's source. Their ids: app `4f7629820a1af`, web `dbdfc94554617`,
+migrate `5b92a82225068`, mcp `de7729af19997`, keycloak-setup `d54f26bff1c6d`, keycloak
+`33b62ff528404`. Two things differ from an installation. The machine has no IPv6, so the web image's
+nginx ran without its IPv6 listener. Both pods shared one node, so the loss of a real node was
+imitated by cutting a pod's network.
 
 ## Verification
 
