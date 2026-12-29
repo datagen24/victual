@@ -1,4 +1,4 @@
--- What 045-principal-context.sql and 046-principal-privileges.sql read, committed by the migrating
+-- What the files with the line "-- @runs-as: application" read, committed by the migrating
 -- role before they run (ADR-0063 decision 12). Loaded once into a database of its own.
 --
 --   psql -v ON_ERROR_STOP=1 -v role_prefix=victual_ -f principal.sql
@@ -11,6 +11,8 @@
 --   fixture_note_add()        a domain write behind require_write() (issues 1167 to 1172)
 --   fixture_notes             a table whose direct writes were revoked (issue 1182)
 --   fixture_read_policy()     the read-policy function (issue 1180)
+--   fixture_as_<area>()       a function of that area, with a flaw that runs any SQL it is given
+--   fixture.* event types     the events issues 1171 and 1178 will register
 \set ON_ERROR_STOP on
 SELECT :'role_prefix' || 'app' AS app, :'role_prefix' || 'auth_owner' AS auth_owner, :'role_prefix' || 'stock_owner' AS stock_owner \gset
 
@@ -103,5 +105,21 @@ DROP FUNCTION public.fixture_recreated();
 CREATE FUNCTION public.fixture_recreated() RETURNS INTEGER LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1';
 
 RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM :"auth_owner", :"stock_owner";
+INSERT INTO outbox_event_types (event_type, area, versions) VALUES ('fixture.stock_happened', 'stock', '{1,2}'), ('fixture.labels_happened', 'labels', '{1}');
+SELECT set_config('fixture.prefix', :'role_prefix', true) \g /dev/null
+DO $do$
+DECLARE
+	v_area TEXT;
+BEGIN
+	FOREACH v_area IN ARRAY ARRAY['auth', 'access', 'stock', 'household', 'catalog', 'labels'] LOOP
+		EXECUTE format('GRANT CREATE ON SCHEMA public TO %I', current_setting('fixture.prefix') || v_area || '_owner');
+		EXECUTE format('SET LOCAL ROLE %I', current_setting('fixture.prefix') || v_area || '_owner');
+		EXECUTE format('CREATE FUNCTION public.fixture_as_%s(p_sql TEXT) RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp
+			AS $fn$ DECLARE v_result TEXT; BEGIN EXECUTE p_sql INTO v_result; RETURN v_result; END $fn$', v_area);
+		EXECUTE format('GRANT EXECUTE ON FUNCTION public.fixture_as_%s(TEXT) TO %I', v_area, current_setting('fixture.prefix') || 'app');
+		RESET ROLE;
+		EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', current_setting('fixture.prefix') || v_area || '_owner');
+	END LOOP;
+END
+$do$;
 COMMIT;

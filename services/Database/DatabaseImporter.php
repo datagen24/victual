@@ -168,9 +168,11 @@ class DatabaseImporter
 	 * epoch bump below is what retires every pending revival without a write here.
 	 *
 	 * The `schema_*` tables (ADR-0060, migrations/0322.pgsql.php) are the target's own record of
-	 * its views, functions and triggers, for the reason `migrations` is here.
+	 * its views, functions and triggers, for the reason `migrations` is here. So is
+	 * `outbox_event_types` (ADR-0063, migrations/0325.pgsql.php), which lists the events the target's
+	 * own functions may record.
 	 */
-	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps'];
+	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'outbox_event_types', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps'];
 
 	/**
 	 * Target tables that must not survive under a stale reference once the data they are

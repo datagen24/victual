@@ -282,13 +282,21 @@ owns all but the first, and the application reaches them only through functions.
 `battery_charge_cycles`, `equipment`. `equipment` references nothing and is referenced by
 nothing, so it does not appear in the household diagram.
 
-**Caches & infrastructure (8)** — `cache__products_average_price`,
+**Caches & infrastructure (9)** — `cache__products_average_price`,
 `cache__products_last_purchased`, `cache__quantity_unit_conversions_resolved`, `files`,
-`outbox`, `mqtt_product_entities`, `mqtt_published_entities`, `price_interpretation_reports`.
+`outbox`, `mqtt_product_entities`, `mqtt_published_entities`, `price_interpretation_reports`,
+`outbox_event_types`.
 
 The three `cache__*` tables are maintained entirely by triggers, and are read by the views as if they were views themselves. `files` is database
 file storage ([plan 01](plans/landed/01-file-storage.md)); `outbox` carries MQTT and InfluxDB
 events out of the request transaction ([plan 18](plans/18-mqtt-state-publication.md)).
+
+`outbox_event_types` lists the events that functions in the database may record, with the area each
+belongs to and its versions. Such a function calls its own area's `record_<area>_event()`, which
+fills `outbox.event_version`. The list is empty and the host still writes every event itself, with no
+version, until issues [#1171](https://github.com/datagen24/victual/issues/1171) and
+[#1178](https://github.com/datagen24/victual/issues/1178)
+([ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 6).
 
 **Migration runner (7)** — `schema_objects`, `schema_image`, `schema_drift`, `schema_pins`,
 `schema_post_commit_steps` and `schema_release` in `public`, and `role_binding` in the schema

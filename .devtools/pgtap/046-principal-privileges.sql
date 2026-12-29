@@ -77,7 +77,9 @@ SELECT set_eq($$
 		'auth_owner label_worker_credentials.session_id SELECT', 'auth_owner label_worker_credentials.consumed_at SELECT',
 		'auth_owner label_worker_sessions.id SELECT', 'auth_owner label_worker_sessions.expires_at SELECT', 'auth_owner label_worker_sessions.revoked_at SELECT',
 		'auth_owner label_workers.id SELECT', 'auth_owner label_workers.active SELECT',
-		'stock_owner fixture_notes SELECT', 'stock_owner fixture_notes INSERT'],
+		'stock_owner fixture_notes SELECT', 'stock_owner fixture_notes INSERT',
+		'events_owner outbox_event_types SELECT', 'events_owner outbox.id SELECT',
+		'events_owner outbox.event_type INSERT', 'events_owner outbox.event_version INSERT', 'events_owner outbox.payload INSERT'],
 	'owners: each holds exactly what its functions use');
 
 -- Schemas -------------------------------------------------------------------------------------------
