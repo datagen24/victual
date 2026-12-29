@@ -13,7 +13,8 @@
 // AGENTS.md permits and is itself half of what is being asserted: ADR-0008 retired SQLite as
 // a runtime engine, and the retirement is only real if a configuration naming it is refused.
 //
-// Prints one JSON object on stdout and exits 0. A scenario that behaves unexpectedly still
+// The change-time race prints its backend PID before connecting the dialect and exits on error.
+// The other scenarios print one JSON object and exit 0. A scenario that behaves unexpectedly still
 // exits 0 and reports what happened - the parent decides what is a failure, so that the
 // assertion and its message live together.
 
@@ -64,6 +65,13 @@ function attempt(callable $work): array
 
 switch ($scenario)
 {
+	case 'change-time':
+		$pdo = \Victual\Tests\Support\SuiteConnection::AsMigrator($argv[2]);
+		echo $pdo->query('SELECT pg_backend_pid()')->fetchColumn() . "\n";
+		flush();
+		DatabaseDialect::Create()->OnConnected($pdo);
+		exit(0);
+
 	case 'driver':
 		// What Create() does with the configured driver, and nothing else. Three callers
 		// use this scenario with three different VICTUAL_DB_DRIVER values.
