@@ -475,6 +475,15 @@ jobs:
     if: always() && (needs.select.result != 'success' || needs.select.outputs.frontend == 'true')
     runs-on: ubuntu-latest
 
+    # Four jobs that run at the same time. Each boots its own demo instance and runs the
+    # probes whose step names its group, so a probe cannot rely on what another group left
+    # behind. Put a new probe in the group it belongs to; test_select_checks.py fails on a
+    # probe with no group, or with one that is not in this list.
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [permissions, payloads-and-forms, stock, locations-and-labels]
+
     # The probe drives a demo instance, and since ADR-0008's retirement a demo instance is a
     # PostgreSQL one: DB_DRIVER no longer accepts "sqlite", and DemoDataGeneratorService is
     # portable so that this mode still has an engine to run on. The job therefore needs a
@@ -601,6 +610,7 @@ jobs:
       # TypeError in exactly that branch reached a running instance while every check here
       # stayed green.
       - name: Boot a labels instance
+        if: matrix.group == 'locations-and-labels'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -643,6 +653,7 @@ jobs:
       # still holds every permission - see the probe's own header comment for the full
       # reasoning.
       - name: Boot three meal-plan permission probe instances
+        if: matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -715,10 +726,12 @@ jobs:
           cat /tmp/mealplan-probe-instance-pids.txt
 
       - name: Run the S29 payload probe
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node s29-payload.js --url http://127.0.0.1:8085 --out s29-payload-ci.json
 
       - name: Run role form and inheritance checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         run: node roles.js http://127.0.0.1:8085
 
@@ -726,24 +739,17 @@ jobs:
       # demo instance on 8085 - see the probe's own header comment and this directory's
       # README for why a shared instance cannot exercise three different role shapes.
       - name: Run meal plan button permission checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         run: |
           node mealplan-permissions.js --child-url http://127.0.0.1:8090 \
             --guest-url http://127.0.0.1:8091 --full-url http://127.0.0.1:8092
 
-      # These three instances exist only for the probe just above - unlike the demo and
-      # labels instances (shared by every other probe in this job, so left running for the
-      # whole job), nothing after this point needs them. Left running, three more `php -S`
-      # processes plus their PostgreSQL connections compete with the demo instance for the
-      # runner's CPU for the rest of the job - a plausible cause of "Run stock booking Undo
-      # toast checks" later on failing with page.waitForResponse timeouts on the *demo*
-      # instance's own stock/products/{id}/consume calls (a route this probe never calls -
-      # its own consume calls are all recipes/{id}/consume, on its own ports, never 8085)
-      # even though this job's steps run one at a time, never concurrently with each other.
-      # Runs unconditionally (always(), not just on failure), always right after the probe
-      # that needs these instances alive and before anything later that does not.
+      # Nothing after this point needs these three instances. Left running, three more `php -S`
+      # processes and their PostgreSQL connections compete with the demo instance for the
+      # runner's CPU, and the later probes wait on that instance's responses.
       - name: Tear down the meal-plan permission probe instances
-        if: always()
+        if: always() && matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -764,12 +770,14 @@ jobs:
       # PostgreSQL phase structurally cannot see it: by the time a request reaches the API,
       # the bug has already happened.
       - name: Run userform password checkbox checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         run: node userform-password.js http://127.0.0.1:8085
 
       # Issue #762. The Roles button label, the create form's Roles picker and the two-step
       # create (POST /users, then PUT /users/{id}/roles) are browser-side behaviour.
       - name: Run userform roles checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         run: node userform-roles.js http://127.0.0.1:8085
 
@@ -777,6 +785,7 @@ jobs:
       # is a browser-side question: the server keeps a legacy-zero marker only when the
       # price is omitted, and PHPUnit never runs public/viewjs.
       - name: Run stock entry price omission checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node stockentry-price.js http://127.0.0.1:8085
 
@@ -785,6 +794,7 @@ jobs:
       # asserts that a person can set the value and act on the result. A probe nothing runs is
       # documentation, which is the lesson this job's own header records.
       - name: Run product group minimum stock checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: |
           node group-min-stock.js http://127.0.0.1:8085
@@ -797,6 +807,7 @@ jobs:
       # the PostgreSQL phase structurally cannot see - it asserts the column, the view, the
       # guards and the API, and this asserts that a person can build a tree and act on it.
       - name: Run nested location checks
+        if: matrix.group == 'locations-and-labels'
         working-directory: .devtools/frontend
         run: node nested-locations.js http://127.0.0.1:8085
 
@@ -807,14 +818,17 @@ jobs:
       # Who may see or use a recipe is covered by the PostgreSQL phase, which can sign in as
       # several users; this single-user instance cannot.
       - name: Run consumption recipe checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node consumption-recipes.js http://127.0.0.1:8085
 
       # Plan 22 (issue #699). The weekly organizer trip through /transfer, /consume and the
       # consumption recipe dialog, with the stock read back through the API after each step.
       - name: Run organizer checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node organizers.js http://127.0.0.1:8085
+
       # Issue #700. The consumption inbox needs people who sign in: one with no stock permission,
       # one with STOCK_VIEW only and one who may resolve events, plus that person's API key for the
       # external client's request. Demo and dev mode have one identity for every request, so this runs
@@ -822,6 +836,7 @@ jobs:
       # is chosen here, the way the meal-plan permission probe gets its own instances. The probe's
       # header comment lists what it asserts on the page, the API and the stock ledger.
       - name: Boot the consumption inbox probe instance
+        if: matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -853,13 +868,14 @@ jobs:
           curl -sS -o /dev/null -w 'consumption inbox instance /login -> %{http_code}\n' http://127.0.0.1:8093/login
 
       - name: Run consumption inbox checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         env:
           VICTUAL_PROBE_ADMIN_PASSWORD: probe-admin-password-only
         run: node consumption-inbox.js --url http://127.0.0.1:8093
 
       - name: Tear down the consumption inbox probe instance
-        if: always()
+        if: always() && matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -879,6 +895,7 @@ jobs:
       # only a browser can show is that the device's calendar date, not the server's, decides the
       # status. The probe's header comment lists what it asserts on the page, the API and the ledger.
       - name: Boot the consumption refills probe instance
+        if: matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -910,13 +927,14 @@ jobs:
           curl -sS -o /dev/null -w 'consumption refills instance /login -> %{http_code}\n' http://127.0.0.1:8094/login
 
       - name: Run consumption refills checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         env:
           VICTUAL_PROBE_ADMIN_PASSWORD: probe-admin-password-only
         run: node consumption-refills.js --url http://127.0.0.1:8094
 
       - name: Tear down the consumption refills probe instance
-        if: always()
+        if: always() && matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -935,6 +953,7 @@ jobs:
       # bootstrap administrator whose password is chosen here. The probe's header comment lists what
       # it asserts.
       - name: Boot the medication sidebar probe instance
+        if: matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -966,13 +985,14 @@ jobs:
           curl -sS -o /dev/null -w 'medication sidebar instance /login -> %{http_code}\n' http://127.0.0.1:8095/login
 
       - name: Run medication sidebar checks
+        if: matrix.group == 'permissions'
         working-directory: .devtools/frontend
         env:
           VICTUAL_PROBE_ADMIN_PASSWORD: probe-admin-password-only
         run: node medication-sidebar.js --url http://127.0.0.1:8095
 
       - name: Tear down the medication sidebar probe instance
-        if: always()
+        if: always() && matrix.group == 'permissions'
         env:
           PGHOST: 127.0.0.1
           PGPORT: 5432
@@ -991,6 +1011,7 @@ jobs:
       # it asserts the column, the view, the guards and the API, and this asserts that a
       # person can build a tree through the form and act on it.
       - name: Run nested product group checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node nested-product-groups.js http://127.0.0.1:8085
 
@@ -1001,6 +1022,7 @@ jobs:
       # created through the API as fixture data rather than through the "Add" dialog's product
       # picker (a bootstrap-combobox typeahead) - see this probe's own header comment for why.
       - name: Run product substitution checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node product-substitutions.js http://127.0.0.1:8085
 
@@ -1016,6 +1038,7 @@ jobs:
       # others - plan 08's Executed section records that exact distinction being missed once
       # already.
       - name: Run open container measurement checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node open-container-measurement.js http://127.0.0.1:8085
 
@@ -1025,6 +1048,7 @@ jobs:
       # the service methods, and this asserts that a person can configure a vessel and a
       # refill through the pages and that clicking the button actually moves stock.
       - name: Run working container replenishment checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node working-container.js http://127.0.0.1:8085
 
@@ -1035,6 +1059,7 @@ jobs:
       # ordinary use nothing else here drives the form through, so nothing caught it until this
       # probe did.
       - name: Run product form nullable picker checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node product-nullable-pickers.js http://127.0.0.1:8085
 
@@ -1045,6 +1070,7 @@ jobs:
       # way leaving an optional field blank would, and catches the hook being deleted or
       # reverted, which a server-side test that sends a correctly-typed body cannot.
       - name: Run nullable integer form checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node nullable-integer-forms.js http://127.0.0.1:8085
 
@@ -1052,6 +1078,7 @@ jobs:
       # value whose prices are partly unknown, and show a free product's last price of 0
       # instead of hiding it. PHP never runs public/viewjs, so no PHPUnit phase can see that.
       - name: Run price semantics checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node price-semantics.js http://127.0.0.1:8085
 
@@ -1060,6 +1087,7 @@ jobs:
       # whenever no one was picked - always, in demo mode, where chore assignments are off -
       # and the reschedule was refused with the same opaque 400. This drives the modal.
       - name: Run chore reschedule checks
+        if: matrix.group == 'payloads-and-forms'
         working-directory: .devtools/frontend
         run: node chore-reschedule.js http://127.0.0.1:8085
 
@@ -1070,22 +1098,27 @@ jobs:
       # database connection of its own (issue #579's gap: the previous version needed the
       # SQLite runtime ADR-0008 retired, and nothing in CI ran it).
       - name: Run stock booking Undo toast checks
+        if: matrix.group == 'stock'
         working-directory: .devtools/frontend
         run: node undo-toasts.js --url http://127.0.0.1:8085
 
       - name: Run label printer administration checks
+        if: matrix.group == 'locations-and-labels'
         working-directory: .devtools/frontend
         run: node label-printers.js --url http://127.0.0.1:8087
 
       - name: Run location label scan checks
+        if: matrix.group == 'locations-and-labels'
         working-directory: .devtools/frontend
         run: node location-labels.js --url http://127.0.0.1:8085
 
       - name: Run location print action checks
+        if: matrix.group == 'locations-and-labels'
         working-directory: .devtools/frontend
         run: node location-print.js --url http://127.0.0.1:8087
 
       - name: Run label designer checks
+        if: matrix.group == 'locations-and-labels'
         working-directory: .devtools/frontend
         run: node label-designer.js --url http://127.0.0.1:8087
 
@@ -1093,7 +1126,7 @@ jobs:
       # what was stored and read back, which is what tells a reader whether a failing probe
       # found a real sink or a broken seed.
       - name: Upload the probe report
-        if: failure()
+        if: failure() && matrix.group == 'payloads-and-forms'
         uses: actions/upload-artifact@v7
         with:
           name: s29-payload
@@ -1104,7 +1137,7 @@ jobs:
       # what the form held when its save was clicked. The same failure's invalid fields and
       # last API exchanges are in the step's log.
       - name: Upload the Undo toast failure screenshots
-        if: failure()
+        if: failure() && matrix.group == 'stock'
         uses: actions/upload-artifact@v7
         with:
           name: undo-toasts-failures
@@ -1116,7 +1149,7 @@ jobs:
         run: tail -50 /tmp/php-server.log || true
 
       - name: The meal plan permission probe instances' logs, if anything went wrong
-        if: failure()
+        if: failure() && matrix.group == 'permissions'
         run: |
           tail -50 /tmp/php-mealplan-child.log || true
           tail -50 /tmp/php-mealplan-guest.log || true
