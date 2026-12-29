@@ -92,22 +92,11 @@ class ConsumptionRecipeService extends BaseService
 	 */
 	private function RightsOf(array $recipe, int $userId): ?array
 	{
-		if ((int)$recipe['owner_user_id'] === $userId)
-		{
-			return ['read' => true, 'consume' => true, 'edit' => true, 'undo' => true, 'share' => true, 'owner' => true];
-		}
-
-		$statement = $this->Db()->prepare('SELECT can_consume, can_edit, can_undo, can_share FROM consumption_recipe_shares WHERE recipe_id = ? AND user_id = ?');
+		$statement = $this->Db()->prepare('SELECT * FROM consumption_recipe_rights WHERE recipe_id = ? AND user_id = ?');
 		$statement->execute([$recipe['id'], $userId]);
-		$share = $statement->fetch(\PDO::FETCH_ASSOC);
+		$row = $statement->fetch(\PDO::FETCH_ASSOC);
 
-		if ($share === false)
-		{
-			return null;
-		}
-
-		return ['read' => true, 'consume' => (bool)$share['can_consume'], 'edit' => (bool)$share['can_edit'], 'undo' => (bool)$share['can_undo'],
-			'share' => (bool)$share['can_share'], 'owner' => false];
+		return $row === false ? null : $this->RightsFromRow($row);
 	}
 
 	/**
@@ -159,33 +148,28 @@ class ConsumptionRecipeService extends BaseService
 		$userId = self::Actor($userId);
 		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
 
-		$statement = $this->Db()->prepare('SELECT r.*, ' . self::Wire('r.row_created_timestamp', 'created_wire') . ', ' . self::Wire('r.row_updated_timestamp', 'updated_wire') . ', s.can_consume, s.can_edit, s.can_undo, s.can_share,
+		$statement = $this->Db()->prepare('SELECT r.*, ' . self::Wire('r.row_created_timestamp', 'created_wire') . ', ' . self::Wire('r.row_updated_timestamp', 'updated_wire') . ', rights.is_owner, rights.can_consume, rights.can_edit, rights.can_undo, rights.can_share,
 				(SELECT count(*) FROM consumption_recipe_lines l WHERE l.recipe_id = r.id) AS line_count
 			FROM consumption_recipes r
-			LEFT JOIN consumption_recipe_shares s ON s.recipe_id = r.id AND s.user_id = :user
-			WHERE r.owner_user_id = :user OR s.user_id IS NOT NULL
+			JOIN consumption_recipe_rights rights ON rights.recipe_id = r.id
+			WHERE rights.user_id = :user
 			ORDER BY lower(r.name), r.id');
 		$statement->execute(['user' => $userId]);
 
 		$recipes = [];
 		foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row)
 		{
-			$recipes[] = $this->Summary($row, $this->RightsFromJoin($row, $userId)) + ['line_count' => (int)$row['line_count']];
+			$recipes[] = $this->Summary($row, $this->RightsFromRow($row)) + ['line_count' => (int)$row['line_count']];
 		}
 
 		return $recipes;
 	}
 
-	/** Builds the rights array of a user from a recipe row joined with that user's share. */
-	private function RightsFromJoin(array $row, int $userId): array
+	/** Formats one visible recipe's rights for the caller. */
+	private function RightsFromRow(array $row): array
 	{
-		if ((int)$row['owner_user_id'] === $userId)
-		{
-			return ['read' => true, 'consume' => true, 'edit' => true, 'undo' => true, 'share' => true, 'owner' => true];
-		}
-
 		return ['read' => true, 'consume' => (bool)$row['can_consume'], 'edit' => (bool)$row['can_edit'], 'undo' => (bool)$row['can_undo'],
-			'share' => (bool)$row['can_share'], 'owner' => false];
+			'share' => (bool)$row['can_share'], 'owner' => (bool)$row['is_owner']];
 	}
 
 	/** Builds the list-level array for a recipe, with the caller's rights. */
