@@ -186,7 +186,13 @@ class ManagedSchemaPassTest extends ManagedSchemaTestCase
 	/** A removal needs a line in removed.list; a file that is merely gone stops the release. */
 	public function testAnObjectIsDroppedOnlyWithATombstone(): void
 	{
-		$this->Remove('views/tasks_current.sql');
+		$views = 'SELECT viewname FROM pg_views WHERE schemaname = current_schema() ORDER BY viewname';
+		$originalViews = $this->Column($views);
+		$record = "SELECT count(*) FROM schema_objects WHERE kind = 'view' AND name = 'probe_removal'";
+		$this->Write('views/probe_removal.sql', 'CREATE OR REPLACE VIEW probe_removal AS SELECT 1 AS marker;');
+		$this->assertSame(['view:probe_removal'], $this->Pass());
+		$this->assertSame(1, $this->Scalar($record));
+		$this->Remove('views/probe_removal.sql');
 
 		try
 		{
@@ -195,15 +201,16 @@ class ManagedSchemaPassTest extends ManagedSchemaTestCase
 		}
 		catch (SchemaReleaseException $ex)
 		{
-			$this->assertStringContainsString('view:tasks_current was applied by an earlier release and has neither a file nor a line', $ex->getMessage());
+			$this->assertStringContainsString('view:probe_removal was applied by an earlier release and has neither a file nor a line', $ex->getMessage());
 		}
 
-		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM pg_views WHERE viewname = 'tasks_current'"));
-		file_put_contents($this->Tree . '/removed.list', "view:tasks_current 99.0.0\n", FILE_APPEND);
+		$this->assertSame(1, $this->Scalar('SELECT marker FROM probe_removal'));
+		$this->assertSame(1, $this->Scalar($record));
+		file_put_contents($this->Tree . '/removed.list', "view:probe_removal 99.0.0\n", FILE_APPEND);
 		$this->Pass();
-		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_views WHERE viewname = 'tasks_current'"));
-		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM schema_objects WHERE name = 'tasks_current'"));
-		$this->AssertReported('removed: view:tasks_current');
+		$this->assertSame($originalViews, $this->Column($views));
+		$this->assertSame(0, $this->Scalar($record));
+		$this->AssertReported('removed: view:probe_removal');
 	}
 
 	/** A trigger, its function and a view go in one release, whatever order the list names them in. */
