@@ -431,6 +431,16 @@ class SecretPerCredentialTest(unittest.TestCase):
                 for r in app_container(docs)["envFrom"] if "secretRef" in r}
         self.assertIs(refs["victual-mqtt"], True)
 
+    def test_an_oauth_issuer_gives_the_application_its_client_secret(self):
+        values = filled_inline(False)
+        self.assertNotIn("env", app_container(render(values)))
+        values["settings"] = {"OAUTH_ISSUER": "https://id.example.com/realms/victual"}
+        values["keycloakSetup"] = {"realmSecret": "my-realm"}
+        self.assertEqual(app_container(render(values))["env"], [{
+            "name": "VICTUAL_OAUTH_CLIENT_SECRET",
+            "valueFrom": {"secretKeyRef": {"name": "my-realm", "key": "VICTUAL_CLIENT_SECRET", "optional": True}},
+        }])
+
 
 @needs_helm
 class SchemaRefusalTest(unittest.TestCase):
@@ -471,7 +481,8 @@ class SchemaRefusalTest(unittest.TestCase):
 
     def test_reserved_and_malformed_settings_are_refused(self):
         for name, field in (("DB_HOST", "/settings/DB_HOST"), ("VICTUAL_CURRENCY", "/settings/VICTUAL_CURRENCY"),
-                            ("BASE_PATH", "/settings/BASE_PATH"), ("currency", "/settings")):
+                            ("BASE_PATH", "/settings/BASE_PATH"), ("currency", "/settings"),
+                            ("OAUTH_CLIENT_SECRET", "/settings/OAUTH_CLIENT_SECRET")):
             with self.subTest(name):
                 values = filled_inline(False)
                 values["settings"] = {name: "x"}

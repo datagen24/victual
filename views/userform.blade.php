@@ -190,6 +190,15 @@
 
 		</form>
 
+		@if($mode == 'edit' && $canManageIdentities)
+		<hr class="my-4">
+
+		<h4>{{ $__t('Linked Keycloak accounts') }}</h4>
+		<a id="user-identities-link"
+			class="btn btn-outline-dark"
+			href="{{ $U('/user/' . $user->id . '/identities') }}">{{ $__t('Manage linked Keycloak accounts') }}</a>
+		@endif
+
 		@if($mode == 'edit' && $canChangeState)
 		<hr class="my-4">
 

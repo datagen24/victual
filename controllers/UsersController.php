@@ -3,6 +3,7 @@
 namespace Victual\Controllers;
 
 use Victual\Controllers\Users\User;
+use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\UserfieldsService;
 use Victual\Services\RolesService;
 use Victual\Services\UsersService;
@@ -93,6 +94,9 @@ class UsersController extends BaseController
 				'mode' => 'edit',
 				// Offered only where the API would accept it, and never for the own account
 				'canChangeState' => $args['userId'] != VICTUAL_USER_ID && User::MayAdminister((int)$args['userId']),
+				'canManageIdentities' => OAuthSettings::IsEnabled() && ($args['userId'] == VICTUAL_USER_ID
+					? User::HasPermissions(User::PERMISSION_USERS_EDIT_SELF)
+					: User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_UPDATE) && User::MayAdminister((int)$args['userId'])),
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
 				'userfieldValues' => UserfieldsService::GetInstance()->GetAllValues('users')
 			]);

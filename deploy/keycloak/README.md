@@ -234,8 +234,8 @@ and recipe, on the MCP sidecar's Node. The Job is off by default. Turn it on for
 
    The admin Secret may hold `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` instead.
    Add `ENTRA_CLIENT_SECRET` to the realm Secret when `keycloakSetup.entra.tenantId` is set.
-2. Set `keycloakSetup.enabled: true`, with `url`, `redirectUri` and `kubernetesIssuer`, and
-   `mcpAudience` unless the sidecar's Ingress is on. `values.yaml` documents each field and its
+2. Set `keycloakSetup.enabled: true`, with `url`, `redirectUri` (Victual's address and
+   `/oauth/callback`) and `kubernetesIssuer`, and `mcpAudience` unless the sidecar's Ingress is on. `values.yaml` documents each field and its
    default. Run `helm upgrade --install`.
 3. The Job runs after the release's resources are applied. A refusal or a failed apply fails the
    helm command; `kubectl logs job/victual-keycloak-setup` is the report.

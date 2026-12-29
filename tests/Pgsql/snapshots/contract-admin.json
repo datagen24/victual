@@ -2675,6 +2675,18 @@
             }
         ]
     },
+    "GET /api/users/{userId}/identities": {
+        "status": 200,
+        "shape": [
+            {
+                "created_at": "string(date-time)",
+                "created_by_user_id": "integer",
+                "id": "integer",
+                "issuer": "string",
+                "subject": "string"
+            }
+        ]
+    },
     "GET /api/users/{userId}/permissions": {
         "status": 200,
         "shape": [
@@ -3892,6 +3904,12 @@
         "status": 204,
         "shape": "empty"
     },
+    "POST /api/user/identities/start-link": {
+        "status": 200,
+        "shape": {
+            "authorization_url": "string"
+        }
+    },
     "POST /api/users": {
         "status": 204,
         "shape": "empty"
@@ -3901,6 +3919,14 @@
         "shape": "empty"
     },
     "POST /api/users/{userId}/enable": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/users/{userId}/identities": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/users/{userId}/identities/{identityId}/unlink": {
         "status": 204,
         "shape": "empty"
     },

@@ -16,9 +16,30 @@ class OAuthSettings
 	/** The one scope the metadata and a 401 advertise, so that a first connection is read-only (ADR-0055 decision 5). */
 	private const ADVERTISED_SCOPE = OAuthScopes::READ;
 
+	/** The realm client Victual signs people in as (ADR-0067 decision 1). The recipe in deploy/keycloak names it. */
+	public const CLIENT_ID = 'victual';
+
+	/** Where the authorization server sends the browser back to, relative to the application. */
+	public const CALLBACK_PATH = '/oauth/callback';
+
 	public static function IsEnabled(): bool
 	{
 		return VICTUAL_OAUTH_ISSUER !== '';
+	}
+
+	/** Whether Victual can send a browser to the issuer to sign in, which needs the client's secret. */
+	public static function HasClient(): bool
+	{
+		return self::IsEnabled() && VICTUAL_OAUTH_CLIENT_SECRET !== '';
+	}
+
+	/**
+	 * The redirect URI, which has to be the one the realm registers for the client. Derived from the
+	 * API's public address and not from the request, whose Host header anyone can set.
+	 */
+	public static function RedirectUri(): string
+	{
+		return substr(VICTUAL_OAUTH_API_AUDIENCE, 0, -strlen('/api')) . self::CALLBACK_PATH;
 	}
 
 	/**

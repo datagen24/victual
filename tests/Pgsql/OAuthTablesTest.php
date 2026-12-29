@@ -13,7 +13,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\SuiteConnection;
 
 /**
- * Migration 0325 (plan 47 piece 1): the four tables OAuth access tokens need.
+ * Migrations 0325 and 0328 (plan 47 pieces 1 and 3): the tables OAuth access tokens and account
+ * links need.
  *
  * The constraints are pinned by .devtools/pgtap/044-oauth-tables.sql. This file pins what that one
  * cannot: that no generic route reaches the tables, that two connections cannot claim one slot, and
@@ -21,7 +22,7 @@ use Victual\Tests\Support\SuiteConnection;
  */
 class OAuthTablesTest extends PgsqlSchemaTestCase
 {
-	private const CLEARED_BY_IMPORT = ['user_identities', 'oauth_grants'];
+	private const CLEARED_BY_IMPORT = ['user_identities', 'oauth_grants', 'oauth_link_requests'];
 	private const KEPT_BY_IMPORT = ['oauth_clients', 'oauth_signing_keys'];
 	private const ISSUER = 'https://keycloak.test/realms/victual';
 
@@ -100,6 +101,8 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 		$db->exec("INSERT INTO users (id, username, password) VALUES (9001, 'oauth-linked', 'fixture')");
 		self::InsertClient($db, 'import-client', 'slot-30');
 		$db->exec("INSERT INTO user_identities (issuer, subject, user_id) VALUES ('" . self::ISSUER . "', 'import-subject', 9001)");
+		$db->exec("INSERT INTO sessions (id, session_key, user_id) VALUES (9001, 'import-session', 9001)");
+		$db->exec("INSERT INTO oauth_link_requests VALUES (9001, repeat('a', 64), 'nonce', repeat('v', 43), now())");
 		$db->exec("INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) SELECT id, 9001, scopes FROM oauth_clients WHERE client_id = 'import-client'");
 		$db->exec("INSERT INTO oauth_signing_keys (issuer, key_set, fetched_at, attempted_at) VALUES ('" . self::ISSUER . "', '{\"keys\": []}', now(), now())");
 

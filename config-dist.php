@@ -283,6 +283,10 @@ Setting('OAUTH_API_AUDIENCE', '');
 // Empty means the issuer's own address. Use http only on a network you trust: whoever can
 // change the answer can sign tokens for any linked user
 Setting('OAUTH_DISCOVERY_URL', '');
+// The secret of the realm's client "victual". Users need it to link their own account to a
+// Keycloak account. Without it, only an administrator can link one, by its subject.
+// Never exposed via GET /api/system/config - see SystemApiController::EXPOSED_SETTINGS
+Setting('OAUTH_CLIENT_SECRET', '');
 
 // How many days a row of the authentication audit is kept. bin/victual-migrate deletes older rows
 // each time it runs, so it needs this setting too, and rows can stay longer than this

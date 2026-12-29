@@ -326,7 +326,7 @@ class ConfigurationValidator
 	/**
 	 * OAuth is off while OAUTH_ISSUER is empty. Once it is set, a wrong value would show only as
 	 * every token being refused, or would let keys be read over a connection anyone can change,
-	 * so all three settings are checked.
+	 * so the settings are checked.
 	 *
 	 * The audience has to end in /api because the metadata's address is derived from its path,
 	 * and because it has to be the address the realm recipe puts in the token.
@@ -335,9 +335,9 @@ class ConfigurationValidator
 	{
 		if (VICTUAL_OAUTH_ISSUER === '')
 		{
-			if (VICTUAL_OAUTH_API_AUDIENCE !== '' || VICTUAL_OAUTH_DISCOVERY_URL !== '')
+			if (VICTUAL_OAUTH_API_AUDIENCE !== '' || VICTUAL_OAUTH_DISCOVERY_URL !== '' || VICTUAL_OAUTH_CLIENT_SECRET !== '')
 			{
-				throw new EInvalidConfig('OAUTH_API_AUDIENCE and OAUTH_DISCOVERY_URL have no effect without OAUTH_ISSUER');
+				throw new EInvalidConfig('OAUTH_API_AUDIENCE, OAUTH_DISCOVERY_URL and OAUTH_CLIENT_SECRET have no effect without OAUTH_ISSUER');
 			}
 
 			return;

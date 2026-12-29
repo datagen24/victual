@@ -14,6 +14,7 @@ use Victual\Controllers\Api\ConsumptionRecipesApiController;
 use Victual\Controllers\Api\ConsumptionRefillsApiController;
 use Victual\Controllers\Api\FilesApiController;
 use Victual\Controllers\Api\GenericEntityApiController;
+use Victual\Controllers\Api\IdentitiesApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
@@ -22,6 +23,9 @@ use Victual\Controllers\Api\SystemApiController;
 use Victual\Controllers\Api\TasksApiController;
 use Victual\Controllers\Api\UsersApiController;
 use Victual\Middleware\PathParameterMiddleware;
+use Victual\Services\OAuth\LinkFlow;
+use Victual\Services\OAuth\ProviderHttp;
+use Victual\Services\SessionService;
 use Victual\Tests\Support\JsonShape;
 use Victual\Services\ApplicationService;
 use Victual\Services\StockService;
@@ -870,6 +874,22 @@ class ContractTest extends PgsqlSchemaTestCase
 			VALUES ('token_exchange_used', 9000, 'https://id.example.test', 'subject', 'victual-mcp', 'azp', 'contract-token')");
 		self::invokeAdmin('GET /api/auth-audit', fn() => $users->ListAuthAudit(self::request(), new Response(), []));
 
+		$identities = new IdentitiesApiController(self::$container);
+		self::invokeAdmin('POST /api/users/{userId}/identities', fn() => $identities->LinkIdentity(self::request('POST', ['subject' => 'contract-subject']), new Response(), ['userId' => self::$ids['user']]));
+		$links = self::invokeAdmin('GET /api/users/{userId}/identities', fn() => $identities->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]));
+		self::invokeAdmin('POST /api/users/{userId}/identities/{identityId}/unlink', fn() => $identities->UnlinkIdentity(self::request('POST'), new Response(), ['userId' => self::$ids['user'], 'identityId' => $links[0]['id']]));
+
+		self::Pdo()->prepare('UPDATE users SET password = ? WHERE id = 9000')->execute([password_hash('contract', PASSWORD_DEFAULT)]);
+		LinkFlow::GetInstance()->Http = new class extends ProviderHttp
+		{
+			public function Discover(): array
+			{
+				return ['authorization_endpoint' => 'https://id.example.test/auth'];
+			}
+		};
+		self::invokeAdmin('POST /api/user/identities/start-link', fn() => $identities->StartLink(
+			self::request('POST', ['current_password' => 'contract'])->withCookieParams([SessionService::SESSION_COOKIE_NAME => SessionService::GetInstance()->CreateSession(9000)]), new Response(), []));
+
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
 		self::invokeAdmin('GET /api/users/{userId}/roles', fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]));
@@ -1099,6 +1119,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/users' => fn() => $users->GetUsers(self::request(), new Response(), []),
 			$key === 'GET /api/users/{userId}/permissions' => fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/auth-audit' => fn() => $users->ListAuthAudit(self::request(), new Response(), []),
+			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
 			$key === 'GET /api/roles/{roleId}/permissions' => fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]),
 			$key === 'GET /api/users/{userId}/roles' => fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]),

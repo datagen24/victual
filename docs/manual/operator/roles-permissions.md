@@ -282,13 +282,37 @@ specifically is the narrower "read the current state" grant introduced for domai
 caller who can print a label needs `MASTER_DATA_EDIT` *and* the relevant domain's `_VIEW`
 leaf together — see [Label printing](label-printing.md).
 
+## Keycloak accounts {: #keycloak-accounts }
+
+With [an OAuth issuer configured](../configuration.md#oauth-access-tokens), an access token acts as
+the Victual user its Keycloak account is linked to. Nothing is linked by user name or email
+address: each link is made on purpose, on the **Linked Keycloak accounts** page, which the user's
+edit page links to. A user can have several links, and a Keycloak account can be linked to only
+one user. Linking changes neither the password nor the permissions.
+
+- **Your own account.** Needs `USERS_EDIT_SELF` and your current Victual password. Victual sends
+  you to Keycloak, which asks you to sign in even if the browser is already signed in there, so
+  that a shared browser does not link somebody else's account. The attempt expires after 10
+  minutes.
+- **Another user's account.** Needs `USER_ACCOUNTS_UPDATE` and the right to administer that user.
+  Enter the ID that the Keycloak admin console shows on the user's details page. This also works
+  while Keycloak is stopped. You cannot link your own account this way.
+
+Unlinking takes effect with the next request a token makes. Unlinking your own account needs your
+password too. If Victual does not hold your password, for example behind an authenticating reverse
+proxy, another administrator has to link and unlink your account.
+
 ## Authentication audit {: #authentication-audit }
 
 `GET /api/auth-audit` returns the history of authentication events, newest first. It requires
 `AUTH_AUDIT_VIEW`, which everyone with `USERS_READ` also has, and no OAuth access token can read
-it. The only event so far is the first use of an [access
-token](../configuration.md#oauth-access-tokens): the user, the client, the token's identifier
-and the address the request came from. Behind a reverse proxy, that is the proxy's address.
+it. These events are recorded, each with the address the request came from. Behind a reverse proxy,
+that is the proxy's address.
+
+| Event | Recorded when |
+|---|---|
+| `token_exchange_used` | An [access token](../configuration.md#oauth-access-tokens) is used for the first time: the user, the client and the token's identifier |
+| `link`, `unlink` | A [Keycloak account](#keycloak-accounts) is linked or unlinked: the user, the Keycloak account and who did it. Deleting a user removes their links without an `unlink` row |
 
 Victual's own database login can add and read these rows but not change or delete them.
 `bin/victual-migrate` deletes them once they are older than `AUTH_AUDIT_RETENTION_DAYS`.

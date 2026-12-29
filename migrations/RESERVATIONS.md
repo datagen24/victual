@@ -137,6 +137,10 @@ answered question 5).
 | 0325 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `user_identities`, `oauth_clients`, `oauth_grants` and `oauth_signing_keys` | claimed (plan 47) |
 | 0326 | [ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 6, issue [#1179](https://github.com/datagen24/victual/issues/1179) — `outbox.event_version`, `victual_auth.event_types`, and what `events_owner` may do with both | claimed (issue #1179) |
 | 0327 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 8, [plan 47](../docs/plans/47-oauth-implementation.md) piece 2 — `victual_auth.auth_audit` and the permission leaf `AUTH_AUDIT_VIEW` under `USERS_READ` | claimed (plan 47) |
+| 0328 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 2, [plan 47](../docs/plans/47-oauth-implementation.md) piece 3 — `oauth_link_requests`, the account link a browser session has started | claimed (plan 47) |
+
+Updated on 2026-12-29: plan 47's account linking takes the next free number, **0328**. No other claim
+moves. The next unclaimed number is **0329**.
 
 Updated on 2026-12-29: plan 47's authentication audit takes the next free number, **0327**. No
 other claim moves. The next unclaimed number is **0328**.

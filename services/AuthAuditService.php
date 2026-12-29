@@ -34,6 +34,19 @@ class AuthAuditService extends BaseService
 	}
 
 	/**
+	 * Records that an account link was made or removed, and by whom. Called in the transaction of
+	 * the change, so that neither is there without the other.
+	 *
+	 * @param string $event 'link' or 'unlink'
+	 */
+	public function RecordLinkChange(string $event, int $userId, string $issuer, string $subject, int $actorUserId, ?string $remoteAddress): void
+	{
+		$this->Run('INSERT INTO victual_auth.auth_audit (event, user_id, issuer, subject, actor_user_id, remote_address) VALUES (?, ?, ?, ?, ?, ?)', [
+			$event, $userId, $issuer, $subject, $actorUserId, filter_var($remoteAddress, FILTER_VALIDATE_IP) ?: null
+		]);
+	}
+
+	/**
 	 * Rows newest first.
 	 *
 	 * @param mixed $limit How many, 1 to MAX_LIMIT, or null for the default

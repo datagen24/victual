@@ -129,10 +129,10 @@ class OAuthScopes
 
 	/**
 	 * Reads no token may make: the calendar link returns a key that outlives the token, the
-	 * thermal print drives a printer, and API keys and the authentication audit are not a token's
-	 * business (ADR-0055 decision 5, ADR-0067 decision 8).
+	 * thermal print drives a printer, and API keys, account links and the authentication audit are
+	 * not a token's business (ADR-0055 decision 5, ADR-0067 decision 8).
 	 */
-	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit'];
+	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit', '/api/users/{userId}/identities'];
 	private const ENTITIES_REFUSED = ['api_keys'];
 
 	/**

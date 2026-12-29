@@ -1,5 +1,5 @@
 -- migrations/0325.pgsql.sql (plan 47 piece 1): user_identities, oauth_clients, oauth_grants and
--- oauth_signing_keys.
+-- oauth_signing_keys. migrations/0328.pgsql.sql (piece 3): oauth_link_requests.
 --
 -- The tables' own rules: one user per (issuer, subject), one live client per slot, no registration
 -- token on a freed client, one grant per client and user, and what deleting a user or a client does.
@@ -9,12 +9,13 @@
 
 BEGIN;
 
-SELECT plan(31);
+SELECT plan(37);
 
 SELECT has_table('user_identities');
 SELECT has_table('oauth_clients');
 SELECT has_table('oauth_grants');
 SELECT has_table('oauth_signing_keys');
+SELECT has_table('oauth_link_requests');
 
 INSERT INTO users (id, username, password) VALUES (94400, 'k44 owner', 'fixture'), (94401, 'k44 other', 'fixture'), (94402, 'k44 admin', 'fixture');
 
@@ -49,6 +50,15 @@ SELECT lives_ok($$INSERT INTO oauth_signing_keys (issuer, attempted_at) VALUES (
 SELECT throws_ok($$UPDATE oauth_signing_keys SET key_set = '{"keys": []}' WHERE issuer = 'https://k44/a'$$, '23514', NULL, 'a key set has the time it was fetched');
 SELECT lives_ok($$UPDATE oauth_signing_keys SET key_set = '{"keys": []}', fetched_at = now() WHERE issuer = 'https://k44/a'$$, 'a key set is stored');
 SELECT throws_ok($$UPDATE oauth_signing_keys SET key_set = '[]' WHERE issuer = 'https://k44/a'$$, '23514', NULL, 'a key set is a JSON object');
+
+-- Link attempts
+INSERT INTO sessions (id, session_key, user_id) VALUES (94400, 'k44 session', 94400);
+SELECT lives_ok($$INSERT INTO oauth_link_requests VALUES (94400, repeat('a', 64), 'nonce', repeat('v', 43), now())$$, 'a session starts a link');
+SELECT throws_ok($$INSERT INTO oauth_link_requests VALUES (94400, repeat('b', 64), 'nonce', repeat('v', 43), now())$$, '23505', NULL, 'a session has one attempt');
+SELECT throws_ok($$UPDATE oauth_link_requests SET state_hash = 'state'$$, '23514', NULL, 'state is stored as a hash');
+SELECT throws_ok($$UPDATE oauth_link_requests SET code_verifier = 'short'$$, '23514', NULL, 'a verifier has the length RFC 7636 asks for');
+DELETE FROM sessions WHERE id = 94400;
+SELECT is((SELECT count(*) FROM oauth_link_requests), 0::BIGINT, 'an ended session takes its attempt with it');
 
 -- Deleting users
 DELETE FROM users WHERE id = 94402;
