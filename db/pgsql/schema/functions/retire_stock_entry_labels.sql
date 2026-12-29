@@ -9,6 +9,10 @@ CREATE OR REPLACE FUNCTION retire_stock_entry_labels() RETURNS trigger LANGUAGE 
 DECLARE
 	v_uid TEXT;
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', OLD.id));
+	END IF;
+
 	UPDATE labels SET retired_at = CURRENT_TIMESTAMP, target_id = NULL,
 		retirement_snapshot = jsonb_build_object(
 			'id', OLD.id,

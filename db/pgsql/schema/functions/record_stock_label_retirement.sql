@@ -11,6 +11,10 @@ DECLARE
 	v_booked DOUBLE PRECISION;
 	v_through BIGINT;
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'uid', NEW.uid));
+	END IF;
+
 	-- A malformed setting is treated exactly like a missing one: unproven, never an error that
 	-- would abort the consumption it describes.
 	IF v_booking_text ~ '^[0-9]{1,18}$' AND v_window_text ~ '^[0-9]{1,9}$' THEN

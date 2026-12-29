@@ -59,7 +59,7 @@ class PrincipalPgBouncerTest extends TestCase
 	{
 		$prefix = (string)getenv('SUITE_ROLE_PREFIX');
 		$files = explode("\n", (string)getenv('SUITE_PRINCIPAL_FILES'));
-		$this->assertCount(3, $files);
+		$this->assertCount(4, $files);
 
 		foreach ($files as $file)
 		{

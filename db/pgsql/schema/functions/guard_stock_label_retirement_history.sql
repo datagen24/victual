@@ -6,6 +6,10 @@
 -- truncated either.
 CREATE OR REPLACE FUNCTION guard_stock_label_retirement_history() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', OLD.id));
+	END IF;
+
 	IF TG_OP = 'DELETE' THEN
 		RAISE EXCEPTION 'stock_label_retirements is history; event % cannot be deleted', OLD.id;
 	END IF;

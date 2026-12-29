@@ -93,6 +93,7 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_log_is_addition TO %ROLE%', 'stock_log_is_addition (function)'],
 		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_log_lineage_delta TO %ROLE%', 'stock_log_lineage_delta (function)'],
 		['GRANT EXECUTE ON FUNCTION %SCHEMA%.stock_amounts_equal TO %ROLE%', 'stock_amounts_equal (function)'],
+		['GRANT EXECUTE ON FUNCTION %SCHEMA%.victual_tracing TO %ROLE%', 'victual_tracing (function)'],
 	];
 
 	/**

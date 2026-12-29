@@ -107,7 +107,8 @@ migrating role.
   each release.
 - **No role may execute a function by default** any more, except the application role. A role of
   your own that runs a maintenance command needs `EXECUTE` on the functions that command uses. The
-  header of `bin/victual-compact-stock` lists them for that command.
+  header of `bin/victual-compact-stock` lists them for that command. A role that writes stock also
+  needs it on `victual_tracing()`, which the triggers of a booking call.
 
 ### Your own views, functions and triggers
 

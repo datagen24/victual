@@ -2,6 +2,10 @@
 CREATE OR REPLACE FUNCTION trg_stock_log_INS() RETURNS TRIGGER SET jit = off
 AS $$
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id));
+	END IF;
+
 	-- Update products_average_price cache
 	INSERT INTO cache__products_average_price
 		(product_id, price)
