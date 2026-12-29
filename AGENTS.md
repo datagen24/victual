@@ -85,8 +85,9 @@ principles), then the [ADR index](docs/adr/README.md) (decisions in force), then
   that only rises, raised by hand as the number climbs, so the operative rule is that every
   pull request leaves the number no lower than it found it, and a file it touches no lower
   than 75% or higher than before. Per-file CI enforcement beyond the aggregate ratchet
-  remains optional follow-up work. Say in the PR's Verification section what the run
-  reported.
+  remains optional follow-up work. The ratchet needs every phase, so it
+  runs on `master` and on a pull request that selects them all. Say in the PR's Verification
+  section what the run reported.
 
 ## Tone and response style
 Start with the answer, finding, or required action. Include the reasons and evidence
@@ -201,9 +202,11 @@ connective makes the order ambiguous. Those get full prose.
   ADR-0008's retirement work lands, not merely until the record was accepted):
   [.agents/skills/run-app/SKILL.md](.agents/skills/run-app/SKILL.md).
 - PostgreSQL work: baseline DDL in `db/pgsql/baseline/`, differential test phases in
-  `.devtools/pgsql/` (see its README), CI runs the suite once, on `postgres:16`. The `schema-rehearsal` job
-  covers installation and upgrade on `postgres:15`, the minimum the application enforces
-  (`PostgresDialect::MINIMUM_MAJOR_VERSION`); no job runs the suite there.
+  `.devtools/pgsql/` (see its README), CI runs each phase in its own job on `postgres:16`:
+  the phases a pull request can affect, and every phase on `master`
+  ([.devtools/ci/README.md](.devtools/ci/README.md)). `nightly.yml` runs every phase on
+  `postgres:15`, the minimum the application enforces (`PostgresDialect::MINIMUM_MAJOR_VERSION`),
+  and the `schema-rehearsal` job covers installation and upgrade there.
 - Views, functions and triggers have one file each under `db/pgsql/schema/`, applied after the
   numbered migrations ([ADR-0060](docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
   Edit the file; do not write a migration for it. A migration changes tables and data, and names

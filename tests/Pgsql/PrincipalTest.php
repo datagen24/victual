@@ -315,8 +315,9 @@ class PrincipalTest extends PgsqlSchemaTestCase
 		$before = $reads();
 		$this->assertGreaterThan(0, $before);
 		self::Pdo()->exec("INSERT INTO sessions (session_key, user_id, expires) SELECT 'many-' || n, 9000, now() + interval '1 day' FROM generate_series(1, 5000) n");
+		// Ids no transaction reaches: a new server's own are still below 5000.
 		self::MigratorPdo()->exec("INSERT INTO victual_auth.principal_context (xact_id, backend_pid, principal_type, user_id, credential_id, ceiling_kind, read_only)
-			SELECT n::text::xid8, -n, 'user_session', 9000, 1, 'none', false FROM generate_series(1, 5000) n");
+			SELECT (1000000000000 + n)::text::xid8, -n, 'user_session', 9000, 1, 'none', false FROM generate_series(1, 5000) n");
 		self::MigratorPdo()->exec('ANALYZE sessions; ANALYZE victual_auth.principal_context');
 
 		$this->assertLessThanOrEqual($before + 10, $reads());

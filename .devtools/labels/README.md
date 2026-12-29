@@ -20,7 +20,8 @@ the empty-label check, replace its location, and observe the label resolve to th
 The subsequent checks exercise the implemented guard through `DatabaseImporter`, including
 an import holding the lock when an issuance request arrives with the previous epoch.
 Deletion races, rollback, collision recovery, canonicalization, authorization, and the
-existing location response shapes are also covered. The `suite` CI job runs this script.
+existing location response shapes are also covered. The suite runs this script as the
+`labelidentity` phase.
 
 The existing `.devtools/pgsql/import-tests.php` additionally exercises both committed
 SQLite fixtures through `bin/victual-db-import`, including refusal with and without
