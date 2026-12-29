@@ -420,6 +420,7 @@ that is new or changed since 0322 names the issue instead.
 | `stock_current` (opened aggregate, mixed conversion factors) | view | 0289 | `018-audit-view-corrections.sql` |
 | `uihelper_stock_journal` (deleted-location history) | view | 0289 | `018-audit-view-corrections.sql` |
 | `chores_current` (yearly leap-day anchor, weekly undone filter) | view | 0289 | `018-audit-view-corrections.sql` |
+| `chores_details` | view | #1164 | `058-chores-details.sql` |
 | `rebuild_stock_log_cache_for_product` | function | 0292 | `019-stock-log-cache-rebuild.sql` |
 | `reconcile_stock_log_cache` | function | 0292 | `019-stock-log-cache-rebuild.sql` |
 | `trg_stock_log_INS` (runs with `jit = off`) | function | baseline, altered 0302 | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |

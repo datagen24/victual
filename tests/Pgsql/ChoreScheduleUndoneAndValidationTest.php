@@ -2,7 +2,14 @@
 
 namespace Victual\Tests\Pgsql;
 
+use DI\Container;
+use LessQL\Row;
 use PDO;
+use Slim\Psr7\Factory\ServerRequestFactory;
+use Slim\Psr7\Response;
+use Victual\Controllers\Api\ChoresApiController;
+use Victual\Controllers\Users\PermissionMissingException;
+use Victual\Services\CalendarService;
 use Victual\Services\ChoresService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -134,6 +141,191 @@ class ChoreScheduleUndoneAndValidationTest extends PgsqlSchemaTestCase
 
 		$value = $statement->fetchColumn();
 		return $value === false ? null : $value;
+	}
+
+	private static function choreReadController(): ChoresApiController
+	{
+		$container = new Container();
+		$container->set('view', new \Victual\Helpers\SlimBladeView(VICTUAL_ROOT_PATH . '/views', VICTUAL_DATAPATH));
+		$container->set('UrlManager', new \Victual\Helpers\UrlManager(''));
+		return new ChoresApiController($container);
+	}
+
+	public function testChoreReadsKeepHistoryAssignmentAndCalendarDates(): void
+	{
+		$assignee = self::insertRow('users', [
+			'username' => 'chore-read-assignee', 'password' => 'fixture', 'first_name' => 'Robin',
+			'last_name' => 'Khan', 'row_created_timestamp' => '2026-10-01 08:45:00+00',
+		]);
+		$performer = self::insertRow('users', [
+			'username' => 'chore-read-performer', 'password' => 'fixture', 'first_name' => 'Alex',
+			'row_created_timestamp' => '2026-10-02 08:45:00+00',
+		]);
+		$choreId = self::insertChore('Read Model Scheduled Chore', [
+			'period_type' => ChoresService::CHORE_PERIOD_TYPE_DAILY,
+			'track_date_only' => 1,
+			'next_execution_assigned_to_user_id' => $assignee,
+			'rescheduled_next_execution_assigned_to_user_id' => $performer,
+			'rescheduled_date' => '2026-11-06 04:15:00+00',
+		]);
+		foreach ([
+			['2026-11-03 01:00:00+00', $assignee, 0, 0],
+			['2026-11-03 09:00:00+00', $performer, 0, 0],
+			['2026-11-04 10:00:00+00', $assignee, 1, 0],
+			['2026-11-05 00:00:00+00', $assignee, 0, 1],
+		] as [$trackedTime, $userId, $skipped, $undone])
+		{
+			self::insertRow('chores_log', [
+				'chore_id' => $choreId, 'tracked_time' => $trackedTime, 'done_by_user_id' => $userId,
+				'skipped' => $skipped, 'undone' => $undone,
+			]);
+		}
+
+		$details = self::$chores->GetChoreDetails($choreId);
+		self::assertInstanceOf(Row::class, $details['chore']);
+		self::assertSame('chores', $details['chore']->getTable());
+		self::assertSame($choreId, $details['chore']->id);
+		self::assertSame('2026-11-03T09:00:00.000000Z', $details['last_tracked']);
+		self::assertSame(2, $details['tracked_count']);
+		self::assertSame(16.5, $details['average_execution_frequency_hours']);
+		self::assertSame('2026-11-06T23:59:59.000000Z', $details['next_estimated_execution_time']);
+
+		$controller = self::choreReadController();
+		$request = (new ServerRequestFactory())->createServerRequest('GET', 'http://localhost/api/chores');
+		$response = $controller->ChoreDetails($request, new Response(), ['choreId' => $choreId]);
+		self::assertSame(200, $response->getStatusCode());
+		$body = json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+		self::assertTrue($body['chore']['track_date_only']);
+		self::assertSame([
+			'id' => $performer, 'username' => 'chore-read-performer', 'first_name' => 'Alex',
+			'last_name' => null, 'row_created_timestamp' => '2026-10-02T08:45:00.000000Z',
+			'display_name' => 'Alex', 'picture_file_name' => null,
+		], $body['last_done_by']);
+		self::assertSame([
+			'id' => $assignee, 'username' => 'chore-read-assignee', 'first_name' => 'Robin',
+			'last_name' => 'Khan', 'row_created_timestamp' => '2026-10-01T08:45:00.000000Z',
+			'display_name' => 'Robin Khan', 'picture_file_name' => null,
+		], $body['next_execution_assigned_user']);
+
+		$otherChore = self::insertChore('Read Model Scheduled Second Chore');
+		$current = self::$chores->GetCurrent();
+		self::assertSame('chores_current', $current->getTable());
+		$scheduledRow = FindObjectInArrayByPropertyValue($current, 'id', $choreId);
+		self::assertSame('2026-11-04T10:00:00.000000Z', $scheduledRow->last_tracked_time, 'The current schedule includes the skip');
+		self::assertNull(FindObjectInArrayByPropertyValue($current, 'id', $otherChore)->next_execution_assigned_user);
+
+		$response = $controller->Current($request, new Response(), []);
+		self::assertSame(200, $response->getStatusCode());
+		$rows = array_column(json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR), null, 'chore_id');
+		self::assertSame($body['next_execution_assigned_user'], $rows[$choreId]['next_execution_assigned_user']);
+		self::assertTrue($rows[$choreId]['is_rescheduled']);
+		self::assertTrue($rows[$choreId]['is_reassigned']);
+
+		$filtered = $request->withQueryParams([
+			'query' => ['chore_name~Read Model Scheduled'], 'order' => 'chore_id:desc', 'limit' => '1', 'offset' => '1',
+		]);
+		$response = $controller->Current($filtered, new Response(), []);
+		self::assertSame(200, $response->getStatusCode());
+		$rows = json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+		self::assertCount(1, $rows);
+		self::assertSame($choreId, $rows[0]['chore_id']);
+		self::assertArrayNotHasKey('next_execution_assigned_user', $rows[0], 'Filtered LessQL results carry the selected database columns');
+
+		$events = array_filter(CalendarService::GetInstance()->GetEvents(), static fn($event) => $event['event_type'] === 'chore' && $event['entity_id'] === $choreId);
+		self::assertCount(1, $events);
+		$event = array_values($events)[0];
+		self::assertSame('2026-11-06', $event['start']);
+		self::assertTrue($event['allDay']);
+		self::assertStringContainsString('assigned to Robin Khan', $event['title']);
+	}
+
+	public function testChoreReadsLatestActorAtATiedTimestamp(): void
+	{
+		$choreId = self::insertChore('Read Model Tied Chore');
+		$performer = self::insertRow('users', ['username' => 'chore-tie-performer', 'password' => 'fixture']);
+		$skipper = self::insertRow('users', ['username' => 'chore-tie-skipper', 'password' => 'fixture']);
+		foreach ([[$performer, 0, 0], [$skipper, 1, 0], [9000, 0, 1]] as [$userId, $skipped, $undone])
+		{
+			self::insertRow('chores_log', [
+				'chore_id' => $choreId, 'tracked_time' => '2026-11-03 09:00:00+00',
+				'done_by_user_id' => $userId, 'skipped' => $skipped, 'undone' => $undone,
+			]);
+		}
+
+		$details = self::$chores->GetChoreDetails($choreId);
+		self::assertSame(1, $details['tracked_count']);
+		self::assertSame('2026-11-03T09:00:00.000000Z', $details['last_tracked']);
+		// At that timestamp the legacy actor lookup considers all live rows, including skips.
+		self::assertContains($details['last_done_by']->id, [$performer, $skipper]);
+	}
+
+	public function testChoreReadsPreserveZeroUserAndNullActor(): void
+	{
+		self::insertRow('users', ['id' => 0, 'username' => 'chore-zero-user', 'password' => 'fixture']);
+		$choreId = self::insertChore('Read Model Zero User Chore', ['next_execution_assigned_to_user_id' => 0]);
+		self::assertNull(self::$chores->GetChoreDetails($choreId)['last_done_by']);
+
+		foreach ([null, 0] as $actor)
+		{
+			self::insertRow('chores_log', [
+				'chore_id' => $choreId, 'tracked_time' => $actor === null ? '2026-11-03 09:00:00+00' : '2026-11-04 09:00:00+00',
+				'done_by_user_id' => $actor,
+			]);
+			$details = self::$chores->GetChoreDetails($choreId);
+			self::assertSame(0, $details['last_done_by']->id);
+			self::assertNull($details['next_execution_assigned_user']);
+		}
+
+		$current = FindObjectInArrayByPropertyValue(self::$chores->GetCurrent(), 'id', $choreId);
+		self::assertSame(0, $current->next_execution_assigned_to_user_id);
+		self::assertNull($current->next_execution_assigned_user);
+	}
+
+	public function testChoreReadsKeepInactiveDetailsNullsAndMissingRefusal(): void
+	{
+		$inactive = self::insertChore('Read Model Inactive Chore', [
+			'active' => 0, 'next_execution_assigned_to_user_id' => 987654,
+		]);
+		$details = self::$chores->GetChoreDetails($inactive);
+		self::assertSame(0, $details['chore']->active);
+		self::assertSame(0, $details['tracked_count']);
+		foreach (['last_tracked', 'last_done_by', 'next_estimated_execution_time', 'next_execution_assigned_user', 'average_execution_frequency_hours'] as $field)
+		{
+			self::assertArrayHasKey($field, $details);
+			self::assertNull($details[$field], $field);
+		}
+		self::assertNull(FindObjectInArrayByPropertyValue(self::$chores->GetCurrent(), 'id', $inactive));
+
+		$controller = self::choreReadController();
+		$request = (new ServerRequestFactory())->createServerRequest('GET', 'http://localhost/api/chores/987654');
+		$response = $controller->ChoreDetails($request, new Response(), ['choreId' => 987654]);
+		self::assertSame(400, $response->getStatusCode());
+		self::assertSame('Chore does not exist', json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR)['error_message']);
+
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = 9000');
+		try
+		{
+			foreach ([
+				fn() => $controller->ChoreDetails($request, new Response(), ['choreId' => 987654]),
+				fn() => $controller->Current($request, new Response(), []),
+			] as $read)
+			{
+				try
+				{
+					$read();
+					self::fail('Chore reads require CHORES_VIEW');
+				}
+				catch (PermissionMissingException $exception)
+				{
+					self::assertSame(403, $exception->getCode());
+					self::assertSame('Permission missing: CHORES_VIEW', $exception->getMessage());
+				}
+			}
+		}
+		finally
+		{
+			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9000, id FROM permission_hierarchy WHERE name = 'ADMIN'");
+		}
 	}
 
 	// ------------------------------------------------------------------------------

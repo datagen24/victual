@@ -165,40 +165,23 @@ class ChoresService extends BaseService
 	 */
 	public function GetChoreDetails(int $choreId)
 	{
-		if (!$this->ChoreExists($choreId))
+		$chore = $this->DB->chores($choreId);
+		$details = $chore === null ? null : $this->DB->chores_details($choreId);
+		if ($details === null)
 		{
 			throw new \Exception('Chore does not exist');
 		}
 
-		$users = UsersService::GetInstance()->GetUsersAsDto();
-
-		$chore = $this->DB->chores($choreId);
-		$choreTrackedCount = $this->DB->chores_log()->where('chore_id = :1 AND undone = 0 AND skipped = 0', $choreId)->count();
-		$choreLastTrackedTime = $this->DB->chores_log()->where('chore_id = :1 AND undone = 0 AND skipped = 0', $choreId)->max('tracked_time');
-		$nextExecutionTime = $this->DB->chores_current()->where('chore_id', $choreId)->min('next_estimated_execution_time');
-		$averageExecutionFrequency = $this->DB->chores_execution_average_frequency()->where('chore_id', $choreId)->min('average_frequency_hours');
-
-		$lastChoreLogRow = $this->DB->chores_log()->where('chore_id = :1 AND tracked_time = :2 AND undone = 0', $choreId, $choreLastTrackedTime)->fetch();
-		$lastDoneByUser = null;
-		if ($lastChoreLogRow !== null && !empty($lastChoreLogRow))
-		{
-			$lastDoneByUser = FindObjectInArrayByPropertyValue($users, 'id', $lastChoreLogRow->done_by_user_id);
-		}
-
-		$nextExecutionAssignedUser = null;
-		if (!empty($chore->next_execution_assigned_to_user_id))
-		{
-			$nextExecutionAssignedUser = FindObjectInArrayByPropertyValue($users, 'id', $chore->next_execution_assigned_to_user_id);
-		}
-
 		return [
 			'chore' => $chore,
-			'last_tracked' => $choreLastTrackedTime,
-			'tracked_count' => $choreTrackedCount,
-			'last_done_by' => $lastDoneByUser,
-			'next_estimated_execution_time' => $nextExecutionTime,
-			'next_execution_assigned_user' => $nextExecutionAssignedUser,
-			'average_execution_frequency_hours' => $averageExecutionFrequency
+			'last_tracked' => $details->last_tracked,
+			'tracked_count' => $details->tracked_count,
+			'last_done_by' => $details->users_dto()->via('last_done_by_user_id')->fetch(),
+			'next_estimated_execution_time' => $details->next_estimated_execution_time,
+			'next_execution_assigned_user' => empty($chore->next_execution_assigned_to_user_id)
+				? null
+				: $chore->users_dto()->via('next_execution_assigned_to_user_id')->fetch(),
+			'average_execution_frequency_hours' => $details->average_execution_frequency_hours
 		];
 	}
 
@@ -210,19 +193,14 @@ class ChoresService extends BaseService
 	 */
 	public function GetCurrent()
 	{
-		$users = UsersService::GetInstance()->GetUsersAsDto();
-
 		$chores = $this->DB->chores_current();
+		$users = $chores->users_dto()->via('next_execution_assigned_to_user_id')->fetchAll();
+		$usersById = array_column($users, null, 'id');
+
 		foreach ($chores as $chore)
 		{
-			if (!empty($chore->next_execution_assigned_to_user_id))
-			{
-				$chore->next_execution_assigned_user = FindObjectInArrayByPropertyValue($users, 'id', $chore->next_execution_assigned_to_user_id);
-			}
-			else
-			{
-				$chore->next_execution_assigned_user = null;
-			}
+			$userId = $chore->next_execution_assigned_to_user_id;
+			$chore->next_execution_assigned_user = empty($userId) ? null : ($usersById[$userId] ?? null);
 		}
 
 		return $chores;
