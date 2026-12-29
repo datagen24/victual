@@ -10,6 +10,7 @@ use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Services\Database\DatabaseImporter;
 use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * Migration 0324 (plan 47 piece 1): the four tables OAuth access tokens need.
@@ -67,7 +68,7 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 	public function testASecondConnectionWaitsForASlotAndIsThenRefused(): void
 	{
 		$first = self::Pdo();
-		$second = self::SecondConnection();
+		$second = SuiteConnection::AsApplication();
 		$first->beginTransaction();
 
 		try
@@ -109,7 +110,8 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 		{
 			copy(VICTUAL_ROOT_PATH . '/.devtools/pgsql/fixtures/import/victual-' . DatabaseImporter::SUPPORTED_SOURCE_MIGRATION_MAX . '.db', $file);
 			$source = new PDO('sqlite:' . $file, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-			(new DatabaseImporter($source, $db, DatabaseService::GetInstance()->GetDialect(), function ($message) use (&$messages)
+			// An import runs as the migrating role: it truncates tables.
+			(new DatabaseImporter($source, self::MigratorPdo(), DatabaseService::GetInstance()->GetDialect(), function ($message) use (&$messages)
 			{
 				$messages[] = $message;
 			}))->Import(true);
@@ -127,16 +129,6 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 
 		self::assertSame(1, (int)$db->query("SELECT count(*) FROM oauth_clients WHERE client_id = 'import-client'")->fetchColumn(), 'the client still exists in Keycloak');
 		self::assertSame(1, (int)$db->query('SELECT count(*) FROM oauth_signing_keys')->fetchColumn());
-	}
-
-	/** A second session on this test's own schema, for the slot race. */
-	private static function SecondConnection(): PDO
-	{
-		$pdo = new PDO('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
-			getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-		$pdo->exec('SET search_path TO "' . self::Schema() . '"');
-
-		return $pdo;
 	}
 
 	private static function SqlStateOf(callable $statement): ?string
