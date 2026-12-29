@@ -53,7 +53,11 @@
   # (PR 1210) bumps together. Computed on the merged yarn.lock with
   # `prefetch-yarn-deps --builder` and `nix hash path`, which reproduce the previous value
   # on the previous lockfile and the "got:" value of each PR's failing `flake` check.
-  yarnOfflineCache = "sha256-szulkIAlR4NVarbiUSSOu0vWivp/zHmU5aOA+jFLK9E=";
+  #
+  # Moved 2026-12-29 for the parse5 7.3.0 -> 8.1.1 resolution (GHSA-wp8c-jm64-5g84), with
+  # `prefetch-yarn-deps --builder` and `nix hash path`, which reproduce the previous value on
+  # the previous lockfile.
+  yarnOfflineCache = "sha256-GWSHMm6v3yxjVZHqUZyIrMivLvWWYGUYPF5SGEx9MH4=";
 
   # Hash of the npm dependency tree for mcp/, built from mcp/package-lock.json.
   #
@@ -82,5 +86,9 @@
   #
   # Moved 2026-12-29 for jose 6.3.1 as a runtime dependency (plan 47 piece 4), with
   # prefetch-npm-deps.
-  mcpNpmDeps = "sha256-UGOvW8faNXX2R2GD6a8+qHC5QuO0sJR9GnQH2n2yS9c=";
+  #
+  # Moved 2026-12-29 again for the @hono/node-server 1.19.17 -> 2.1.13 bump
+  # (GHSA-jpvv-r467-5p4w, GHSA-rmxm-3fg6-px4f), which brings @modelcontextprotocol/node 2.1.2
+  # and server 2.4.0. The "got:" value of a local `nix build .#mcp`.
+  mcpNpmDeps = "sha256-yd8UdtT8IFGofFvNkxD84crEXSubEyytOSzyJDqgYU8=";
 }

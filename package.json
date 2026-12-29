@@ -37,5 +37,8 @@
 		"swagger-ui-dist": "^5.2.0",
 		"tempusdominus-bootstrap-4": "^5.39.2",
 		"toastr": "^2.1.4"
+	},
+	"resolutions": {
+		"**/jsdom/parse5": "^8.1.1"
 	}
 }
