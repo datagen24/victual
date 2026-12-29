@@ -1710,12 +1710,11 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertSame('http://localhost/about', $fallback->getHeaderLine('Location'), 'a caller without STOCK_VIEW is not sent to the stock overview');
 	}
 
-	/** In production mode with migrate-on-root off, the root route leaves every table and the migration level unchanged. */
+	/** In production mode the root route leaves every table and the migration level unchanged. */
 	public function testRootWritesNothingInProductionMode(): void
 	{
-		// VICTUAL_MODE is 'production' and VICTUAL_MIGRATE_ON_ROOT_REQUEST is false here,
-		// which is the combination a real installation runs: opening the root page must not
-		// generate demo data and must not migrate.
+		// VICTUAL_MODE is 'production' here, as a real installation's is: opening the root page
+		// must not generate demo data and must not migrate.
 		$before = self::stateSnapshot();
 		$migrationBefore = (int)self::$db->query('SELECT MAX(migration) FROM migrations')->fetchColumn();
 
@@ -1832,23 +1831,6 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		$refused = self::getRootThroughTheStack('household-entry-narrow', ['VICTUAL_ENTRY_PAGE' => $entryPage]);
 		self::assertSame(302, $refused['status']);
 		self::assertSame('http://localhost/about', $refused['location'], "$entryPage: a caller without $leaf is sent to /about instead");
-	}
-
-	/**
-	 * MIGRATE_ON_ROOT_REQUEST is the documented escape hatch for an installation with no
-	 * init step to run bin/victual-migrate from (SystemController::Root()'s own comment).
-	 * On an already migrated schema it must be a no-op that still serves the redirect -
-	 * that is what makes the setting safe to leave on.
-	 */
-	public function testRootMigratesOnRequestWhenConfiguredToAndStillRedirects(): void
-	{
-		$before = (int)self::$db->query('SELECT MAX(migration) FROM migrations')->fetchColumn();
-
-		$answer = self::getRootThroughTheStack('household-entry-admin', ['VICTUAL_MIGRATE_ON_ROOT_REQUEST' => '1']);
-
-		self::assertSame(302, $answer['status'], 'migrating on the way through does not change what the route answers');
-		self::assertSame('http://localhost/stockoverview', $answer['location']);
-		self::assertSame($before, (int)self::$db->query('SELECT MAX(migration) FROM migrations')->fetchColumn(), 'and an already migrated schema is left alone');
 	}
 
 	/**

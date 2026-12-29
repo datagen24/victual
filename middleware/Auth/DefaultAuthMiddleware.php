@@ -20,7 +20,7 @@ class DefaultAuthMiddleware extends BaseAuthMiddleware
 	 */
 	protected function AuthenticateRequest(Request $request)
 	{
-		$user = (new SessionAuthenticator($this->AppContainer))->Authenticate($request);
+		$user = $this->RecogniseBy(new SessionAuthenticator($this->AppContainer), $request);
 
 		if ($user !== null)
 		{
@@ -33,7 +33,7 @@ class DefaultAuthMiddleware extends BaseAuthMiddleware
 		{
 			// An API key is a credential for the API and nothing else: it cannot open a
 			// rendered page, which is why this branch is the only one that consults it
-			return (new ApiKeyAuthenticator($this->AppContainer))->Authenticate($request);
+			return $this->RecogniseBy(new ApiKeyAuthenticator($this->AppContainer), $request);
 		}
 
 		return null;

@@ -4,6 +4,8 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PHPUnit\Framework\TestCase;
+use Victual\Services\Database\PrincipalReference;
+use Victual\Services\DatabaseService;
 use Victual\Tests\Support\PgBouncer;
 
 /**
@@ -96,6 +98,42 @@ class PrincipalPgBouncerTest extends TestCase
 			$this->assertSame(9002, self::Actor($second));
 			$second->exec('COMMIT');
 		}
+	}
+
+	/** What the application itself sends, for two requests that share one server connection. */
+	public function testTheHostsTransactionsEachActForTheirOwnCaller(): void
+	{
+		self::$Pooler = new PgBouncer(1);
+		$service = DatabaseService::GetInstance();
+		$raw = new \ReflectionProperty(DatabaseService::class, 'DbConnectionRaw');
+		$connection = $raw->getValue();
+		$requests = [[self::Client(), 9011, 9001], [self::Client(), 9012, 9002]];
+		$backends = [];
+
+		try
+		{
+			for ($round = 0; $round < 3; $round++)
+			{
+				foreach ($requests as [$client, $session, $user])
+				{
+					$raw->setValue(null, $client);
+					$service->SetPrincipal(PrincipalReference::Session($session));
+					$service->InTransaction(function () use ($client, $user, &$backends)
+					{
+						$this->assertSame($user, self::Actor($client));
+						$backends[] = self::Backend($client);
+					});
+				}
+			}
+		}
+		finally
+		{
+			$service->SetPrincipal(null);
+			$raw->setValue(null, $connection);
+		}
+
+		$this->assertCount(6, $backends);
+		$this->assertCount(1, array_unique($backends), 'the clients did not share a server connection, so this proves nothing');
 	}
 
 	public function testInterleavedTransactionsEachKeepTheirOwnPrincipal(): void

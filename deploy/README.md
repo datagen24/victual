@@ -366,18 +366,20 @@ Run the script before the first migration or after it: it is repeatable. **Run i
 upgrading to migration 322**, which needs the seven owner roles. Role names belong to the whole
 PostgreSQL server. Where another application uses the prefix `victual_`, choose another with
 `-v role_prefix=`, and give the deployment the same one: `database.rolePrefix` in the Helm chart,
-or `VICTUAL_DB_ROLE_PREFIX`. Four consequences follow:
+or `VICTUAL_DB_ROLE_PREFIX`. Three consequences follow:
 
 - Take backups as `victual_migrate`. `victual_app` cannot read the schema `victual_auth`, so its
   `pg_dump` fails ([Backup and restore](../docs/manual/operator/backup-restore.md)).
 
-- **`VICTUAL_MIGRATE_ON_ROOT_REQUEST` cannot be turned on** in a pod running as
-  `victual_app`, since migrating in a request needs DDL.
 - A database already populated by another role has to be handed to `victual_migrate`
   first (`REASSIGN OWNED BY <old> TO victual_migrate`) or its tables stay owned by someone
   the migrations cannot alter.
 - `bin/victual-db-import`, which `TRUNCATE`s, belongs with the migrate credential, never
   the app's.
+
+Each side refuses the other's login. A pod whose `victual-db-app` Secret names another role, a
+superuser or a role with `BYPASSRLS` never becomes ready: it answers 503, and its log names the role
+it used and the one it expected. `bin/victual-migrate` stops the same way.
 
 The application had to change for this to work. `PostgresDialect::OnConnected()` used to run
 `CREATE TABLE IF NOT EXISTS` on every connection, and PostgreSQL checks `CREATE` on the schema
@@ -443,6 +445,17 @@ healthy pool and restarts it on every failure threshold. Setting the probe's `ho
 accepting connections whose workers are all wedged — is covered by the web container's
 readiness probe, which renders `/login` through Blade.
 
+### Daily maintenance
+
+`bin/victual-maintenance` removes the rows finished requests leave
+in `victual_auth.principal_context`. The chart and `k3s/maintenance.yaml` run it as the CronJob
+`victual-maintenance`, with the app container's image and login. podman has no CronJob, so have a
+timer or cron on the host run it in the running container:
+
+```
+podman exec victual-app /opt/victual/php bin/victual-maintenance --quiet
+```
+
 ### One Secret per credential
 
 Each database Secret holds `VICTUAL_DB_USER` and `VICTUAL_DB_PASSWORD` and nothing else. Every
@@ -452,7 +465,7 @@ other secret value has a Secret of its own, named only by the container that rea
 |---|---|---|
 | `victual-db-migrate` | `VICTUAL_DB_USER`, `VICTUAL_DB_PASSWORD` | the `migrate` initContainer |
 | `victual-bootstrap-admin` | `VICTUAL_BOOTSTRAP_ADMIN_PASSWORD` | the `migrate` initContainer |
-| `victual-db-app` | `VICTUAL_DB_USER`, `VICTUAL_DB_PASSWORD` | the `app` container |
+| `victual-db-app` | `VICTUAL_DB_USER`, `VICTUAL_DB_PASSWORD` | the `app` container and the `victual-maintenance` CronJob |
 | `victual-mqtt` | `VICTUAL_MQTT_PASSWORD` | the `app` container, optionally |
 | `victual-influxdb` | `VICTUAL_INFLUXDB_TOKEN` | the `app` container, optionally |
 

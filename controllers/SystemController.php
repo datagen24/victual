@@ -6,15 +6,13 @@ use Victual\Controllers\Api\EResponseNotEncodable;
 use Victual\Helpers\JsonBody;
 use Victual\Services\ApplicationService;
 use Victual\Controllers\Users\User;
-use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DemoDataGeneratorService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
- * Slim route controller for application level pages: the root entry point
- * (which also runs database schema migrations), the about page, the PWA
- * manifest and the barcode scanner testing page.
+ * Slim route controller for application level pages: the root entry point, the about
+ * page, the PWA manifest and the barcode scanner testing page.
  */
 class SystemController extends BaseController
 {
@@ -41,28 +39,9 @@ class SystemController extends BaseController
 	/**
 	 * Handles the application root (route GET /): populates demo data in
 	 * dev/demo/prerelease mode and redirects to the configured entry page.
-	 *
-	 * It also migrates the schema when MIGRATE_ON_ROOT_REQUEST says so, which is off by
-	 * default. Migrating inside a request made this route special - it was the only one
-	 * that could bring a database up to date, which is why the cold start path used to
-	 * redirect every request here first, answering an API call with an HTML page. The
-	 * setting keeps the old behaviour available for an installation with no init step to
-	 * run bin/victual-migrate from, and makes it a choice rather than the only way.
 	 */
 	public function Root(Request $request, Response $response, array $args)
 	{
-		if (VICTUAL_MIGRATE_ON_ROOT_REQUEST)
-		{
-			$migrated = DatabaseMigrationService::GetInstance()->MigrateDatabase();
-
-			// Another build's database, left as it was. This route skipped the check that refuses to
-			// serve one, and the page it redirects to does not.
-			if (!$migrated)
-			{
-				return $response->withRedirect($this->AppContainer->get('UrlManager')->ConstructUrl($this->GetEntryPageRelative()));
-			}
-		}
-
 		if (VICTUAL_MODE === 'dev' || VICTUAL_MODE === 'demo' || VICTUAL_MODE === 'prerelease')
 		{
 			// This used to run on SQLite alone, because the generator's raw SQL was SQLite

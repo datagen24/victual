@@ -3,6 +3,7 @@
 namespace Victual\Middleware\Auth;
 
 use DI\Container;
+use Victual\Services\Database\PrincipalReference;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
 /**
@@ -29,6 +30,14 @@ abstract class Authenticator
 	}
 
 	protected Container $AppContainer;
+
+	/** The stored credential that recognised the request; Authenticate() sets it with every user it returns. */
+	protected ?PrincipalReference $Principal = null;
+
+	public function GetPrincipal(): ?PrincipalReference
+	{
+		return $this->Principal;
+	}
 
 	/**
 	 * Recognises the request, or does not.

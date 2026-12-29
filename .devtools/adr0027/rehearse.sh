@@ -10,9 +10,9 @@ case "$DB" in rehearsal_src) echo "refusing to touch the source"; exit 3;; rehea
 [ "$(podman inspect $PGC --format '{{.Config.Image}}')" = "localhost/victual-pg:16-pgtap-650" ] || { echo "refusing: $PGC is not the disposable container"; exit 3; }
 psql() { podman exec -i $PGC psql -U victual -d "$DB" -v ON_ERROR_STOP=1 -At "$@"; }
 echo "target: $PGC/$DB, image $(podman inspect $PGC --format '{{.Config.Image}}'), zone $ZONE, mode $MODE"
-PSQL="podman exec -i $PGC psql -U victual" "$W/.devtools/pgsql/provision-roles.sh"
 podman exec $PGC dropdb -U victual --if-exists "$DB"; podman exec $PGC createdb -U victual "$DB"
-podman exec -i $PGC pg_restore -U victual -d "$DB" --exit-on-error < "$S/source.dump"
+podman exec -i -e MIGRATE_PASSWORD=rehearsal-migrate -e APP_PASSWORD=rehearsal-app $PGC psql -X -q -U victual -d "$DB" -v ON_ERROR_STOP=1 -v db="$DB" < "$W/deploy/postgres/roles.sql" > /dev/null
+podman exec -i $PGC pg_restore -U victual -d "$DB" --no-owner --role=victual_migrate --exit-on-error < "$S/source.dump"
 # Labelled fixtures, added to this disposable copy only. Not household data.
 psql <<SQL
 INSERT INTO chores (name, period_type, period_interval, start_date, track_date_only, active) VALUES ('REHEARSAL FIXTURE repeated hour', 'daily', 1, '2024-11-02 01:30:00', 0, 1);
@@ -44,7 +44,7 @@ if [ "$ZONE" = America/New_York ]; then
   psql -c "UPDATE rehearsal_expected SET expected = (wall::text || '-04')::timestamptz WHERE wall >= '2024-11-03 01:00:00' AND wall < '2024-11-03 02:00:00'"
 fi
 echo "== preflight"
-run() { podman run --rm --network victual-suite-650 -v $W:/app -v /app/packages -w /app -e DB=$DB victual:dev-650 sh -c "mkdir -p /tmp/d && printf '%s\n' \"<?php\" \"Setting('DB_DRIVER','pgsql');\" \"Setting('DB_HOST','$PGC');\" \"Setting('DB_PORT',5432);\" \"Setting('DB_NAME',getenv('DB'));\" \"Setting('DB_USER','victual');\" \"Setting('DB_PASSWORD','victual');\" > /tmp/d/config.php && VICTUAL_DATAPATH=/tmp/d php -d date.timezone=$ZONE $*"; }
+run() { podman run --rm --network victual-suite-650 -v $W:/app -v /app/packages -w /app -e DB=$DB victual:dev-650 sh -c "mkdir -p /tmp/d && printf '%s\n' \"<?php\" \"Setting('DB_DRIVER','pgsql');\" \"Setting('DB_HOST','$PGC');\" \"Setting('DB_PORT',5432);\" \"Setting('DB_NAME',getenv('DB'));\" \"Setting('DB_USER','victual_migrate');\" \"Setting('DB_PASSWORD','rehearsal-migrate');\" > /tmp/d/config.php && VICTUAL_DATAPATH=/tmp/d php -d date.timezone=$ZONE $*"; }
 set +e; run bin/victual-timestamp-preflight; echo "preflight exit=$?"; set -e
 echo "== migrate"
 set +e; start=$(date +%s.%N 2>/dev/null || python3 -c 'import time;print(time.time())'); run bin/victual-migrate; rc=$?; end=$(python3 -c 'import time;print(time.time())'); set -e

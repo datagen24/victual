@@ -1484,10 +1484,9 @@ run_schema_tests() {
 	PHPCONFIG
 
 	# As the migrating role: the script breaks the migrations table and then runs the migrator to
-	# repair what it did. That the application's login is refused service by the same check is
-	# AuthStackTest's and SessionKeyAtRestTest's to show.
+	# repair what it did. What it asks the request-time check, it asks as the application's login.
 	say ""
-	if ! VICTUAL_DATAPATH="$pgdatapath" DIFFTEST_DB_NAME="$SCHEMA_DB" as_migrate php "$SUITE_DIR/schemagatetest.php"; then
+	if ! VICTUAL_DATAPATH="$pgdatapath" DIFFTEST_DB_NAME="$SCHEMA_DB" SUITE_APP_USER="$PGUSER" SUITE_APP_PASSWORD="$PGPASSWORD" as_migrate php "$SUITE_DIR/schemagatetest.php"; then
 		failures=$((failures + 1))
 	fi
 

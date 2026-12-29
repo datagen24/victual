@@ -134,6 +134,21 @@ class DatabaseMigrationService extends BaseService
 	}
 
 	/**
+	 * Refuses to go on as any login but the migrating role's. A command calls it before
+	 * GetInstance(), which opens the connection: the first one to an empty database creates a table
+	 * there, and the wrong login would own it.
+	 */
+	public static function AssertMigratingLogin(): void
+	{
+		$dialect = DatabaseService::GetInstance()->GetDialect();
+
+		if ($dialect->GetName() === 'pgsql')
+		{
+			RoleBinding::AssertMigrator($dialect->CreateConnection(), RoleNames::FromConfiguration());
+		}
+	}
+
+	/**
 	 * The migration run itself, always called with the migration lock held.
 	 */
 	private function RunMigrations(DatabaseDialect $dialect, bool $seedInitialData, ReleaseOptions $options, callable $report): bool
@@ -144,7 +159,9 @@ class DatabaseMigrationService extends BaseService
 		{
 			// Before the baseline commits: a database left half built by a missing role is worse
 			// than one that was never started.
-			RoleBinding::AssertProvisioned(DatabaseService::GetInstance()->GetDbConnectionRaw(), RoleNames::FromConfiguration());
+			$roles = RoleNames::FromConfiguration();
+			RoleBinding::AssertProvisioned(DatabaseService::GetInstance()->GetDbConnectionRaw(), $roles);
+			RoleBinding::AssertMigrator(DatabaseService::GetInstance()->GetDbConnectionRaw(), $roles);
 		}
 
 		$this->EnsureMigrationsTable($dialect);
@@ -503,8 +520,7 @@ class DatabaseMigrationService extends BaseService
 	 * "CREATE TABLE IF NOT EXISTS" of a table that is already there still fails 42501 for a
 	 * role with no CREATE - exactly the role that serves ordinary requests
 	 * (deploy/postgres/roles.sql's victual_app, ADR-0010 property 3). That turned
-	 * SystemController::Root()'s MIGRATE_ON_ROOT_REQUEST fallback, and every other caller of
-	 * MigrateDatabase(), into a hard failure under the split-credential app role even when
+	 * every caller of MigrateDatabase() into a hard failure under such a role even when
 	 * the table was already there and nothing needed to change. Reading first costs that
 	 * role nothing beyond the USAGE/SELECT it already holds, and only a role that can
 	 * actually create the table is ever asked to.

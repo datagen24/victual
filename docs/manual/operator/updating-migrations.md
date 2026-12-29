@@ -27,11 +27,10 @@ backend than the one that took it and leak permanently. Point `bin/victual-migra
 specifically at a connection that does not multiplex transactions across backends if your
 database sits behind one.
 
-For an installation with no deployment init step to run this automatically,
-`MIGRATE_ON_ROOT_REQUEST` ([Configuration](../configuration.md#database-migrations)) lets a
-request to `/` perform the migration instead. It is off by default, since a deployment
-normally runs this as its own init step (a Job or an initContainer ahead of the serving
-pods) rather than leaving it to whoever loads the page first.
+The command needs the migrating login (`victual_migrate`), and the application its own
+(`victual_app`). Each stops when it is given another
+([Configuration](../configuration.md#database)). A deployment normally runs the command as its own
+init step, a Job or an initContainer ahead of the serving pods.
 
 ## Rolling back a Helm release
 
@@ -164,6 +163,36 @@ renaming a role, or creating it under another name, run it once with `--rebind-r
 
 A new role gets the privileges its predecessor held. An old owner role loses them, and an old
 application login keeps them until you drop it.
+
+## Who a transaction acts for {: #transaction-principal }
+
+The release after 0.5.x records in the database, at the start of every transaction, whose request
+it is ([ADR-0063](../../adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)).
+Do these before upgrading to it:
+
+1. **Give each side its own login.** Run
+   [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql), set the application's `DB_USER`
+   to `victual_app`, and run `bin/victual-migrate` as `victual_migrate`. An application that uses a
+   superuser or the migrating login answers 503 after the upgrade, and the server log names both
+   roles. The default of `DB_USER` changed from `victual` to `victual_app`, so set it if you relied
+   on the default.
+2. **Stop relying on `MIGRATE_ON_ROOT_REQUEST`.** It was removed. Run `bin/victual-migrate` instead.
+3. **With `DISABLE_AUTH` or an embedded, demo or development mode, check that the default user is
+   enabled.** Requests that change something are refused when that user is disabled.
+
+### Daily maintenance
+
+Each request that changes something leaves one small row, which nothing needs once the request is
+over. Remove them once a day, as the application's login:
+
+```
+php bin/victual-maintenance
+```
+
+It is safe while Victual serves, and a missed day costs disk space only. `bin/victual-migrate` does
+the same. The Helm chart and `deploy/k3s` run it as the CronJob `victual-maintenance`. On a source
+install add it to cron. For podman, see the
+[deployment notes](../../../deploy/README.md#daily-maintenance).
 
 ## Moving from SQLite
 

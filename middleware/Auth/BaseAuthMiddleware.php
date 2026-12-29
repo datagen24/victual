@@ -5,6 +5,7 @@ namespace Victual\Middleware\Auth;
 use Victual\Helpers\JsonBody;
 use Victual\Middleware\BaseMiddleware;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
@@ -42,6 +43,9 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 	 */
 	protected bool $AuthenticatedByCookie = false;
 
+	/** The stored credential the request was recognised by; see RecogniseBy(). */
+	private ?PrincipalReference $Principal = null;
+
 	/**
 	 * Authenticates the request as described in the class docblock and
 	 * either passes it on to the next handler or short-circuits with a
@@ -57,7 +61,8 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		// Worker routes never inherit browser/admin authentication or development bypasses.
 		if ($routeName !== null && isset(ApiKeyAuthenticator::LABEL_ROUTE_KEY_TYPES[$routeName]) && $routeName !== 'labels-pair')
 		{
-			$worker = (new ApiKeyAuthenticator($this->AppContainer))->AuthenticateLabelWorker($request);
+			$authenticator = new ApiKeyAuthenticator($this->AppContainer);
+			$worker = $authenticator->AuthenticateLabelWorker($request);
 			if ($worker === null || UsersService::GetInstance()->IsDisabled((int)$worker['user_id']))
 			{
 				$response = $this->ResponseFactory->createResponse(401);
@@ -69,6 +74,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			{
 				define('VICTUAL_USER_ID', (int)$worker['user_id']);
 			}
+			DatabaseService::GetInstance()->SetPrincipal($authenticator->GetPrincipal());
 			return $handler->handle($request->withAttribute('label_worker_id', (int)$worker['worker_id']));
 		}
 
@@ -80,12 +86,19 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			// an unidentified one simply is not - Root() then redirects by feature flag
 			// alone, as upstream does, and the page it names sends them to /login.
 			//
-			// Two cases leave it alone. The modes that fix a user up front (dev, demo,
-			// prerelease, embedded, DISABLE_AUTH) have already defined VICTUAL_USER_ID. And
-			// with MIGRATE_ON_ROOT_REQUEST on, Root() is what creates the schema, so there
-			// may be no sessions table to ask yet; SchemaVersionMiddleware lets this one
-			// route through unchecked for the same reason.
-			$user = (VICTUAL_MIGRATE_ON_ROOT_REQUEST || defined('VICTUAL_USER_ID')) ? null : $this->AuthenticateEnabledUser($request);
+			// The modes that fix a user up front (dev, demo, prerelease, embedded,
+			// DISABLE_AUTH) have already defined VICTUAL_USER_ID, and Root() may generate the
+			// demo data as that user.
+			$user = null;
+
+			if (self::HasDefaultUser())
+			{
+				$this->ActAsDefaultUser();
+			}
+			elseif (!defined('VICTUAL_USER_ID'))
+			{
+				$user = $this->AuthenticateEnabledUser($request);
+			}
 
 			if ($user === null)
 			{
@@ -107,12 +120,11 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			return $handler->handle($request);
 		}
 
-		if (VICTUAL_MODE === 'dev' || VICTUAL_MODE === 'demo' || VICTUAL_MODE === 'prerelease' || VICTUAL_IS_EMBEDDED_INSTALL || VICTUAL_DISABLE_AUTH)
+		if (self::HasDefaultUser())
 		{
 			// These modes use default user context (without authentication) only
 
-			$sessionService = SessionService::GetInstance();
-			$user = $sessionService->GetDefaultUser();
+			$user = $this->ActAsDefaultUser();
 
 			define('VICTUAL_AUTHENTICATED', true);
 			define('VICTUAL_USER_USERNAME', $user->username);
@@ -205,11 +217,48 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		return null;
 	}
 
+	/** Whether this installation runs without authentication, as its default user. */
+	private static function HasDefaultUser(): bool
+	{
+		return VICTUAL_MODE === 'dev' || VICTUAL_MODE === 'demo' || VICTUAL_MODE === 'prerelease' || VICTUAL_IS_EMBEDDED_INSTALL || VICTUAL_DISABLE_AUTH;
+	}
+
+	/** Has the request's transactions act for the default user, and returns the user's row. */
+	private function ActAsDefaultUser()
+	{
+		$sessionService = SessionService::GetInstance();
+		$user = $sessionService->GetDefaultUser();
+		DatabaseService::GetInstance()->SetPrincipal(PrincipalReference::Session($sessionService->GetHostSessionId((int)$user->id, SessionService::ORIGIN_DEFAULT_USER)));
+
+		return $user;
+	}
+
 	/**
-	 * Makes the authenticated user the acting user for the rest of the request.
+	 * Asks one Authenticator, and keeps the credential it recognised the request by. A subclass's
+	 * AuthenticateRequest() goes through here.
+	 *
+	 * @return mixed|null The user row, or null when it did not recognise the request
+	 */
+	protected function RecogniseBy(Authenticator $authenticator, Request $request)
+	{
+		$user = $authenticator->Authenticate($request);
+		$this->Principal = $user === null ? null : $authenticator->GetPrincipal();
+
+		return $user;
+	}
+
+	/**
+	 * Makes the authenticated user the acting user for the rest of the request, for this process
+	 * and for the database.
 	 */
 	private function DefineUserContext($user): void
 	{
+		if ($this->Principal === null)
+		{
+			throw new \LogicException(static::class . ' authenticated a user and did not say by which stored credential; see RecogniseBy()');
+		}
+
+		DatabaseService::GetInstance()->SetPrincipal($this->Principal);
 		define('VICTUAL_AUTHENTICATED', true);
 		define('VICTUAL_USER_ID', $user->id);
 		define('VICTUAL_USER_USERNAME', $user->username);

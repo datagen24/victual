@@ -4,6 +4,7 @@ namespace Victual\Middleware\Auth;
 
 use DI\Container;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\PrincipalReference;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Routing\RouteContext;
 
@@ -44,7 +45,12 @@ class ApiKeyAuthenticator extends Authenticator
 		foreach (self::LABEL_ROUTE_KEY_TYPES[$route] as $type)
 		{
 			$identity = $service->Authenticate($key, $route === 'labels-rotate', $type);
-			if ($identity !== null) return $identity;
+			if ($identity !== null)
+			{
+				// Rotation takes a key that has expired or been replaced, which can act for nobody
+				if ($route !== 'labels-rotate') $this->Principal = PrincipalReference::SpecialKey((int)$identity['api_key_id']);
+				return $identity;
+			}
 		}
 		return null;
 	}
@@ -75,6 +81,7 @@ class ApiKeyAuthenticator extends Authenticator
 			if ($apiKeyRow !== null)
 			{
 				$apiKeyService->SetActingApiKey($apiKeyRow);
+				$this->Principal = PrincipalReference::ApiKey((int)$apiKeyRow->id);
 
 				return $apiKeyService->GetUserByApiKey($headerKey, $apiKeyRow->key_type);
 			}
@@ -82,8 +89,12 @@ class ApiKeyAuthenticator extends Authenticator
 
 		$calendarKey = $this->CalendarSharingSecret($request);
 
-		if ($calendarKey !== null && $apiKeyService->IsValidApiKey($calendarKey, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL))
+		$calendarKeyRow = $calendarKey === null ? null : $apiKeyService->FindValidApiKey($calendarKey, [ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL]);
+
+		if ($calendarKeyRow !== null)
 		{
+			$this->Principal = PrincipalReference::SpecialKey((int)$calendarKeyRow->id);
+
 			return $apiKeyService->GetUserByApiKey($calendarKey, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL);
 		}
 

@@ -38,7 +38,7 @@ class ReverseProxyAuthMiddleware extends BaseAuthMiddleware
 		// configured to be bypassed for API routes)
 		if ($this->IsApiRoute)
 		{
-			$user = (new ApiKeyAuthenticator($this->AppContainer))->Authenticate($request);
+			$user = $this->RecogniseBy(new ApiKeyAuthenticator($this->AppContainer), $request);
 
 			if ($user !== null)
 			{
@@ -51,6 +51,6 @@ class ReverseProxyAuthMiddleware extends BaseAuthMiddleware
 		// ambient in the sense the Origin check cares about
 		$this->AuthenticatedByCookie = true;
 
-		return (new ReverseProxyAuthenticator($this->AppContainer))->Authenticate($request);
+		return $this->RecogniseBy(new ReverseProxyAuthenticator($this->AppContainer), $request);
 	}
 }

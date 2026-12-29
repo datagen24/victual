@@ -145,6 +145,8 @@ try
 	// default quantity units - and every one of them would be a row this import is about
 	// to replace, while making the target look non-empty to the overwrite check below.
 	echo 'Making sure the target schema is up to date...' . PHP_EOL;
+	DatabaseMigrationService::AssertMigratingLogin();
+
 	if (!DatabaseMigrationService::GetInstance()->MigrateDatabase(false))
 	{
 		throw new \Exception('The target database was migrated by another build of Victual. Import into an empty database, or with the build that migrated this one.');

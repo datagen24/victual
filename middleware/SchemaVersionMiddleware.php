@@ -4,6 +4,8 @@ namespace Victual\Middleware;
 
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\Database\Schema\ManagedSchema;
+use Victual\Services\Database\Schema\RoleBinding;
+use Victual\Services\Database\Schema\RoleNames;
 use Victual\Services\Database\Schema\SchemaState;
 use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
@@ -31,10 +33,10 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
  * one is the same one query, cannot be fooled by merge order, and names the holes it
  * finds so an operator can act on them.
  *
- * The check is unconditional. Only *auto-migration* is opt-in (MIGRATE_ON_ROOT_REQUEST);
- * knowing whether the schema matches is not something a deployment should be able to
- * switch off, because the answer is what makes every other failure legible. It costs one
- * memoized SELECT per request and one more for the digest and the release row.
+ * The check is unconditional. Knowing whether the schema matches is not something a
+ * deployment should be able to switch off, because the answer is what makes every other
+ * failure legible. It costs one memoized SELECT per request and one more for the digest,
+ * the release row and the login.
  *
  * A database that is *ahead* of the code fails too. That is the rollback case - a deploy
  * reverted to an older image against a database a newer one already migrated - and it is
@@ -47,6 +49,12 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
  * batches: while its row is in schema_release nothing is served, even at a moment when
  * every number matches.
  *
+ * **Nor may the application serve as the wrong database login** (ADR-0063 decision 3). A
+ * superuser, or a login that is not the application's own, would be refused at the first
+ * transaction of every authenticated request, so it is refused here instead, with the cause.
+ * PHP starts each request afresh, on a connection of its own, so the check at start is a
+ * check per request. It shares the statement that reads the digest.
+ *
  * 503 rather than 500 because the condition is transient and operational: nothing is
  * broken, something has not been run yet. It is the one status decision made here before
  * [11](../docs/plans/11-api-error-handling.md) exists, and 11 should inherit it rather
@@ -56,24 +64,6 @@ class SchemaVersionMiddleware extends BaseMiddleware
 {
 	public function __invoke(Request $request, RequestHandler $handler): Response
 	{
-		// The root route is where MIGRATE_ON_ROOT_REQUEST does its migrating, so with
-		// that setting on the check cannot run in front of it: the migrations table is
-		// legitimately absent right up until the request that creates it. Every other
-		// route is checked, which is what makes the fallback usable rather than a hole -
-		// the API still refuses to answer from an unmigrated database, it just says to
-		// open the page (or run the CLI) instead of failing further in.
-		//
-		// Matched on the path rather than the route name because this runs in front of
-		// the routing middleware, deliberately: an unmigrated database should not be
-		// asked to resolve a route or authenticate anybody first.
-		//
-		// This lets the root route past a release in progress as well. The migration run it
-		// starts is what finishes one, and it serves nothing until that run has returned.
-		if (VICTUAL_MIGRATE_ON_ROOT_REQUEST && $this->TargetsTheRootRoute($request))
-		{
-			return $handler->handle($request);
-		}
-
 		$dialect = DatabaseService::GetInstance()->GetDialect();
 
 		// Only "the migrations table does not exist" is an answer about the schema; every
@@ -101,18 +91,25 @@ class SchemaVersionMiddleware extends BaseMiddleware
 
 		if (empty($missing) && empty($unknown))
 		{
-			if ($dialect->GetName() !== 'pgsql' || $managed['digest'] === ManagedSchema::DigestOfThisImage())
+			if ($dialect->GetName() !== 'pgsql')
 			{
 				return $handler->handle($request);
 			}
 
-			return $this->PlainText(503, $this->DescribeObjectMismatch());
+			if ($managed['digest'] !== ManagedSchema::DigestOfThisImage())
+			{
+				return $this->PlainText(503, $this->DescribeObjectMismatch());
+			}
+
+			$login = RoleBinding::LoginProblem($managed, RoleNames::FromConfiguration());
+
+			return $login === null ? $handler->handle($request) : $this->LoginRefused(...$login);
 		}
 
 		return $this->PlainText(503, $this->DescribeMismatch($dialect, $applied, $missing, $unknown));
 	}
 
-	/** @return array{release: ?string, digest: ?string} */
+	/** @return array{release: ?string, digest: ?string, login?: string, bypasses?: ?string, may_forge?: bool} See SchemaState::ForRequest() */
 	private function ManagedSchemaState(DatabaseDialect $dialect): array
 	{
 		$unknown = ['release' => null, 'digest' => null];
@@ -148,6 +145,20 @@ class SchemaVersionMiddleware extends BaseMiddleware
 			. '    php bin/victual-migrate' . PHP_EOL . PHP_EOL
 			. 'again: it continues after the last step that finished. An upgrade that was' . PHP_EOL
 			. 'interrupted cannot be undone by deploying the older version.' . PHP_EOL;
+	}
+
+	/**
+	 * The roles' names go to the log and not into the answer, which is sent before anybody is
+	 * authenticated; dev mode shows them, as DatabaseUnavailable() does the driver's message.
+	 */
+	private function LoginRefused(string $cause, string $named): Response
+	{
+		error_log('Victual cannot serve requests: ' . $named);
+
+		return $this->PlainText(503, 'Victual cannot serve requests: ' . (VICTUAL_MODE === 'dev' ? $named : $cause) . '.' . PHP_EOL . PHP_EOL
+			. 'Set DB_USER to the application login that deploy/postgres/roles.sql creates. If your' . PHP_EOL
+			. 'deployment names its roles differently, set DB_ROLE_PREFIX or DB_ROLE_APP to match.' . PHP_EOL
+			. 'The server log names both roles. No setting turns this check off.' . PHP_EOL);
 	}
 
 	private function DescribeObjectMismatch(): string
@@ -187,8 +198,6 @@ class SchemaVersionMiddleware extends BaseMiddleware
 			$message .= 'Run' . PHP_EOL . PHP_EOL;
 			$message .= '    php bin/victual-migrate' . PHP_EOL . PHP_EOL;
 			$message .= 'against it - as a deployment step, before this application serves traffic.' . PHP_EOL;
-			$message .= 'Setting MIGRATE_ON_ROOT_REQUEST to true instead lets a request to / migrate' . PHP_EOL;
-			$message .= 'the database, for an installation with nowhere to run the command from.' . PHP_EOL;
 		}
 
 		if (!empty($unknown))
@@ -200,9 +209,9 @@ class SchemaVersionMiddleware extends BaseMiddleware
 
 			$message .= 'Applied but unknown to this code: ' . $this->SummariseNumbers($unknown) . PHP_EOL . PHP_EOL;
 			$message .= 'The database is ahead of the code: it was migrated by a newer version of' . PHP_EOL;
-			$message .= 'Victual than the one running here. Neither bin/victual-migrate nor' . PHP_EOL;
-			$message .= 'MIGRATE_ON_ROOT_REQUEST can help - migrations only go forwards. Deploy the' . PHP_EOL;
-			$message .= 'newer version again, or restore the database from before it was migrated.' . PHP_EOL;
+			$message .= 'Victual than the one running here. bin/victual-migrate cannot help:' . PHP_EOL;
+			$message .= 'migrations only go forwards. Deploy the newer version again, or restore the' . PHP_EOL;
+			$message .= 'database from before it was migrated.' . PHP_EOL;
 		}
 
 		return $message;
@@ -292,20 +301,5 @@ class SchemaVersionMiddleware extends BaseMiddleware
 		$response->getBody()->write($body);
 
 		return $response;
-	}
-
-	/**
-	 * Whether the request is for "/" itself, base path allowed for.
-	 */
-	private function TargetsTheRootRoute(Request $request): bool
-	{
-		$path = $request->getUri()->getPath();
-
-		if (!empty(VICTUAL_BASE_PATH) && str_starts_with($path, VICTUAL_BASE_PATH))
-		{
-			$path = substr($path, strlen(VICTUAL_BASE_PATH));
-		}
-
-		return $path === '' || $path === '/';
 	}
 }

@@ -214,9 +214,8 @@ class MigrationRunnerAtomicityTest extends PgsqlSchemaTestCase
 
 	/**
 	 * M17: EnsureMigrationsTable() must not attempt any DDL when the "migrations" table
-	 * already exists, so a role with USAGE/SELECT but no CREATE - deploy/postgres/roles.sql's
-	 * victual_app, held by the exact code path SystemController::Root() reaches under
-	 * MIGRATE_ON_ROOT_REQUEST - can pass through it. Before the fix, a bare
+	 * already exists, so a role with USAGE/SELECT but no CREATE can pass
+	 * through it. Before the fix, a bare
 	 * "CREATE TABLE IF NOT EXISTS" failed 42501 regardless of whether the table was already
 	 * there, because PostgreSQL checks CREATE on the schema before it checks existence.
 	 */
@@ -461,35 +460,35 @@ PHP);
 	}
 
 	/**
-	 * Opus validation follow-up on M17, part (c): SystemController::Root()'s
-	 * MIGRATE_ON_ROOT_REQUEST fallback, and bin/victual-migrate run as any pod's normal
-	 * startup step, call MigrateDatabase() under whichever role the caller's connection
-	 * holds. On a database the migrate role has already fully brought up to date, the serving
-	 * container's own role - victual_app, USAGE/SELECT/INSERT/UPDATE/DELETE only, no CREATE -
-	 * must be able to run the exact same call and see it succeed as a no-op rather than fail
-	 * on DDL it never needed. Builds its own throwaway database and the roles
-	 * deploy/postgres/roles.sql defines, the way CredentialSplitTest does, and drives
-	 * bin/victual-migrate in subprocesses under each role - the only way to be a different
-	 * database role, since the connection settings are constants fixed once per process.
+	 * bin/victual-migrate with the application's credentials (ADR-0063 decision 7): refused on an
+	 * empty database and on one with nothing left to migrate, with both roles named and nothing
+	 * changed. It runs in a subprocess, because the connection settings are constants.
 	 */
-	public function testMigrateAsTheAppRoleOnAnAlreadyMigratedDatabaseSucceedsWithoutChangingTheSchema(): void
+	public function testMigratingAsTheApplicationIsRefusedAndChangesNothing(): void
 	{
 		$database = new ProvisionedDatabase();
 
 		try
 		{
-			// Fully migrated, as the migrate role - what the deploy's initContainer leaves a
-			// pod in before the app container ever starts.
+			$command = [VICTUAL_ROOT_PATH . '/bin/victual-migrate'];
+
+			[$exit, $output] = $database->Run($command, 'app');
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('"' . $database->Roles->Get('app') . '", and the configured migrating role is "' . $database->Roles->Get('migrate') . '"', $output);
+			$this->assertFalse($database->AsAdmin()->query("SELECT to_regclass('public.migrations') IS NOT NULL")->fetchColumn(), 'refused before the first statement that writes');
+
 			[$migrateExit, $migrateOutput] = $database->Migrate();
 			$this->assertSame(0, $migrateExit, "the migrate role could not migrate:\n" . $migrateOutput);
-
 			$before = $this->FingerprintDatabase($database->Name);
 
-			// The scenario this test exists for.
-			[$appExit, $appOutput] = $database->Run([VICTUAL_ROOT_PATH . '/bin/victual-migrate'], 'app');
-			$this->assertSame(0, $appExit, "the app role could not run MigrateDatabase() on an already-migrated database:\n" . $appOutput);
+			[$exit, $output] = $database->Run($command, 'app');
+			$this->assertSame(1, $exit, $output);
+			$this->assertSame($before, $this->FingerprintDatabase($database->Name));
 
-			$this->assertSame($before, $this->FingerprintDatabase($database->Name), 'no DDL should have run: the table list and the recorded migrations must be unchanged');
+			// The other direction: the login is as it was, and the configuration names another.
+			[$exit, $output] = $database->Run($command, 'migrate', ['VICTUAL_DB_ROLE_MIGRATE' => $database->Roles->Get('app'), 'VICTUAL_DB_ROLE_APP' => $database->Roles->Get('migrate')]);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('"' . $database->Roles->Get('migrate') . '", and the configured migrating role is "' . $database->Roles->Get('app') . '"', $output);
 		}
 		finally
 		{

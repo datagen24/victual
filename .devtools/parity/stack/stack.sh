@@ -113,6 +113,11 @@ PGUSER_="${PGUSER_:-victual}"
 PGPASSWORD_="${PGPASSWORD_:-victual}"
 PGDATABASE_="${PGDATABASE_:-victual}"
 
+# PostgreSQL's superuser above provisions and answers pg_query. Victual itself connects as the two
+# logins deploy/postgres/roles.sql makes, as a deployment does: it refuses to serve as any other.
+MIGRATE_PASSWORD_="${MIGRATE_PASSWORD_:-victual-migrate}"
+APP_PASSWORD_="${APP_PASSWORD_:-victual-app}"
+
 INFLUX_TOKEN="${INFLUX_TOKEN:-victual-parity-token}"
 INFLUX_ORG="${INFLUX_ORG:-victual}"
 INFLUX_BUCKET="${INFLUX_BUCKET:-victual}"
@@ -257,15 +262,18 @@ start_influx() {
 
 # --- Victual ---------------------------------------------------------------------------
 
+# $1 is the login: migrate or app.
 victual_env_args() {
+	local user=victual_app password="$APP_PASSWORD_"
+	[ "$1" = app ] || { user=victual_migrate; password="$MIGRATE_PASSWORD_"; }
 	printf '%s\n' \
 		-e VICTUAL_MODE=production \
 		-e VICTUAL_DB_DRIVER=pgsql \
 		-e VICTUAL_DB_HOST=postgres \
 		-e VICTUAL_DB_PORT=5432 \
 		-e "VICTUAL_DB_NAME=$PGDATABASE_" \
-		-e "VICTUAL_DB_USER=$PGUSER_" \
-		-e "VICTUAL_DB_PASSWORD=$PGPASSWORD_" \
+		-e "VICTUAL_DB_USER=$user" \
+		-e "VICTUAL_DB_PASSWORD=$password" \
 		-e "VICTUAL_BASE_URL=http://127.0.0.1:${VICTUAL_PORT}" \
 		-e TZ=UTC \
 		-e VICTUAL_MQTT_ENABLED=true \
@@ -304,11 +312,10 @@ victual_hardening_args() {
 # PostgreSQL is already up, which is exactly what an initContainer cannot arrange.
 migrate_victual() {
 	log "victual: migrate"
-	# The database roles bin/victual-migrate requires; the stack itself connects as a superuser.
-	PSQL="$ENGINE exec -i $c_pg psql -U $PGUSER_" PGDATABASE="$PGDATABASE_" \
-		"$(dirname "${BASH_SOURCE[0]}")/../../pgsql/provision-roles.sh"
+	MIGRATE_PASSWORD="$MIGRATE_PASSWORD_" APP_PASSWORD="$APP_PASSWORD_" "$ENGINE" exec -i -e MIGRATE_PASSWORD -e APP_PASSWORD "$c_pg" \
+		psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER_" -d "$PGDATABASE_" -v db="$PGDATABASE_" < "$REPO_ROOT/deploy/postgres/roles.sql" >/dev/null
 	local args=()
-	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args)
+	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args migrate)
 	while IFS= read -r a; do args+=("$a"); done < <(victual_hardening_args)
 	# No command: the image's Cmd is already bin/victual-migrate. The bootstrap password, when
 	# there is one, goes to this container only, as it does in deploy/: the serving
@@ -367,7 +374,7 @@ start_victual() {
 	create_victual_pod
 	log "victual: app (php-fpm)"
 	local args=()
-	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args)
+	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args app)
 	while IFS= read -r a; do args+=("$a"); done < <(victual_hardening_args)
 	"$ENGINE" run -d --name "$c_victual_app" --pod "$p_victual" \
 		"${args[@]}" \
@@ -442,7 +449,7 @@ victual_cli() {
 	app_bin="$(dirname "$("$ENGINE" image inspect --format '{{index .Config.Cmd 1}}' "$VICTUAL_MIGRATE_IMAGE")")"
 
 	local args=()
-	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args)
+	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args app)
 	while IFS= read -r a; do args+=("$a"); done < <(victual_hardening_args)
 	"$ENGINE" run --rm --network "$PARITY_NETWORK" \
 		"${args[@]}" \

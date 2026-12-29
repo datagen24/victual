@@ -5,6 +5,7 @@ namespace Victual\Controllers;
 use DI\Container;
 use Victual\Controllers\Api\BaseApiController;
 use Victual\Services\ApplicationService;
+use Victual\Services\Database\PrincipalNotEstablishedError;
 use Victual\Services\DatabaseService;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -289,6 +290,11 @@ class ExceptionController extends BaseApiController
 	 */
 	private static function HttpStatusOf(Throwable $exception): int
 	{
+		if ($exception instanceof PrincipalNotEstablishedError)
+		{
+			return $exception->HttpStatus();
+		}
+
 		if (!($exception instanceof HttpException))
 		{
 			return 500;

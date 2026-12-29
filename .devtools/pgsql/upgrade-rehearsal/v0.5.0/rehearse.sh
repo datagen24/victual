@@ -12,7 +12,7 @@ H=${REHEARSAL_PGHOST:-127.0.0.1}; U=${REHEARSAL_PGUSER:-victual}
 mkdir -p "$OUT/data"
 echo '<?php' > "$OUT/data/config.php"
 export VICTUAL_DATAPATH="$OUT/data" VICTUAL_DB_HOST=$H VICTUAL_DB_PORT=5432 \
-	VICTUAL_DB_USER=$U VICTUAL_DB_PASSWORD=${REHEARSAL_PGPASSWORD:-rehearsal} TZ=UTC
+	VICTUAL_DB_USER=victual_migrate VICTUAL_DB_PASSWORD=rehearsal-migrate TZ=UTC
 export PGPASSWORD=${REHEARSAL_PGPASSWORD:-rehearsal}
 PSQL="psql -h $H -U $U -X -q -tA"
 DUMPS="--no-owner --no-privileges"
@@ -26,11 +26,11 @@ probe() { # db
 		'chore_executions', (SELECT count(*) FROM chores_log WHERE chore_id = (SELECT id FROM chores WHERE name = 'Upgrade audit chore')))"
 }
 
-# A candidate from migration 0322 on requires its database roles.
-[ ! -x "$CAND/.devtools/pgsql/provision-roles.sh" ] || PSQL="psql -h $H -U $U" "$CAND/.devtools/pgsql/provision-roles.sh" || exit 1
-
 for db in r050_valid r050_invalid; do
 	$PSQL -d postgres -c "DROP DATABASE IF EXISTS $db" -c "CREATE DATABASE $db"
+	# bin/victual-migrate takes the deployment's migrating login and no other.
+	MIGRATE_PASSWORD=rehearsal-migrate APP_PASSWORD=rehearsal-app psql -h $H -U $U -X -q -v ON_ERROR_STOP=1 -d $db -v db=$db \
+		-f "$HERE/../../../../deploy/postgres/roles.sql" >/dev/null || exit 1
 	VICTUAL_DB_NAME=$db php "$SRC/bin/victual-migrate" --quiet || { echo "source migrate failed for $db"; exit 1; }
 done
 VICTUAL_DB_NAME=r050_valid php "$HERE/fixture.php" --app="$SRC" || exit 1
