@@ -344,30 +344,70 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->assertStringNotContainsString('no longer can', $this->Database->Migrate()[1]);
 	}
 
-	/** Different role names stop the runner until told that they were renamed. */
-	public function testRenamedRolesNeedAnExplicitFlag(): void
+	/** What a role was granted by name, beyond the views and functions whose files say who may use them. */
+	private function PrivilegesOf(string $role): array
+	{
+		$read = $this->Database->AsAdmin()->prepare(<<<'SQL'
+			SELECT format('%s %s %s', what, name, a.privilege_type) FROM (
+				SELECT 'schema' AS what, nspname::TEXT AS name, nspacl AS acl FROM pg_namespace
+				UNION ALL SELECT 'relation', oid::regclass::TEXT, relacl FROM pg_class WHERE relkind IN ('r', 'p', 'S')
+				UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attacl FROM pg_attribute
+			) AS o, aclexplode(o.acl) AS a WHERE a.grantee = ?::regrole ORDER BY 1
+			SQL);
+		$read->execute([RoleNames::Quote($role)]);
+
+		return $read->fetchAll(\PDO::FETCH_COLUMN);
+	}
+
+	/**
+	 * Different role names stop the runner until told that they were replaced. The new roles can then
+	 * do what the old ones could, although the migrations that granted it do not run again.
+	 */
+	public function testReplacedRolesNeedAnExplicitFlagAndGetWhatTheOldOnesHad(): void
 	{
 		$roles = $this->Database->Roles;
 		$admin = $this->Database->AsAdmin();
-		$other = $roles->Get('events_owner') . '_2';
-		$admin->exec('CREATE ROLE ' . RoleNames::Quote($other) . ' NOLOGIN NOINHERIT');
-		$admin->exec('GRANT ' . RoleNames::Quote($other) . ' TO ' . $roles->Quoted('migrate'));
+		$settings = $new = $before = [];
+
+		foreach (['auth_owner', 'events_owner', 'app'] as $purpose)
+		{
+			$new[$purpose] = $roles->Get($purpose) . '_2';
+			$settings['VICTUAL_DB_ROLE_' . strtoupper($purpose)] = $new[$purpose];
+			$before[$purpose] = $this->PrivilegesOf($roles->Get($purpose));
+			$this->assertNotSame([], $before[$purpose]);
+			$admin->exec('CREATE ROLE ' . RoleNames::Quote($new[$purpose]) . ($purpose === 'app' ? ' LOGIN' : ' NOLOGIN') . ' NOINHERIT');
+		}
+
+		$admin->exec('GRANT ' . RoleNames::Quote($new['auth_owner']) . ', ' . RoleNames::Quote($new['events_owner']) . ' TO ' . $roles->Quoted('migrate'));
 
 		try
 		{
 			$command = [VICTUAL_ROOT_PATH . '/bin/victual-migrate'];
-			[$exit, $output] = $this->Database->Run($command, 'migrate', ['VICTUAL_DB_ROLE_EVENTS_OWNER' => $other]);
+			[$exit, $output] = $this->Database->Run($command, 'migrate', $settings);
 			$this->assertSame(1, $exit, $output);
-			$this->assertStringContainsString('events_owner is "' . $other . '" in the configuration', $output);
+			$this->assertStringContainsString('events_owner is "' . $new['events_owner'] . '" in the configuration', $output);
+			$this->assertSame([], $this->PrivilegesOf($new['events_owner']));
 
-			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', ['VICTUAL_DB_ROLE_EVENTS_OWNER' => $other]);
+			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', $settings);
 			$this->assertSame(0, $exit, $output);
-			$this->assertSame($other, $this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'events_owner'"));
 			$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_drift'));
+
+			foreach ($new as $purpose => $name)
+			{
+				$this->assertSame($name, $this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = '$purpose'"));
+				$this->assertSame($before[$purpose], $this->PrivilegesOf($name), $purpose);
+				$this->assertSame($purpose === 'app' ? $before[$purpose] : [], $this->PrivilegesOf($roles->Get($purpose)), 'the old ' . $purpose);
+			}
 		}
 		finally
 		{
-			$admin->exec('DROP ROLE ' . RoleNames::Quote($other));
+			// The functions first, back to the roles the other tests use.
+			$this->Database->Migrate('--rebind-roles');
+
+			foreach ($new as $name)
+			{
+				$admin->exec('DROP OWNED BY ' . RoleNames::Quote($name) . '; DROP ROLE ' . RoleNames::Quote($name));
+			}
 		}
 	}
 

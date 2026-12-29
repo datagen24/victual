@@ -287,12 +287,19 @@ access tokens need. No code uses them yet, and none is an exposed entity.
 An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
 keeps the other two, which describe this installation's own identity provider.
 
-**Schema `victual_auth` (4, outside `public`)** — `role_binding`, `principal_context`,
-`api_key_types`, `package_versions`. `principal_context` holds who each running transaction acts for,
+**Schema `victual_auth` (5, outside `public`)** — `role_binding`, `principal_context`,
+`api_key_types`, `package_versions`, `event_types`. `principal_context` holds who each running transaction acts for,
 is unlogged, and has no meaning once the transaction ends. `api_key_types` says which kinds of API key
 a user can issue, and which stand for a fixed package of leaves that `package_versions` lists.
 [ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
 owns all but the first, and the application reaches them only through functions.
+
+`event_types` lists the events that functions in the database may record, with the area each
+belongs to and its versions. Such a function calls its own area's `record_<area>_event()`, which
+fills `outbox.event_version`. The list is empty and the host still writes every event itself, with no
+version, until issues [#1171](https://github.com/datagen24/victual/issues/1171) and
+[#1178](https://github.com/datagen24/victual/issues/1178)
+([ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 6).
 
 **Household (7)** — `chores`, `chores_log`, `tasks`, `task_categories`, `batteries`,
 `battery_charge_cycles`, `equipment`. `equipment` references nothing and is referenced by

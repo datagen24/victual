@@ -359,7 +359,7 @@ the image's store path) are set by the image and should be left alone.
 |---|---|---|
 | `victual_migrate` | the `migrate` initContainer, in the Secret `victual-db-migrate` | Everything: it owns the schema, so it is the only role that can `CREATE`, `ALTER` and `DROP` |
 | `victual_app` | the `app` container, in the Secret `victual-db-app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE` on sequences, including on tables a later migration creates. Not `CREATE`, `ALTER`, `DROP`, `TRUNCATE` or `TRIGGER` |
-| `victual_auth_owner`, `victual_access_owner`, `victual_stock_owner`, `victual_household_owner`, `victual_catalog_owner`, `victual_labels_owner`, `victual_events_owner` | nobody: they cannot log in | Own the functions of one area that run with their owner's privileges ([ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)). None exists yet. `victual_migrate` acts as them to create those functions |
+| `victual_auth_owner`, `victual_access_owner`, `victual_stock_owner`, `victual_household_owner`, `victual_catalog_owner`, `victual_labels_owner`, `victual_events_owner` | nobody: they cannot log in | Own the functions of one area that run with their owner's privileges ([ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)). `victual_migrate` acts as them to create those functions |
 | — | the `web` container | Nothing; it holds no database variable at all |
 
 Run the script before the first migration or after it: it is repeatable. **Run it again before

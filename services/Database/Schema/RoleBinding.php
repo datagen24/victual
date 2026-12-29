@@ -117,6 +117,52 @@ class RoleBinding
 		return true;
 	}
 
+	/**
+	 * Gives each configured role what the role bound before it was granted. For the functions and
+	 * views the managed files say who may use them, but the grants on tables and schemas were made by
+	 * migrations, which do not run again. A renamed role still has its own.
+	 *
+	 * An owner role that was replaced loses them. The old login keeps its own, because it may still be in use.
+	 */
+	public static function MovePrivileges(\PDO $pdo, RoleNames $roles): void
+	{
+		$find = $pdo->prepare(<<<'SQL'
+			WITH schemas AS (
+				SELECT oid, nspname, nspacl FROM pg_namespace WHERE nspname IN (current_schema(), 'victual_auth')
+			), granted AS (
+				SELECT a.grantee, a.privilege_type AS privilege, format('SCHEMA %I', s.nspname) AS target FROM schemas s, aclexplode(s.nspacl) AS a
+				UNION ALL
+				SELECT a.grantee, a.privilege_type, format('%s %I.%I', CASE c.relkind WHEN 'S' THEN 'SEQUENCE' ELSE 'TABLE' END, s.nspname, c.relname)
+				FROM pg_class c JOIN schemas s ON s.oid = c.relnamespace, aclexplode(c.relacl) AS a WHERE c.relkind IN ('r', 'p', 'S')
+				UNION ALL
+				SELECT a.grantee, format('%s (%I)', a.privilege_type, t.attname), format('TABLE %I.%I', s.nspname, c.relname)
+				FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN schemas s ON s.oid = c.relnamespace, aclexplode(t.attacl) AS a WHERE c.relkind IN ('r', 'p')
+			)
+			SELECT privilege || ' ON ' || target FROM granted WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = ?) ORDER BY 1
+			SQL);
+
+		foreach ($pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR) as $purpose => $before)
+		{
+			// The migrating role owns what it has rather than being granted it.
+			if ($purpose === 'migrate' || $before === $roles->Get($purpose))
+			{
+				continue;
+			}
+
+			$find->execute([$before]);
+
+			foreach ($find->fetchAll(\PDO::FETCH_COLUMN) as $privilege)
+			{
+				$pdo->exec('GRANT ' . $privilege . ' TO ' . $roles->Quoted($purpose));
+
+				if (in_array($purpose, RoleNames::OWNER_PURPOSES, true))
+				{
+					$pdo->exec('REVOKE ' . $privilege . ' FROM ' . RoleNames::Quote($before));
+				}
+			}
+		}
+	}
+
 	public static function Write(\PDO $pdo, RoleNames $roles): void
 	{
 		$pdo->exec('DELETE FROM victual_auth.role_binding');

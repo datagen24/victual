@@ -279,6 +279,7 @@ class ReleaseRunner
 	{
 		if ($rebind)
 		{
+			RoleBinding::MovePrivileges($this->Pdo, $this->Roles);
 			RoleBinding::Write($this->Pdo, $this->Roles);
 		}
 
