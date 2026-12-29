@@ -186,6 +186,12 @@ and it is small:
 > 5. **MCP keys otherwise behave like regular keys:** hashed at rest, finite expiry,
 >    rotatable. Rotation keeps the type and the read-only flag.
 
+> **Amended 2026-12-29 ([plan 47](plans/47-oauth-implementation.md) piece 2).**
+> `GET /api/user/capabilities` also answers `user_permissions`: what the user holds, whatever the
+> credential may use of it. For a key or a session it equals `permissions`. For an access token,
+> `permissions` is narrowed by the token's scopes, `key_type` is null, and `read_only` is true
+> when the token has no write scope. The endpoint needs no scope.
+
 Scoping and revocation therefore live in exactly one place, the key row — no new
 `PERMISSION_*` constant, per 02-Q3.
 

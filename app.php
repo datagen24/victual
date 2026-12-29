@@ -8,6 +8,7 @@ use Victual\Helpers\StderrLogger;
 use Victual\Middleware\CorsMiddleware;
 use Victual\Middleware\JsonMiddleware;
 use Victual\Middleware\LocaleMiddleware;
+use Victual\Middleware\ResourceMetadataMiddleware;
 use Victual\Middleware\SchemaVersionMiddleware;
 use Psr\Container\ContainerInterface as Container;
 use Slim\Factory\AppFactory;
@@ -150,6 +151,7 @@ $errorMiddleware->setDefaultErrorHandler(new ExceptionController($container, $ap
 // get their CORS headers like any other response. Both decide by path whether a request is
 // theirs, so the rendered pages are unaffected. Plan 11.
 $app->add(new JsonMiddleware($container, $app->getResponseFactory()));
+$app->add(new ResourceMetadataMiddleware($container, $app->getResponseFactory()));
 $app->add(new CorsMiddleware($container, $app->getResponseFactory()));
 
 $app->getRouteCollector()->setCacheFile(CachePaths::RouteCacheFile());

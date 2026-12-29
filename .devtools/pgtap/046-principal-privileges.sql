@@ -65,6 +65,7 @@ SELECT set_eq($$
 	SELECT o.purpose || ' ' || c.relname || '.' || t.attname || ' ' || a.privilege_type
 	FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid, aclexplode(t.attacl) AS a, owner_roles o WHERE a.grantee = o.oid$$,
 	ARRAY['auth_owner principal_context SELECT', 'auth_owner principal_context INSERT', 'auth_owner principal_context DELETE',
+		'auth_owner auth_audit DELETE', 'auth_owner auth_audit.occurred_at SELECT',
 		'auth_owner api_key_types SELECT', 'auth_owner package_versions SELECT', 'auth_owner user_permissions_resolved SELECT',
 		'auth_owner users.id SELECT', 'auth_owner users.disabled_at SELECT',
 		'auth_owner sessions.id SELECT', 'auth_owner sessions.user_id SELECT', 'auth_owner sessions.expires SELECT',

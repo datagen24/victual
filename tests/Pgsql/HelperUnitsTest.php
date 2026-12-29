@@ -1701,6 +1701,46 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		);
 	}
 
+	/** The migration run deletes audit rows by this number, so a wrong one must not get that far. */
+	public function testTheAuditRetentionIsAWholeNumberOfDays()
+	{
+		self::assertConfigurationAccepted([], 'the default');
+		self::assertConfigurationAccepted(['AUTH_AUDIT_RETENTION_DAYS' => '30'], 'a number from the environment is text');
+
+		foreach (['0', '-1', '1.5', '30 days', '36501'] as $days)
+		{
+			self::assertConfigurationRefused(['AUTH_AUDIT_RETENTION_DAYS' => $days], 'Invalid AUTH_AUDIT_RETENTION_DAYS', $days);
+		}
+	}
+
+	/**
+	 * A wrong OAuth setting would show only as every token being refused, or would read the
+	 * signing keys over a connection anyone can change.
+	 */
+	public function testTheOAuthSettingsHaveToNameAnIssuerAndThisApi()
+	{
+		$valid = ['OAUTH_ISSUER' => 'https://id.example.test/realms/victual', 'OAUTH_API_AUDIENCE' => 'https://home.example.test/api'];
+		self::assertConfigurationAccepted($valid, 'an issuer and the address of this API');
+		self::assertConfigurationAccepted(['OAUTH_API_AUDIENCE' => 'https://home.example.test:8443/victual/api', 'OAUTH_DISCOVERY_URL' => 'http://keycloak:8080/realms/victual/.well-known/openid-configuration'] + $valid,
+			'an API below a path, and an issuer read inside the cluster');
+		self::assertConfigurationAccepted(['OAUTH_ISSUER' => 'http://localhost:8080/realms/victual', 'OAUTH_API_AUDIENCE' => 'http://127.0.0.1:8000/api'], 'http on this computer');
+
+		self::assertConfigurationRefused(['OAUTH_API_AUDIENCE' => $valid['OAUTH_API_AUDIENCE']], 'without OAUTH_ISSUER', 'half a configuration');
+		self::assertConfigurationRefused(['OAUTH_ISSUER' => $valid['OAUTH_ISSUER']], 'Invalid OAUTH_API_AUDIENCE', 'without an audience any token of the issuer would do');
+
+		foreach (['http://id.example.test/realms/victual', 'id.example.test', 'https://id.example.test/?realm=victual', 'https://user@id.example.test/', 'http://localhost.example.test/', 'https://id.example.test/"x'] as $issuer)
+		{
+			self::assertConfigurationRefused(['OAUTH_ISSUER' => $issuer] + $valid, 'Invalid OAUTH_ISSUER', $issuer);
+		}
+
+		foreach (['http://home.example.test/api', 'https://home.example.test/api/', 'https://home.example.test', 'https://home.example.test/api#x'] as $audience)
+		{
+			self::assertConfigurationRefused(['OAUTH_API_AUDIENCE' => $audience] + $valid, 'Invalid OAUTH_API_AUDIENCE', $audience);
+		}
+
+		self::assertConfigurationRefused(['OAUTH_DISCOVERY_URL' => 'file:///etc/passwd'] + $valid, 'Invalid OAUTH_DISCOVERY_URL', 'only http and https are fetched');
+	}
+
 	/**
 	 * The publish path swallows every failure by design, so a misconfigured broker would
 	 * otherwise show up as nothing being published and no error anywhere.

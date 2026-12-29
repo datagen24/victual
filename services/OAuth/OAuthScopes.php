@@ -1,0 +1,198 @@
+<?php
+
+namespace Victual\Services\OAuth;
+
+use Victual\Controllers\Users\User;
+
+/**
+ * What the four bundle scopes allow (ADR-0055 decision 5, ADR-0057 decision 9).
+ *
+ * Two tables, because permissions alone do not contain a token. PERMISSIONS is the ceiling a
+ * token's scopes put on its user's permissions. Several operations that change something check
+ * only a view permission or none at all: sharing a consumption recipe checks STOCK_VIEW, and
+ * saving a user setting or deleting one's own API key checks nothing. So OPERATIONS lists every
+ * operation a token may use to change something, and any other is refused. An operation added
+ * later is closed to tokens until it is listed.
+ *
+ * Most code still checks the older parent permissions, so a bundle names the permission that is
+ * checked today, and its children come with it. Plan 42 pieces 3 to 9 update both tables as they
+ * move the checks.
+ */
+class OAuthScopes
+{
+	public const READ = 'victual:read';
+	public const SHOPPING = 'victual:shopping';
+	public const STOCK = 'victual:stock';
+	public const CATALOG = 'victual:catalog';
+
+	/** Scope => the permissions it confers, before permission_hierarchy adds their children. */
+	public const PERMISSIONS = [
+		self::READ => [
+			User::PERMISSION_STOCK_VIEW,
+			User::PERMISSION_STOCK_PRICES_VIEW,
+			User::PERMISSION_SHOPPINGLIST_VIEW,
+			User::PERMISSION_RECIPES_VIEW,
+			User::PERMISSION_MEALPLAN_VIEW,
+			User::PERMISSION_CHORES_VIEW,
+			User::PERMISSION_TASKS_VIEW,
+			User::PERMISSION_BATTERIES_VIEW,
+			User::PERMISSION_EQUIPMENT_VIEW,
+			User::PERMISSION_CALENDAR_VIEW,
+			User::PERMISSION_USERFIELDS_READ,
+			User::PERMISSION_USERENTITIES_READ,
+			User::PERMISSION_USEROBJECTS_READ
+		],
+		self::SHOPPING => [
+			User::PERMISSION_SHOPPINGLIST_ITEMS_ADD,
+			User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE
+		],
+		self::STOCK => [
+			User::PERMISSION_STOCK_PURCHASE,
+			User::PERMISSION_STOCK_CONSUME,
+			User::PERMISSION_STOCK_TRANSFER,
+			User::PERMISSION_STOCK_INVENTORY,
+			User::PERMISSION_STOCK_OPEN,
+			User::PERMISSION_STOCK_EDIT
+		],
+		self::CATALOG => [
+			User::PERMISSION_MASTER_DATA_EDIT
+		]
+	];
+
+	private const LIST_ADD = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
+	private const LIST_ADD_FROM_STOCK = [[self::SHOPPING, self::READ], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
+	private const LIST_REMOVE = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE]];
+	private const PURCHASE = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_PURCHASE]];
+	private const CONSUME = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_CONSUME]];
+	private const TRANSFER = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_TRANSFER]];
+	private const INVENTORY = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_INVENTORY]];
+	private const OPEN = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_OPEN]];
+	private const CORRECT = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_EDIT]];
+
+	/**
+	 * Operation => the scopes it needs, all of them, and the permissions its controller checks for
+	 * the write. The generic object routes are in OBJECT_WRITES.
+	 *
+	 * The external barcode lookup is a GET that calls an outside service and can create a product,
+	 * so it needs the scope that creates products, as a read-only key is refused it.
+	 */
+	public const OPERATIONS = [
+		'POST /api/stock/shoppinglist/add-product' => self::LIST_ADD,
+		'POST /api/stock/shoppinglist/add-missing-products' => self::LIST_ADD_FROM_STOCK,
+		'POST /api/stock/shoppinglist/add-overdue-products' => self::LIST_ADD,
+		'POST /api/stock/shoppinglist/add-expired-products' => self::LIST_ADD,
+		'POST /api/stock/shoppinglist/clear' => self::LIST_REMOVE,
+		'POST /api/stock/shoppinglist/remove-product' => self::LIST_REMOVE,
+		'POST /api/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist' => self::LIST_ADD_FROM_STOCK,
+		'POST /api/stock/products/{productId}/add' => self::PURCHASE,
+		'POST /api/stock/products/by-barcode/{barcode}/add' => self::PURCHASE,
+		'POST /api/stock/products/{productId}/consume' => self::CONSUME,
+		'POST /api/stock/products/by-barcode/{barcode}/consume' => self::CONSUME,
+		'POST /api/stock/products/{productId}/transfer' => self::TRANSFER,
+		'POST /api/stock/products/by-barcode/{barcode}/transfer' => self::TRANSFER,
+		'POST /api/stock/products/{productId}/inventory' => self::INVENTORY,
+		'POST /api/stock/products/by-barcode/{barcode}/inventory' => self::INVENTORY,
+		'POST /api/stock/products/{productId}/open' => self::OPEN,
+		'POST /api/stock/products/by-barcode/{barcode}/open' => self::OPEN,
+		'PUT /api/stock/entry/{entryId}' => self::CORRECT,
+		'POST /api/stock/bookings/{bookingId}/undo' => self::CORRECT,
+		'POST /api/stock/transactions/{transactionId}/undo' => self::CORRECT,
+		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ], [User::PERMISSION_STOCK_VIEW]]
+	];
+
+	private const CATALOG_ADD = [[self::CATALOG], [User::PERMISSION_MASTER_DATA_ADD]];
+	private const CATALOG_EDIT = [[self::CATALOG], [User::PERMISSION_MASTER_DATA_EDIT]];
+
+	/**
+	 * Entity => method => the same pair, for /api/objects/{entity}. Master data has no DELETE,
+	 * because the consent text of victual:catalog says create and edit.
+	 */
+	public const OBJECT_WRITES = [
+		'shopping_list' => ['POST' => self::LIST_ADD, 'PUT' => self::LIST_ADD, 'DELETE' => self::LIST_REMOVE],
+		'shopping_lists' => ['POST' => self::LIST_ADD, 'PUT' => self::LIST_ADD, 'DELETE' => self::LIST_REMOVE],
+		'products' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'product_barcodes' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'locations' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'quantity_units' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'product_groups' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'shopping_locations' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
+		'quantity_unit_conversions' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
+		'storage_classes' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
+		'product_substitutions' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
+		'product_location_min_stock' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
+		'task_categories' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
+		'meal_plan_sections' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT]
+	];
+
+	/** Reads a token may make whatever its scopes are: they tell the caller about itself. */
+	public const READS_WITHOUT_SCOPE = ['/api/user', '/api/user/capabilities'];
+
+	/**
+	 * Reads no token may make: the calendar link returns a key that outlives the token, the
+	 * thermal print drives a printer, and API keys and the authentication audit are not a token's
+	 * business (ADR-0055 decision 5, ADR-0067 decision 8).
+	 */
+	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit'];
+	private const ENTITIES_REFUSED = ['api_keys'];
+
+	/**
+	 * The scopes among $names that Victual defines. An access token also carries scopes of the
+	 * authorization server, such as openid and the one that names its grant slot.
+	 *
+	 * @param string[] $names
+	 * @return string[] In the order of PERMISSIONS
+	 */
+	public static function Known(array $names): array
+	{
+		return array_values(array_intersect(array_keys(self::PERMISSIONS), $names));
+	}
+
+	/**
+	 * @param string[] $scopes
+	 * @return string[] Permission names, for User::LimitCredentialTo()
+	 */
+	public static function PermissionsOf(array $scopes): array
+	{
+		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
+	}
+
+	/** Whether the scopes allow no write, which makes the token read-only (ADR-0055 decision 5). */
+	public static function AreReadOnly(array $scopes): bool
+	{
+		return array_diff(self::Known($scopes), [self::READ]) === [];
+	}
+
+	/**
+	 * What an operation needs from a token.
+	 *
+	 * @param string $pattern The route's pattern as routes.php declares it, with the group prefix
+	 * @param string|null $entity The {entity} argument of the route, when it has one
+	 * @return array{0: string[], 1: string[]}|null Scopes and permissions, or null when no token may use it
+	 */
+	public static function Requirements(string $method, string $pattern, ?string $entity): ?array
+	{
+		if ($entity !== null && in_array($entity, self::ENTITIES_REFUSED, true))
+		{
+			return null;
+		}
+
+		if (str_starts_with($pattern, '/api/objects/') && isset(self::OBJECT_WRITES[$entity][$method]))
+		{
+			return self::OBJECT_WRITES[$entity][$method];
+		}
+
+		$method = $method === 'HEAD' ? 'GET' : $method;
+
+		if (isset(self::OPERATIONS[$method . ' ' . $pattern]))
+		{
+			return self::OPERATIONS[$method . ' ' . $pattern];
+		}
+
+		if ($method !== 'GET' || in_array($pattern, self::READS_REFUSED, true))
+		{
+			return null;
+		}
+
+		return [in_array($pattern, self::READS_WITHOUT_SCOPE, true) ? [] : [self::READ], []];
+	}
+}

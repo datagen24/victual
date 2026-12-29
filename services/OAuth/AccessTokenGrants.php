@@ -1,0 +1,116 @@
+<?php
+
+namespace Victual\Services\OAuth;
+
+use Victual\Services\AuthAuditService;
+use Victual\Services\BaseService;
+use Victual\Services\DatabaseService;
+use Victual\Services\UsersService;
+
+/**
+ * Finds the user, the client and the grant behind an accepted token (plan 47, "Token checks on
+ * /api", steps 4 and 5). All of it is read from the database on every request, so removing a
+ * link, disabling the user, freeing the client or revoking the grant takes effect on the next one.
+ *
+ * The statements run on the raw connection, whose writes do not advance the changed time that
+ * clients poll: recording that a token was used changes no household data.
+ */
+class AccessTokenGrants extends BaseService
+{
+	private ?ActingGrant $Acting = null;
+
+	/**
+	 * The grant the token acts under. The first token of a client and user creates it, with the
+	 * client's registered scopes as its ceiling, because Keycloak holds the consent and a token is
+	 * how Victual learns of it. The first request of each accepted token is written to the
+	 * authentication audit, and a request that cannot be recorded fails.
+	 *
+	 * @throws InvalidAccessTokenException When no enabled user, live client or unrevoked grant is behind it
+	 */
+	public function Resolve(AccessToken $token, ?string $remoteAddress): ActingGrant
+	{
+		$userId = $this->Value('SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
+
+		// One answer for both, so that a disabled account is not told apart from an unknown one
+		if ($userId === null || UsersService::GetInstance()->IsDisabled((int)$userId))
+		{
+			throw new InvalidAccessTokenException('The access token is for an account that is not linked to an enabled Victual user');
+		}
+
+		$client = $this->Run('SELECT id, client_id FROM oauth_clients WHERE slot = ? AND freed_at IS NULL', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
+
+		if ($client === false)
+		{
+			throw new InvalidAccessTokenException('The access token is from a client that is not registered');
+		}
+
+		$grant = $this->GrantOf((int)$client['id'], (int)$userId);
+
+		if ($grant['revoked'])
+		{
+			throw new InvalidAccessTokenException('The access of this client was revoked');
+		}
+
+		$this->RecordUse((int)$grant['id'], (int)$client['id']);
+
+		$ceiling = OAuthScopes::Known(json_decode($grant['scope_ceiling'], true));
+
+		$acting = new ActingGrant((int)$grant['id'], (int)$userId, $client['client_id'], array_values(array_intersect($ceiling, $token->Scopes)), $ceiling);
+		AuthAuditService::GetInstance()->RecordTokenExchange($token, $acting, $remoteAddress);
+
+		return $acting;
+	}
+
+	/** Records the grant that authenticated the current request. */
+	public function SetActing(ActingGrant $grant): void
+	{
+		$this->Acting = $grant;
+	}
+
+	/** The grant that authenticated the current request, or null when it was not an access token. */
+	public function GetActing(): ?ActingGrant
+	{
+		return $this->Acting;
+	}
+
+	/** @return array{id: int, scope_ceiling: string, revoked: bool} The ceiling as a JSON array */
+	private function GrantOf(int $clientId, int $userId): array
+	{
+		$select = 'SELECT id, array_to_json(scope_ceiling) AS scope_ceiling, revoked_at IS NOT NULL AS revoked
+			FROM oauth_grants WHERE oauth_client_id = ? AND user_id = ?';
+		$grant = $this->Run($select, [$clientId, $userId])->fetch(\PDO::FETCH_ASSOC);
+
+		if ($grant === false)
+		{
+			// Two first requests can arrive together: one inserts and both read the same row
+			$this->Run('INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling)
+				SELECT id, ?, scopes FROM oauth_clients WHERE id = ?
+				ON CONFLICT (oauth_client_id, user_id) DO NOTHING', [$userId, $clientId]);
+			$grant = $this->Run($select, [$clientId, $userId])->fetch(\PDO::FETCH_ASSOC);
+		}
+
+		return $grant;
+	}
+
+	/** Stamps the use at most once a minute, because every request of an assistant comes through here. */
+	private function RecordUse(int $grantId, int $clientId): void
+	{
+		$this->Run("UPDATE oauth_grants SET last_used_at = now() WHERE id = ? AND last_used_at < now() - interval '1 minute'", [$grantId]);
+		$this->Run('UPDATE oauth_clients SET first_used_at = now() WHERE id = ? AND first_used_at IS NULL', [$clientId]);
+	}
+
+	private function Value(string $sql, array $parameters): mixed
+	{
+		$value = $this->Run($sql, $parameters)->fetchColumn();
+
+		return $value === false ? null : $value;
+	}
+
+	private function Run(string $sql, array $parameters): \PDOStatement
+	{
+		$statement = DatabaseService::GetInstance()->GetDbConnectionRaw()->prepare($sql);
+		$statement->execute($parameters);
+
+		return $statement;
+	}
+}

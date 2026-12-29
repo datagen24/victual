@@ -273,7 +273,7 @@ child. `permission_tree` expands it and `user_permissions_resolved` unions direc
 with grants inherited through roles, which is the view every authorisation check reads.
 
 Migration 0325 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
-access tokens need. No code uses them yet, and none is an exposed entity.
+access tokens need. The API reads them when an OAuth issuer is configured. None is an exposed entity.
 
 - `user_identities` maps an identity provider's `(issuer, subject)` to a user. It is the only way
   a token becomes a user.
@@ -287,12 +287,12 @@ access tokens need. No code uses them yet, and none is an exposed entity.
 An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
 keeps the other two, which describe this installation's own identity provider.
 
-**Schema `victual_auth` (5, outside `public`)** — `role_binding`, `principal_context`,
-`api_key_types`, `package_versions`, `event_types`. `principal_context` holds who each running transaction acts for,
+**Schema `victual_auth` (6, outside `public`)** — `role_binding`, `principal_context`,
+`api_key_types`, `package_versions`, `event_types`, `auth_audit`. `principal_context` holds who each running transaction acts for,
 is unlogged, and has no meaning once the transaction ends. `api_key_types` says which kinds of API key
 a user can issue, and which stand for a fixed package of leaves that `package_versions` lists.
 [ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
-owns all but the first, and the application reaches them only through functions.
+owns all but `role_binding` and `auth_audit`, and the application reaches them only through functions.
 
 `event_types` lists the events that functions in the database may record, with the area each
 belongs to and its versions. Such a function calls its own area's `record_<area>_event()`, which
@@ -300,6 +300,14 @@ fills `outbox.event_version`. The list is empty and the host still writes every 
 version, until issues [#1171](https://github.com/datagen24/victual/issues/1171) and
 [#1178](https://github.com/datagen24/victual/issues/1178)
 ([ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 6).
+
+`auth_audit` is the history of authentication events
+([ADR-0067](adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
+decision 8). The one event written today is the first use of an OAuth access token. The
+application may add and read rows and nothing else, and a trigger refuses every change.
+`bin/victual-migrate` deletes rows older than `AUTH_AUDIT_RETENTION_DAYS`. The user, actor and
+grant are plain numbers without a foreign key, so a row outlives what it names. An import
+keeps the rows although it replaces the users, so read an older row by its issuer and subject.
 
 **Household (7)** — `chores`, `chores_log`, `tasks`, `task_categories`, `batteries`,
 `battery_charge_cycles`, `equipment`. `equipment` references nothing and is referenced by

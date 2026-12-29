@@ -439,6 +439,13 @@ in
         }
       ' "$conf"
 
+      # The OAuth metadata is under a dot directory, so only a `^~` prefix location keeps the
+      # dotfile deny from answering it, and it has to reach the application.
+      if ! grep -A3 -F 'location ^~ /.well-known/oauth-protected-resource {' "$conf" | grep -q fastcgi_pass; then
+        echo "the OAuth metadata paths do not reach the front controller" >&2
+        exit 1
+      fi
+
       # The server level still sets them for every other response: once there, once in
       # each of the two asset locations. (The interpolated block keeps its own
       # indentation, so the lines are matched without anchoring on it.)

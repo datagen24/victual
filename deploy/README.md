@@ -381,6 +381,38 @@ Each side refuses the other's login. A pod whose `victual-db-app` Secret names a
 superuser or a role with `BYPASSRLS` never becomes ready: it answers 503, and its log names the role
 it used and the one it expected. `bin/victual-migrate` stops the same way.
 
+The script also sets `jit = off` on both logins. PostgreSQL compiles a plan whose estimated cost
+exceeds `jit_above_cost`, and it overestimates the larger views, so compiling took far longer than
+the query. A deployment whose roles predate this setting keeps working and stays slow until the
+script runs again.
+
+Median response times on 2026-12-29, with and without the setting on the application's role:
+
+| Request | Before | After |
+|---|---|---|
+| `/stockoverview` (5 requests each) | 19,720 ms | 190 ms |
+| `/stockentries` (11 requests each) | 1,110 ms | 510 ms |
+| `/api/stock` (15 requests each) | 47 ms | 47 ms |
+
+The code was `1f246ff` plus this setting, on PHP 8.4.27's built-in server and PostgreSQL 16.16.
+The responses were byte-identical. To reproduce, fill a database with
+`php .devtools/pgsql/ledger-generator.php --products=150 --days=365 --start=2025-12-29 --reconcile`,
+run `ANALYZE`, set `VICTUAL_MODE=dev`, and alternate `ALTER ROLE <app role> RESET jit` and
+`SET jit = off` between requests.
+
+The time before the change depends on the planner's estimate. PostgreSQL starts compiling at a cost
+of 100,000 and adds inlining and optimization at 500,000. The query behind the stock overview was
+estimated at 909,199. It took 18,968 ms, 1,301 ms with those two passes disabled, and 23 ms with
+JIT off.
+
+The setting belongs to the role for two reasons. The server applies it at login, so it holds behind
+a transaction-mode pooler, where [ADR-0059](../docs/adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
+decision 8 does not let the application use a session `SET`. It also leaves other roles and
+databases on the server unchanged.
+
+A pooler that logs in to PostgreSQL as a role of its own needs the setting on that role:
+`ALTER ROLE <role> SET jit = off`.
+
 The application had to change for this to work. `PostgresDialect::OnConnected()` used to run
 `CREATE TABLE IF NOT EXISTS` on every connection, and PostgreSQL checks `CREATE` on the schema
 before it checks whether the table exists, so a role with no `CREATE` could not connect.

@@ -15,8 +15,9 @@ casually, and existing contracts are stable across releases.
 **`/manageapikeys`** issues and revokes keys for your own account (an administrator sees
 everyone's). A key is shown once, at creation — copy it then, because it is not retrievable
 afterward. Send it on every request as the `VICTUAL-API-KEY` header. A request authenticates
-either with a valid session cookie (the browser frontend) or a valid API key; there is no
-third scheme.
+with a valid session cookie (the browser frontend) or a valid API key. An installation with
+[an OAuth issuer configured](../configuration.md#oauth-access-tokens) also accepts access tokens,
+described [below](#access-tokens).
 
 Invalid API keys are rejected but are not throttled by `LoginThrottleService`.
 [Login throttling](../configuration.md#authentication) applies to password login only.
@@ -39,8 +40,35 @@ by deleting your MCP keys, without touching the keys your other clients use.
   external barcode lookup, and the thermal shopping-list print. Victual enforces this
   itself, whatever client holds the key.
 - **What a credential can do.** `GET /api/user/capabilities` answers, for the credential
-  making the request, its key type, whether it is read-only, and the permissions its user
-  holds.
+  making the request, its key type, whether it is read-only, the permissions it may use, and the
+  permissions its user holds. The two lists differ only for an access token.
+
+### Access tokens
+
+An access token is sent as `Authorization: Bearer`. The token alone decides the request: a bad
+one is answered `401` even if the request also has a valid session, and a token together with an
+API key is answered `400`. A token acts as the user its account is linked to, narrowed by its
+scopes:
+
+| Scope | Allows |
+|---|---|
+| `victual:read` | Reading what the user can see |
+| `victual:shopping` | Adding, changing and removing shopping lists and their items |
+| `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and editing a stock entry |
+| `victual:catalog` | Creating and editing master data, and the external barcode lookup |
+
+These operations need `victual:read` as well as the scope in the table:
+
+- all stock operations of `victual:stock`
+- the external barcode lookup
+- adding missing products, or the missing ingredients of a recipe, to a shopping list
+
+Anything else that changes data is closed to a token, whatever the user may do. That includes
+users, roles, API keys, user settings, medication presets and deleting master data. If a token
+lacks a scope that would help, the `403` has a `WWW-Authenticate` header that names the scopes to
+ask for.
+
+Disabling the user or revoking the client's access takes effect on the next request.
 
 ## Medication presets
 

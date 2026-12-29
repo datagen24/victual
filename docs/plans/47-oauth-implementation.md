@@ -249,6 +249,27 @@ Piece 1 is several pull requests.
 | `users.disabled_at`, enforced for every credential (ADR-0067 decision 6) | Built, 2026-12-28, as migration 0323. `users.password_unusable` was added for the rule about the last administrator, because a hash of random bytes looks like any other. |
 | The four tables | Built, 2026-12-28, as migration 0325. No code uses them yet. The signing-key row also records the last fetch attempt, so that the limit of one refetch a minute holds while Keycloak is unreachable. |
 
+### Piece 2 progress
+
+Piece 2 is two pull requests.
+
+| Part | State |
+|---|---|
+| Token checks, scopes, the challenge and metadata, the nginx location, CORS and the capabilities field | Built, 2026-12-29. Off while `OAUTH_ISSUER` is empty. |
+| The audit table of ADR-0067 decision 8, its permission, and the row for a token's first use | Built, 2026-12-29, as migration 0327. `GET /api/auth-audit` reads it. |
+
+Three things were settled while building the first part:
+
+- **Permissions alone do not contain a token.** Some operations that change data check only a view
+  permission (sharing a consumption recipe) or none (user settings, deleting one's own API key).
+  `OAuthScopes` therefore also lists the operations a token may use to change something, and
+  refuses the rest. A new route that changes data is closed to tokens until it is listed. A new
+  read route is not: a token with `victual:read` may use it, subject to the permission its
+  controller checks, unless `OAuthScopes` lists it as refused. `HEAD` counts as `GET`.
+- **`victual:catalog` does not delete.** The list leaves out `DELETE` for master data, so the scope
+  matches its consent text without waiting for plan 42 piece 3.
+- **Only the sidecar's tokens are accepted.** `azp` must be `victual-mcp`, as question 6 decided.
+
 ## Verification
 
 A gate's evidence names the date, the image digests and the command that reproduces it.

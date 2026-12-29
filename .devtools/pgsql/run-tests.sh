@@ -9,7 +9,7 @@
 # So the suite still builds a SQLite side, through an escape hatch no installation has (see
 # DIFFTEST_SQLITE_RUNTIME below), and everything here goes when that snapshot lands.
 #
-#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext|canonicaljson|pathparameters|labelidentity|labelartifacts|labelprintjobs|labelkinds|labelworkerapi|labelregistry|rendereragreement]
+#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|oauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext|canonicaljson|pathparameters|labelidentity|labelartifacts|labelprintjobs|labelkinds|labelworkerapi|labelregistry|rendereragreement]
 #
 # Many kinds of check. Views are compared by what they return, because
 # that is all a view is. Triggers cannot be compared that way — what a trigger does is
@@ -325,7 +325,7 @@ PHASES=(
 	bookingidempotency usercontext chores demodata recipeoperations credentialsplit
 	genericquery mealplan migrate views triggers rollback filter schema richtext files
 	pricevisibility errors average groupminstock locations productgroups substitutions
-	openmeasure workingcontainer apikeys shopliststores rootentry mcpauth uploadclamp
+	openmeasure workingcontainer apikeys shopliststores rootentry mcpauth oauth uploadclamp
 	labeltracking serverversion openapisecurity barcodelookup storagefiles openapidocument
 	canonicaljson pathparameters labelidentity labelartifacts labelprintjobs labelkinds
 	labelworkerapi labelregistry rendereragreement
@@ -700,6 +700,37 @@ run_mcpauth_tests() {
 	say ""
 	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" \
 		php "$VICTUAL_ROOT/packages/bin/phpunit" --configuration "$VICTUAL_ROOT/phpunit.xml" --testsuite mcpauth; then
+		failures=$((failures + 1))
+	fi
+
+	rm -rf "$datapath"
+}
+
+# OAuth access tokens on /api (tests/Pgsql/OAuthTest.php, plan 47 piece 2), against a stand-in
+# issuer that the test starts. A phase of its own because the test sets the OAuth settings
+# before the configuration is read, which can happen once in a process. Same shape as
+# run_mcpauth_tests().
+run_oauth_tests() {
+	local dbname="victual_oauth"
+	fresh_database "$dbname"
+
+	local datapath="$SUITE_SCRATCH/oauth-data"
+	rm -rf "$datapath"
+	mkdir -p "$datapath"
+	mkdir -p "$datapath/viewcache"
+	cat > "$datapath/config.php" <<-PHPCONFIG
+		<?php
+		Setting('DB_DRIVER', 'pgsql');
+		Setting('DB_HOST', getenv('PGHOST'));
+		Setting('DB_PORT', intval(getenv('PGPORT')));
+		Setting('DB_NAME', getenv('PHPUNIT_DB_NAME'));
+		Setting('DB_USER', getenv('PGUSER'));
+		Setting('DB_PASSWORD', getenv('PGPASSWORD'));
+	PHPCONFIG
+
+	say ""
+	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" \
+		php "$VICTUAL_ROOT/packages/bin/phpunit" --configuration "$VICTUAL_ROOT/phpunit.xml" --testsuite oauth; then
 		failures=$((failures + 1))
 	fi
 
@@ -2971,6 +3002,7 @@ case "$WHICH" in
 	mealplan) run_mealplan_tests ;;
 	rootentry) run_rootentry_tests ;;
 	mcpauth) run_mcpauth_tests ;;
+	oauth) run_oauth_tests ;;
 	bootstrapadmin) run_bootstrapadmin_tests ;;
 	uploadclamp) run_uploadclamp_tests ;;
 	labeltracking) run_labeltracking_tests ;;

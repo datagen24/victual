@@ -273,7 +273,7 @@ design decision.
 | Equipment | `EQUIPMENT_VIEW` (pages, generic reads and manual downloads), `EQUIPMENT` |
 | Calendar | `CALENDAR_VIEW` (page, session iCal and sharing-link access), `CALENDAR` |
 | Master data | `MASTER_DATA_ADD` (create products, locations, quantity units, barcodes, stores and product groups; a child of `MASTER_DATA_EDIT`), `MASTER_DATA_EDIT` (edit and delete of products, locations, quantity units, barcodes, stores and product groups, quantity unit conversions, batteries, task categories and userfield values, delete and merge of chores, delete of tasks, and — with the label subsystem — printing itself; see [Adding a product, unit or location](#adding-a-product-unit-or-location)) |
-| Users | `USERS`, `USERS_READ`, `USERS_CREATE`, `USERS_EDIT`, `USERS_EDIT_SELF` |
+| Users | `USERS`, `USERS_READ`, `AUTH_AUDIT_VIEW` (read the [authentication audit](#authentication-audit); a child of `USERS_READ`), `USERS_CREATE`, `USERS_EDIT`, `USERS_EDIT_SELF` |
 | Everything | `ADMIN` |
 
 Two shapes recur across domains: a bare domain permission (`STOCK`, `CHORES`, …) generally
@@ -281,3 +281,14 @@ gates viewing and managing that domain's master data and history, while the `_VI
 specifically is the narrower "read the current state" grant introduced for domain reads. A
 caller who can print a label needs `MASTER_DATA_EDIT` *and* the relevant domain's `_VIEW`
 leaf together — see [Label printing](label-printing.md).
+
+## Authentication audit {: #authentication-audit }
+
+`GET /api/auth-audit` returns the history of authentication events, newest first. It requires
+`AUTH_AUDIT_VIEW`, which everyone with `USERS_READ` also has, and no OAuth access token can read
+it. The only event so far is the first use of an [access
+token](../configuration.md#oauth-access-tokens): the user, the client, the token's identifier
+and the address the request came from. Behind a reverse proxy, that is the proxy's address.
+
+Victual's own database login can add and read these rows but not change or delete them.
+`bin/victual-migrate` deletes them once they are older than `AUTH_AUDIT_RETENTION_DAYS`.

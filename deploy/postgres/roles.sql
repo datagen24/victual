@@ -185,6 +185,15 @@ FROM (VALUES (:'role_auth_owner'), (:'role_access_owner'), (:'role_stock_owner')
 ALTER ROLE :"role_migrate" PASSWORD :'migrate_password';
 ALTER ROLE :"role_app" PASSWORD :'app_password';
 
+-- JIT compilation off for both logins. PostgreSQL compiles a plan whose estimated cost is above
+-- jit_above_cost, and it overestimates the larger views: uihelper_user_permissions is estimated at
+-- 1,073,065 for 231 rows, so each read of it spent hundreds of milliseconds compiling and 8 ms running.
+-- It is a setting of the role because the server applies it when a connection logs in, through a
+-- pooler too. The application may not SET it for its session (ADR-0059 decision 8). To try JIT again,
+-- `SET jit = on` in a session of your own; a later run of this script puts it back to off here.
+ALTER ROLE :"role_migrate" SET jit = off;
+ALTER ROLE :"role_app" SET jit = off;
+
 -- The migrating role acts as an owner role (SET ROLE) to create that role's functions, and
 -- inherits nothing from it. PostgreSQL 16 states the two separately. On 15 a plain grant to a
 -- NOINHERIT role means the same.

@@ -191,6 +191,14 @@ class DatabaseMigrationService extends BaseService
 			{
 				return false;
 			}
+
+			// Here because the application's own login may not delete a row (ADR-0067 decision 8)
+			$purged = AuthAuditService::GetInstance()->PurgeExpired();
+
+			if ($purged > 0)
+			{
+				$report($purged . ' authentication audit row(s) older than ' . VICTUAL_AUTH_AUDIT_RETENTION_DAYS . ' days were deleted', false);
+			}
 		}
 		else
 		{
