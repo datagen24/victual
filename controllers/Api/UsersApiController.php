@@ -5,6 +5,8 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Middleware\Auth\SessionCookie;
 use Victual\Services\ApiKeyService;
+use Victual\Services\AuthAuditService;
+use Victual\Services\OAuth\AccessTokenGrants;
 use Victual\Services\ConsumptionException;
 use Victual\Services\ConsumptionRefillService;
 use Victual\Services\UsersService;
@@ -652,12 +654,17 @@ class UsersApiController extends BaseApiController
 
 	/**
 	 * GET /api/user/capabilities - what the acting credential may do, about itself (issue
-	 * #208, docs/mcp-interface-spec.md §4.2 item 5): `{ key_type, read_only, permissions }`.
+	 * #208, docs/mcp-interface-spec.md §4.2 item 5): `{ key_type, read_only, permissions, user_permissions }`.
 	 *
 	 * `key_type` is the type of the API key that authenticated the request, or null for a
 	 * session or any other credential that is not a key. `permissions` is the acting user's
 	 * resolved permission names, sorted - resolved, so ADMIN brings every leaf it implies,
 	 * which is what a caller asking "may I call the route that checks X" needs.
+	 *
+	 * An access token's scopes narrow `permissions`, and `user_permissions` is what the user
+	 * holds regardless. The difference is what more scope would reach, which is how the sidecar
+	 * knows to list a tool that needs a step-up (plan 47). For any other credential the two
+	 * are equal.
 	 *
 	 * No permission is required, deliberately: the answer is about the caller, and
 	 * GET /api/users/{id}/permissions is USERS_READ-gated, so without this an ordinary key
@@ -672,12 +679,32 @@ class UsersApiController extends BaseApiController
 			$apiKey = ApiKeyService::GetInstance()->GetActingApiKey();
 			$permissions = User::ResolvedPermissionNames((int)VICTUAL_USER_ID);
 			sort($permissions);
+			$userPermissions = User::HeldPermissionNames((int)VICTUAL_USER_ID);
+			sort($userPermissions);
 
 			return $this->ApiResponse($response, [
 				'key_type' => $apiKey === null ? null : (string)$apiKey->key_type,
-				'read_only' => ApiKeyService::GetInstance()->ActingKeyIsReadOnly(),
-				'permissions' => $permissions
+				'read_only' => ApiKeyService::GetInstance()->ActingKeyIsReadOnly() || AccessTokenGrants::GetInstance()->GetActing()?->IsReadOnly() === true,
+				'permissions' => $permissions,
+				'user_permissions' => $userPermissions
 			]);
+		});
+	}
+
+	/**
+	 * GET /api/auth-audit - the authentication audit, newest first (ADR-0067 decision 8). Query
+	 * parameters: limit, and before (an id) for the next page. Requires AUTH_AUDIT_VIEW, which no
+	 * OAuth scope grants.
+	 */
+	public function ListAuthAudit(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_AUTH_AUDIT_VIEW);
+
+		return $this->HandleApiCall($response, function () use ($request, $response)
+		{
+			$query = $request->getQueryParams();
+
+			return $this->ApiResponse($response, AuthAuditService::GetInstance()->GetEvents($query['limit'] ?? null, $query['before'] ?? null));
 		});
 	}
 

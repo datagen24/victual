@@ -866,6 +866,10 @@ class ContractTest extends PgsqlSchemaTestCase
 		self::invokeAdmin('POST /api/users/{userId}/disable', fn() => $users->DisableUser(self::request('POST'), new Response(), ['userId' => self::$ids['user']]));
 		self::invokeAdmin('POST /api/users/{userId}/enable', fn() => $users->EnableUser(self::request('POST'), new Response(), ['userId' => self::$ids['user']]));
 
+		self::Pdo()->exec("INSERT INTO victual_auth.auth_audit (event, user_id, issuer, subject, exchanger, attribution_source, token_id)
+			VALUES ('token_exchange_used', 9000, 'https://id.example.test', 'subject', 'victual-mcp', 'azp', 'contract-token')");
+		self::invokeAdmin('GET /api/auth-audit', fn() => $users->ListAuthAudit(self::request(), new Response(), []));
+
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
 		self::invokeAdmin('GET /api/users/{userId}/roles', fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]));
@@ -1094,6 +1098,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/tasks' => fn() => $tasks->Current(self::request(), new Response(), []),
 			$key === 'GET /api/users' => fn() => $users->GetUsers(self::request(), new Response(), []),
 			$key === 'GET /api/users/{userId}/permissions' => fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]),
+			$key === 'GET /api/auth-audit' => fn() => $users->ListAuthAudit(self::request(), new Response(), []),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
 			$key === 'GET /api/roles/{roleId}/permissions' => fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]),
 			$key === 'GET /api/users/{userId}/roles' => fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]),

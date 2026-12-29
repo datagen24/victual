@@ -93,7 +93,7 @@ class RbacTest extends PgsqlSchemaTestCase
 		// (grep for User::CheckPermission), and the self-scoped ones return only the calling
 		// session's own data by design, matching UsersApiController::CurrentUser's pattern.
 		'UsersController' => 'PermissionList/UsersList/RolesList/RoleEditForm require USERS_READ, UserEditForm requires USERS_CREATE or USERS_EDIT(_SELF); UserSettings is the caller\'s own settings page (self-scoped)',
-		'UsersApiController' => 'GetUsers/ListPermissions require USERS_READ; CurrentUser/CurrentUserCapabilities/GetUserSettings/GetUserSetting are the caller\'s own data (self-scoped)',
+		'UsersApiController' => 'GetUsers/ListPermissions require USERS_READ and ListAuthAudit its child AUTH_AUDIT_VIEW; CurrentUser/CurrentUserCapabilities/GetUserSettings/GetUserSetting are the caller\'s own data (self-scoped)',
 		'RolesApiController' => 'ListRoles/ListPermissions/ListUserRoles all require USERS_READ directly',
 		'LabelsApiController' => 'LocationContext requires STOCK_VIEW and Context requires FieldCatalogue::DomainPermission($kind); Resolve is the public grocycode/label lookup, deliberately reachable pre-authentication (it has to resolve a scanned label before anyone is logged in)',
 		'LabelPrintersApiController' => 'Dispatch requires PERMISSION_ADMIN before routing to any sub-action',

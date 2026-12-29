@@ -271,6 +271,23 @@ Setting('DEFAULT_ROLES', []);
 // for an origin that is not listed here
 Setting('CORS_ALLOWED_ORIGINS', '');
 
+// OAuth access tokens for the API (ADR-0055), issued by a Keycloak set up from
+// deploy/keycloak. An empty OAUTH_ISSUER (the default) turns all of it off.
+// The issuer exactly as its tokens name it, e.g. 'https://id.example.com/realms/victual'
+Setting('OAUTH_ISSUER', '');
+// The public address of this installation's API, e.g. 'https://victual.example.com/api'.
+// A token is only accepted when it was issued for this address. Required with OAUTH_ISSUER
+Setting('OAUTH_API_AUDIENCE', '');
+// Where to read the issuer's discovery document when its public address cannot be reached
+// from here, e.g. 'http://keycloak:8080/realms/victual/.well-known/openid-configuration'.
+// Empty means the issuer's own address. Use http only on a network you trust: whoever can
+// change the answer can sign tokens for any linked user
+Setting('OAUTH_DISCOVERY_URL', '');
+
+// How many days a row of the authentication audit is kept. bin/victual-migrate deletes older rows
+// each time it runs, so it needs this setting too, and rows can stay longer than this
+Setting('AUTH_AUDIT_RETENTION_DAYS', 365);
+
 // Thermal printer options
 // Thermal printers are receipt printers, not regular printers,
 // the printer must support the ESC/POS protocol, see https://github.com/mike42/escpos-php

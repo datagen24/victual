@@ -22,16 +22,19 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 {
 	protected const RUNS_AS_MIGRATOR = true;
 
+	/** Permissions a later migration added, which are no part of what 0320 has to preserve. */
+	private const ADDED_LATER = ['AUTH_AUDIT_VIEW'];
+
 	/**
 	 * The 41 permissions that existed before 0320: User.php's constants less the catalog
-	 * leaves, which ADR-0057 piece 2 added beside them.
+	 * leaves, which ADR-0057 piece 2 added beside them, and less those added since.
 	 */
 	private static function ExistingPermissions(): array
 	{
 		$constants = (new \ReflectionClass(\Victual\Controllers\Users\User::class))->getConstants();
 		$permissions = array_filter($constants, fn($value, $name) => str_starts_with($name, 'PERMISSION_'), ARRAY_FILTER_USE_BOTH);
 		$catalog = self::Pdo()->query('SELECT name FROM permission_catalog_leaves()')->fetchAll(\PDO::FETCH_COLUMN);
-		return array_values(array_diff($permissions, $catalog));
+		return array_values(array_diff($permissions, $catalog, self::ADDED_LATER));
 	}
 
 	/**
@@ -71,7 +74,7 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 	{
 		self::assertCount(41, self::ExistingPermissions(), 'Precondition: User.php declares the 41 permissions that predate the catalog');
 		$count = (int)self::Pdo()->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn();
-		self::assertSame(41 + 190, $count, 'The tree holds the 41 permissions and the 190 rows 0320 adds');
+		self::assertSame(41 + 190 + count(self::ADDED_LATER), $count, 'The tree holds the 41 permissions, the 190 rows 0320 adds and what came later');
 	}
 
 	/**
@@ -186,7 +189,7 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 		DatabaseMigrationService::GetInstance()->MigrateDatabase();
 
 		self::assertSame(1, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 320')->fetchColumn(), '0320 is recorded as applied');
-		self::assertSame(231, (int)$db->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn());
+		self::assertSame(231 + count(self::ADDED_LATER), (int)$db->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn());
 		$adultAfter = $db->query('SELECT permission_name FROM user_permissions_resolved WHERE user_id = 9801 ORDER BY 1')->fetchAll(\PDO::FETCH_COLUMN);
 		self::assertSame($adultBefore, array_values(array_intersect($adultAfter, $adultBefore)), 'The Adult holder loses nothing');
 		self::assertContains('TASKS_DELETE', $adultAfter, 'The Adult holder gains task delete, change (a)');

@@ -6,6 +6,7 @@ use Victual\Helpers\JsonBody;
 use Victual\Middleware\BaseMiddleware;
 use Victual\Services\ApiKeyService;
 use Victual\Services\DatabaseService;
+use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
 use Psr\Http\Message\ResponseInterface as Response;
@@ -22,6 +23,9 @@ use Slim\Routing\RouteContext;
  * AuthenticateRequest().
  * On success the VICTUAL_AUTHENTICATED / VICTUAL_USER_* constants are defined;
  * on failure API routes get a 401 response and other routes a redirect to /login.
+ *
+ * An OAuth access token is handled here for every subclass (AccessTokenAuthentication), because
+ * a request that carries one is decided by it alone.
  *
  * What a subclass supplies is which Authenticator objects recognise a request, and in
  * what order. It does not supply another middleware: the middlewares used to construct
@@ -53,6 +57,12 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		$route = $routeContext->getRoute();
 		$routeName = $route === null ? null : $route->getName();
 		$this->IsApiRoute = IsApiRoutePath($request->getUri()->getPath());
+		$accessToken = $this->IsApiRoute ? AccessTokenAuthentication::TokenOf($request) : null;
+
+		if ($accessToken !== null && $request->hasHeader($this->AppContainer->get('ApiKeyHeaderName')))
+		{
+			return AccessTokenAuthentication::TwoCredentials($this->ResponseFactory);
+		}
 
 		// Worker routes never inherit browser/admin authentication or development bypasses.
 		if ($routeName !== null && isset(ApiKeyAuthenticator::LABEL_ROUTE_KEY_TYPES[$routeName]) && $routeName !== 'labels-pair')
@@ -125,6 +135,26 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		{
 			// Normal authentication flow (up to specific middleware implementation)
 
+			if ($accessToken !== null)
+			{
+				// Never a fall back to a cookie or a key: a caller that sent a token meant it.
+				// The Origin check, the read-only key and the forced password change below are
+				// about other credentials. The last is ADR-0067 decision 5.
+				$authentication = new AccessTokenAuthentication($this->ResponseFactory);
+				$user = $authentication->Authenticate($accessToken, $request->getServerParams()['REMOTE_ADDR'] ?? null);
+
+				if ($user === null)
+				{
+					define('VICTUAL_AUTHENTICATED', false);
+
+					return $authentication->Refusal();
+				}
+
+				$this->DefineUserContext($user);
+
+				return $authentication->Authorize($request->getMethod(), $route) ?? $handler->handle($request);
+			}
+
 			$user = $this->AuthenticateEnabledUser($request);
 
 			if ($user === null)
@@ -139,6 +169,11 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 					// a bodyless 401 was what a client had to guess at. JsonMiddleware,
 					// which now wraps this middleware, supplies the Content-Type.
 					$response->getBody()->write(json_encode(['error_message' => 'Unauthorized']));
+
+					if (OAuthSettings::IsEnabled())
+					{
+						$response = $response->withHeader('WWW-Authenticate', OAuthSettings::Challenge());
+					}
 
 					return $response->withStatus(401);
 				}

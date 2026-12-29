@@ -24,6 +24,9 @@ msgstr "Edit users (including passwords)"
 msgid "USERS_READ"
 msgstr "Show users"
 
+msgid "AUTH_AUDIT_VIEW"
+msgstr "View the authentication audit"
+
 msgid "USERS_EDIT_SELF"
 msgstr "Edit own user data / change own password"
 

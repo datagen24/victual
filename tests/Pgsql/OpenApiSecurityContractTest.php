@@ -130,9 +130,10 @@ class OpenApiSecurityContractTest extends TestCase
 		self::assertStringContainsString('PlaceHolderManageApiKeysUrl', $description, 'OpenApiController substitutes this placeholder');
 	}
 
-	public function testTheDocumentWideSecurityOffersTheHeaderKeyAndTheSession(): void
+	public function testTheDocumentWideSecurityOffersTheHeaderKeyTheSessionAndTheAccessToken(): void
 	{
-		self::assertSame([['ApiKeyAuth' => []], ['SessionCookieAuth' => []]], self::$document['security']);
+		self::assertSame([['ApiKeyAuth' => []], ['SessionCookieAuth' => []], ['AccessTokenAuth' => []]], self::$document['security']);
+		self::assertSame(['http', 'bearer'], [self::schemes()['AccessTokenAuth']['type'], self::schemes()['AccessTokenAuth']['scheme']]);
 	}
 
 	public function testEveryReferencedSchemeIsDeclared(): void
@@ -152,10 +153,10 @@ class OpenApiSecurityContractTest extends TestCase
 		}
 	}
 
-	public function testTheCalendarFeedOffersTheSecretTheKeyAndTheSession(): void
+	public function testTheCalendarFeedOffersTheSecretAndTheDocumentWideCredentials(): void
 	{
 		self::assertSame(
-			[['CalendarSecretAuth' => []], ['ApiKeyAuth' => []], ['SessionCookieAuth' => []]],
+			[['CalendarSecretAuth' => []], ['ApiKeyAuth' => []], ['SessionCookieAuth' => []], ['AccessTokenAuth' => []]],
 			self::operations()['GET /calendar/ical']['security'] ?? null
 		);
 		self::assertArrayNotHasKey('security', self::operations()['GET /calendar/ical/sharing-link'], 'the sharing link does not accept the secret, so it inherits the document default');
