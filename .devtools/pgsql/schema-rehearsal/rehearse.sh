@@ -88,9 +88,9 @@ control 'a function privilege' 'REVOKE EXECUTE ON FUNCTION public.victual_user_s
 # --- Backup and restore, with the commands docs/manual/operator/backup-restore.md gives ----------
 
 RESTORED=rehearsal1157_restored
-PGPASSWORD=$MIGRATE_PASSWORD pg_dump -Fc -U victual_migrate $UPGRADED > "$OUT/victual.dump"
+PGPASSWORD=$MIGRATE_PASSWORD pg_dump -Fc --exclude-table-data=victual_auth.principal_context -U victual_migrate $UPGRADED > "$OUT/victual.dump"
 fresh $RESTORED
-pg_restore -l "$OUT/victual.dump" | grep -v ' DEFAULT ACL ' > "$OUT/restore-list.txt"
+pg_restore -l "$OUT/victual.dump" | grep -Ev ' DEFAULT ACL | victual_(auth|access|stock|household|catalog|labels|events)_owner$' > "$OUT/restore-list.txt"
 if PGPASSWORD=$MIGRATE_PASSWORD pg_restore --exit-on-error -L "$OUT/restore-list.txt" -U victual_migrate -d $RESTORED "$OUT/victual.dump"; then
 	log 'restore: victual_migrate restored its own dump'
 else
@@ -126,9 +126,9 @@ if "$HERE/check-alters.sh" "$TARGET" "$OUT/alters" > "$OUT/alters.txt"; then log
 
 # The same check on a tree that has such migrations, first as declared and then with one wrong.
 rm -rf "$OUT/alters-tree"
-"$HERE/next-release.sh" "$OUT/alters-tree"
+first=$("$HERE/next-release.sh" "$OUT/alters-tree")
 if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then log "the invented next release: $(cat "$OUT/alters.txt")"; else cat "$OUT/alters.txt"; status=1; fi
-sed -i 's/@alters stock$/@alters products/' "$OUT/alters-tree/migrations/0323.pgsql.sql"
+sed -i 's/@alters stock$/@alters products/' "$OUT/alters-tree/migrations/$(printf %04d "$first").pgsql.sql"
 if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then
 	log 'negative control NOT detected: a wrong @alters header'
 	status=1

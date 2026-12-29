@@ -12,6 +12,8 @@
 #   as_migrate <command>     runs a command as the migrating role
 #   fresh_database <name>    drops and makes a database with nothing in it but the roles' grants
 #   migrated_database <name> the same, migrated by bin/victual-migrate
+#   principal_database <name> the same, with what the transaction principal's pgTAP files read
+#   principal_files          the pgTAP files that have to run as the application, one a line
 #
 # SUITE_ROLE_PREFIX names the roles (default victual_). Two suites sharing a server at the same
 # time need a prefix each.
@@ -55,6 +57,12 @@ suite_roles_provision() {
 	MIGRATE_PASSWORD="$SUITE_MIGRATE_PASSWORD" APP_PASSWORD="$PGPASSWORD" PGOPTIONS='-c client_min_messages=warning' as_admin \
 		psql -X -q -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v db="$SUITE_EMPTY_DB" -v role_prefix="$SUITE_ROLE_PREFIX" \
 		-f "$VICTUAL_ROOT/deploy/postgres/roles.sql" || return 1
+
+	# For the transaction principal's pgTAP files: a login that exists and has been given nothing. Made
+	# here because two phases use it, and they may run at the same time.
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v second="${SUITE_ROLE_PREFIX}second_login" <<-'SQL' || return 1
+		SELECT format('CREATE ROLE %I LOGIN', :'second') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'second') \gexec
+	SQL
 
 	# What the rest of the run claims to show depends on this, so it is checked and printed rather
 	# than assumed: neither login can do more than a deployment's can.
@@ -107,4 +115,20 @@ build_migrated_template() {
 
 migrated_database() {
 	copy_database "$SUITE_MIGRATED_DB" "$1" || { printf 'could not create %s\n' "$1" >&2; exit 1; }
+}
+
+# pgTAP's own bookkeeping and the shadowing tests make temporary tables, which a deployment does not
+# let the application do.
+principal_database() {
+	migrated_database "$1"
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v db="$1" -v app="$PGUSER" <<-'SQL' \
+		&& as_migrate psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v role_prefix="$SUITE_ROLE_PREFIX" -f "$VICTUAL_ROOT/.devtools/pgtap/fixtures/principal.sql" \
+		|| { printf 'could not prepare %s\n' "$1" >&2; exit 1; }
+		CREATE EXTENSION IF NOT EXISTS pgtap;
+		GRANT TEMPORARY ON DATABASE :"db" TO :"app";
+	SQL
+}
+
+principal_files() {
+	grep -l '^-- @runs-as: application$' "$VICTUAL_ROOT/.devtools/pgtap/"*.sql
 }

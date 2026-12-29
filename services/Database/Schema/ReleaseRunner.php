@@ -17,8 +17,8 @@ class ReleaseRunner
 {
 	private const HEADER_ALTERS = '/^(?:--|\/\/)[ \t]*@alters[ \t]+(.+)$/m';
 
-	/** undefined_column, undefined_table, undefined_function: a file is ahead of the tables so far. */
-	private const NOT_YET = ['42703', '42P01', '42883'];
+	/** undefined_column, undefined_table, undefined_function, undefined_object (a type): a file is ahead of the tables so far. */
+	private const NOT_YET = ['42703', '42P01', '42883', '42704'];
 
 	private \PDO $Pdo;
 
@@ -131,6 +131,9 @@ class ReleaseRunner
 			});
 		}
 
+		// A restored dump can carry the principals of its server's transactions, under ids this server
+		// has yet to use. A request only cleans up after its own connection.
+		$this->Pdo->exec('SELECT victual_auth.sweep()');
 		$this->RunPostCommitSteps();
 
 		return $pending !== [];

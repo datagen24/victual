@@ -68,8 +68,9 @@ SELECT is_empty($$
 SELECT is_empty($$
 	SELECT c.relname, a.grantee::regrole FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
 	WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' AND a.grantee NOT IN (c.relowner, pg_temp.bound('app')::regrole)
+		AND (c.relname, a.grantee, a.privilege_type) <> ('user_permissions_resolved', pg_temp.bound('auth_owner')::regrole, 'SELECT')
 		AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')$$,
-	'views: nobody but the owner and the application holds anything');
+	'views: nobody but the owner and the application holds anything, except what the principal is resolved from');
 SELECT is_empty($$
 	SELECT t FROM unnest(ARRAY['schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps']) AS t
 	WHERE NOT has_table_privilege(pg_temp.bound('app'), t, 'SELECT')$$,
@@ -78,7 +79,7 @@ SELECT is_empty($$
 	SELECT t FROM unnest(ARRAY['schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps']) AS t
 	WHERE has_table_privilege(pg_temp.bound('app'), t, 'INSERT, UPDATE, DELETE, TRUNCATE')$$,
 	'runner''s records: the application can change none');
-SELECT ok(NOT has_schema_privilege(pg_temp.bound('app'), 'victual_auth', 'USAGE'), 'role binding: the application cannot reach it');
+SELECT ok(NOT has_table_privilege(pg_temp.bound('app'), 'victual_auth.role_binding', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE'), 'role binding: the application can neither read nor change it');
 
 -- Schemas -----------------------------------------------------------------------------------------
 

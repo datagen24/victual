@@ -1173,10 +1173,13 @@ run_pgtap_tests() {
 	disable_autovacuum "$dbname"
 
 	say ""
-	if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" --set app_login="$PGUSER" "$SUITE_DIR/../pgtap/"*.sql; then
+	# shellcheck disable=SC2046 # one argument per file; none of the names holds a space
+	if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" --set app_login="$PGUSER" \
+		$(grep -L '^-- @runs-as: application$' "$SUITE_DIR/../pgtap/"*.sql); then
 		failures=$((failures + 1))
 	fi
 
+	run_pgtap_principal_tests
 	run_pgtap_scaling_tests
 
 	# The hot list's closure is read from the schema the migrations built, so the check
@@ -1186,6 +1189,21 @@ run_pgtap_tests() {
 		failures=$((failures + 1))
 	fi
 
+}
+
+# The transaction principal (ADR-0063 decision 12, issue #1179), as the application's own login: a
+# superuser passes every privilege check these files make, and may not have a principal at all. They
+# commit, so they have a database of their own. The usercontext phase runs them through PgBouncer.
+run_pgtap_principal_tests() {
+	local dbname="victual_pgtap_principal"
+	principal_database "$dbname"
+
+	say ""
+	# shellcheck disable=SC2046
+	if ! pg_prove -h "$PGHOST" -p "$PGPORT" -U "$PGUSER" -d "$dbname" --set role_prefix="$SUITE_ROLE_PREFIX" \
+		--set second_login="${SUITE_ROLE_PREFIX}second_login" $(principal_files); then
+		failures=$((failures + 1))
+	fi
 }
 
 # The scaling bounds for hot views and functions (issue #1159; .devtools/pgtap/README.md,
@@ -2568,10 +2586,14 @@ run_dialectpolicy_tests() {
 # single server connection every client shares. The PgBouncer half needs the pgbouncer
 # binary; without it those cases skip with a reason, unless VICTUAL_REQUIRE_PGBOUNCER is
 # set, as CI sets it, which turns the absence into a failure.
+#
+# The transaction principal's two pgTAP files run through the same pooler here (ADR-0063 decisions 8
+# and 12), against a database of their own.
 
 run_usercontext_tests() {
 	local dbname="victual_usercontext"
 	fresh_database "$dbname"
+	principal_database "victual_principal_pooled"
 
 	local datapath="$SUITE_SCRATCH/usercontext-data"
 	rm -rf "$datapath"
@@ -2588,7 +2610,7 @@ run_usercontext_tests() {
 	PHPCONFIG
 
 	say ""
-	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" \
+	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" SUITE_PRINCIPAL_DB="victual_principal_pooled" SUITE_PRINCIPAL_FILES="$(principal_files)" \
 		php "$VICTUAL_ROOT/packages/bin/phpunit" --configuration "$VICTUAL_ROOT/phpunit.xml" --testsuite usercontext; then
 		failures=$((failures + 1))
 	fi

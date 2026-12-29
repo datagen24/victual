@@ -82,14 +82,12 @@ class RoleBinding
 	 */
 	public static function Reconcile(\PDO $pdo, RoleNames $roles, bool $rebind): bool
 	{
-		// No schema yet, or a role that may not look into it. Only the migrating role made it and may,
-		// and to_regclass() fails outright for any other, so the privilege is asked first.
-		if ($pdo->query("SELECT has_schema_privilege(oid, 'USAGE') FROM pg_namespace WHERE nspname = '" . SchemaState::AUTH_SCHEMA . "'")->fetchColumn() !== true)
-		{
-			return false;
-		}
+		// No table yet, or a role that may not read it. Only the migrating role made it and may. The
+		// catalog is asked because to_regclass() fails for a role that may not look into the schema.
+		$readable = $pdo->query("SELECT has_table_privilege(c.oid, 'SELECT') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = '" . SchemaState::AUTH_SCHEMA . "' AND c.relname = 'role_binding'")->fetchColumn();
 
-		if ($pdo->query("SELECT to_regclass('" . SchemaState::AUTH_SCHEMA . ".role_binding') IS NULL")->fetchColumn() === true)
+		if ($readable !== true)
 		{
 			return false;
 		}

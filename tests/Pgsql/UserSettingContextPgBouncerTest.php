@@ -5,6 +5,7 @@ namespace Victual\Tests\Pgsql;
 use PDO;
 use ReflectionProperty;
 use Victual\Services\DatabaseService;
+use Victual\Tests\Support\PgBouncer;
 
 /**
  * UserSettingContextTest's questions asked through a transaction-mode PgBouncer, plus the
@@ -16,40 +17,20 @@ use Victual\Services\DatabaseService;
  * the same server process, and the cases assert that with pg_backend_pid(). DatabaseService
  * is handed a PgBouncer connection, so every inherited case runs through the pooler too.
  *
- * Prepared statements: pdo_pgsql prepares statements by name on the server. PgBouncer
- * supports that in transaction mode from 1.21 with `max_prepared_statements` above zero,
- * which this configuration sets; older versions are refused below rather than tested.
- *
- * The pgbouncer binary is not a dependency of the suite. Without it the cases skip with a
- * reason; VICTUAL_REQUIRE_PGBOUNCER=1, which CI sets, turns that into a failure.
+ * Tests\Support\PgBouncer says when the class skips instead.
  */
 class UserSettingContextPgBouncerTest extends UserSettingContextTest
 {
-	private const MINIMUM_PGBOUNCER = '1.21';
-
-	/** @var resource|null */
-	private static $Process = null;
-	private static string $Directory = '';
-	private static int $Port = 0;
+	private static ?PgBouncer $Pooler = null;
 
 	public static function setUpBeforeClass(): void
 	{
-		$reason = self::unavailableReason();
-		if ($reason !== null)
-		{
-			if (getenv('VICTUAL_REQUIRE_PGBOUNCER') === '1')
-			{
-				self::fail("VICTUAL_REQUIRE_PGBOUNCER is set, but $reason");
-			}
-
-			self::markTestSkipped($reason);
-		}
-
+		PgBouncer::RequireOrSkip();
 		parent::setUpBeforeClass();
 
 		try
 		{
-			self::startPgBouncer();
+			self::$Pooler = new PgBouncer(1);
 			self::install(self::pooledConnection());
 		}
 		catch (\Throwable $ex)
@@ -63,7 +44,7 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 	{
 		// Release the pooled client DatabaseService and the cached services hold before
 		// stopping PgBouncer, so nothing is left connected to it.
-		if (self::$Process !== null)
+		if (self::$Pooler !== null)
 		{
 			(new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, null);
 			(new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);
@@ -76,111 +57,10 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 		parent::tearDownAfterClass();
 	}
 
-	private static function unavailableReason(): ?string
-	{
-		$binary = trim((string)shell_exec('command -v pgbouncer 2>/dev/null'));
-		if ($binary === '')
-		{
-			return 'the pgbouncer binary is not on PATH';
-		}
-
-		if (!preg_match('/(\d+\.\d+(?:\.\d+)?)/', (string)shell_exec('pgbouncer --version 2>&1'), $matches))
-		{
-			return 'pgbouncer --version printed no version';
-		}
-
-		if (version_compare($matches[1], self::MINIMUM_PGBOUNCER, '<'))
-		{
-			return "pgbouncer {$matches[1]} is older than " . self::MINIMUM_PGBOUNCER . ', the first with prepared statement support in transaction mode';
-		}
-
-		return null;
-	}
-
-	private static function startPgBouncer(): void
-	{
-		$probe = stream_socket_server('tcp://127.0.0.1:0');
-		self::$Port = (int)substr(strrchr(stream_socket_get_name($probe, false), ':'), 1);
-		fclose($probe);
-
-		self::$Directory = sys_get_temp_dir() . '/victual-pgbouncer-' . bin2hex(random_bytes(6));
-		mkdir(self::$Directory, 0755);
-
-		$quote = fn(string $value) => '"' . str_replace('"', '""', $value) . '"';
-		file_put_contents(self::$Directory . '/userlist.txt', $quote((string)getenv('PGUSER')) . ' ' . $quote((string)getenv('PGPASSWORD')) . "\n");
-		file_put_contents(self::$Directory . '/pgbouncer.ini', implode("\n", [
-			'[databases]',
-			'* = host=' . getenv('PGHOST') . ' port=' . getenv('PGPORT'),
-			'[pgbouncer]',
-			'listen_addr = 127.0.0.1',
-			'listen_port = ' . self::$Port,
-			'unix_socket_dir =',
-			'auth_type = trust',
-			'auth_file = ' . self::$Directory . '/userlist.txt',
-			'pool_mode = transaction',
-			'default_pool_size = 1',
-			'min_pool_size = 0',
-			'reserve_pool_size = 0',
-			'max_client_conn = 20',
-			'max_prepared_statements = 200',
-			// options: the suite exports PGOPTIONS, which PgBouncer would otherwise refuse.
-			'ignore_startup_parameters = extra_float_digits,options',
-			'',
-		]));
-		chmod(self::$Directory . '/userlist.txt', 0644);
-		chmod(self::$Directory . '/pgbouncer.ini', 0644);
-
-		// PgBouncer refuses to run as root; the dev container runs the suite as root.
-		$command = ['pgbouncer'];
-		if (function_exists('posix_geteuid') && posix_geteuid() === 0)
-		{
-			$command = array_merge($command, ['-u', 'nobody']);
-		}
-		$command[] = self::$Directory . '/pgbouncer.ini';
-
-		self::$Process = proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['file', self::$Directory . '/pgbouncer.log', 'a'], 2 => ['file', self::$Directory . '/pgbouncer.log', 'a']], $pipes);
-		if (!is_resource(self::$Process))
-		{
-			self::fail('could not start pgbouncer');
-		}
-
-		$deadline = microtime(true) + 10;
-		while (true)
-		{
-			try
-			{
-				self::pooledConnection()->query('SELECT 1');
-				return;
-			}
-			catch (\PDOException $ex)
-			{
-				if (microtime(true) > $deadline || !proc_get_status(self::$Process)['running'])
-				{
-					self::fail('pgbouncer did not accept connections: ' . $ex->getMessage() . "\n" . @file_get_contents(self::$Directory . '/pgbouncer.log'));
-				}
-
-				usleep(100000);
-			}
-		}
-	}
-
 	private static function stopPgBouncer(): void
 	{
-		if (is_resource(self::$Process))
-		{
-			// SIGQUIT is PgBouncer's immediate shutdown. From 1.23, SIGTERM waits for every
-			// client to disconnect, and proc_close() would wait with it.
-			proc_terminate(self::$Process, 3);
-			proc_close(self::$Process);
-		}
-		self::$Process = null;
-
-		if (self::$Directory !== '' && is_dir(self::$Directory))
-		{
-			array_map('unlink', glob(self::$Directory . '/*') ?: []);
-			rmdir(self::$Directory);
-		}
-		self::$Directory = '';
+		self::$Pooler?->Stop();
+		self::$Pooler = null;
 	}
 
 	/**
@@ -188,10 +68,7 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 	 */
 	private static function pooledConnection(): PDO
 	{
-		$dsn = 'pgsql:host=127.0.0.1;port=' . self::$Port . ';dbname=' . getenv('PHPUNIT_DB_NAME');
-		$pdo = new \PDO\Pgsql($dsn, getenv('PGUSER'), getenv('PGPASSWORD'));
-		$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-		$pdo->setAttribute(PDO::ATTR_ORACLE_NULLS, PDO::NULL_EMPTY_STRING);
+		$pdo = self::$Pooler->Connect((string)getenv('PHPUNIT_DB_NAME'));
 		DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 
 		return $pdo;

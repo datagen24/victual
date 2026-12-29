@@ -9,3 +9,4 @@ WHERE pt.id IN (
  SELECT rp.permission_id FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id
  WHERE ur.user_id = u.id
 );
+GRANT SELECT ON user_permissions_resolved TO {{role:auth_owner}};
