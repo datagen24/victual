@@ -58,6 +58,44 @@ export const TOOL_KEYWORDS: Readonly<Record<string, readonly ToolName[]>> = {
   "catalog-write": CATALOG_WRITE_TOOLS,
 };
 
+/** An absolute http or https address without credentials, a query or a fragment, in characters a header can quote. */
+const URL_PATTERN = /^(https?):\/\/(\[[0-9a-f:]+\]|[a-z0-9.-]+)(:[0-9]{1,5})?(\/[a-z0-9._~%/-]*)?$/i;
+
+function isPublicUrl(value: string): boolean {
+  const parts = URL_PATTERN.exec(value);
+  return (
+    parts !== null &&
+    (parts[1].toLowerCase() === "https" || ["localhost", "127.0.0.1", "[::1]"].includes(parts[2].toLowerCase()))
+  );
+}
+
+const publicUrl = z.string().refine(isPublicUrl, "has to be an https address without a query (http only for localhost)");
+
+// §8's OAuth settings, checked together: a wrong one would show only as refused tokens. The
+// rules are those of helpers/ConfigurationValidator.php.
+const oauthSchema = z
+  .object({
+    OAUTH_ISSUER: publicUrl,
+    OAUTH_MCP_AUDIENCE: publicUrl.refine((value) => value.endsWith("/mcp"), "has to end in /mcp"),
+    OAUTH_API_AUDIENCE: publicUrl.refine((value) => value.endsWith("/api"), "has to end in /api"),
+    OAUTH_DISCOVERY_URL: z.string().regex(URL_PATTERN, "has to be the http or https address of a discovery document").optional(),
+    OAUTH_ASSERTION_FILE: z.string().startsWith("/", "has to be an absolute path"),
+  })
+  .transform((env) => ({
+    issuer: env.OAUTH_ISSUER,
+    /** This server's canonical address, which a user's token has to be issued for. */
+    mcpAudience: env.OAUTH_MCP_AUDIENCE,
+    /** Victual's API, which an exchanged token is issued for. */
+    apiAudience: env.OAUTH_API_AUDIENCE,
+    discoveryUrl: env.OAUTH_DISCOVERY_URL ?? `${env.OAUTH_ISSUER.replace(/\/$/, "")}/.well-known/openid-configuration`,
+    /** The projected service-account token this server authenticates to the issuer with. */
+    assertionFile: env.OAUTH_ASSERTION_FILE,
+  }));
+
+export type OAuthConfig = z.infer<typeof oauthSchema>;
+
+const ISSUER_SETTINGS = Object.keys(oauthSchema.in.shape);
+
 const envSchema = z.object({
   VICTUAL_BASE_URL: z.string().url(),
   MCP_PORT: z.coerce.number().int().positive().default(3000),
@@ -79,6 +117,8 @@ const envSchema = z.object({
 
 export type Config = Omit<z.infer<typeof envSchema>, "MCP_ENABLED_TOOLS"> & {
   MCP_ENABLED_TOOLS: ToolName[];
+  /** Absent while OAUTH_ISSUER is empty: static keys only. */
+  oauth?: OAuthConfig;
 };
 
 /**
@@ -104,5 +144,23 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     process.exit(1);
   }
 
-  return config as Config;
+  return { ...(config as Config), oauth: loadOAuthConfig(env) };
+}
+
+function loadOAuthConfig(env: NodeJS.ProcessEnv): OAuthConfig | undefined {
+  // An empty value is an unset one, as in Victual's own settings.
+  const names = ISSUER_SETTINGS.filter((name) => env[name]);
+  if (names.length === 0) return undefined;
+
+  const parsed = oauthSchema.safeParse(Object.fromEntries(names.map((name) => [name, env[name]])));
+  if (parsed.success) return parsed.data;
+
+  // Names and rules only, never a value.
+  console.error(
+    names.includes("OAUTH_ISSUER")
+      ? "victual-mcp: invalid OAuth configuration"
+      : `victual-mcp: ${names.join(", ")} without OAUTH_ISSUER`,
+  );
+  for (const issue of parsed.error.issues) console.error(`  ${issue.path.join(".")}: ${issue.message}`);
+  process.exit(1);
 }

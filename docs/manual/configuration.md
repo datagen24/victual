@@ -158,6 +158,11 @@ client, so leave `OAUTH_ISSUER` empty unless you are testing it.
 | `OAUTH_CLIENT_SECRET` | *(empty)* | The secret of Victual's own client in the realm, `VICTUAL_CLIENT_SECRET` in the realm's configuration. Users need it to link their own account; without it, only an administrator can link accounts. The redirect address registered for that client must be `OAUTH_API_AUDIENCE` with `/oauth/callback` in place of `/api`, e.g. `https://victual.example.com/oauth/callback`. The Helm chart passes this secret from the Secret named in `keycloakSetup.realmSecret`. |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | How many days the [authentication audit](operator/roles-permissions.md#authentication-audit) keeps a row. `bin/victual-migrate` deletes older rows each time it runs, so it needs this setting too, and a row can stay longer than this. |
 
+The Helm chart gives the MCP sidecar the same settings, and an identity of its own at Keycloak,
+when `OAUTH_ISSUER` is set under `settings` and the sidecar has a public address:
+`mcp.ingress.host`, or `keycloakSetup.mcpAudience` if something else publishes it. Without an
+address the sidecar accepts API keys only. OAuth in the sidecar needs Kubernetes.
+
 If Victual is served below a path, route `/.well-known/oauth-protected-resource` on the same host
 to it as well. Clients look for the metadata there and not below the path.
 

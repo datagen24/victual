@@ -5,6 +5,18 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { buildServer } from "../../dist/server.js";
 
+// server-with-issuer.test.mjs runs this file again with an issuer configured: static keys must
+// work exactly as they do without one (ADR-0055 gate B). No test here causes a request to it.
+const oauth = process.env.TEST_WITH_ISSUER
+  ? {
+      issuer: "https://id.example.invalid/realms/victual",
+      mcpAudience: "https://mcp.example.invalid/mcp",
+      apiAudience: "https://victual.example.invalid/api",
+      discoveryUrl: "https://id.example.invalid/realms/victual/.well-known/openid-configuration",
+      assertionFile: "/nonexistent",
+    }
+  : undefined;
+
 let victual, sidecar, base;
 let capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_VIEW"] } };
 
@@ -28,6 +40,7 @@ before(async () => {
     MCP_ENABLED_TOOLS: ["stock_overview", "expiring_soon", "shopping_list", "recipes_i_can_cook"],
     MCP_REQUEST_TIMEOUT_MS: 2000,
     LOG_LEVEL: "error",
+    oauth,
   });
   await sidecar.listen();
   base = `http://127.0.0.1:${sidecar.httpServer.address().port}`;

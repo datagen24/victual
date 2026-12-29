@@ -192,6 +192,24 @@ a `---`. A define so that the Deployment can hash exactly what the Secrets hold 
 {{- end }}
 {{- end -}}
 
+{{- /*
+The MCP sidecar's canonical resource URI: keycloakSetup.mcpAudience, else what its Ingress
+publishes, else empty.
+*/ -}}
+{{- define "victual.mcpAudience" -}}
+{{- if .Values.keycloakSetup.mcpAudience }}{{ .Values.keycloakSetup.mcpAudience }}
+{{- else if and .Values.mcp.enabled .Values.mcp.ingress.enabled .Values.mcp.ingress.host }}{{ printf "https://%s/mcp" .Values.mcp.ingress.host }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+Whether the sidecar accepts access tokens: the application does, and the sidecar has an address
+they can be issued for. Without one it takes static keys only.
+*/ -}}
+{{- define "victual.mcpOAuth" -}}
+{{- if and .Values.settings.OAUTH_ISSUER (include "victual.mcpAudience" .) }}true{{ end -}}
+{{- end -}}
+
 {{- /* The data of the victual-mcp-config ConfigMap; see victual.config. */ -}}
 {{- define "victual.mcpConfig" -}}
 # Victual's own Service, from deploy/k3s/victual.yaml — in-cluster HTTP by design (§8:
@@ -205,4 +223,12 @@ VICTUAL_BASE_URL: "http://victual:8080"
 MCP_ENABLED_TOOLS: {{ .Values.mcp.enabledTools | default "all-read" | quote }}
 MCP_REQUEST_TIMEOUT_MS: "10000"
 LOG_LEVEL: "info"
+{{- if include "victual.mcpOAuth" . }}
+# The application's own settings, so that both accept tokens of one issuer (ADR-0055 decision 3).
+OAUTH_ISSUER: {{ .Values.settings.OAUTH_ISSUER | quote }}
+OAUTH_API_AUDIENCE: {{ .Values.settings.OAUTH_API_AUDIENCE | default "" | quote }}
+OAUTH_DISCOVERY_URL: {{ .Values.settings.OAUTH_DISCOVERY_URL | default "" | quote }}
+OAUTH_MCP_AUDIENCE: {{ include "victual.mcpAudience" . | quote }}
+OAUTH_ASSERTION_FILE: "/var/run/secrets/victual-oauth/token"
+{{- end }}
 {{- end -}}

@@ -79,5 +79,8 @@
   #
   # Moved 2026-12-28 for the hono 4.13.18 -> 4.13.28 bump (PR 1204), from the "got:" value of
   # that PR's failing `flake` check.
-  mcpNpmDeps = "sha256-uGkEyiEdUzBNJLPzPEfyLyJE/pf+HBe7Ks8NJl+aKMI=";
+  #
+  # Moved 2026-12-29 for jose 6.3.1 as a runtime dependency (plan 47 piece 4), with
+  # prefetch-npm-deps.
+  mcpNpmDeps = "sha256-UGOvW8faNXX2R2GD6a8+qHC5QuO0sJR9GnQH2n2yS9c=";
 }

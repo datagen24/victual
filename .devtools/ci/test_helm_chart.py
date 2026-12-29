@@ -635,6 +635,63 @@ class McpExposureTest(unittest.TestCase):
         self.assertEqual(mcp["spec"]["tls"], [{"hosts": ["mcp.victual.example.com"], "secretName": "victual-mcp-tls"}])
         self.assertEqual(mcp["metadata"]["annotations"], {"cert-manager.io/cluster-issuer": "letsencrypt"})
 
+    def oauth_values(self):
+        """Values with an issuer, and the sidecar published on a host of its own."""
+        values = filled_inline(False)
+        values["settings"] = {
+            "OAUTH_ISSUER": "https://id.example.com/realms/victual",
+            "OAUTH_API_AUDIENCE": "https://victual.example.com/api",
+        }
+        values["mcp"] = {"enabled": True, "ingress": {"enabled": True, "className": "traefik", "host": "mcp.victual.example.com"}}
+        return values
+
+    def test_an_oauth_issuer_gives_the_sidecar_its_settings_and_identity(self):
+        """The realm knows the sidecar by its service account, whose token is for the issuer alone."""
+        docs = render(self.oauth_values())
+        config = by_kind(docs, "ConfigMap")["victual-mcp-config"]["data"]
+        self.assertEqual({k: v for k, v in config.items() if k.startswith("OAUTH_")}, {
+            "OAUTH_ISSUER": "https://id.example.com/realms/victual",
+            "OAUTH_API_AUDIENCE": "https://victual.example.com/api",
+            "OAUTH_DISCOVERY_URL": "",
+            "OAUTH_MCP_AUDIENCE": "https://mcp.victual.example.com/mcp",
+            "OAUTH_ASSERTION_FILE": "/var/run/secrets/victual-oauth/token",
+        })
+
+        pod = by_kind(docs, "Deployment")["victual-mcp"]["spec"]["template"]["spec"]
+        realm = json.loads((KEYCLOAK / "realm.json").read_text())
+        (client,) = [c for c in realm["clients"] if c["clientId"] == "victual-mcp"]
+        self.assertTrue(client["attributes"]["jwt.credential.sub"].endswith(f":{pod['serviceAccountName']}"))
+        self.assertIn(pod["serviceAccountName"], by_kind(docs, "ServiceAccount"))
+        self.assertIs(pod["automountServiceAccountToken"], False)
+        (volume,) = [v for v in pod["volumes"] if "projected" in v]
+        self.assertEqual(volume["projected"]["sources"], [{"serviceAccountToken": {
+            "path": "token", "audience": "https://id.example.com/realms/victual", "expirationSeconds": 600}}])
+        self.assertIn({"name": volume["name"], "mountPath": "/var/run/secrets/victual-oauth", "readOnly": True},
+                      pod["containers"][0]["volumeMounts"])
+        self.assertEqual([e for d in docs for e in validate(d)], [])
+
+    def test_an_oauth_issuer_publishes_the_sidecars_metadata(self):
+        (rule,) = by_kind(render(self.oauth_values()), "Ingress")["victual-mcp"]["spec"]["rules"]
+        self.assertEqual([(p["path"], p["pathType"]) for p in rule["http"]["paths"]],
+                         [("/mcp", "Exact"), ("/.well-known/oauth-protected-resource", "Prefix")])
+
+    def test_a_sidecar_without_an_issuer_or_an_address_takes_static_keys_only(self):
+        """No issuer, or nothing a token could be issued for, leaves the sidecar as it was."""
+        no_address = self.oauth_values()
+        no_address["mcp"]["ingress"] = {"enabled": False}
+        no_issuer = self.oauth_values()
+        no_issuer["settings"] = {}
+        for name, values in {"no address": no_address, "no issuer": no_issuer}.items():
+            with self.subTest(name):
+                docs = render(values)
+                self.assertEqual(by_kind(docs, "ServiceAccount"), {})
+                self.assertNotIn("OAUTH_ISSUER", by_kind(docs, "ConfigMap")["victual-mcp-config"]["data"])
+                self.assertNotIn("serviceAccountName", by_kind(docs, "Deployment")["victual-mcp"]["spec"]["template"]["spec"])
+
+        no_address["keycloakSetup"] = {"mcpAudience": "https://assistant.example.com/mcp"}
+        self.assertEqual(by_kind(render(no_address), "ConfigMap")["victual-mcp-config"]["data"]["OAUTH_MCP_AUDIENCE"],
+                         "https://assistant.example.com/mcp")
+
     def test_an_ingress_without_a_host_is_refused(self):
         """An enabled MCP Ingress needs a hostname, as Victual's does."""
         values = filled_inline(False)

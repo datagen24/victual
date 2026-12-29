@@ -127,20 +127,22 @@ product groups Spices & Seasonings and Sauces; best-before never expires.
 |---|---|
 | `src/main.ts` | Boot: parse the environment (§8), listen, stop on SIGTERM |
 | `src/config.ts` | The §8 environment schema; exits non-zero on anything invalid |
-| `src/server.ts` | `/healthz`, the pre-JSON-RPC 401, the §5 capability probe, and `createMcpHandler` with a per-request server factory |
-| `src/auth/resolver.ts` | Credential → outbound headers (§2, §4). The IdP swap point |
+| `src/server.ts` | `/healthz`, the metadata route, the pre-JSON-RPC refusals, the §5 capability probe, and `createMcpHandler` with a per-request server factory |
+| `src/auth/resolver.ts` | Credential → outbound headers (§2, §4): a static key, or an access token |
+| `src/auth/issuer.ts`, `token.ts`, `exchange.ts` | The issuer's keys, the checks of a token, and its exchange for one Victual accepts (§4.3) |
+| `src/auth/metadata.ts`, `scopes.ts` | The protected-resource metadata and challenges, and the scopes each tool needs |
 | `src/victual/client.ts` | The REST client and the §7 status → category mapping |
 | `src/victual/capabilities.ts` | `GET /api/user/capabilities`; a 404 means "serve unfiltered" |
 | `src/victual/shape.ts`, `types.ts` | Row shaping (units, the `2999-12-31` sentinel, numeric coercion) and the REST slices read |
 | `src/tools/*.ts` | One file per §5 tool: Zod input/output schemas and the handler |
-| `tests/tools/` | Handler tests (mocked client) and HTTP tests (a fake Victual over real sockets) |
+| `tests/tools/` | Handler tests (mocked client) and HTTP tests (a fake Victual and a stand-in issuer over real sockets) |
 | `scripts/probe.mjs` | Drives a running sidecar with the official SDK v2 client |
 
 ## Working on it
 
 ```sh
 npm ci
-npm test                  # tsc, then node:test — 15 tests
+npm test                  # tsc, then node:test
 npm run typecheck
 ```
 
@@ -150,6 +152,9 @@ Run it against a Victual:
 npm run build
 VICTUAL_BASE_URL=http://localhost:8080 MCP_PORT=3000 node dist/main.js
 ```
+
+`.devtools/keycloak-config/sidecar.mjs` runs it with access tokens against a real Keycloak and a
+real Victual; [that directory's README](../.devtools/keycloak-config/README.md) says how.
 
 Probe it as a client would:
 
@@ -195,6 +200,9 @@ read the traffic.** The sidecar speaks plain HTTP by design, and TLS is the ingr
 - Anything else reaches it through the operator's ingress with TLS, as `https://…/mcp`.
 - The manifest publishes no ingress, and the spec keeps the sidecar on the cluster or
   tailnet (§9, plan 02 Q4).
+
+With OAuth on (spec §4.3), a client that supports MCP authorization needs only the URL. There is
+no way to register such a client yet (plan 47 piece 5).
 
 Inside the cluster, the sidecar forwards the key to Victual over the cluster network. If
 you don't trust pod-to-pod traffic there, encrypting it is a mesh or CNI concern (mTLS);

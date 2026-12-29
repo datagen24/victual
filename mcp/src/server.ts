@@ -12,6 +12,10 @@
  * tools/list pays for the capability probe; tools/call never probes and registers every
  * enabled tool — Victual enforces on the forwarded call, and a race between list and
  * call surfaces as an honest `forbidden` (§7).
+ *
+ * An access token differs in two ways (§4.3). Its list also shows the tools its user could
+ * reach with more scope, and a call that needs such a scope is answered 403 with the scopes to
+ * ask for, before the SDK sees it. A tool error would not make a client ask.
  */
 import { createServer, type IncomingMessage, type Server as HttpServer } from "node:http";
 import { createMcpHandler, McpServer, type AuthInfo } from "@modelcontextprotocol/server";
@@ -19,8 +23,11 @@ import type { Config } from "./config.js";
 import { ALL_TOOLS } from "./tools/index.js";
 import type { ToolContext } from "./tools/types.js";
 import { VictualApiError, VictualClient } from "./victual/client.js";
-import { probeCapabilities } from "./victual/capabilities.js";
-import { resolveCredential, UnauthenticatedError, type ResolvedCredential } from "./auth/resolver.js";
+import { probeCapabilities, type Capabilities } from "./victual/capabilities.js";
+import { AuthRefusal, invalidToken } from "./auth/errors.js";
+import { isMetadataPath, refusalResponse, resourceMetadata } from "./auth/metadata.js";
+import { createResolver, UnauthenticatedError, type Caller, type ResolvedCredential } from "./auth/resolver.js";
+import { permissionsOf, READ_SCOPE, SCOPES, scopesOf } from "./auth/scopes.js";
 import { createLogger, type Logger } from "./log.js";
 
 export const SERVER_NAME = "victual-mcp";
@@ -126,6 +133,8 @@ function registerTool(server: McpServer, tool: AnyTool, context: ToolContext, lo
 export function buildServer(config: Config) {
   const log = createLogger(config.LOG_LEVEL);
   const client = new VictualClient(config);
+  const oauth = config.oauth ?? null;
+  const resolve = createResolver(oauth, log);
   const enabled = new Set<string>(config.MCP_ENABLED_TOOLS);
   const enabledTools = ALL_TOOLS.filter((tool) => enabled.has(tool.name));
 
@@ -182,26 +191,38 @@ export function buildServer(config: Config) {
     if (url.pathname === "/healthz") {
       return new Response(null, { status: req.method === "GET" || req.method === "HEAD" ? 200 : 405 });
     }
+    if (oauth && isMetadataPath(url.pathname, oauth)) {
+      if (req.method !== "GET" && req.method !== "HEAD") return new Response(null, { status: 405 });
+      return new Response(req.method === "HEAD" ? null : JSON.stringify(resourceMetadata(oauth)), {
+        headers: { "content-type": "application/json" },
+      });
+    }
     if (url.pathname !== "/mcp") return new Response(null, { status: 404 });
 
-    // §4.1: no credential is a 401 before any JSON-RPC processing.
-    let credential: ResolvedCredential;
     try {
-      credential = resolveCredential(req.headers);
+      return await serve(req, url);
     } catch (error) {
-      if (error instanceof UnauthenticatedError) {
-        return new Response(JSON.stringify({ error: "unauthorized", message: error.message }), {
-          status: 401,
-          headers: { "content-type": "application/json", "www-authenticate": 'Bearer realm="victual-mcp"' },
+      if (error instanceof AuthRefusal) return refusalResponse(error, oauth);
+      // The capability probe is the only Victual call outside a tool, so its failure has no
+      // tool result to become — it becomes the HTTP status it is.
+      if (error instanceof VictualApiError) {
+        const status = error.category === "unauthorized" ? 401 : error.category === "forbidden" ? 403 : 502;
+        return new Response(JSON.stringify({ error: error.category, message: error.message }), {
+          status,
+          headers: { "content-type": "application/json" },
         });
       }
       throw error;
     }
+  }
+
+  async function serve(req: IncomingMessage, url: URL): Promise<Response> {
+    const caller = await callerOf(req);
 
     const body = req.method === "POST" ? await readBody(req) : undefined;
     if (body === null) return new Response(null, { status: 413 });
 
-    const methods = body === undefined ? [] : jsonRpcMethods(body);
+    const messages = body === undefined ? [] : jsonRpcMessages(body);
     const request = new Request(new URL(url.pathname + url.search, `http://${req.headers.host ?? "localhost"}`), {
       method: req.method,
       headers: Object.entries(req.headers).flatMap(([name, value]) =>
@@ -210,47 +231,100 @@ export function buildServer(config: Config) {
       body,
     });
 
-    // The capability probe runs here rather than in the factory: the SDK answers a
-    // factory exception with its own 500, and a key Victual rejects is a 401, not a
-    // server fault. It is the only Victual call outside a tool, so its failure has no
-    // tool result to become — it becomes the HTTP status it is.
-    let visible: readonly AnyTool[] = enabledTools;
-    if (methods.includes("tools/list")) {
-      try {
-        visible = await visibleTools(credential);
-      } catch (error) {
-        if (!(error instanceof VictualApiError)) throw error;
-        const status = error.category === "unauthorized" ? 401 : error.category === "forbidden" ? 403 : 502;
-        return new Response(JSON.stringify({ error: error.category, message: error.message }), {
-          status,
-          headers: { "content-type": "application/json" },
-        });
-      }
-    }
+    // All of this runs here rather than in the factory: the SDK answers a factory exception
+    // with its own 500, and a credential Victual rejects is a 401, not a server fault.
+    const called = calledTools(messages);
+    if (caller.scopes) await requireScopes(caller, called);
 
+    let visible: readonly AnyTool[] = enabledTools;
+    if (messages.some(({ method }) => method === "tools/list")) visible = await visibleTools(caller);
+
+    const extra: RequestExtra = { credential: await credentialOf(caller, called), visible };
     const authInfo: AuthInfo = {
-      token: credential.headers["VICTUAL-API-KEY"] ?? "",
+      token: extra.credential.headers["VICTUAL-API-KEY"] ?? "",
       clientId: SERVER_NAME,
-      scopes: [],
-      extra: { credential, visible } satisfies RequestExtra,
+      scopes: [...(caller.scopes ?? [])],
+      extra,
     };
     return handler.fetch(request, { authInfo });
   }
 
-  async function visibleTools(credential: ResolvedCredential): Promise<readonly AnyTool[]> {
-    const capabilities = await probeCapabilities(client, credential);
+  async function callerOf(req: IncomingMessage): Promise<Caller> {
+    try {
+      return await resolve(req.headers);
+    } catch (error) {
+      // §4.1: no credential is a 401 before any JSON-RPC processing.
+      if (error instanceof UnauthenticatedError) throw new AuthRefusal(401, error.message);
+      throw error;
+    }
+  }
+
+  function calledTools(messages: readonly JsonRpcMessage[]): AnyTool[] {
+    const names = messages.filter(({ method }) => method === "tools/call").map(({ params }) => params?.name);
+    return enabledTools.filter((tool) => names.includes(tool.name));
+  }
+
+  /** The token's credential carries only the scopes the called tools need (ADR-0055 decision 7). */
+  async function credentialOf(caller: Caller, called: readonly AnyTool[]): Promise<ResolvedCredential> {
+    // Nothing but a tool calls Victual from here on, so a handshake pays for no exchange.
+    if (caller.scopes && called.length === 0) return { headers: {} };
+    const needed = called.flatMap(scopesOf);
+    return caller.credentialFor((caller.scopes ?? []).filter((scope) => needed.includes(scope)));
+  }
+
+  /**
+   * Refuses a call whose tool needs a scope the token does not have, naming the scopes to ask
+   * for. A tool the user may not use anyway is let through to Victual's own refusal, because
+   * asking the user again would change nothing.
+   */
+  async function requireScopes(caller: Caller, called: readonly AnyTool[]): Promise<void> {
+    const held = caller.scopes ?? [];
+    const short = called.filter((tool) => scopesOf(tool).some((scope) => !held.includes(scope)));
+    if (short.length === 0) return;
+
+    const permitted = await visibleTools(caller);
+    const wanted = short.filter((tool) => permitted.includes(tool)).flatMap(scopesOf);
+    if (wanted.length === 0) return;
+
+    // A client asks for exactly the scopes it is told, so the ones it has are named again.
+    throw new AuthRefusal(
+      403,
+      "the access token does not have the scope this tool needs",
+      "insufficient_scope",
+      SCOPES.filter((scope) => held.includes(scope) || wanted.includes(scope)),
+    );
+  }
+
+  async function visibleTools(caller: Caller): Promise<readonly AnyTool[]> {
+    const capabilities = await capabilitiesOf(caller);
     if (capabilities === null) {
       log.debug("GET /api/user/capabilities answered 404; serving tools/list unfiltered");
       return enabledTools;
     }
-    const held = new Set(capabilities.permissions);
-    // §6: a read-only key never sees a write tool; the rest need every permission the
-    // tool's REST calls check. Hiding is UX - Victual enforces on the forwarded call.
-    return enabledTools.filter((tool) => {
-      const t = tool as { write?: boolean; alsoRequires?: readonly string[] };
-      if (t.write && capabilities.read_only) return false;
-      return held.has(tool.permission) && (t.alsoRequires ?? []).every((p) => held.has(p));
-    });
+    // A token's scopes make it narrower and often read-only, and more scope would undo that, so
+    // its list goes by what the user holds. §6: a read-only key never sees a write tool. The
+    // rest need every permission the tool's REST calls check. Hiding is UX - Victual enforces
+    // on the forwarded call.
+    const held = new Set(caller.scopes ? (capabilities.user_permissions ?? capabilities.permissions) : capabilities.permissions);
+    const readOnly = caller.scopes === null && capabilities.read_only;
+    return enabledTools.filter(
+      (tool) => !((tool as { write?: boolean }).write && readOnly) && permissionsOf(tool).every((name) => held.has(name)),
+    );
+  }
+
+  async function capabilitiesOf(caller: Caller): Promise<Capabilities | null> {
+    // The endpoint needs no scope. The read scope is asked for so that the reads that usually
+    // follow use the same exchanged token.
+    const credential = await caller.credentialFor((caller.scopes ?? []).filter((scope) => scope === READ_SCOPE));
+    try {
+      return await probeCapabilities(client, credential);
+    } catch (error) {
+      if (caller.scopes && error instanceof VictualApiError && error.category === "unauthorized") {
+        log.warn(`Victual refused an exchanged token: ${error.message}`);
+        throw invalidToken("Victual does not accept this account or client; an administrator can check its link");
+      }
+      throw error;
+    }
   }
 
   return {
@@ -277,14 +351,17 @@ async function readBody(req: IncomingMessage): Promise<Uint8Array | null> {
   return new Uint8Array(Buffer.concat(chunks));
 }
 
-function jsonRpcMethods(body: Uint8Array): string[] {
+interface JsonRpcMessage {
+  method: string;
+  params?: { name?: unknown };
+}
+
+function jsonRpcMessages(body: Uint8Array): JsonRpcMessage[] {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(body).toString("utf8"));
-    const messages = Array.isArray(parsed) ? parsed : [parsed];
-    return messages.flatMap((message) =>
-      message && typeof message === "object" && typeof (message as { method?: unknown }).method === "string"
-        ? [(message as { method: string }).method]
-        : [],
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(
+      (message): message is JsonRpcMessage =>
+        typeof message === "object" && message !== null && typeof (message as { method?: unknown }).method === "string",
     );
   } catch {
     return []; // Not JSON: the SDK answers it with the protocol's parse error.

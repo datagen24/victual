@@ -20,7 +20,8 @@
 # (ADR-0010). Publishing /mcp beyond that network is a later stage that needs OAuth (§4.1).
 #
 # Clients authenticate with `Authorization: Bearer <Victual API key>`; the sidecar forwards
-# the key to Victual on every call and stores nothing (§2, §4).
+# the key to Victual on every call and stores nothing (§2, §4). With settings.OAUTH_ISSUER set
+# it also accepts access tokens, which it exchanges at the issuer (§4.3).
 ---
 apiVersion: v1
 kind: ConfigMap

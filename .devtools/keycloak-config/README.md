@@ -29,6 +29,23 @@ and PostgreSQL passwords and the two client secrets the realm configuration read
 `.work/secrets.env` on first use. `test.mjs` generates its account and fixture credentials at
 the start of each run. No credential is in the repository or in `results/`.
 
+## The sidecar end to end
+
+`sidecar.mjs` starts the MCP sidecar between this Keycloak and a Victual, signs a person in, and
+runs the cases of [plan 47](../../docs/plans/47-oauth-implementation.md)'s gates A and C that need
+all three. It takes about 15 seconds. It needs:
+
+- Keycloak up, with the realm applied: `. ./env.sh && node ../../deploy/keycloak/reconcile.mjs`.
+- A throwaway Victual on `localhost:8080` with `OAUTH_ISSUER` set to
+  `http://localhost:8180/realms/victual` and `OAUTH_API_AUDIENCE` to `http://localhost:8080/api`.
+- `psql` able to write that Victual's database through the usual `PG*` variables. The script adds
+  a client, a linked account and an MCP key there.
+- The sidecar built (`npm run build` in `mcp/`), or `SIDECAR_COMMAND` set to another way to start it.
+
+```sh
+node sidecar.mjs             # one line per case; exit 1 when one fails
+```
+
 ## What stands in for what
 
 | Real component | Stand-in |
@@ -37,7 +54,7 @@ the start of each run. No credential is in the repository or in `results/`.
 | An upstream identity provider (Entra ID in production) | A second realm, `upstream`, on the same Keycloak, brokered over OIDC |
 | The upstream's SCIM provisioning service | `fetch` calls with the `victual-scim` client's token |
 | Victual's registration adapter | `deploy/keycloak/adapter.mjs` |
-| Victual, the sidecar and the label workloads | Token requests made by the harness; no Victual image runs |
+| Victual, the sidecar and the label workloads | In `test.mjs`, token requests made by the harness. `sidecar.mjs` runs the first two |
 
 ## Files
 
@@ -47,6 +64,7 @@ the start of each run. No credential is in the repository or in `results/`.
 | `env.sh` | The reconciler's environment for this instance |
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
 | `test.mjs` | The cases, in phases U, M, D, N, G, W, F and I |
+| `sidecar.mjs` | The MCP sidecar end to end |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
 | `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |
 | `results/` | The last recorded run: `results.md` (the table), `results.json`, and the reconciler's change lists for the upgrade and the drift repair |

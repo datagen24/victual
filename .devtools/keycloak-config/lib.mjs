@@ -210,7 +210,9 @@ export async function scim(method, path, body, bearer) {
  */
 export function startSaIssuer() {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: "jwk" }), kid: "harness", use: "sig", alg: "RS256" };
+  // A name of its own for each run's key: Keycloak keeps the keys it has read, by name
+  const kid = `harness-${randomBytes(4).toString("hex")}`;
+  const jwk = { ...publicKey.export({ format: "jwk" }), kid, use: "sig", alg: "RS256" };
   const server = createServer((req, res) => {
     const body = req.url.startsWith("/.well-known/openid-configuration")
       ? { issuer: SA_ISSUER, jwks_uri: `${SA_ISSUER}/openid/v1/jwks`, response_types_supported: ["id_token"], subject_types_supported: ["public"], id_token_signing_alg_values_supported: ["RS256"] }
@@ -224,7 +226,7 @@ export function startSaIssuer() {
     const now = Math.floor(Date.now() / 1000);
     /** base64url of an object's JSON. */
     const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const head = enc({ alg: "RS256", kid: "harness", typ: "JWT" });
+    const head = enc({ alg: "RS256", kid, typ: "JWT" });
     const body = enc({ iss: SA_ISSUER, sub, aud: [aud], iat: now, nbf: now, exp: now + ttl, jti: randomBytes(8).toString("hex") });
     return `${head}.${body}.${sign("RSA-SHA256", Buffer.from(`${head}.${body}`), privateKey).toString("base64url")}`;
   }

@@ -153,7 +153,8 @@ keycloakSetup:
   # The /api resource's canonical URI (ADR-0055 decision 3). Empty is <baseUrl>/api.
   apiAudience: ""
   # The MCP sidecar's canonical resource URI. Empty is https://<mcp.ingress.host>/mcp when
-  # the sidecar's Ingress is on; otherwise it must be set.
+  # the sidecar's Ingress is on; otherwise it must be set. The sidecar itself uses it too, once
+  # settings.OAUTH_ISSUER is set: with neither, it goes on accepting static keys only.
   mcpAudience: ""
   # The cluster's service-account issuer, which Keycloak trusts for the workloads' client
   # authentication (ADR-0057 question 6). `kubectl get --raw
