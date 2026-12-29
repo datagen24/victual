@@ -11,6 +11,7 @@ use Victual\Middleware\LocaleMiddleware;
 use Victual\Middleware\RequestIdMiddleware;
 use Victual\Middleware\ResourceMetadataMiddleware;
 use Victual\Middleware\SchemaVersionMiddleware;
+use Victual\Middleware\TraceMiddleware;
 use Psr\Container\ContainerInterface as Container;
 use Slim\Factory\AppFactory;
 
@@ -118,6 +119,8 @@ if (!empty(VICTUAL_BASE_PATH))
 }
 
 $app->add(new LocaleMiddleware($container, $app->getResponseFactory()));
+// Inside authentication: only an administrator's header counts (ADR-0062 decision 4)
+$app->add(new TraceMiddleware($container, $app->getResponseFactory()));
 $authMiddlewareClass = VICTUAL_AUTH_CLASS;
 $app->add(new $authMiddlewareClass($container, $app->getResponseFactory()));
 

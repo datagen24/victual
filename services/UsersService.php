@@ -176,15 +176,11 @@ class UsersService extends BaseService
 	{
 		return DatabaseService::GetInstance()->InTransaction(function () use ($username, $firstName, $lastName, $password, $pictureFileName)
 		{
-			$newUserRow = $this->DB->users()->createRow([
-				'username' => $username,
-				'first_name' => $firstName,
-				'last_name' => $lastName,
-				'password' => password_hash($password ?? random_bytes(32), PASSWORD_ARGON2ID),
-				'password_unusable' => $password === null ? 1 : 0,
-				'picture_file_name' => $pictureFileName
-			]);
-			$newUserRow = $newUserRow->save();
+			$newUserRow = DatabaseService::GetInstance()->FetchCredentialRow(
+				'users',
+				'INSERT INTO users (username, first_name, last_name, password, password_unusable, picture_file_name) VALUES (?, ?, ?, ?, ?, ?) RETURNING *',
+				[$username, $firstName, $lastName, password_hash($password ?? random_bytes(32), PASSWORD_ARGON2ID), $password === null ? 1 : 0, $pictureFileName]
+			);
 			$permList = [];
 
 			foreach (array_unique(array_merge($this->GetDefaultPermissionIds(), $this->GetSelfServicePermissionIds())) as $permissionId)
@@ -429,18 +425,13 @@ class UsersService extends BaseService
 
 		$wasFlagged = (int)$user->must_change_password === 1;
 
-		$user->update([
-			'username' => $username,
-			'first_name' => $firstName,
-			'last_name' => $lastName,
-			'password' => password_hash($password, PASSWORD_ARGON2ID),
-			'picture_file_name' => $pictureFileName,
-			// Whatever it is now, it is not the seeded default any more - unless somebody
-			// deliberately set it back to that, which the next login will notice. Written
-			// in the same update as the password so the two cannot come apart.
-			'must_change_password' => 0,
-			'password_unusable' => 0
-		]);
+		// Whatever the password is now, it is not the seeded default any more - unless somebody
+		// deliberately set it back to that, which the next login will notice. Written in the same
+		// update as the password so the two cannot come apart.
+		DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			'UPDATE users SET username = ?, first_name = ?, last_name = ?, password = ?, picture_file_name = ?, must_change_password = 0, password_unusable = 0 WHERE id = ?',
+			[$username, $firstName, $lastName, password_hash($password, PASSWORD_ARGON2ID), $pictureFileName, $userId]
+		);
 
 		$sessionService = SessionService::GetInstance();
 

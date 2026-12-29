@@ -346,6 +346,11 @@ class GenericEntityApiController extends BaseApiController
 					// reference that protected a file (#920)
 					UserfileOwnerPolicy::GuardOwnershipChange($request, fn () => $row->delete());
 				}
+				elseif ($args['entity'] == 'api_keys')
+				{
+					$database = DatabaseService::GetInstance();
+					$database->InTransaction(fn () => $database->RunCredentialWork(fn () => $row->delete()));
+				}
 				else
 				{
 					$row->delete();

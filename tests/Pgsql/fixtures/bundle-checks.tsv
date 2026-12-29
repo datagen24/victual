@@ -285,6 +285,7 @@ mcp/src/tools/stock-overview.ts	stockOverview	STOCK_VIEW	1
 mcp/src/tools/transfer-product.ts	transferProduct	STOCK_VIEW	1
 mcp/src/tools/undo-transaction.ts	undoTransaction	STOCK_EDIT	1
 mcp/src/tools/update-product.ts	updateProduct	MASTER_DATA_EDIT	1
+middleware/TraceMiddleware.php	TraceMiddleware::MayTrace	ADMIN	1
 public/viewjs/consumptioninbox.js	(file)	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayAddMealPlanRecipeToShoppingList	RECIPES	1
 public/viewjs/mealplan.js	mayAddMealPlanRecipeToShoppingList	RECIPES_VIEW	1

@@ -494,6 +494,25 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame([['user_api_key', self::USER]], $principals());
 	}
 
+	/**
+	 * What counts is what the credential may use (ADR-0062 decision 4). No scope includes ADMIN, so an
+	 * administrator's token cannot have a request traced, and a key of the same user can.
+	 */
+	public function testAnAdministratorsTokenCannotAskForATrace(): void
+	{
+		self::grant('ADMIN');
+		$ask = fn (array $credential) => self::send('GET', '/api/stock', $credential + ['X-Victual-Trace' => 'on'], env: ['VICTUAL_DB_TRACE' => 'request']);
+
+		$token = $ask(['Authorization' => 'Bearer ' . self::token(self::ALL_SCOPES)]);
+		self::assertSame(200, $token['status'], $token['body']);
+		self::assertStringContainsString('Ignored a request to trace', $token['errors']);
+		self::assertStringNotContainsString('Traced a request', $token['errors']);
+
+		$key = $ask(['VICTUAL-API-KEY' => self::$apiKey]);
+		self::assertSame($token['body'], $key['body']);
+		self::assertStringContainsString('Traced a request', $key['errors']);
+	}
+
 	/** ADR-0067 decision 5: a forced password change blocks a key and not a token. */
 	public function testAForcedPasswordChangeDoesNotBlockAToken(): void
 	{

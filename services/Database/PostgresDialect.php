@@ -3,6 +3,7 @@
 namespace Victual\Services\Database;
 
 use Victual\Helpers\RequestIdentifier;
+use Victual\Helpers\RequestTrace;
 use Victual\Services\Time\Instant;
 
 /**
@@ -717,15 +718,77 @@ class PostgresDialect extends DatabaseDialect
 			$values[] = $principal->CredentialId;
 		}
 
+		// A transaction that credential code opens is not traced: DatabaseService::RunCredentialWork()
+		$isTraced = RequestTrace::IsActive();
+
+		if ($isTraced)
+		{
+			$sql .= ", set_config('victual.trace', 'on', true), current_setting('log_min_messages') AS log_min_messages, "
+				. (RequestTrace::WantsPlans() ? self::CAPTURE_PLANS : 'NULL::boolean') . ' AS plans_captured';
+		}
+
 		try
 		{
-			// One round trip, with the values still bound: preparing it first would be a second one.
-			$pdo->prepare($sql, [\PDO\Pgsql::ATTR_DISABLE_PREPARES => true])->execute($values);
+			$statement = $this->RunBound($pdo, $sql, $values);
 		}
 		catch (\PDOException $ex)
 		{
 			throw $principal === null ? $ex : new PrincipalNotEstablishedError($ex);
 		}
+
+		if ($isTraced)
+		{
+			$server = $statement->fetch(\PDO::FETCH_ASSOC);
+			RequestTrace::TransactionStarted($server['log_min_messages'], $server['plans_captured']);
+		}
+	}
+
+	/**
+	 * Has auto_explain log the plan of every statement for the rest of the transaction, and answers
+	 * whether it does (ADR-0062 decision 5). SET is granted one parameter at a time, and a pooler can
+	 * hand each transaction another server session, so every parameter is checked in every
+	 * transaction. If one is missing none is set, because setting it would fail the transaction.
+	 */
+	private const CAPTURE_PLANS = <<<'SQL'
+		CASE WHEN NOT EXISTS (
+			SELECT 1
+			FROM unnest(ARRAY['auto_explain.log_min_duration', 'auto_explain.log_nested_statements', 'auto_explain.log_format']
+				|| CASE WHEN current_setting('server_version_num')::integer >= 160000 THEN ARRAY['auto_explain.log_parameter_max_length'] ELSE '{}' END) AS needed(name)
+			WHERE NOT EXISTS (SELECT 1 FROM pg_settings s WHERE s.name = needed.name)
+				OR NOT has_parameter_privilege(needed.name, 'SET'))
+		THEN set_config('auto_explain.log_min_duration', '0', true) IS NOT NULL
+			AND set_config('auto_explain.log_nested_statements', 'on', true) IS NOT NULL
+			AND set_config('auto_explain.log_format', 'json', true) IS NOT NULL
+			AND (current_setting('server_version_num')::integer < 160000 OR set_config('auto_explain.log_parameter_max_length', '0', true) IS NOT NULL)
+		ELSE false END
+		SQL;
+
+	/**
+	 * auto_explain's threshold is NULL when this role may not set it, or it is not loaded. An operator's
+	 * own threshold is suspended as well, so a slow credential statement is not logged either.
+	 */
+	public function SuspendTracing(\PDO $pdo): array
+	{
+		return $pdo->query("SELECT before.trace, before.threshold, set_config('victual.trace', 'off', true) AS off,
+				CASE WHEN before.threshold IS NOT NULL THEN set_config('auto_explain.log_min_duration', '-1', true) END AS none
+			FROM (SELECT coalesce(current_setting('victual.trace', true), '') AS trace,
+				(SELECT s.setting FROM pg_settings s WHERE s.name = 'auto_explain.log_min_duration' AND has_parameter_privilege(s.name, 'SET')) AS threshold
+				OFFSET 0) AS before")->fetch(\PDO::FETCH_ASSOC);
+	}
+
+	public function ResumeTracing(\PDO $pdo, array $before): void
+	{
+		$pdo->prepare("SELECT set_config('victual.trace', ?, true)" . ($before['threshold'] === null ? '' : ", set_config('auto_explain.log_min_duration', ?, true)"))
+			->execute($before['threshold'] === null ? [(string)$before['trace']] : [(string)$before['trace'], $before['threshold']]);
+	}
+
+	/** In one round trip: preparing the statement first would be a second one. */
+	public function RunBound(\PDO $pdo, string $sql, array $values): \PDOStatement
+	{
+		$statement = $pdo->prepare($sql, [\PDO\Pgsql::ATTR_DISABLE_PREPARES => true]);
+		$statement->execute($values);
+
+		return $statement;
 	}
 
 	/**

@@ -16,6 +16,7 @@ functions without a namespace.
 | `CachePaths.php` | Names files in `VICTUAL_VIEWCACHE_PATH` that several components share, such as the route cache. |
 | `StderrLogger.php` | PSR-3 logger that writes one line per record to stderr. `app.php` passes it to `ExceptionController`. |
 | `RequestIdentifier.php` | The identifier of the current HTTP request or `bin/` run ([ADR-0062](../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md)). |
+| `RequestTrace.php` | Whether the current request is traced in the PostgreSQL log, and what the host reports about it (same ADR). |
 | `OutboundHostPolicy.php`, `OutboundHostRefusedException.php` | Refuses a URL whose host resolves to a loopback, private, link-local or other internal address. |
 | `BaseBarcodeLookupPlugin.php` | Base class for barcode lookup plugins selected by `STOCK_BARCODE_LOOKUP_PLUGIN`. `plugins/DemoBarcodeLookupPlugin.php` is the example. |
 | `Gtin.php` | Normalises GTIN, EAN and UPC barcodes by leading zeros and length. It does not validate the check digit. |

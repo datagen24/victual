@@ -102,9 +102,7 @@ class PasswordLogin
 
 		if (password_needs_rehash($user->password, PASSWORD_ARGON2ID))
 		{
-			$user->update([
-				'password' => password_hash($inputPassword, PASSWORD_ARGON2ID)
-			]);
+			DatabaseService::GetInstance()->ExecuteCredentialStatement('UPDATE users SET password = ? WHERE id = ?', [password_hash($inputPassword, PASSWORD_ARGON2ID), $user->id]);
 		}
 
 		return true;

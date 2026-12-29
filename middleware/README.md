@@ -18,8 +18,10 @@ request passes through these layers from the outside in:
    differ from the set the code expects.
 7. Slim's routing and body-parsing middleware.
 8. The authentication middleware named by the `VICTUAL_AUTH_CLASS` setting.
-9. `LocaleMiddleware` defines `VICTUAL_LOCALE` for the request.
-10. `PathParameterMiddleware`, on the `/api` route group in `routes.php` only, answers 400 when
+9. `TraceMiddleware` has the request traced in the database when an administrator's credential sends
+   `X-Victual-Trace: on`.
+10. `LocaleMiddleware` defines `VICTUAL_LOCALE` for the request.
+11. `PathParameterMiddleware`, on the `/api` route group in `routes.php` only, answers 400 when
     an integer path parameter is not an integer.
 
 `CorsMiddleware` and `JsonMiddleware` decide by path whether a request is an API request, so

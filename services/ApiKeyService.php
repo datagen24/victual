@@ -136,17 +136,19 @@ class ApiKeyService extends BaseService
 	{
 		$newApiKey = $this->GenerateKey();
 
-		$apiKeyRow = $this->DB->api_keys()->createRow([
-			'api_key' => self::StoredValueOf($newApiKey, $keyType),
-			'key_hint' => self::HintFor($newApiKey),
-			'user_id' => $ownerId ?? VICTUAL_USER_ID,
-			'expires' => $this->ExpiryFor($keyType, $lifetimeDays),
-			'key_type' => $keyType,
-			'description' => $description,
-			'rotated_from_id' => $rotatedFromId,
-			'read_only' => $readOnly ? 1 : 0
-		]);
-		$apiKeyRow->save();
+		DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			'INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description, rotated_from_id, read_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+			[
+				self::StoredValueOf($newApiKey, $keyType),
+				self::HintFor($newApiKey),
+				$ownerId ?? VICTUAL_USER_ID,
+				$this->ExpiryFor($keyType, $lifetimeDays),
+				$keyType,
+				$description,
+				$rotatedFromId,
+				$readOnly ? 1 : 0
+			]
+		);
 
 		// The only moment the plaintext of a regular key exists. The caller shows it once;
 		// nothing can produce it again.
@@ -220,7 +222,7 @@ class ApiKeyService extends BaseService
 	 */
 	public function GetApiKeyId($apiKey, string $keyType = self::API_KEY_TYPE_DEFAULT)
 	{
-		$apiKey = $this->DB->api_keys()->where('api_key', self::StoredValueOf($apiKey, $keyType))->fetch();
+		$apiKey = DatabaseService::GetInstance()->FetchCredentialRow('api_keys', 'SELECT * FROM api_keys WHERE api_key = ?', [self::StoredValueOf($apiKey, $keyType)]);
 		return $apiKey->id;
 	}
 
@@ -288,10 +290,11 @@ class ApiKeyService extends BaseService
 			return null;
 		}
 
-		$apiKeyRow = $this->DB->api_keys()
-			->where('api_key = :1 AND expires > :2', self::StoredValueOf($apiKey, $keyTypes[0]), Instant::Now())
-			->where('key_type', array_values($keyTypes))
-			->fetch();
+		$apiKeyRow = DatabaseService::GetInstance()->FetchCredentialRow(
+			'api_keys',
+			'SELECT * FROM api_keys WHERE api_key = ? AND expires > ? AND key_type IN (' . implode(', ', array_fill(0, count($keyTypes), '?')) . ')',
+			[self::StoredValueOf($apiKey, $keyTypes[0]), Instant::Now(), ...array_values($keyTypes)]
+		);
 
 		if ($apiKeyRow === null)
 		{
@@ -352,7 +355,7 @@ class ApiKeyService extends BaseService
 	 */
 	public function RemoveApiKey($apiKey, string $keyType = self::API_KEY_TYPE_DEFAULT)
 	{
-		$this->DB->api_keys()->where('api_key', self::StoredValueOf($apiKey, $keyType))->delete();
+		DatabaseService::GetInstance()->ExecuteCredentialStatement('DELETE FROM api_keys WHERE api_key = ?', [self::StoredValueOf($apiKey, $keyType)]);
 	}
 
 	/**

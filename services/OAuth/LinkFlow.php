@@ -198,9 +198,12 @@ class LinkFlow extends BaseService
 
 	private function Run(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement
 	{
-		$statement = DatabaseService::GetInstance()->GetDbConnectionRaw()->prepare($sql);
-		$statement->execute($parameters);
+		return DatabaseService::GetInstance()->RunCredentialWork(function () use ($sql, $parameters)
+		{
+			$statement = DatabaseService::GetInstance()->GetDbConnectionRaw()->prepare($sql);
+			$statement->execute($parameters);
 
-		return $statement;
+			return $statement;
+		});
 	}
 }
