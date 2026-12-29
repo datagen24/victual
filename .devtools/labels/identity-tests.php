@@ -6,10 +6,12 @@ define('VICTUAL_ROOT_PATH', dirname(__DIR__, 2));
 require_once VICTUAL_ROOT_PATH . '/tests/Support/Subprocess.php';
 spl_autoload_register(function ($class)
 {
-	$prefix = 'Victual\\Services\\';
-	if (str_starts_with($class, $prefix))
+	foreach (['Victual\\Services\\' => '/services/', 'Victual\\Helpers\\' => '/helpers/'] as $prefix => $directory)
 	{
-		require_once VICTUAL_ROOT_PATH . '/services/' . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+		if (str_starts_with($class, $prefix))
+		{
+			require_once VICTUAL_ROOT_PATH . $directory . str_replace('\\', '/', substr($class, strlen($prefix))) . '.php';
+		}
 	}
 });
 
@@ -71,6 +73,8 @@ if (($argv[1] ?? '') === 'child')
 {
 	$db = Connect($argv[2]);
 	$db->exec("SET application_name = '" . $argv[2] . "_child'");
+	// A transaction of the importer's renames its connection after the request (ADR-0062 decision 2)
+	(new ReflectionProperty(Victual\Helpers\RequestIdentifier::class, 'Id'))->setValue(null, $argv[2] . '_child');
 	try
 	{
 		if ($argv[3] === 'import')
@@ -131,7 +135,7 @@ function Child(PDO $db, string $schema, string $operation, string $event = 'advi
 	do
 	{
 		$db->query('SELECT pg_stat_clear_snapshot()')->fetchColumn();
-		$query = $db->query("SELECT count(*) FROM pg_stat_activity WHERE application_name = '{$schema}_child' AND wait_event = '$event'");
+		$query = $db->query("SELECT count(*) FROM pg_stat_activity WHERE application_name IN ('{$schema}_child', 'victual/{$schema}_child') AND wait_event = '$event'");
 		if ((int)$query->fetchColumn() === 1) { return $process; }
 		usleep(10000);
 	} while (microtime(true) < $deadline);
