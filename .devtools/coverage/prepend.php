@@ -139,9 +139,12 @@ if (getenv('VICTUAL_COVERAGE_DIR') === false)
 				$file = preg_match('~/\*\*PATH (\S+) ENDPATH\*\*/~', $tail, $matches) === 1 ? $matches[1] : '';
 			}
 
-			if (str_starts_with($file, $root . '/') && !str_starts_with($file, $root . '/packages/'))
+			$relative = str_starts_with($file, $root . '/') ? substr($file, strlen($root) + 1) : '';
+
+			// composer.lock stands for the vendored files, and runs every phase.
+			if ($relative !== '' && explode('/', $relative)[0] !== 'packages')
 			{
-				$loaded[] = substr($file, strlen($root) + 1);
+				$loaded[] = $relative;
 			}
 		}
 
