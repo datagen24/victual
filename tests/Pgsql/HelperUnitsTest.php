@@ -1701,12 +1701,15 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		);
 	}
 
-	/** ADR-0062 decision 4, until the credential tests of issue #1158 pass. */
-	public function testTracingCannotBeTurnedOnYet()
+	/** ADR-0062 decision 4. */
+	public function testTracingHasThreeModes()
 	{
-		self::assertConfigurationAccepted(['DB_TRACE' => 'off'], 'the default, spelled out');
+		foreach (['off', 'request', 'all'] as $mode)
+		{
+			self::assertConfigurationAccepted(['DB_TRACE' => $mode], $mode);
+		}
 
-		foreach (['request', 'all', 'on', 'OFF'] as $mode)
+		foreach (['on', 'OFF', 'true'] as $mode)
 		{
 			self::assertConfigurationRefused(['DB_TRACE' => $mode], 'Invalid DB_TRACE', $mode);
 		}

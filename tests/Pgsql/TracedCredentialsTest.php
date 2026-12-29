@@ -1,0 +1,407 @@
+<?php
+
+namespace Victual\Tests\Pgsql;
+
+use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Helpers\RequestTrace;
+use Victual\Services\ApiKeyService;
+use Victual\Services\Database\PrincipalReference;
+use Victual\Services\DatabaseService;
+use Victual\Services\SessionService;
+use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\ServerLog;
+use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
+use Victual\Tests\Support\TracedTransactionsPdo;
+
+/**
+ * No credential reaches the PostgreSQL server log from a traced request, with and without plan capture
+ * (ADR-0062 decision 5), and a traced booking can be followed there through every trigger that fired
+ * (issue #1158). DB_TRACE may be something other than "off" because this passes.
+ *
+ * Each case is one request through the whole application. It reads the server's log for as long as the
+ * request ran. What the log may not hold is every credential the case began with or made, in each form
+ * it exists in. That the modes were on is not assumed: see TracedTransactionsPdo.
+ */
+class TracedCredentialsTest extends PgsqlSchemaTestCase
+{
+	private const ADMIN = 9810;
+	private const OTHER = 9811;
+	private const PASSWORD = 'synthetic-Password-1';
+	private const NEW_PASSWORD = 'synthetic-Password-2';
+	private const PARAMETERS = ['auto_explain.log_min_duration', 'auto_explain.log_nested_statements', 'auto_explain.log_format', 'auto_explain.log_parameter_max_length'];
+
+	private static string $grant;
+	private static PDO $admin;
+	/** The connections made since then are the requests' */
+	private static string $connectedAt;
+
+	/** @var array<string, string> The credentials of the case that runs, by what they are */
+	private array $secrets = [];
+
+	public static function setUpBeforeClass(): void
+	{
+		if (!ServerLog::IsReadable())
+		{
+			if (getenv('VICTUAL_REQUIRE_SERVER_LOG') === '1')
+			{
+				self::fail('VICTUAL_REQUIRE_SERVER_LOG is set and SUITE_SERVER_LOG names no command that prints the server log');
+			}
+
+			self::markTestSkipped('SUITE_SERVER_LOG names no command that prints the server log');
+		}
+
+		parent::setUpBeforeClass();
+		self::$admin = SuiteConnection::AsAdmin();
+		$database = '"' . getenv('PHPUNIT_DB_NAME') . '"';
+		self::$admin->exec("ALTER DATABASE $database SET session_preload_libraries = 'auto_explain'");
+		// Counts the calls of each trigger function, which is what the trace of the booking is compared with
+		self::$admin->exec("ALTER DATABASE $database SET track_functions = 'all'");
+		$known = (int)self::$admin->query('SHOW server_version_num')->fetchColumn() >= 160000 ? self::PARAMETERS : array_slice(self::PARAMETERS, 0, 3);
+		self::$grant = 'SET ON PARAMETER ' . implode(', ', $known) . ' %s "' . getenv('PGUSER') . '"';
+		self::$admin->exec('GRANT ' . sprintf(self::$grant, 'TO'));
+
+		self::AddCarelessTracePoints();
+		$pdo = self::Pdo();
+		$pdo->exec('INSERT INTO users (id, username, password) VALUES (' . self::ADMIN . ", 'traced-admin', 'x'), (" . self::OTHER . ", 'traced-other', 'x')");
+		$pdo->exec('INSERT INTO user_permissions (user_id, permission_id) SELECT ' . self::ADMIN . ", id FROM permission_hierarchy WHERE name = 'ADMIN'");
+		$pdo->exec("INSERT INTO locations (id, name) VALUES (9811, 'traced-shelf')");
+		$pdo->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9811, 'traced-unit', 'traced-units')");
+		$pdo->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (9811, 'traced', 9811, 9811, 9811, 9811, 9811)");
+	}
+
+	/**
+	 * A trace point on a table with credentials may log keys only (ADR-0062 decision 3). These log the
+	 * whole row, so they show whether tracing is off while a credential is written, and not only that
+	 * nothing is there to be traced yet.
+	 */
+	private static function AddCarelessTracePoints(): void
+	{
+		$schema = self::Schema();
+		$admin = SuiteConnection::AsAdmin(getenv('PHPUNIT_DB_NAME'));
+		$admin->exec("CREATE FUNCTION $schema.careless_trace_point() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				IF victual_tracing() THEN
+					PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_array(to_jsonb(OLD), to_jsonb(NEW)));
+				END IF;
+				RETURN NULL;
+			END; \$\$");
+
+		foreach (['sessions' => 'INSERT OR UPDATE OR DELETE', 'api_keys' => 'INSERT OR UPDATE OR DELETE', 'users' => 'INSERT OR UPDATE OF password OR DELETE'] as $table => $events)
+		{
+			$admin->exec("CREATE TRIGGER careless_$table AFTER $events ON $schema.$table FOR EACH ROW EXECUTE FUNCTION $schema.careless_trace_point()");
+		}
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		if (isset(self::$admin))
+		{
+			self::$admin->exec('REVOKE ' . sprintf(self::$grant, 'FROM'));
+		}
+
+		parent::tearDownAfterClass();
+	}
+
+	protected function setUp(): void
+	{
+		$pdo = self::Pdo();
+		$pdo->exec('DELETE FROM sessions; DELETE FROM api_keys');
+
+		foreach ([self::ADMIN, self::OTHER] as $user)
+		{
+			$hash = password_hash(self::PASSWORD, PASSWORD_ARGON2ID);
+			$pdo->prepare('UPDATE users SET password = ?, disabled_at = NULL WHERE id = ?')->execute([$hash, $user]);
+			$this->secrets["password hash of $user"] = $hash;
+
+			foreach (['first', 'second'] as $name)
+			{
+				$key = bin2hex(random_bytes(25));
+				$pdo->prepare("INSERT INTO sessions (user_id, session_key, expires) VALUES (?, ?, now() + interval '1 day')")->execute([$user, SessionService::HashKey($key)]);
+				$this->Add("$name session of $user", $key);
+			}
+		}
+
+		$key = bin2hex(random_bytes(25));
+		$pdo->prepare("INSERT INTO api_keys (id, user_id, api_key, expires) VALUES (9810, ?, ?, now() + interval '1 day')")->execute([self::ADMIN, ApiKeyService::HashKey($key)]);
+		$this->Add('stored API key', $key);
+		$this->secrets += ['password' => self::PASSWORD, 'new password' => self::NEW_PASSWORD];
+	}
+
+	private function Add(string $name, string $key): void
+	{
+		$this->secrets += [$name => $key, "digest of the $name" => hash('sha256', $key)];
+	}
+
+	private static function Send(string $mode, bool $withHeader, string $method, string $path, array $spec, bool $control = true): array
+	{
+		$spec['headers'] = ($spec['headers'] ?? []) + ['Origin' => 'http://localhost'] + ($withHeader ? ['X-Victual-Trace' => 'on'] : []);
+		$finished = Subprocess::Completed(Subprocess::run(
+			[PHP_BINARY, __DIR__ . '/authstack-subprocess-helper.php', base64_encode(json_encode(['method' => $method, 'path' => $path, 'control' => $control] + $spec))],
+			['VICTUAL_ROOT' => VICTUAL_ROOT_PATH, 'RBAC_TEST_SCHEMA' => self::Schema(), 'VICTUAL_DB_TRACE' => $mode] + getenv()
+		));
+		$response = json_decode($finished['stdout'], true);
+		self::assertIsArray($response, $finished['stdout'] . $finished['stderr']);
+
+		return $response + ['stderr' => $finished['stderr']];
+	}
+
+	/** @return string[] The names of the secrets a text holds. JSON may write a slash with a backslash before it. */
+	private static function Found(string $text, array $secrets): array
+	{
+		$text = str_replace('\/', '/', $text);
+
+		return array_keys(array_filter($secrets, fn (string $secret) => str_contains($text, $secret)));
+	}
+
+	private function AssertHoldsNoCredential(string $log): void
+	{
+		// By name: a failure may not print a credential
+		$this->assertSame([], self::Found($log, $this->secrets), 'the server log holds a credential');
+		$this->assertFalse(str_contains($log, '$argon2'), 'the server log holds a password hash');
+	}
+
+	/** Whether the control's line, and its plan, are in the log */
+	private static function ControlOf(string $log, string $marker, int $transaction, string $when): array
+	{
+		$control = "$marker $transaction $when";
+
+		return [
+			preg_match('/victual_trace \{.*"object" ?: ?"control".*' . preg_quote($control) . '/', $log) === 1,
+			preg_match('/"Query Text": .*' . preg_quote($control) . '/', $log) === 1
+		];
+	}
+
+	// The credential cases -------------------------------------------------------------------------
+
+	public static function Cases(): array
+	{
+		$operations = [
+			'a password change' => ['PUT', '/api/users/' . self::ADMIN, 204, ['body' => ['username' => 'traced-admin', 'password' => self::NEW_PASSWORD, 'current_password' => self::PASSWORD]]],
+			'a refused password change' => ['PUT', '/api/users/' . self::ADMIN, 400, ['body' => ['username' => 'traced-other', 'password' => self::NEW_PASSWORD, 'current_password' => self::PASSWORD]]],
+			'the sessions of a user who is disabled' => ['POST', '/api/users/' . self::OTHER . '/disable', 204, []],
+			'a new API key' => ['POST', '/manageapikeys/new', 200, ['headers' => ['Content-Type' => 'application/x-www-form-urlencoded'], 'rawBody' => 'description=traced']],
+			'a rotated API key' => ['POST', '/manageapikeys/9810/rotate', 200, []],
+			'a deleted API key' => ['DELETE', '/api/objects/api_keys/9810', 204, []],
+			'a logout' => ['POST', '/logout', 302, []]
+		];
+		$cases = [];
+
+		foreach ($operations as $name => $operation)
+		{
+			$cases["$name, traced"] = [false, ...$operation];
+			$cases["$name, traced with plans"] = [true, ...$operation];
+		}
+
+		// Nobody is authenticated before it, so no plan is captured
+		$cases['a login, traced'] = [false, 'POST', '/login', 302, ['headers' => ['Content-Type' => 'application/x-www-form-urlencoded'], 'rawBody' => 'username=traced-admin&password=' . self::PASSWORD], false];
+
+		return $cases;
+	}
+
+	#[DataProvider('Cases')]
+	public function testTheServerLogHoldsNoCredentialOf(bool $withPlans, string $method, string $path, int $status, array $spec, bool $withSession = true): void
+	{
+		if ($withSession)
+		{
+			$spec['cookie'] = $this->secrets['first session of ' . self::ADMIN];
+		}
+
+		$before = self::Stored();
+		// "all" also traces what authentication does. The parameters are granted without the header too.
+		[$response, $log] = ServerLog::During(fn () => self::Send('all', $withPlans, $method, $path, $spec));
+		$this->assertSame($status, $response['status'], $response['body']);
+
+		// Everything the case left behind, and the plaintexts it answered with
+		$after = self::Stored();
+		$this->assertSame($status === 400, $before === $after, 'the operation did what it answered');
+		$this->secrets += array_combine(array_map(fn (string $value) => 'stored value ' . substr(hash('sha256', $value), 0, 8), $after), $after);
+		preg_match_all('/\b[A-Za-z0-9]{50}\b/', $response['body'] . json_encode($response['cookies']), $answered);
+
+		foreach ($answered[0] as $i => $value)
+		{
+			$this->Add("answered value $i", $value);
+		}
+
+		$this->AssertHoldsNoCredential($log);
+		$this->AssertHoldsNoCredential($response['stderr']);
+
+		// The modes were on, in the very transactions that wrote a credential, before and after they did
+		$marker = $response['control']['marker'];
+		$wrote = array_keys(array_filter($response['control']['transactions']));
+		$this->assertNotSame([], $wrote);
+
+		foreach ($wrote as $transaction)
+		{
+			$this->assertSame([true, $withPlans], self::ControlOf($log, $marker, $transaction, 'before'));
+
+			if ($status !== 400)
+			{
+				$this->assertSame([true, $withPlans], self::ControlOf($log, $marker, $transaction, 'after'));
+			}
+		}
+
+		if ($status === 400)
+		{
+			$this->assertMatchesRegularExpression('/ERROR:  duplicate key value violates unique constraint "users_username_key"/', $log);
+		}
+	}
+
+	/** @return string[] Every value stored for a session, a key or a password */
+	private static function Stored(): array
+	{
+		return self::Pdo()->query("SELECT session_key FROM sessions UNION ALL SELECT api_key FROM api_keys UNION ALL SELECT password FROM users WHERE password LIKE '$%' ORDER BY 1")->fetchAll(PDO::FETCH_COLUMN);
+	}
+
+	/** No route ends a user's other sessions and nothing else, so the service is called. */
+	#[DataProvider('Modes')]
+	public function testTheServerLogHoldsNoCredentialWhenTheOtherSessionsEnd(bool $withPlans): void
+	{
+		$kept = $this->secrets['first session of ' . self::ADMIN];
+		$raw = new \ReflectionProperty(DatabaseService::class, 'DbConnectionRaw');
+		$original = $raw->getValue();
+		$service = DatabaseService::GetInstance();
+		$connection = new TracedTransactionsPdo('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'), getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+
+		if (!$withPlans)
+		{
+			self::$admin->exec('REVOKE ' . sprintf(self::$grant, 'FROM'));
+		}
+
+		try
+		{
+			$raw->setValue(null, $connection);
+			$service->SetPrincipal(PrincipalReference::Session((int)self::Pdo()->query("SELECT id FROM sessions WHERE session_key = '" . SessionService::HashKey($kept) . "'")->fetchColumn()));
+			(new \ReflectionProperty(RequestTrace::class, 'Requested'))->setValue(null, true);
+			[, $log] = ServerLog::During(fn () => SessionService::GetInstance()->RemoveOtherSessions(self::ADMIN, $kept));
+		}
+		finally
+		{
+			$raw->setValue(null, $original);
+			$service->SetPrincipal(null);
+			RequestTrace::StartRequest();
+			self::$admin->exec('GRANT ' . sprintf(self::$grant, 'TO'));
+		}
+
+		$this->assertSame([SessionService::HashKey($kept)], self::Pdo()->query('SELECT session_key FROM sessions WHERE user_id = ' . self::ADMIN)->fetchAll(PDO::FETCH_COLUMN));
+		$this->AssertHoldsNoCredential($log);
+		$this->assertSame([1 => true], $connection->Transactions);
+		$this->assertSame([true, $withPlans], self::ControlOf($log, $connection->Marker, 1, 'before'));
+		$this->assertSame([true, $withPlans], self::ControlOf($log, $connection->Marker, 1, 'after'));
+	}
+
+	public static function Modes(): array
+	{
+		return ['traced' => [false], 'traced with plans' => [true]];
+	}
+
+	/** The search is worth something only if it finds a credential that is there. */
+	public function testTheSearchFindsACredentialThatIsLogged(): void
+	{
+		$digest = $this->secrets['digest of the stored API key'];
+		[, $log] = ServerLog::During(function () use ($digest)
+		{
+			$pdo = SuiteConnection::AsApplication();
+			$pdo->exec("BEGIN; SELECT set_config('auto_explain.log_min_duration', '0', true), set_config('auto_explain.log_format', 'json', true)");
+			$lookup = $pdo->prepare('SELECT id FROM api_keys WHERE api_key = ?', [PDO::ATTR_EMULATE_PREPARES => false]);
+			$lookup->execute([$digest]);
+			$pdo->exec('ROLLBACK');
+		});
+
+		$this->assertSame(['digest of the stored API key'], self::Found($log, $this->secrets));
+	}
+
+	/** "all" covers the commands too, and never captures a plan for one. */
+	public function testACommandIsTracedInAllModeWithoutPlans(): void
+	{
+		self::Pdo()->exec("INSERT INTO stock (product_id, amount, stock_id, best_before_date, purchased_date, price, open, location_id)
+			SELECT 9811, 1, 'traced-' || n, DATE '2999-12-31', DATE '2026-01-01', 1.5, 0, 9811 FROM generate_series(1, 2) AS n");
+
+		[$finished, $log] = ServerLog::During(fn () => Subprocess::Completed(Subprocess::run([PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-compact-stock'], ['VICTUAL_DB_TRACE' => 'all'] + getenv())));
+		$this->assertSame(0, $finished['exit'], $finished['stdout'] . $finished['stderr']);
+		$this->assertMatchesRegularExpression('/victual_trace \\{"request_id" : "[0-9a-f]{32}", "object" : "retire_stock_entry_labels"/', $log);
+		$this->assertStringNotContainsString('"Query Text"', $log);
+		self::Pdo()->exec('DELETE FROM stock WHERE product_id = 9811');
+	}
+
+	// A booking, followed through the database ------------------------------------------------------
+
+	/**
+	 * How often PostgreSQL has called each of the application's trigger functions. This class's own is
+	 * left out: it fires when authentication stamps the session, which is not traced on request, and
+	 * only when the second has changed since the stamp before.
+	 *
+	 * @return array<string, int>
+	 */
+	private static function TriggerCalls(): array
+	{
+		$admin = SuiteConnection::AsAdmin(getenv('PHPUNIT_DB_NAME'));
+		// The connection of a request writes its counts when it closes, which can be after the request's end
+		$requests = $admin->prepare("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND backend_start > ? AND pid <> pg_backend_pid()");
+
+		for ($attempt = 0; $attempt < 100; $attempt++)
+		{
+			$requests->execute([self::$connectedAt]);
+
+			if ((int)$requests->fetchColumn() === 0)
+			{
+				return array_map('intval', $admin->query("SELECT f.funcname, f.calls FROM pg_stat_user_functions f JOIN pg_proc p ON p.oid = f.funcid
+					WHERE p.prorettype = 'trigger'::regtype AND p.proname <> 'careless_trace_point'")->fetchAll(PDO::FETCH_KEY_PAIR));
+			}
+
+			usleep(50_000);
+		}
+
+		self::fail('the connection of a request is still open');
+	}
+
+	public function testABookingIsFollowedThroughEveryTriggerThatFired(): void
+	{
+		self::$connectedAt = self::Pdo()->query('SELECT clock_timestamp()::text')->fetchColumn();
+		$cookie = ['cookie' => $this->secrets['first session of ' . self::ADMIN]];
+		$added = self::Send('off', false, 'POST', '/api/stock/products/9811/add', $cookie + ['body' => ['amount' => 5, 'best_before_date' => '2030-01-01', 'price' => 1.5, 'transaction_type' => 'purchase']], false);
+		$this->assertSame(200, $added['status'], $added['body']);
+		self::Pdo()->exec("INSERT INTO labels (uid, kind, target_id) SELECT '9TRACED000000', 'stock_entry', id FROM stock WHERE product_id = 9811");
+		// This connection's own counts are written only when it is asked to
+		self::Pdo()->query('SELECT pg_stat_force_next_flush()');
+		$before = self::TriggerCalls();
+
+		[$response, $log] = ServerLog::During(fn () => self::Send('request', true, 'POST', '/api/stock/products/9811/consume', $cookie + ['body' => ['amount' => 5, 'transaction_type' => 'consume']], false));
+		$this->assertSame(200, $response['status'], $response['body']);
+		$id = $response['headers']['X-Request-Id'][0];
+
+		preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
+		$lines = array_values(array_filter(array_map(fn (string $line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $found[1]), fn (array $line) => $line['request_id'] === $id));
+
+		$this->assertSame([
+			[1, 'set_products_default_location_if_empty_stock_log', 'INSERT', 'stock_log'],
+			[1, 'stock_log_ins', 'INSERT', 'stock_log'],
+			[1, 'stock_next_use_del', 'DELETE', 'stock_next_use'],
+			[2, 'retire_stock_entry_labels', 'DELETE', 'stock'],
+			[3, 'record_stock_label_retirement', 'UPDATE', 'labels']
+		], array_map(fn (array $line) => [$line['depth'], $line['object'], $line['detail']['op'], $line['detail']['table']], $lines));
+		$this->assertCount(1, array_unique(array_column($lines, 'txid')));
+
+		// PostgreSQL's own count of the trigger functions that ran, so that one without a trace point shows
+		$ran = [];
+
+		foreach (self::TriggerCalls() as $name => $count)
+		{
+			if ($count > ($before[$name] ?? 0))
+			{
+				$ran[preg_replace('/^trg_/', '', $name)] = $count - ($before[$name] ?? 0);
+			}
+		}
+
+		$traced = array_count_values(array_column($lines, 'object'));
+		ksort($ran);
+		ksort($traced);
+		$this->assertSame($traced, $ran);
+
+		// The host's line has the same identifier, and the plans of the booking are in the log
+		$this->assertStringContainsString('INFO: Traced a request {"request_id":"' . $id . '","method":"POST"', $response['stderr']);
+		$this->assertStringContainsString('"status":200,"user_id":' . self::ADMIN . ',"plan_capture":true}', $response['stderr']);
+		$this->assertMatchesRegularExpression('/"Query Text": "INSERT INTO .*stock_log/', $log);
+	}
+}

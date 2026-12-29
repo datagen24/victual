@@ -202,3 +202,5 @@
 - Uncaught exceptions are now written to `stderr` as one line each, carrying the request method and path, the response status, the exception class and - when error details are enabled - the file, line and stack trace. In production nothing was recorded anywhere before this
 - A `4xx` that is neither "not found" nor "not allowed" - a `405`, say - now renders its own page with its own status, instead of the "a server error occured" page with a `500`
 - The server error page no longer shows the exception message, file, line, stack trace and system info to everyone. That block is now shown in `dev` mode only, and every value in it is HTML escaped
+- Every response now carries an `X-Request-Id` header. The error line in Victual's log has the same identifier, and so does the `application_name` of each database transaction the request opens
+- An administrator can trace what the database did for a request, in the PostgreSQL server log. It is off by default: set `DB_TRACE`, and read [Request tracing](../docs/manual/operator/request-tracing.md) first ([ADR-0062](../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md))

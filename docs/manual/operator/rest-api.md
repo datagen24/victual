@@ -146,7 +146,8 @@ to 64 letters, digits, dots, underscores, colons or hyphens, the error line repe
 
 In PostgreSQL, a transaction that Victual opens for the request has `application_name` set to
 `victual/` and the identifier. Add `%a` to `log_line_prefix` to see it in the server log. A
-statement outside a transaction does not carry it.
+statement outside a transaction does not carry it. [Request tracing](request-tracing.md) shows what
+the database did for one request.
 
 ## Comparing against upstream grocy
 

@@ -126,6 +126,30 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 	}
 
 	/** A registration that says little is completed, and a name cannot hide anything. */
+	/** ADR-0062 decision 5. The trigger notes whether tracing is on in each statement that writes a client. */
+	public function testARegistrationTokenIsNotWrittenWhileTracing(): void
+	{
+		self::MigratorPdo()->exec('CREATE TABLE traced_writes (id INT GENERATED ALWAYS AS IDENTITY, operation TEXT, has_token BOOLEAN, traced BOOLEAN);
+			CREATE FUNCTION note_traced_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+				INSERT INTO ' . self::Schema() . '.traced_writes (operation, has_token, traced) VALUES (TG_OP, NEW.registration_token IS NOT NULL, public.victual_tracing());
+				RETURN NULL;
+			END $$;
+			GRANT EXECUTE ON FUNCTION note_traced_write() TO PUBLIC;
+			CREATE TRIGGER note_traced_write AFTER INSERT OR UPDATE ON oauth_clients FOR EACH ROW EXECUTE FUNCTION note_traced_write()');
+
+		try
+		{
+			$response = self::register(env: ['VICTUAL_DB_TRACE' => 'all']);
+			self::assertSame(201, $response['status'], $response['body'] . $response['errors']);
+			self::assertSame([['INSERT', false, true], ['UPDATE', true, false]],
+				self::MigratorPdo()->query('SELECT operation, has_token, traced FROM traced_writes ORDER BY id')->fetchAll(PDO::FETCH_NUM));
+		}
+		finally
+		{
+			self::MigratorPdo()->exec('DROP TRIGGER note_traced_write ON oauth_clients; DROP FUNCTION note_traced_write(); DROP TABLE traced_writes');
+		}
+	}
+
 	public function testWhatAClientMayLeaveOut(): void
 	{
 		$bare = self::register(['client_name' => null, 'grant_types' => null, 'response_types' => null, 'token_endpoint_auth_method' => null, 'scope' => null, 'redirect_uris' => ['https://App.example.test/callback?x=1']]);

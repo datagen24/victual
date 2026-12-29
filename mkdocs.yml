@@ -93,6 +93,7 @@ nav:
           - Refills: manual/operator/prescription-refills.md
           - Home Assistant and MQTT: manual/operator/home-assistant-mqtt.md
           - Roles and permissions: manual/operator/roles-permissions.md
+          - Request tracing: manual/operator/request-tracing.md
           - Updating and migrations: manual/operator/updating-migrations.md
           - Backup and restore: manual/operator/backup-restore.md
   - Development:
