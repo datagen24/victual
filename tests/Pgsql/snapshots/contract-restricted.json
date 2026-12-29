@@ -2187,6 +2187,12 @@
             ]
         }
     },
+    "GET /api/user/connected-apps": {
+        "status": 200,
+        "shape": {
+            "__empty_list__": true
+        }
+    },
     "GET /api/user/settings": {
         "status": 200,
         "shape": {

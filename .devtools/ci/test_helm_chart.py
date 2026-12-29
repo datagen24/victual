@@ -432,15 +432,33 @@ class SecretPerCredentialTest(unittest.TestCase):
                 for r in app_container(docs)["envFrom"] if "secretRef" in r}
         self.assertIs(refs["victual-mqtt"], True)
 
-    def test_an_oauth_issuer_gives_the_application_its_client_secret(self):
+    def test_an_oauth_issuer_gives_the_application_its_keycloak_credentials(self):
         values = filled_inline(False)
-        self.assertNotIn("env", app_container(render(values)))
+        docs = render(values)
+        self.assertNotIn("env", app_container(docs))
+        self.assertNotIn("serviceAccountName", pod_spec(by_kind(docs, "Deployment")["victual"]))
+        self.assertFalse([d for d in docs if d["kind"] == "ServiceAccount" and d["metadata"]["name"] == "victual"])
         values["settings"] = {"OAUTH_ISSUER": "https://id.example.com/realms/victual"}
         values["keycloakSetup"] = {"realmSecret": "my-realm"}
-        self.assertEqual(app_container(render(values))["env"], [{
-            "name": "VICTUAL_OAUTH_CLIENT_SECRET",
-            "valueFrom": {"secretKeyRef": {"name": "my-realm", "key": "VICTUAL_CLIENT_SECRET", "optional": True}},
-        }])
+        docs = render(values)
+        self.assertEqual(app_container(docs)["env"], [
+            {"name": f"VICTUAL_OAUTH_{setting}",
+             "valueFrom": {"secretKeyRef": {"name": "my-realm", "key": f"VICTUAL_{setting}", "optional": True}}}
+            for setting in ("CLIENT_SECRET", "REGISTRATION_KEY")
+        ] + [{"name": "VICTUAL_OAUTH_ASSERTION_FILE", "value": "/var/run/secrets/victual-oauth/token"}])
+
+        # The token is for Keycloak alone, and only the application's container can read it
+        account = [d for d in docs if d["kind"] == "ServiceAccount" and d["metadata"]["name"] == "victual"]
+        self.assertEqual([a["automountServiceAccountToken"] for a in account], [False])
+        pod = pod_spec(by_kind(docs, "Deployment")["victual"])
+        self.assertEqual((pod["serviceAccountName"], pod["automountServiceAccountToken"]), ("victual", False))
+        volume = next(v for v in pod["volumes"] if v["name"] == "oauth-token")
+        self.assertEqual(volume["projected"]["sources"], [{"serviceAccountToken": {
+            "path": "token", "audience": "https://id.example.com/realms/victual", "expirationSeconds": 600}}])
+        mounts = {c["name"]: [m for m in c.get("volumeMounts", []) if m["name"] == "oauth-token"]
+                  for c in pod["containers"] + pod.get("initContainers", [])}
+        self.assertEqual([name for name, found in mounts.items() if found], ["app"])
+        self.assertTrue(mounts["app"][0]["readOnly"])
 
 
 @needs_helm
@@ -483,7 +501,9 @@ class SchemaRefusalTest(unittest.TestCase):
     def test_reserved_and_malformed_settings_are_refused(self):
         for name, field in (("DB_HOST", "/settings/DB_HOST"), ("VICTUAL_CURRENCY", "/settings/VICTUAL_CURRENCY"),
                             ("BASE_PATH", "/settings/BASE_PATH"), ("currency", "/settings"),
-                            ("OAUTH_CLIENT_SECRET", "/settings/OAUTH_CLIENT_SECRET")):
+                            ("OAUTH_CLIENT_SECRET", "/settings/OAUTH_CLIENT_SECRET"),
+                            ("OAUTH_REGISTRATION_KEY", "/settings/OAUTH_REGISTRATION_KEY"),
+                            ("OAUTH_ASSERTION_FILE", "/settings/OAUTH_ASSERTION_FILE")):
             with self.subTest(name):
                 values = filled_inline(False)
                 values["settings"] = {name: "x"}
@@ -684,7 +704,7 @@ class McpExposureTest(unittest.TestCase):
         for name, values in {"no address": no_address, "no issuer": no_issuer}.items():
             with self.subTest(name):
                 docs = render(values)
-                self.assertEqual(by_kind(docs, "ServiceAccount"), {})
+                self.assertNotIn("victual-mcp", by_kind(docs, "ServiceAccount"))
                 self.assertNotIn("OAUTH_ISSUER", by_kind(docs, "ConfigMap")["victual-mcp-config"]["data"])
                 self.assertNotIn("serviceAccountName", by_kind(docs, "Deployment")["victual-mcp"]["spec"]["template"]["spec"])
 

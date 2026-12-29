@@ -48,6 +48,8 @@ NOT_A_PAGE = re.compile(r"^/(api|packages|img|css|js|viewcache|logout|files)(/|$
 EXPECTED_API_STATUS = {
     # Needs a printer configured; without one the answer is a 4xx by design.
     "/print/shoppinglist/thermal": {400, 404},
+    # There are no connected apps without an OAuth issuer, and a fresh instance has none.
+    "/user/connected-apps": {404},
 }
 
 

@@ -1738,6 +1738,11 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 
 		self::assertConfigurationRefused(['OAUTH_API_AUDIENCE' => $valid['OAUTH_API_AUDIENCE']], 'without OAUTH_ISSUER', 'half a configuration');
 		self::assertConfigurationRefused(['OAUTH_CLIENT_SECRET' => 'x'], 'without OAUTH_ISSUER', 'a secret for nothing');
+		self::assertConfigurationAccepted(['OAUTH_ASSERTION_FILE' => '/x', 'OAUTH_REGISTRATION_KEY' => str_repeat('k', 32)] + $valid, 'registration');
+		self::assertConfigurationAccepted(['OAUTH_ASSERTION_FILE' => '/x'] + $valid, 'the chart without a registration key');
+		self::assertConfigurationRefused(['OAUTH_REGISTRATION_KEY' => str_repeat('k', 32)] + $valid, 'Invalid OAUTH_REGISTRATION_KEY', 'a key without the credential');
+		self::assertConfigurationRefused(['OAUTH_ASSERTION_FILE' => '/x', 'OAUTH_REGISTRATION_KEY' => 'short'] + $valid, 'Invalid OAUTH_REGISTRATION_KEY', 'a short key');
+		self::assertConfigurationRefused(['OAUTH_ASSERTION_FILE' => '/x'], 'without OAUTH_ISSUER', 'a credential for nothing');
 		self::assertConfigurationRefused(['OAUTH_ISSUER' => $valid['OAUTH_ISSUER']], 'Invalid OAUTH_API_AUDIENCE', 'without an audience any token of the issuer would do');
 
 		foreach (['http://id.example.test/realms/victual', 'id.example.test', 'https://id.example.test/?realm=victual', 'https://user@id.example.test/', 'http://localhost.example.test/', 'https://id.example.test/"x'] as $issuer)

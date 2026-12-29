@@ -728,6 +728,10 @@
 						@if(!VICTUAL_DISABLE_AUTH)
 						<a class="dropdown-item discrete-link"
 							href="{{ $U('/manageapikeys') }}"><i class="fa-solid fa-fw fa-handshake"></i>&nbsp;{{ $__t('Manage API keys') }}</a>
+						@if(VICTUAL_OAUTH_ISSUER !== '')
+						<a class="dropdown-item discrete-link"
+							href="{{ $U('/connectedapps') }}"><i class="fa-solid fa-fw fa-plug"></i>&nbsp;{{ $__t('Connected apps') }}</a>
+						@endif
 						@endif
 						<a class="dropdown-item discrete-link"
 							target="_blank"

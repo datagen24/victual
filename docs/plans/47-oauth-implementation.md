@@ -6,8 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 4
-are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 and 0328. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 5
+are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325 and 0327 to 0329. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -335,6 +335,54 @@ Evidence, 2026-12-29:
 
 Gate A is still open. It asks for the images themselves, and this run used the application's source
 and the sidecar's package.
+
+### Piece 5 progress
+
+| Part | State |
+|---|---|
+| The registration endpoint `/oauth/register`, with the slots, limits, expiry and encrypted registration tokens | Built, 2026-12-29. Off until `OAUTH_ASSERTION_FILE` and `OAUTH_REGISTRATION_KEY` are set. |
+| The "Connected apps" page and its two API routes | Built, 2026-12-29. Migration 0329 adds the scopes a grant has used. |
+| The application's service account, projected token and key in the chart | Built, 2026-12-29. Rendered only with an issuer. |
+
+Settled while building it:
+
+- **Every client is registered for all four bundles.** Claude Code registers with
+  `victual:read` alone and asks for more later. The registered scopes are the ceiling of its grants,
+  so registering only what it named would block every step-up. RFC 7591 lets the server answer with
+  other values than the client sent. What a client may do is still decided by its user, on the
+  consent screen.
+- **The page shows the scopes used so far.** The ceiling is the same for every client, so it
+  says nothing. Keycloak holds the consent, and the adapter's credential cannot read it.
+- **An answer of 401 does not free a slot.** Keycloak gives it both for a client that is gone and
+  for a token it no longer accepts. Victual then registers the same client id again: Keycloak refuses
+  an id in use, and otherwise the client was gone and the new one is deleted.
+- **No other grant ends with a disconnected one.** The page was to show which do (ADR-0055 question
+  19). That question is about ending a provider session, and Victual ends none: it revokes its own
+  grant and removes the client. The harness signs two apps in within one session and disconnects
+  one, and the other still works and refreshes.
+- **An app that was disconnected has to clear its login.** Claude Code otherwise registers with
+  the scopes of its last token, which include the old client's grant scope. Keycloak would refuse
+  the sign-in, so Victual refuses the registration. Hiding that scope from the token is no way out:
+  the realm's downscoping policy lets an exchange ask only for scopes the token lists.
+- **A disconnected app can see a failed tool before it is asked to sign in.** The sidecar keeps an
+  exchanged token until it expires, at most five minutes. Victual refuses each request made with
+  it, so no data is returned, and the sidecar passes that on as the tool's error.
+- **The number of slots is fixed in the source.** The image does not hold the recipe, so Victual
+  repeats it, and a test compares the two.
+- **A user cannot lower a grant's ceiling.** The page lists and disconnects, as the row above says.
+- **Keycloak 26.8 logs that the registration endpoint's `default` provider is deprecated.** It
+  points to the admin REST API, which the adapter's credential is not allowed to use. A Keycloak
+  upgrade has to check this first.
+
+Evidence, 2026-12-29:
+
+| Gate | Check | Result |
+|---|---|---|
+| D | The 33rd client, the hourly limit and its behaviour under concurrency, the expiry of an unused client, refused requests that never reach Keycloak, partial failures | `OAuthRegistrationTest`, `oauth` phase |
+| D | `.devtools/keycloak-config/sidecar.mjs`: Claude Code 2.1.358 registers through Victual, reads, steps up and writes, against Keycloak 26.8.1. The consent screen names the bundle each time. Six registrations at once get six slots | 18 of 18 cases pass |
+| D | Prerequisite 11's audience tests, with a client Victual's own adapter registered | The same run |
+
+As for gate A, the run used the application's source and the sidecar's package, not the images.
 
 ## Verification
 

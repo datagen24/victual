@@ -336,9 +336,9 @@ class ConfigurationValidator
 	{
 		if (VICTUAL_OAUTH_ISSUER === '')
 		{
-			if (VICTUAL_OAUTH_API_AUDIENCE !== '' || VICTUAL_OAUTH_DISCOVERY_URL !== '' || VICTUAL_OAUTH_CLIENT_SECRET !== '')
+			if (VICTUAL_OAUTH_API_AUDIENCE !== '' || VICTUAL_OAUTH_DISCOVERY_URL !== '' || VICTUAL_OAUTH_CLIENT_SECRET !== '' || VICTUAL_OAUTH_ASSERTION_FILE !== '' || VICTUAL_OAUTH_REGISTRATION_KEY !== '')
 			{
-				throw new EInvalidConfig('OAUTH_API_AUDIENCE, OAUTH_DISCOVERY_URL and OAUTH_CLIENT_SECRET have no effect without OAUTH_ISSUER');
+				throw new EInvalidConfig('OAUTH_API_AUDIENCE, OAUTH_DISCOVERY_URL, OAUTH_CLIENT_SECRET, OAUTH_ASSERTION_FILE and OAUTH_REGISTRATION_KEY have no effect without OAUTH_ISSUER');
 			}
 
 			return;
@@ -357,6 +357,12 @@ class ConfigurationValidator
 		if (VICTUAL_OAUTH_DISCOVERY_URL !== '' && !preg_match(self::URL_PATTERN, VICTUAL_OAUTH_DISCOVERY_URL))
 		{
 			throw new EInvalidConfig('Invalid OAUTH_DISCOVERY_URL "' . VICTUAL_OAUTH_DISCOVERY_URL . '" - it has to be the http or https address of a discovery document');
+		}
+
+		// The assertion file alone is fine: the chart always sets it, and without the key apps cannot register
+		if (VICTUAL_OAUTH_REGISTRATION_KEY !== '' && (strlen(VICTUAL_OAUTH_REGISTRATION_KEY) < 32 || VICTUAL_OAUTH_ASSERTION_FILE === ''))
+		{
+			throw new EInvalidConfig('Invalid OAUTH_REGISTRATION_KEY - it has to have at least 32 characters, and needs OAUTH_ASSERTION_FILE');
 		}
 	}
 

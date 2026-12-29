@@ -47,6 +47,7 @@ KNOWN = [
     ("docs/*", set()),
     ("mkdocs.yml", set()),
     ("deploy/postgres/*", None),
+    ("deploy/keycloak/adapter-recipe.json", {"oauth"}),
     ("deploy/*", set()),
     ("Dockerfile", set()),
     (".devtools/frontend/*", set()),

@@ -10,7 +10,7 @@ use GuzzleHttp\RequestOptions;
  *
  * Every address comes from the operator's settings or from the discovery document found there,
  * never from a request or a token. An answer is accepted only from the address that was asked, with
- * status 200 and within a size limit.
+ * the expected status and within a size limit.
  */
 class ProviderHttp
 {
@@ -70,8 +70,21 @@ class ProviderHttp
 		return $this->Request('POST', $url, [RequestOptions::FORM_PARAMS => $fields]);
 	}
 
+	/**
+	 * Sends a request with a bearer token, and JSON when there is a body.
+	 *
+	 * @return array<mixed> Empty when the expected status is 204
+	 * @throws \RuntimeException With the status as its code when it is not the expected one
+	 */
+	public function Send(string $method, string $url, #[\SensitiveParameter] string $token, int $expectedStatus, ?array $body = null): array
+	{
+		return $this->Request($method, $url, [
+			RequestOptions::HEADERS => ['Accept' => 'application/json', 'Authorization' => 'Bearer ' . $token]
+		] + ($body === null ? [] : [RequestOptions::JSON => $body]), $expectedStatus);
+	}
+
 	/** @return array<mixed> */
-	private function Request(string $method, string $url, #[\SensitiveParameter] array $options = []): array
+	private function Request(string $method, string $url, #[\SensitiveParameter] array $options = [], int $expectedStatus = 200): array
 	{
 		$client = new Client([
 			RequestOptions::CONNECT_TIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
@@ -91,9 +104,14 @@ class ProviderHttp
 
 		$response = $client->request($method, $url, $options + [RequestOptions::HEADERS => ['Accept' => 'application/json']]);
 
-		if ($response->getStatusCode() !== 200)
+		if ($response->getStatusCode() !== $expectedStatus)
 		{
-			throw new \RuntimeException($url . ' answered HTTP ' . $response->getStatusCode());
+			throw new \RuntimeException($url . ' answered HTTP ' . $response->getStatusCode(), $response->getStatusCode());
+		}
+
+		if ($expectedStatus === 204)
+		{
+			return [];
 		}
 
 		$body = (string)$response->getBody();

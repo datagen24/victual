@@ -1,5 +1,6 @@
 -- migrations/0325.pgsql.sql (plan 47 piece 1): user_identities, oauth_clients, oauth_grants and
 -- oauth_signing_keys. migrations/0328.pgsql.sql (piece 3): oauth_link_requests.
+-- migrations/0329.pgsql.sql (piece 5): oauth_grants.used_scopes.
 --
 -- The tables' own rules: one user per (issuer, subject), one live client per slot, no registration
 -- token on a freed client, one grant per client and user, and what deleting a user or a client does.
@@ -9,7 +10,7 @@
 
 BEGIN;
 
-SELECT plan(37);
+SELECT plan(39);
 
 SELECT has_table('user_identities');
 SELECT has_table('oauth_clients');
@@ -43,6 +44,8 @@ SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris,
 -- Grants
 SELECT lives_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:read}'), (94401, 94401, '{}')$$, 'two users can each hold a grant for one client');
 SELECT throws_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:stock}')$$, '23505', NULL, 'a client and user have one grant');
+SELECT is((SELECT count(*) FROM oauth_grants WHERE oauth_client_id = 94401 AND used_scopes = '{}'), 2::BIGINT, 'a new grant has used no scope');
+SELECT throws_ok($$UPDATE oauth_grants SET used_scopes = ARRAY['victual:read', NULL]$$, '23514', NULL, 'a list of used scopes holds no NULL');
 SELECT throws_ok($$DELETE FROM oauth_clients WHERE id = 94401$$, '23503', NULL, 'a client with a grant cannot be deleted');
 
 -- Signing keys

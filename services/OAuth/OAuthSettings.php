@@ -34,6 +34,16 @@ class OAuthSettings
 	}
 
 	/**
+	 * Whether apps can register here. That takes the pod's service-account token, which Keycloak
+	 * accepts as the registration adapter's credential, and the key that the registration tokens are
+	 * encrypted with.
+	 */
+	public static function HasRegistration(): bool
+	{
+		return self::IsEnabled() && VICTUAL_OAUTH_ASSERTION_FILE !== '' && VICTUAL_OAUTH_REGISTRATION_KEY !== '';
+	}
+
+	/**
 	 * The redirect URI, which has to be the one the realm registers for the client. Derived from the
 	 * API's public address and not from the request, whose Host header anyone can set.
 	 */
