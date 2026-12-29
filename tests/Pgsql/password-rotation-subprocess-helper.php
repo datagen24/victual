@@ -84,7 +84,7 @@ namespace
 	$_SERVER['REQUEST_URI'] = $spec['path'];
 	$_SERVER['HTTP_HOST'] = 'localhost';
 
-	$pdo = new PDO(
+	$pdo = new \Victual\Tests\Support\WritesInTransactionsPdo(
 		'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
 		getenv('PGUSER'),
 		getenv('PGPASSWORD'),

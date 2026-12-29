@@ -47,7 +47,7 @@ class StockApiController extends BaseApiController
 					'body' => $this->GetParsedAndFilteredRequestBody($request)];
 				// Keys nobody retries expire without ever being looked up again; a bounded
 				// purge here keeps the table at the retention window (#980 review)
-				$service->PurgeExpired();
+				DatabaseService::GetInstance()->InTransaction(fn () => $service->PurgeExpired());
 				$result = DatabaseService::GetInstance()->InTransaction(function () use ($service, $userId, $operation, $key, $payload, $book)
 				{
 					$result = $service->Begin($userId, $operation, $key, $payload);
@@ -259,7 +259,7 @@ class StockApiController extends BaseApiController
 				$listId = $this->RequirePositiveIntegerId($requestBody, 'list_id');
 			}
 
-			StockService::GetInstance()->AddMissingProductsToShoppingList($listId);
+			DatabaseService::GetInstance()->InTransaction(fn () => StockService::GetInstance()->AddMissingProductsToShoppingList($listId));
 			return $this->EmptyApiResponse($response);
 		});
 	}
@@ -292,7 +292,7 @@ class StockApiController extends BaseApiController
 				$listId = $this->RequirePositiveIntegerId($requestBody, 'list_id');
 			}
 
-			StockService::GetInstance()->AddOverdueProductsToShoppingList($listId);
+			DatabaseService::GetInstance()->InTransaction(fn () => StockService::GetInstance()->AddOverdueProductsToShoppingList($listId));
 			return $this->EmptyApiResponse($response);
 		});
 	}
@@ -325,7 +325,7 @@ class StockApiController extends BaseApiController
 				$listId = $this->RequirePositiveIntegerId($requestBody, 'list_id');
 			}
 
-			StockService::GetInstance()->AddExpiredProductsToShoppingList($listId);
+			DatabaseService::GetInstance()->InTransaction(fn () => StockService::GetInstance()->AddExpiredProductsToShoppingList($listId));
 			return $this->EmptyApiResponse($response);
 		});
 	}

@@ -54,6 +54,9 @@ class DatabaseService
 	 */
 	private static $BookkeepingDepth = 0;
 
+	/** How many RunAsAuthenticationUpkeep() calls are on the stack */
+	private static int $AuthenticationUpkeepDepth = 0;
+
 	/**
 	 * Work to run inside the outermost transaction just before it commits, keyed so that a
 	 * caller reached many times in one transaction registers once. See
@@ -84,7 +87,7 @@ class DatabaseService
 
 		$this->LogQuery($sql, $params ?? []);
 
-		$result = $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
+		$execute = fn () => $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
 		{
 			if (empty($params))
 			{
@@ -99,6 +102,7 @@ class DatabaseService
 
 			return $cmd;
 		});
+		$result = $this->GetDialect()->IsWriteStatement($sql) ? $this->RunWrite($execute) : $execute();
 
 		if ($result !== false)
 		{
@@ -124,7 +128,7 @@ class DatabaseService
 
 		$this->LogQuery($sql, $params ?? []);
 
-		$this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
+		$execute = fn () => $this->WithActingUserContext($sql, function () use ($pdo, $sql, $params)
 		{
 			if ($params == null)
 			{
@@ -144,6 +148,7 @@ class DatabaseService
 			}
 		});
 
+		$this->GetDialect()->IsWriteStatement($sql) ? $this->RunWrite($execute) : $execute();
 		$this->TrackRawWrite($sql);
 
 		return true;
@@ -212,6 +217,7 @@ class DatabaseService
 			$dialect = $this->GetDialect();
 			$connection->setIdentifierDelimiter($dialect->GetIdentifierDelimiter());
 			$connection->SetStatementGuard(fn(string $sql, callable $run) => $this->WithActingUserContext($sql, $run));
+			$connection->SetWriteGuard(fn(callable $run) => $this->RunWrite($run));
 
 			$trackChanges = $dialect->RequiresChangeTracking();
 
@@ -389,6 +395,41 @@ class DatabaseService
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Runs one write in the open transaction, or in one of its own when there is none, so that
+	 * every write says which request it belongs to and whom it acts for (ADR-0062 decision 2).
+	 * Every LessQL write and every ExecuteDbStatement() write comes through here. Several writes
+	 * that belong together still need one InTransaction() around them.
+	 *
+	 * @param callable $run Executes the write
+	 * @return mixed Whatever $run returns
+	 */
+	private function RunWrite(callable $run)
+	{
+		return self::$AuthenticationUpkeepDepth > 0 ? $run() : $this->InTransaction($run);
+	}
+
+	/**
+	 * Runs writes that authentication makes about itself: when a credential was last used, and the
+	 * count of failed logins. They stay outside a transaction, because they would add one to
+	 * nearly every page view and the caller is not known until they are done.
+	 *
+	 * @return mixed Whatever $work returns
+	 */
+	public function RunAsAuthenticationUpkeep(callable $work)
+	{
+		self::$AuthenticationUpkeepDepth++;
+
+		try
+		{
+			return $work();
+		}
+		finally
+		{
+			self::$AuthenticationUpkeepDepth--;
+		}
 	}
 
 	/**

@@ -54,12 +54,12 @@ class LinkFlow extends BaseService
 
 		[$state, $nonce, $verifier] = [self::Random(), self::Random(), self::Random()];
 
-		$this->Run("INSERT INTO oauth_link_requests (session_id, state_hash, nonce, code_verifier, expires_at)
+		DatabaseService::GetInstance()->InTransaction(fn () => $this->Run("INSERT INTO oauth_link_requests (session_id, state_hash, nonce, code_verifier, expires_at)
 			SELECT id, ?, ?, ?, now() + interval '" . self::LIFETIME . "' FROM sessions WHERE session_key = ?
 			ON CONFLICT (session_id) DO UPDATE SET state_hash = excluded.state_hash, nonce = excluded.nonce,
 				code_verifier = excluded.code_verifier, expires_at = excluded.expires_at", [
 			hash('sha256', $state), $nonce, $verifier, SessionService::HashKey($sessionKey)
-		]);
+		]));
 
 		return $endpoint . (str_contains($endpoint, '?') ? '&' : '?') . http_build_query([
 			'response_type' => 'code',
@@ -141,9 +141,10 @@ class LinkFlow extends BaseService
 			return null;
 		}
 
-		$attempt = $this->Run('DELETE FROM oauth_link_requests r USING sessions s
+		// In a transaction of its own, so the attempt is over however the rest of the link goes
+		$attempt = DatabaseService::GetInstance()->InTransaction(fn () => $this->Run('DELETE FROM oauth_link_requests r USING sessions s
 			WHERE s.id = r.session_id AND s.session_key = ? AND s.user_id = ? AND r.state_hash = ?
-			RETURNING r.nonce, r.code_verifier, r.expires_at > now() AS live', [SessionService::HashKey($sessionKey), $userId, hash('sha256', $state)])->fetch(\PDO::FETCH_ASSOC);
+			RETURNING r.nonce, r.code_verifier, r.expires_at > now() AS live', [SessionService::HashKey($sessionKey), $userId, hash('sha256', $state)])->fetch(\PDO::FETCH_ASSOC));
 
 		return $attempt !== false && $attempt['live'] ? $attempt : null;
 	}

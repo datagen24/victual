@@ -122,16 +122,19 @@ class DatabaseStorage extends FileStorage
 
 		try
 		{
-			$statement = $this->Pdo->prepare('INSERT INTO files (file_group, name, mime_type, size_bytes, is_derivative, content)
-				VALUES (?, ?, ?, ?, ?, ?)
-				ON CONFLICT (file_group, name) DO UPDATE SET
-					mime_type = EXCLUDED.mime_type,
-					size_bytes = EXCLUDED.size_bytes,
-					is_derivative = EXCLUDED.is_derivative,
-					content = EXCLUDED.content');
+			DatabaseService::GetInstance()->InTransaction(function () use ($group, $name, &$buffer)
+			{
+				$statement = $this->Pdo->prepare('INSERT INTO files (file_group, name, mime_type, size_bytes, is_derivative, content)
+					VALUES (?, ?, ?, ?, ?, ?)
+					ON CONFLICT (file_group, name) DO UPDATE SET
+						mime_type = EXCLUDED.mime_type,
+						size_bytes = EXCLUDED.size_bytes,
+						is_derivative = EXCLUDED.is_derivative,
+						content = EXCLUDED.content');
 
-			$this->BindRow($statement, $group, $name, $buffer);
-			$statement->execute();
+				$this->BindRow($statement, $group, $name, $buffer);
+				$statement->execute();
+			});
 		}
 		finally
 		{
@@ -144,8 +147,8 @@ class DatabaseStorage extends FileStorage
 
 	public function Delete(string $group, string $name): void
 	{
-		$statement = $this->Pdo->prepare('DELETE FROM files WHERE file_group = ? AND name = ?');
-		$statement->execute([$group, $name]);
+		DatabaseService::GetInstance()->InTransaction(fn () => $this->Pdo->prepare('DELETE FROM files WHERE file_group = ? AND name = ?')
+			->execute([$group, $name]));
 	}
 
 	public function ListNames(string $group, string $prefix): array
@@ -276,11 +279,14 @@ class DatabaseStorage extends FileStorage
 	 */
 	private function Insert(string $group, string $name, &$buffer): void
 	{
-		$statement = $this->Pdo->prepare('INSERT INTO files (file_group, name, mime_type, size_bytes, is_derivative, content)
-			VALUES (?, ?, ?, ?, ?, ?)');
+		DatabaseService::GetInstance()->InTransaction(function () use ($group, $name, &$buffer)
+		{
+			$statement = $this->Pdo->prepare('INSERT INTO files (file_group, name, mime_type, size_bytes, is_derivative, content)
+				VALUES (?, ?, ?, ?, ?, ?)');
 
-		$this->BindRow($statement, $group, $name, $buffer);
-		$statement->execute();
+			$this->BindRow($statement, $group, $name, $buffer);
+			$statement->execute();
+		});
 	}
 
 	/**
