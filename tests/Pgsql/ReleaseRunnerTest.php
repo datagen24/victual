@@ -352,6 +352,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 				SELECT 'schema' AS what, nspname::TEXT AS name, nspacl AS acl FROM pg_namespace
 				UNION ALL SELECT 'relation', oid::regclass::TEXT, relacl FROM pg_class WHERE relkind IN ('r', 'p', 'S')
 				UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attacl FROM pg_attribute
+				UNION ALL SELECT 'type', oid::regtype::TEXT, typacl FROM pg_type
 			) AS o, aclexplode(o.acl) AS a WHERE a.grantee = ?::regrole ORDER BY 1
 			SQL);
 		$read->execute([RoleNames::Quote($role)]);
@@ -391,6 +392,10 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', $settings);
 			$this->assertSame(0, $exit, $output);
 			$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_drift'));
+
+			$this->assertContains('type victual_auth.domain_result USAGE', $before['app']);
+			$this->assertContains('type victual_auth.domain_result USAGE', $this->PrivilegesOf($new['app']));
+			$this->assertFalse($this->Scalar("SELECT has_type_privilege('public', 'victual_auth.domain_result', 'USAGE')"));
 
 			foreach ($new as $purpose => $name)
 			{

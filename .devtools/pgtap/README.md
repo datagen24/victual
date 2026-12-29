@@ -110,6 +110,12 @@ application's own login too. They check that nothing is evaluated or written whi
 that a booking leaves the same rows either way. The lines themselves are read in
 `tests/Pgsql/TracePointsTest.php`, because pgTAP cannot see what a session logs.
 
+The [error registry tests](domain-error-registry.sql) cover migration 0330. They check the shared
+result type, the context and message for each refusal, and the mapping from an operation and
+SQLSTATE to a fixed message. They install a second registry version alongside the first to check
+that each version retains its own messages. The [privilege tests](domain-error-registry-access.sql)
+run as the application login and check that it can read the registry but cannot change it.
+
 The [barcode canonicalisation tests](041-barcode-canonicalize.sql) cover migration 0319 (issue #1104),
 [ADR-0031](../../docs/adr/0031-barcode-identity-is-canonical-and-reserved.md) acceptance prerequisite 1. Nothing
 calls the function yet. They check every GTIN width, hinted UPC-E for each row of plan 34's expansion table,

@@ -166,7 +166,7 @@ class RoleBinding
 
 	/**
 	 * Gives each configured role what the role bound before it was granted. For the functions and
-	 * views the managed files say who may use them, but the grants on tables and schemas were made by
+	 * views the managed files say who may use them, but the grants on tables, schemas and types were made by
 	 * migrations, which do not run again. A renamed role still has its own.
 	 *
 	 * An owner role that was replaced loses them. The old login keeps its own, because it may still be in use.
@@ -184,6 +184,11 @@ class RoleBinding
 				UNION ALL
 				SELECT a.grantee, format('%s (%I)', a.privilege_type, t.attname), format('TABLE %I.%I', s.nspname, c.relname)
 				FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN schemas s ON s.oid = c.relnamespace, aclexplode(t.attacl) AS a WHERE c.relkind IN ('r', 'p')
+				UNION ALL
+				SELECT a.grantee, a.privilege_type, format('%s %I.%I', CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, s.nspname, t.typname)
+				FROM pg_type t JOIN schemas s ON s.oid = t.typnamespace, aclexplode(t.typacl) AS a
+				WHERE (t.typrelid = 0 OR EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c'))
+					AND NOT EXISTS (SELECT 1 FROM pg_type element WHERE element.typarray = t.oid)
 			)
 			SELECT privilege || ' ON ' || target FROM granted WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = ?) ORDER BY 1
 			SQL);
