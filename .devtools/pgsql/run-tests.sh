@@ -1133,7 +1133,7 @@ run_pgtap_tests() {
 	disable_autovacuum "$dbname"
 
 	say ""
-	if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" "$SUITE_DIR/../pgtap/"*.sql; then
+	if ! as_admin pg_prove -h "$PGHOST" -p "$PGPORT" -d "$dbname" --set app_login="$PGUSER" "$SUITE_DIR/../pgtap/"*.sql; then
 		failures=$((failures + 1))
 	fi
 
