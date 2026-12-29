@@ -110,6 +110,18 @@ class RepositoryTests(unittest.TestCase):
                         needed = phases_for(path, empty, suite_files, None)
                         self.assertTrue(needed is None or phase in needed)
 
+    def test_every_frontend_probe_is_in_a_group_that_runs(self):
+        """A step whose group is misspelled is skipped in every job, and nothing fails."""
+        workflow = (ROOT / ".github/workflows/tests.yml").read_text()
+        job = re.search(r"^  frontend-security:\n(?:(?:    .*|  #.*|)\n)+", workflow, re.M).group(0)
+        groups = set(re.search(r"^        group: \[(.*)\]$", job, re.M).group(1).split(", "))
+        self.assertEqual(set(re.findall(r"matrix\.group == '([^']*)'", job)), groups)
+        probes = [step for step in re.split(r"^      - ", job, flags=re.M) if re.search(r"^\s+(?:run: )?node \S+\.js", step, re.M)]
+        self.assertGreater(len(probes), 20)
+        for step in probes:
+            with self.subTest(step=step.splitlines()[0]):
+                self.assertRegex(step, r"\n        if: matrix\.group == '")
+
 
 if __name__ == "__main__":
     unittest.main()

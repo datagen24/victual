@@ -35,6 +35,16 @@ has those will not match `baseline-2026-09-02.md` exactly, and should not:
 
 Anything else that moves is a regression.
 
+## Groups in CI
+
+The `frontend-security` job is a matrix of four jobs that run at the same time: `permissions`,
+`payloads-and-forms`, `stock` and `locations-and-labels`. Each job boots its own demo instance and
+runs the probes in its group, in the order of the steps in `tests.yml`. A probe cannot use data
+that another group's probe left behind.
+
+To add a probe, add a step with `if: matrix.group == '<group>'`. The CI scripts' unit tests fail
+on a probe step with no group or with an unknown one.
+
 ## The other probes
 
 ```bash
@@ -156,7 +166,7 @@ sed -n '33,150p' ../../routes.php | grep -oE "\\\$group->get\('[^']*'" | sed "s/
 creates a custom role and a user, checks the role form and escaped delete confirmation,
 and assigns/removes Child and Guest through the user permissions page while preserving
 an overlapping direct grant. `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` optionally selects an
-installed Chromium executable. CI runs it in `frontend-security` after the S29 probe.
+installed Chromium executable. CI runs it in `frontend-security`.
 
 ## Stock entry price omission (issue #774)
 
@@ -167,7 +177,7 @@ entries priced 0 and 2.5, saves the stock entry edit form, and intercepts the PU
 A save that changes only the note must not send the price. The server keeps the
 `legacy_zero_price` marker only when the price is omitted, and the form shows a marked 0 as
 0. A save that changes the price, to 0 or from 0, must send it. CI runs it in
-`frontend-security` after the userform password check.
+`frontend-security`.
 
 ## Userform password checkbox (issue #549)
 
@@ -181,8 +191,7 @@ real new password of the literal word "undefined". A second save, box ticked, wi
 password, asserts `password_base64` is still sent, so the first assertion is not vacuous.
 
 This is entirely a question of what the browser puts in the request body, which the
-PostgreSQL phase cannot see. CI runs it in `frontend-security` after the role workflow
-probe.
+PostgreSQL phase cannot see. CI runs it in `frontend-security`.
 
 ## Userform roles (issue #762)
 
@@ -198,7 +207,7 @@ instance. It makes four checks.
   were not set. It links to the permissions page.
 
 CI runs it
-in `frontend-security` after the userform password check.
+in `frontend-security`.
 
 Externally managed (reverse-proxy) authentication, an embedded install and
 authentication disabled entirely all render no such checkbox in either mode - there is
@@ -241,8 +250,7 @@ The demo instance has one user, so the probe cannot sign in as a second person. 
 an owner, a member and a stranger are covered by `ConsumptionRecipeServiceTest` and
 `ConsumptionRecipeApiTest` in the PostgreSQL suite.
 
-CI runs it in `frontend-security` after the nested location checks, against the demo instance
-on 8085.
+CI runs it in `frontend-security` against the demo instance on 8085.
 
 ## Weekly organizers
 
@@ -259,7 +267,7 @@ plan 22 through the pages, reading the stock back through the API after every st
 Each step waits for the location list on `/transfer` and `/consume` to be rebuilt from the
 product's stock locations before it selects one (see the nested locations section).
 
-CI runs it in `frontend-security` after the consumption recipe checks.
+CI runs it in `frontend-security`.
 
 ## Consumption inbox
 
@@ -287,8 +295,8 @@ and checks each outcome on the page and through the API or the stock ledger:
   takes two requests and ends with none remaining
 - the medication filter, which groups rows by the `medication_ref` the API returns
 
-CI boots the instance on 8093 in `frontend-security`, runs the probe after the consumption
-recipe checks and tears the instance down.
+CI boots the instance on 8093 in `frontend-security`, runs the probe and tears the
+instance down.
 
 ## Prescription refills
 
@@ -316,8 +324,8 @@ the API or the stock ledger:
 - after the owner removes a member's share, the member's next write is refused with the server's sentence and
   the prescription leaves their list
 
-CI boots the instance on 8094 in `frontend-security`, runs the probe after the consumption inbox checks and
-tears the instance down.
+CI boots the instance on 8094 in `frontend-security`, runs the probe and tears the
+instance down.
 
 ## Nested locations
 
@@ -337,7 +345,7 @@ One location in the tree is named with the S29 payload, so every page above rend
 name carries a per-run token, so a second run against the same instance neither collides with
 the first nor asserts against it.
 
-CI runs it in `frontend-security` after the product group minimum stock checks, against the
+CI runs it in `frontend-security` against the
 demo instance on 8085. The database coverage — the view, the guards, the depth cap and the
 entities — is `.devtools/pgsql/nested-locations-tests.php`, run by `run-tests.sh locations`.
 
@@ -357,8 +365,7 @@ collides with the first nor asserts against it. No S29 payload row here: `s29-pa
 own `productgroups` probe, run earlier in the same job, already plants one and asserts the
 list renders it as text.
 
-CI runs it in `frontend-security` after the nested location checks, against the demo instance
-on 8085. The database coverage — the view, the guards, the depth cap, the mixed node and the
+CI runs it in `frontend-security` against the demo instance on 8085. The database coverage — the view, the guards, the depth cap, the mixed node and the
 entities — is `.devtools/pgsql/nested-product-groups-tests.php`, run by
 `run-tests.sh productgroups`.
 
@@ -383,7 +390,7 @@ create succeeds and every one of the six reads back as `null` rather than an id 
 reopens the created product and does an untouched re-save to exercise the edit (PUT) branch of
 the same handler, which runs the identical `jsonData` transform.
 
-CI runs it in `frontend-security` after the working container replenishment checks, against the
+CI runs it in `frontend-security` against the
 demo instance on 8085.
 
 ## Descendant product group filtering
@@ -430,10 +437,10 @@ the forms above.
 
 The probe opens the modal for an active chore, leaves the assignee blank, sets a date and saves.
 It asserts the PUT carried `null`, answered 204, and stored the date with a `NULL` assignee,
-then puts the chore back. CI runs it in `frontend-security` after the nullable-integer form
-checks, against the demo instance on 8085.
+then puts the chore back. CI runs it in `frontend-security`
+against the demo instance on 8085.
 
-CI runs it in `frontend-security` after the product form nullable picker checks, against the
+CI runs it in `frontend-security` against the
 demo instance on 8085.
 
 ## Meal plan button permission gates (issue #591)
@@ -470,5 +477,4 @@ every role with no permission gate at all.
 The week button's `data-mealplan-entry-id` check runs only for the fully-granted shape -
 the one role whose gate lets that button render.
 
-CI boots the three disposable instances after the labels instance and runs this probe in
-`frontend-security` after the role workflow probe.
+CI boots the three disposable instances and runs this probe in `frontend-security`.
