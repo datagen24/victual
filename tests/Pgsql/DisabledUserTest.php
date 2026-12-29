@@ -46,7 +46,7 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 	protected function setUp(): void
 	{
 		User::ResetCredentialCeilingForTest();
-		self::$db->exec('TRUNCATE label_workers CASCADE');
+		self::MigratorPdo()->exec('TRUNCATE label_workers CASCADE');
 		self::$db->exec('DELETE FROM sessions; DELETE FROM api_keys; DELETE FROM login_attempts; DELETE FROM user_permissions; DELETE FROM user_roles; DELETE FROM users');
 
 		$insert = self::$db->prepare('INSERT INTO users (id, username, password) VALUES (?, ?, ?)');
