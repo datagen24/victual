@@ -1,0 +1,200 @@
+{{- define "keycloak.discovery" -}}
+{{- /* The four bundles deploy/keycloak/realm.json shows on the consent screen. */ -}}
+{{- dict "registration_endpoint" (printf "%s/oauth/register" .Values.victualUrl) "scopes_supported" (list "openid" "victual:read" "victual:shopping" "victual:stock" "victual:catalog") | toPrettyJson -}}
+{{- end -}}
+{{- if .Values.victualUrl }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-discovery
+  labels:
+    app.kubernetes.io/name: keycloak
+data:
+  discovery.json: |
+    {{- include "keycloak.discovery" . | nindent 4 }}
+---
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# A node drain takes one pod at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels:
+    app.kubernetes.io/name: keycloak
+spec:
+  replicas: {{ .Values.replicas }}
+  # Two Keycloak versions, or two configurations, must not share one cluster. Tokens stay valid and
+  # sessions are in the database, so a change costs new sign-ins and refreshes for about 20 seconds.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+      {{- if .Values.victualUrl }}
+      annotations:
+        checksum/discovery: {{ include "keycloak.discovery" . | sha256sum }}
+      {{- end }}
+    spec:
+      # Keycloak checks the workloads' service-account tokens (ADR-0057 question 6). It reads the
+      # cluster's signing keys with its own token, and trusts the API server's certificate because
+      # of the CA file mounted beside it. The account has no RBAC beyond every account's.
+      serviceAccountName: keycloak
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: keycloak
+      # Long enough to leave the cluster and finish the requests under way.
+      terminationGracePeriodSeconds: 60
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+        - name: data
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        {{- if .Values.victualUrl }}
+        - name: discovery
+          configMap:
+            name: keycloak-discovery
+        {{- end }}
+      containers:
+        - name: keycloak
+          image: {{ printf "%s:%s" .Values.image.repository (.Values.image.tag | default .Chart.AppVersion) }}
+          {{- if .Values.victualUrl }}
+          args:
+            - --spi-well-known--openid-configuration--openid-configuration-override=/etc/keycloak/discovery.json
+            - --spi-well-known--oauth-authorization-server--openid-configuration-override=/etc/keycloak/discovery.json
+          {{- end }}
+          env:
+            - name: KC_HOSTNAME
+              value: {{ .Values.url | quote }}
+            {{- with .Values.adminUrl }}
+            - name: KC_HOSTNAME_ADMIN
+              value: {{ . | quote }}
+            {{- end }}
+            # The token and key addresses follow the caller's: a pod that reads the discovery
+            # document through this Service is answered with this Service's addresses.
+            - name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC
+              value: "true"
+            # TLS ends at the ingress, as for Victual.
+            - name: KC_HTTP_ENABLED
+              value: "true"
+            {{- if .Values.ingress.enabled }}
+            # The caller's address, for the lockout events and logs, comes from the ingress.
+            - name: KC_PROXY_HEADERS
+              value: xforwarded
+            {{- end }}
+            - name: KC_CACHE_STACK
+              value: jdbc-ping
+            {{- with .Values.database }}
+            - name: KC_DB_URL
+              value: {{ printf "jdbc:postgresql://%s:%v/%s%s" .host (int .port) .name (ternary (printf "?sslmode=%s" .sslmode) "" (ne .sslmode "")) | quote }}
+            {{- end }}
+            - name: KC_DB_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.secret }}
+                  key: KC_DB_USERNAME
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.secret }}
+                  key: KC_DB_PASSWORD
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.adminSecret }}
+                  key: KEYCLOAK_ADMIN_USERNAME
+                  optional: true
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.adminSecret }}
+                  key: KEYCLOAK_ADMIN_PASSWORD
+                  optional: true
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: data
+              mountPath: /var/lib/keycloak/data
+            {{- if .Values.victualUrl }}
+            - name: discovery
+              mountPath: /etc/keycloak
+              readOnly: true
+            {{- end }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          # The first start creates the schema, which takes minutes on a slow volume.
+          startupProbe:
+            httpGet: {path: /health/started, port: management}
+            periodSeconds: 5
+            failureThreshold: 120
+          # Fails while the database does not answer, which takes the pod out of the Service.
+          readinessProbe:
+            httpGet: {path: /health/ready, port: management}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health/live, port: management}
+            periodSeconds: 10
+            failureThreshold: 6
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}

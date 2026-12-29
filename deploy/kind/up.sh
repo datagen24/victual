@@ -4,6 +4,8 @@
 # Kubernetes counterpart of deploy/README.md's podman walkthrough (ADR-0038 decision 8).
 #
 #   deploy/kind/up.sh            load images, install or upgrade, wait for everything Ready
+#   deploy/kind/up.sh all-in-one the same with Keycloak and OAuth (ADR-0068): Keycloak first, and
+#                                Victual once it is Ready. Needs localhost/victual-keycloak too
 #   deploy/kind/up.sh down       delete the namespace (the database and the release go with it)
 #
 # In order: the namespace, the throwaway PostgreSQL and the roles Job beside this script
@@ -37,11 +39,22 @@ if [ "${1:-up}" = down ]; then
 	kubectl --context "$CONTEXT" delete namespace "$NAMESPACE" --ignore-not-found --wait
 	exit 0
 fi
+case "${1:-up}" in
+up) ALL_IN_ONE= ;;
+all-in-one) ALL_IN_ONE=1 ;;
+*)
+	echo "usage: $0 [up|all-in-one|down]" >&2
+	exit 2
+	;;
+esac
 
 # The label workers are off in values.yaml, so their two images are not needed.
-for image in victual-app victual-web victual-migrate victual-mcp; do
-	log "loading localhost/$image:$VERSION into kind cluster $CLUSTER"
-	kind load docker-image "localhost/$image:$VERSION" --name "$CLUSTER"
+IMAGES=("victual-app:$VERSION" "victual-web:$VERSION" "victual-migrate:$VERSION" "victual-mcp:$VERSION")
+[ -z "$ALL_IN_ONE" ] \
+	|| IMAGES+=("victual-keycloak-setup:$VERSION" "victual-keycloak:$(sed -n 's/^appVersion: *"\(.*\)"/\1/p' deploy/helm/keycloak/Chart.yaml)")
+for image in "${IMAGES[@]}"; do
+	log "loading localhost/$image into kind cluster $CLUSTER"
+	kind load docker-image "localhost/$image" --name "$CLUSTER"
 done
 kind load docker-image docker.io/library/postgres:16 --name "$CLUSTER"
 
@@ -67,6 +80,11 @@ fi
 if grep -q '^VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=' "$SECRETS/migrate.env"; then
 	grep -v '^VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=' "$SECRETS/migrate.env" > "$SECRETS/migrate.env.new"
 	mv "$SECRETS/migrate.env.new" "$SECRETS/migrate.env"
+fi
+if [ -n "$ALL_IN_ONE" ]; then
+	[ -f "$SECRETS/keycloak-db.env" ] || printf 'KC_DB_USERNAME=keycloak\nKC_DB_PASSWORD=%s\n' "$(password)" > "$SECRETS/keycloak-db.env"
+	[ -f "$SECRETS/keycloak-admin.env" ] || printf 'KEYCLOAK_ADMIN_USERNAME=admin\nKEYCLOAK_ADMIN_PASSWORD=%s\n' "$(password)" > "$SECRETS/keycloak-admin.env"
+	[ -f "$SECRETS/keycloak-realm.env" ] || printf 'VICTUAL_CLIENT_SECRET=%s\nSCIM_CLIENT_SECRET=%s\nVICTUAL_REGISTRATION_KEY=%s\n' "$(password)" "$(password)" "$(password)" > "$SECRETS/keycloak-realm.env"
 fi
 chmod 600 "$SECRETS"/*.env
 
@@ -94,6 +112,23 @@ log "applying PostgreSQL and the roles Job"
 "${KUBECTL[@]}" rollout status deployment/victual-postgres --timeout=180s
 "${KUBECTL[@]}" wait --for=condition=complete job/victual-db-roles --timeout=180s
 
+VALUES=(-f deploy/kind/values.yaml)
+if [ -n "$ALL_IN_ONE" ]; then
+	secret keycloak-db keycloak-db.env
+	secret victual-keycloak-admin keycloak-admin.env
+	secret victual-keycloak-realm keycloak-realm.env
+	"${KUBECTL[@]}" create configmap keycloak-db-sql \
+		--from-file=keycloak.sql=deploy/postgres/keycloak.sql --dry-run=client -o yaml | "${KUBECTL[@]}" apply -f -
+	log "creating Keycloak's database"
+	"${KUBECTL[@]}" apply -f deploy/kind/keycloak-db-job.yaml
+	"${KUBECTL[@]}" wait --for=condition=complete job/keycloak-db --timeout=180s
+
+	log "helm upgrade --install keycloak"
+	helm upgrade --install keycloak deploy/helm/keycloak -f deploy/kind/keycloak.yaml \
+		--kube-context "$CONTEXT" --namespace "$NAMESPACE" --wait --timeout 10m
+	VALUES+=(-f deploy/kind/oauth.yaml)
+fi
+
 log "helm upgrade --install $RELEASE at $VERSION"
 # A namespace an earlier, kustomize-based up.sh applied becomes the release's on the first
 # install: --take-ownership adopts the resources Helm did not create (it would otherwise
@@ -108,7 +143,7 @@ helm history "$RELEASE" --kube-context "$CONTEXT" -n "$NAMESPACE" -o json 2>/dev
 	|| FIRST=(--take-ownership --force-conflicts)
 # --wait alone is Helm 4's `watcher`: it waits for the Deployments to be Ready, not only for
 # the hooks, which is what the flag's absence means.
-helm upgrade --install "$RELEASE" deploy/helm/victual -f deploy/kind/values.yaml \
+helm upgrade --install "$RELEASE" deploy/helm/victual "${VALUES[@]}" \
 	--set "image.tag=$VERSION" ${FIRST[@]+"${FIRST[@]}"} \
 	--kube-context "$CONTEXT" --namespace "$NAMESPACE" --wait --timeout 5m
 
@@ -120,4 +155,16 @@ Up. Reach it with:
 
 Log in as admin with VICTUAL_BOOTSTRAP_ADMIN_PASSWORD from $SECRETS/bootstrap-admin.env
 (it applies to the database this script first created; see deploy/README.md).
+MSG
+[ -n "$ALL_IN_ONE" ] || exit 0
+
+# Only the realm's setup Job and Keycloak's very first start need it (ADR-0058 decision 8).
+"${KUBECTL[@]}" delete secret victual-keycloak-admin
+cat <<MSG
+
+OAuth needs all three addresses, so forward Keycloak too:
+  kubectl --context $CONTEXT -n $NAMESPACE port-forward svc/keycloak 8180:8080
+
+Its administrator is in $SECRETS/keycloak-admin.env. deploy/keycloak/README.md, "Run Keycloak in
+the cluster", says what to do next.
 MSG

@@ -79,6 +79,7 @@ in
     contents = [ passwd pkgs.dockerTools.caCertificates ];
     extraCommands = ''
       mkdir -p tmp var/lib/keycloak/data
+      for file in etc/passwd etc/group; do cp --remove-destination "$(readlink -f "$file")" "$file"; done
       chmod 1777 tmp
     '';
     config = {

@@ -50,9 +50,15 @@ rec {
   # 1777 because it is a tmpfs in every deployment shape and something has to declare
   # the mode; the rest are mount points that would otherwise be created by the runtime
   # with ownership nobody chose.
+  #
+  # /etc/passwd and /etc/group become files. As links to absolute store paths, containerd 2.2.0
+  # refuses to create the container: "openat etc/passwd: path escapes from parent".
   scaffold = extra: ''
     mkdir -p tmp
     chmod 1777 tmp
+    for file in etc/passwd etc/group; do
+      cp --remove-destination "$(readlink -f "$file")" "$file"
+    done
     ${extra}
   '';
 

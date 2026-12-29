@@ -1,0 +1,14 @@
+# The Keycloak half of kind's all-in-one pair (ADR-0068): the values deploy/kind/up.sh all-in-one
+# installs deploy/helm/keycloak with. oauth.yaml is the Victual half.
+
+# Built and loaded by hand until plan 47 piece 7 publishes one (deploy/keycloak/README.md).
+image:
+  repository: localhost/victual-keycloak
+
+# What `kubectl port-forward svc/keycloak 8180:8080` serves.
+url: http://localhost:8180
+# What `kubectl port-forward svc/victual 8080:8080` serves.
+victualUrl: http://localhost:8080
+
+database:
+  host: victual-postgres

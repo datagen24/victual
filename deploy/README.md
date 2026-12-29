@@ -54,6 +54,7 @@ and commented where they bit. See [plan 20](../docs/plans/20-container-infrastru
 | [`talos/`](talos/) | One operator's deployment, kept as a worked example: the maintainer's Talos Raspberry Pi cluster, the published chart and images with [`talos/values.yaml`](talos/values.yaml) — a Traefik Ingress, Secrets from 1Password Connect, no label workers — and PostgreSQL on an NFS claim from the small overlay in [`talos/postgres/`](talos/postgres/kustomization.yaml). `talos/seed-1password.sh` seeds the vault once; `talos/up.sh` installs it. Installed through the chart by `up.sh` on 2026-10-10, with `VICTUAL_IMAGE_TAG` for unreleased builds |
 | [`postgres/roles.sql`](postgres/roles.sql) | The nine database roles, and what each may do |
 | [`keycloak/`](keycloak/README.md) | Keycloak's realm as code, for OAuth mode, and the reconciler that applies it through the admin REST API ([plan 43](../docs/plans/43-keycloak-realm-configuration.md)). The chart runs it as an opt-in hook Job, `keycloakSetup` |
+| [`helm/keycloak/`](helm/keycloak/), [`postgres/keycloak.sql`](postgres/keycloak.sql) | Keycloak itself, for an operator who has none: a chart of its own beside Victual's, and its database and role ([ADR-0068](../docs/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md)). [How to run it](keycloak/README.md#run-keycloak-in-the-cluster) |
 | [`k3s/label-workers.yaml`](k3s/label-workers.yaml) | The label renderer and the label worker as `CronJob`s, in the kustomize base above. Neither holds a database credential |
 | [`podman/label-workers.yaml`](podman/label-workers.yaml) | The same two workloads as `Job`s, for `podman kube play --replace` on a systemd timer |
 | [`compose/label-workers.yml`](compose/label-workers.yml) | The same two workloads as profiled Compose services, for `docker compose run --rm` on a systemd timer |
@@ -257,6 +258,13 @@ issues after the first login. A namespace an earlier, kustomize-based `up.sh` ap
 adopted into the release on the first install (`--take-ownership`); the old overlay's label
 CronJobs are left in place, and `kubectl delete cronjob victual-label-renderer
 victual-label-worker` removes them.
+
+`deploy/kind/up.sh all-in-one` adds Keycloak and OAuth: the two releases of
+[ADR-0068](../docs/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md), with
+[`kind/keycloak.yaml`](kind/keycloak.yaml) and [`kind/oauth.yaml`](kind/oauth.yaml) as their pair of
+values files. It also needs `localhost/victual-keycloak-setup` and `localhost/victual-keycloak`,
+which [no release has yet](keycloak/README.md#run-keycloak-in-the-cluster). Running `up.sh` without
+the word afterwards turns OAuth off in Victual and leaves Keycloak running.
 
 `up.sh` runs every `kubectl` command against the context `kind-$KIND_CLUSTER` and never the
 current one, which on a machine that also manages a real cluster may well be that cluster.
