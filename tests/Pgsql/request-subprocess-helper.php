@@ -64,7 +64,7 @@ use Victual\Services\DatabaseService;
 // reports it, rather than arriving in front of the answer and reducing json_decode() to null.
 ini_set('display_errors', 'stderr');
 
-$pdo = new PDO(
+$pdo = new \Victual\Tests\Support\WritesInTransactionsPdo(
 	'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
 	getenv('PGUSER'),
 	getenv('PGPASSWORD'),

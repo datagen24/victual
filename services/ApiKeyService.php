@@ -310,9 +310,9 @@ class ApiKeyService extends BaseService
 			// This should not change the database file modification time as this is used
 			// to determine if REALLY something has changed
 			$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
-			$apiKeyRow->update([
+			DatabaseService::GetInstance()->RunAsAuthenticationUpkeep(fn () => $apiKeyRow->update([
 				'last_used' => Instant::Now()
-			]);
+			]));
 			DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
 		}
 

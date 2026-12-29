@@ -56,11 +56,14 @@ class LoginThrottleService extends BaseService
 	{
 		$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
 
-		$this->DB->login_attempts()->where('row_created_timestamp <= :1', self::WindowStart())->delete();
+		DatabaseService::GetInstance()->RunAsAuthenticationUpkeep(function () use ($username)
+		{
+			$this->DB->login_attempts()->where('row_created_timestamp <= :1', self::WindowStart())->delete();
 
-		$this->DB->login_attempts()->createRow([
-			'username' => $username
-		])->save();
+			$this->DB->login_attempts()->createRow([
+				'username' => $username
+			])->save();
+		});
 
 		// A refused login is not a data change, and clients poll on this value
 		DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
@@ -80,7 +83,7 @@ class LoginThrottleService extends BaseService
 	{
 		$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
 
-		$this->DB->login_attempts()->where('username', $username)->delete();
+		DatabaseService::GetInstance()->RunAsAuthenticationUpkeep(fn () => $this->DB->login_attempts()->where('username', $username)->delete());
 
 		DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
 	}

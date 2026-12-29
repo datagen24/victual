@@ -88,7 +88,7 @@ class StockBookingIdempotencyService
 	/**
 	 * Deletes up to $limit keys of any user whose retention has passed. Begin() only deletes
 	 * the key it is asked about, so a key that is never retried would otherwise stay forever.
-	 * Run before the booking's transaction, as its own short statement: SKIP LOCKED means it
+	 * Run before the booking's transaction, in a short one of its own: SKIP LOCKED means it
 	 * never waits behind another request's key, which is the wait ADR-0046 decision 9 warns of.
 	 *
 	 * @return int The number of keys deleted
