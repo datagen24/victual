@@ -126,9 +126,9 @@ if "$HERE/check-alters.sh" "$TARGET" "$OUT/alters" > "$OUT/alters.txt"; then log
 
 # The same check on a tree that has such migrations, first as declared and then with one wrong.
 rm -rf "$OUT/alters-tree"
-"$HERE/next-release.sh" "$OUT/alters-tree"
+first=$("$HERE/next-release.sh" "$OUT/alters-tree")
 if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then log "the invented next release: $(cat "$OUT/alters.txt")"; else cat "$OUT/alters.txt"; status=1; fi
-sed -i 's/@alters stock$/@alters products/' "$OUT/alters-tree/migrations/0323.pgsql.sql"
+sed -i 's/@alters stock$/@alters products/' "$OUT/alters-tree/migrations/$(printf %04d "$first").pgsql.sql"
 if "$HERE/check-alters.sh" "$OUT/alters-tree" "$OUT/alters-next" > "$OUT/alters.txt"; then
 	log 'negative control NOT detected: a wrong @alters header'
 	status=1
