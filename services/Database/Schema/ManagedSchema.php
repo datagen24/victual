@@ -47,30 +47,52 @@ class ManagedSchema
 	 */
 	public static function DigestOfThisImage(): string
 	{
-		return ImageKey::BuildInfo()['schema_digest'] ?? self::Load()->Digest();
+		return ImageKey::BuildInfo()['schema_digest'] ?? self::DigestOfFiles(self::DefaultPath());
+	}
+
+	/** What Digest() returns, without the parsing and sorting that every request would pay for. */
+	public static function DigestOfFiles(string $path): string
+	{
+		return self::HashLines(array_map(fn ($file) => $file[0] . ' ' . $file[1] . ' ' . hash_file('sha256', $file[2]), self::Files($path)));
+	}
+
+	/** @return list<array{string, string, string}> The kind, name and path of every file of the tree */
+	private static function Files(string $path): array
+	{
+		$files = [];
+
+		foreach (self::DIRECTORIES as $directory => $kind)
+		{
+			foreach (glob($path . '/' . $directory . ($kind === ManagedObject::TRIGGER ? '/*/*.sql' : '/*.sql')) as $file)
+			{
+				$name = basename($file, '.sql');
+				$files[] = [$kind, $kind === ManagedObject::TRIGGER ? basename(dirname($file)) . '/' . $name : $name, $file];
+			}
+		}
+
+		return $files;
+	}
+
+	/** @param string[] $lines */
+	private static function HashLines(array $lines): string
+	{
+		sort($lines, SORT_STRING);
+
+		return hash('sha256', implode("\n", $lines));
 	}
 
 	public function __construct(string $path)
 	{
 		$byKind = array_fill_keys(array_values(self::DIRECTORIES), []);
 
-		foreach (self::DIRECTORIES as $directory => $kind)
+		foreach (self::Files($path) as [$kind, $name, $file])
 		{
-			$pattern = $path . '/' . $directory . ($kind === ManagedObject::TRIGGER ? '/*/*.sql' : '/*.sql');
+			$text = file_get_contents($file);
+			$byKind[$kind][$name] = new ManagedObject($kind, $name, $file, $text, self::ReadDepends($text), self::ReadOwner($text));
+		}
 
-			foreach (glob($pattern) as $file)
-			{
-				$name = basename($file, '.sql');
-
-				if ($kind === ManagedObject::TRIGGER)
-				{
-					$name = basename(dirname($file)) . '/' . $name;
-				}
-
-				$text = file_get_contents($file);
-				$byKind[$kind][$name] = new ManagedObject($kind, $name, $file, $text, self::ReadDepends($text), self::ReadOwner($text));
-			}
-
+		foreach (array_keys($byKind) as $kind)
+		{
 			ksort($byKind[$kind], SORT_STRING);
 		}
 
@@ -118,9 +140,7 @@ class ManagedSchema
 			$lines[] = $object->Kind . ' ' . $object->Name . ' ' . $object->FileHash();
 		}
 
-		sort($lines, SORT_STRING);
-
-		return hash('sha256', implode("\n", $lines));
+		return self::HashLines($lines);
 	}
 
 	/**

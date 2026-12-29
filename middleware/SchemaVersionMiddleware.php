@@ -52,8 +52,9 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
  * **Nor may the application serve as the wrong database login** (ADR-0063 decision 3). A
  * superuser, or a login that is not the application's own, would be refused at the first
  * transaction of every authenticated request, so it is refused here instead, with the cause.
- * PHP starts each request afresh, on a connection of its own, so the check at start is a
- * check per request. It shares the statement that reads the digest.
+ * The login's name and SUPERUSER are checked on every request, in the statement that reads the
+ * digest. PHP has no start of its own to check the rest at, so /login does, which is the page
+ * a readiness probe asks for. The database refuses every one of these at each transaction.
  *
  * 503 rather than 500 because the condition is transient and operational: nothing is
  * broken, something has not been run yet. It is the one status decision made here before
@@ -77,7 +78,7 @@ class SchemaVersionMiddleware extends BaseMiddleware
 			$missing = $service->GetMissingMigrationNumbers($dialect);
 			$unknown = $service->GetUnknownMigrationNumbers($dialect);
 			$applied = $service->GetAppliedMigrationNumber();
-			$managed = $this->ManagedSchemaState($dialect);
+			$managed = $this->ManagedSchemaState($dialect, str_ends_with($request->getUri()->getPath(), '/login'));
 		}
 		catch (\PDOException $ex)
 		{
@@ -110,7 +111,7 @@ class SchemaVersionMiddleware extends BaseMiddleware
 	}
 
 	/** @return array{release: ?string, digest: ?string, login?: string, bypasses?: ?string, may_forge?: bool} See SchemaState::ForRequest() */
-	private function ManagedSchemaState(DatabaseDialect $dialect): array
+	private function ManagedSchemaState(DatabaseDialect $dialect, bool $starting): array
 	{
 		$unknown = ['release' => null, 'digest' => null];
 
@@ -121,7 +122,7 @@ class SchemaVersionMiddleware extends BaseMiddleware
 
 		try
 		{
-			return SchemaState::ForRequest(DatabaseService::GetInstance()->GetDbConnectionRaw());
+			return SchemaState::ForRequest(DatabaseService::GetInstance()->GetDbConnectionRaw(), $starting);
 		}
 		catch (\PDOException $ex)
 		{

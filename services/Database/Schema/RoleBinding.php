@@ -11,11 +11,15 @@ class RoleBinding
 	/** What an operator is told to do about any of these refusals. */
 	private const REMEDY = ' Run deploy/postgres/roles.sql against this database as an administrator; docs/manual/operator/updating-migrations.md describes it.';
 
+	/** What every request asks about its login. It reads no table, and so costs next to nothing. */
+	public const LOGIN_SQL = "session_user AS login, CASE current_setting('is_superuser') WHEN 'on' THEN 'SUPERUSER' END AS bypasses, false AS may_forge";
+
 	/**
 	 * What victual_auth.record() refuses a login for (ADR-0063 decision 3), as columns of a SELECT.
-	 * The table is found by the catalog, because naming one in a schema the login may not use fails.
+	 * On a new connection, which is what PHP has, this takes most of a millisecond. So only the
+	 * request that decides whether the application is ready asks it. The table is found by the catalog, because naming one in a schema the login may not use fails.
 	 */
-	public const LOGIN_SQL = <<<'SQL'
+	public const START_SQL = <<<'SQL'
 		session_user AS login,
 		(SELECT CASE WHEN rolsuper THEN 'SUPERUSER' WHEN rolbypassrls THEN 'BYPASSRLS' END FROM pg_roles WHERE rolname = session_user) AS bypasses,
 		coalesce((SELECT has_table_privilege(session_user, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
@@ -26,7 +30,7 @@ class RoleBinding
 	 * Why the application may not serve as the login it connected with, or null when it may. No
 	 * setting turns this off: the database would refuse every authenticated request.
 	 *
-	 * @param array{login: string, bypasses: ?string, may_forge: bool} $login The columns of LOGIN_SQL
+	 * @param array{login: string, bypasses: ?string, may_forge: bool} $login The columns of LOGIN_SQL or START_SQL
 	 * @return array{0: string, 1: string}|null The cause, and the same with the roles' names
 	 */
 	public static function LoginProblem(array $login, RoleNames $roles): ?array

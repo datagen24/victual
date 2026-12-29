@@ -301,10 +301,10 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 			$this->assertSame(0, $exit, $output);
 			[$app, $migrate] = [$database->Roles->Get('app'), $database->Roles->Get('migrate')];
 
-			$ask = function (string $purpose, array $settings = [], array $connection = []) use ($database): array
+			$ask = function (string $purpose, array $settings = [], array $connection = [], string $path = '/login') use ($database): array
 			{
 				$role = $database->Roles->Get($purpose);
-				[$exit, $output] = $database->Run([__DIR__ . '/authstack-subprocess-helper.php', base64_encode(json_encode(['method' => 'GET', 'path' => '/login']))], $purpose, $settings + $connection
+				[$exit, $output] = $database->Run([__DIR__ . '/authstack-subprocess-helper.php', base64_encode(json_encode(['method' => 'GET', 'path' => $path]))], $purpose, $settings + $connection
 					+ ['PGUSER' => $role, 'PGPASSWORD' => 'throwaway-' . $purpose, 'PHPUNIT_DB_NAME' => $database->Name, 'RBAC_TEST_SCHEMA' => 'public', 'VICTUAL_DATAPATH' => (string)getenv('VICTUAL_DATAPATH')]);
 				$this->assertSame(0, $exit, $output);
 				$this->assertSame(1, preg_match('/\{"status".*"cookies":\[.*?\]\}/s', $output, $answer), $output);
@@ -326,6 +326,10 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 
 			$superuser = (string)getenv('SUITE_ADMIN_USER');
 			$refused($ask('app', [], ['PGUSER' => $superuser, 'PGPASSWORD' => (string)getenv('SUITE_ADMIN_PASSWORD')]), 'has SUPERUSER', $superuser, $app);
+
+			// Every other page asks less about the login, and still knows these two.
+			$refused($ask('migrate', [], [], '/stockoverview'), 'is not the one configured for the application', $migrate, $app);
+			$refused($ask('app', [], ['PGUSER' => $superuser, 'PGPASSWORD' => (string)getenv('SUITE_ADMIN_PASSWORD')], '/stockoverview'), 'has SUPERUSER', $superuser, $app);
 
 			$database->AsAdmin()->exec('ALTER ROLE "' . $app . '" BYPASSRLS');
 			$refused($ask('app'), 'has BYPASSRLS', $app, $app);

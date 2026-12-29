@@ -157,11 +157,12 @@ class SchemaState
 	 * the digest of the applied files, and what RoleBinding::LoginProblem() reads about the login.
 	 * It fails when migration 0322 has not run.
 	 *
+	 * @param bool $starting Whether to ask everything about the login; see RoleBinding::START_SQL
 	 * @return array{release: ?string, digest: string, login: string, bypasses: ?string, may_forge: bool}
 	 */
-	public static function ForRequest(\PDO $pdo): array
+	public static function ForRequest(\PDO $pdo, bool $starting): array
 	{
-		return $pdo->query('SELECT (SELECT version FROM schema_release) AS release, (' . self::DIGEST_SQL . ') AS digest, ' . RoleBinding::LOGIN_SQL)->fetch(\PDO::FETCH_ASSOC);
+		return $pdo->query('SELECT (SELECT version FROM schema_release) AS release, (' . self::DIGEST_SQL . ') AS digest, ' . ($starting ? RoleBinding::START_SQL : RoleBinding::LOGIN_SQL))->fetch(\PDO::FETCH_ASSOC);
 	}
 
 	private static function Keyed(array $rows): array
