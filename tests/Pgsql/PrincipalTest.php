@@ -258,12 +258,25 @@ class PrincipalTest extends PgsqlSchemaTestCase
 		self::Establish($other);
 		$other->commit();
 
-		$this->assertSame(1, (int)SuiteConnection::AsApplication()->query('SELECT victual_auth.sweep()')->fetchColumn(), 'only the row older than every running transaction');
+		self::SweepUntil(2);
 		$this->assertSame(self::USER, (int)self::Pdo()->query('SELECT user_id FROM victual_auth.current_principal()')->fetchColumn(), 'a running transaction keeps its principal');
 
 		self::Pdo()->commit();
-		SuiteConnection::AsApplication()->exec('SELECT victual_auth.sweep()');
-		$this->assertSame(0, self::Rows());
+		self::SweepUntil(0);
+	}
+
+	/**
+	 * What sweep() may remove is older than every transaction running on the server, and other
+	 * databases on it can have some.
+	 */
+	private static function SweepUntil(int $rows): void
+	{
+		for ($deadline = microtime(true) + 60; self::Rows() > $rows && microtime(true) < $deadline; usleep(100000))
+		{
+			SuiteConnection::AsApplication()->exec('SELECT victual_auth.sweep()');
+		}
+
+		self::assertSame($rows, self::Rows());
 	}
 
 	public function testSweepingInsideATransactionKeepsItsOwnPrincipal(): void
