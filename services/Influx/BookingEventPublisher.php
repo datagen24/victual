@@ -431,7 +431,7 @@ class BookingEventPublisher
 
 				foreach ($events as $event)
 				{
-					$reason = self::DescribeUnreadable($event['payload']);
+					$reason = $event['version_error'] ?? self::DescribeUnreadable($event['payload']);
 
 					if ($reason === null)
 					{

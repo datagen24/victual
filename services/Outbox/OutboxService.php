@@ -47,13 +47,6 @@ use Victual\Services\DatabaseService;
  */
 class OutboxService extends BaseService
 {
-	/**
-	 * A stock booking was committed. Payload: {"transaction_id": "..."}.
-	 *
-	 * The payload is deliberately just the identifier. Every fact the consumer needs is in
-	 * stock_log and is read at delivery time, because a payload that duplicated the booking
-	 * would be a second copy of the ledger that could disagree with the first.
-	 */
 	const EVENT_STOCK_TRANSACTION_BOOKED = 'stock.transaction_booked';
 	const EVENT_LABEL_PRINT_REQUESTED = 'label.print_requested';
 
@@ -75,6 +68,12 @@ class OutboxService extends BaseService
 	 * drain.
 	 */
 	const DRAIN_BATCH_SIZE = 200;
+
+	/** Migration 0326 left the event version NULL for the original PHP producers. */
+	public static function DescribeUnsupportedEventVersion(?int $version): ?string
+	{
+		return $version === null || $version === 1 ? null : 'Unsupported event_version ' . $version;
+	}
 
 	/**
 	 * Appends an event, to be committed with whatever transaction the caller has open.
@@ -162,7 +161,7 @@ class OutboxService extends BaseService
 	 * reservation exists to keep out of a shared table's read path without another agent
 	 * having to prove nothing else depends on the old behaviour first.
 	 *
-	 * @return array<int, array{id: int, payload: array, attempts: int}>
+	 * @return array<int, array{id: int, payload: array, attempts: int, version_error: ?string}>
 	 * @throws \LogicException When called with no transaction open
 	 */
 	public function ClaimUndelivered(string $eventType, int $limit = self::DRAIN_BATCH_SIZE): array
@@ -179,8 +178,10 @@ class OutboxService extends BaseService
 		// PostgreSQL's `FOR UPDATE SKIP LOCKED` is not portable SQL - SQLite has no such
 		// syntax at all, and this drain runs on both engines (run-tests.sh's mqtt phase
 		// exercises the outbox on SQLite as well as PostgreSQL; see that comment for why).
+		// The frozen SQLite comparison database predates migration 0326.
+		$version = $db->GetDialect()->GetName() === 'pgsql' ? 'event_version' : 'NULL AS event_version';
 		$query = $pdo->prepare(
-			'SELECT id, payload, attempts FROM outbox'
+			'SELECT id, payload, attempts, ' . $version . ' FROM outbox'
 				. ' WHERE event_type = ? AND delivered_at IS NULL AND dead_lettered_at IS NULL'
 				. ' ORDER BY id LIMIT ?' . $db->GetDialect()->GetRowClaimLockClause()
 		);
@@ -193,11 +194,13 @@ class OutboxService extends BaseService
 			// Same corrupt-row handling as GetUndelivered(): a payload that is not a JSON
 			// object becomes an empty array, so the caller's own validation decides what
 			// happens to it rather than a TypeError taking the whole drain with it.
-			$decoded = json_decode((string)$row['payload'], true);
+			$versionError = self::DescribeUnsupportedEventVersion($row['event_version']);
+			$decoded = $versionError === null ? json_decode((string)$row['payload'], true) : null;
 
 			$rows[] = [
 				'id' => (int)$row['id'],
 				'payload' => is_array($decoded) ? $decoded : [],
+				'version_error' => $versionError,
 				'attempts' => (int)$row['attempts']
 			];
 		}

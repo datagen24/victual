@@ -408,4 +408,59 @@ class OutboxClaimConcurrencyTest extends PgsqlSchemaTestCase
 		// Reset for whichever test runs next in this class.
 		file_put_contents(self::$standinControl, 'accept');
 	}
+
+	public function testLegacyAndVersionOneBookingsDeliverTheirOriginalEventIds(): void
+	{
+		file_put_contents(self::$standinControl, 'accept');
+		file_put_contents(self::$standinLog, '');
+
+		$insert = self::Pdo()->prepare("INSERT INTO outbox (event_type, event_version, payload) VALUES ('stock.transaction_booked', ?, ?) RETURNING id");
+		$events = [];
+		foreach ([null, 1] as $version)
+		{
+			$payload = self::fixturePayload('event-version-' . ($version ?? 'legacy'));
+			$insert->execute([$version, $payload]);
+			$events[(int)$insert->fetchColumn()] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['event_id'];
+		}
+
+		$result = self::finishSubprocess(self::startSubprocess(['drain'], self::InfluxSettings()));
+		self::assertTrue($result['delivered'], $result['stderr']);
+		$writes = (string)file_get_contents(self::$standinLog);
+		foreach ($events as $id => $eventId)
+		{
+			$row = $this->outboxRow($id);
+			self::assertNotNull($row['delivered_at']);
+			self::assertNull($row['dead_lettered_at']);
+			self::assertSame(1, substr_count($writes, 'event_id=' . $eventId));
+		}
+	}
+
+	public function testUnknownVersionsCannotReachInfluxEvenWithAReadablePayload(): void
+	{
+		file_put_contents(self::$standinControl, 'accept');
+		file_put_contents(self::$standinLog, '');
+
+		$insert = self::Pdo()->prepare("INSERT INTO outbox (event_type, event_version, payload) VALUES ('stock.transaction_booked', ?, ?) RETURNING id");
+		$future = self::fixturePayload('future-booking-contract');
+		$insert->execute([17, $future]);
+		$futureId = (int)$insert->fetchColumn();
+		$insert->execute([17, '{']);
+		$malformedId = (int)$insert->fetchColumn();
+		$insert->execute([1, self::fixturePayload('supported-booking-contract')]);
+		$supportedId = (int)$insert->fetchColumn();
+
+		$result = self::finishSubprocess(self::startSubprocess(['drain'], self::InfluxSettings()));
+		self::assertTrue($result['delivered'], $result['stderr']);
+		foreach ([$futureId, $malformedId] as $id)
+		{
+			$row = $this->outboxRow($id);
+			self::assertNull($row['delivered_at']);
+			self::assertNotNull($row['dead_lettered_at']);
+			self::assertSame('Unsupported event_version 17', $row['last_error']);
+		}
+		self::assertNotNull($this->outboxRow($supportedId)['delivered_at']);
+		$writes = (string)file_get_contents(self::$standinLog);
+		self::assertStringContainsString('supported-booking-contract', $writes);
+		self::assertStringNotContainsString(json_decode($future, true, flags: JSON_THROW_ON_ERROR)['event_id'], $writes);
+	}
 }

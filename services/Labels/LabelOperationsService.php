@@ -302,7 +302,8 @@ class LabelOperationsService extends LabelService
         // pre-render dead letter such as a deleted printer or a render request that ended
         // invalid or failed (outcome) - and a renderer
         // result that outlives either must not resurrect a job that is already done.
-        $jobs = $this->Query('SELECT * FROM print_jobs WHERE render_request_id=? AND artifact_id IS NULL AND cancelled_at IS NULL AND outcome IS NULL FOR UPDATE', [$renderRequestId])->fetchAll(\PDO::FETCH_ASSOC);
+        $jobs = $this->Query('SELECT j.*, o.event_type, o.event_version, o.payload FROM print_jobs j JOIN outbox o ON o.id=j.outbox_id
+            WHERE j.render_request_id=? AND j.artifact_id IS NULL AND j.cancelled_at IS NULL AND j.outcome IS NULL FOR UPDATE OF j', [$renderRequestId])->fetchAll(\PDO::FETCH_ASSOC);
         if (!$jobs) {
             return 0;
         }
@@ -311,7 +312,12 @@ class LabelOperationsService extends LabelService
         $attached = 0;
 
         foreach ($jobs as $job) {
-            $payload = json_decode((string)$this->Query('SELECT payload FROM outbox WHERE id=?', [$job['outbox_id']])->fetchColumn(), true);
+            $error = PrintJobPayload::DescribeUnsupportedEvent($job['event_type'], $job['event_version']);
+            if ($error !== null) {
+                $this->DeadLetterPrintJob($job, $error);
+                continue;
+            }
+            $payload = json_decode($job['payload'], true);
             $payload['artifact'] = [
                 'id' => (int)$artifact['id'], 'form' => $artifact['form'], 'byte_digest' => $artifact['byte_digest'],
                 'byte_length' => (int)$artifact['byte_length'], 'width_px' => (int)$artifact['width_px'], 'height_px' => (int)$artifact['height_px'],
