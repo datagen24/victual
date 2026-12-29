@@ -103,6 +103,13 @@ transaction-mode PgBouncer. Their fixtures stand in for writers, tokens and serv
 do not exist yet, and say so. What needs a second connection or the host's own rules is PHP, in
 `tests/Pgsql/PrincipalTest.php` and `tests/Pgsql/PrincipalPgBouncerTest.php`.
 
+The [trace point tests](049-trace-points.sql) cover the two helpers of
+[ADR-0062](../../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md)
+decision 3 and the trace points in the triggers of a stock booking (issue #1158). They run as the
+application's own login too. They check that nothing is evaluated or written while tracing is off, and
+that a booking leaves the same rows either way. The lines themselves are read in
+`tests/Pgsql/TracePointsTest.php`, because pgTAP cannot see what a session logs.
+
 The [barcode canonicalisation tests](041-barcode-canonicalize.sql) cover migration 0319 (issue #1104),
 [ADR-0031](../../docs/adr/0031-barcode-identity-is-canonical-and-reserved.md) acceptance prerequisite 1. Nothing
 calls the function yet. They check every GTIN width, hinted UPC-E for each row of plan 34's expansion table,
@@ -262,6 +269,10 @@ its plan, a function by the tuples it reads (see the next section).
 | `trg_stock_log_upd` | trigger function | every undo and edit | `scaling/001-stock-ledger.sql` |
 | `trg_stock_log_del` | trigger function | a deleted booking | `scaling/001-stock-ledger.sql` |
 | `rebuild_stock_log_cache_for_product` | function | the update and delete triggers call it | `scaling/001-stock-ledger.sql` |
+| `trg_stock_next_use_ins` | trigger function | every purchase | `scaling/005-stock-booking-triggers.sql` |
+| `trg_stock_next_use_upd` | trigger function | every partial consume, open and edit | `scaling/005-stock-booking-triggers.sql` |
+| `trg_stock_next_use_del` | trigger function | every entry consumed whole | `scaling/005-stock-booking-triggers.sql` |
+| `record_stock_label_retirement` | trigger function | every removed stock row with a label | `scaling/005-stock-booking-triggers.sql` |
 | `recipes_resolved` | view | `GET /api/recipes/fulfillment` (MCP) | `scaling/002-recipes.sql` |
 | `recipes_pos_resolved` | view | `recipes_resolved` reads it | `scaling/002-recipes.sql` |
 | `recipes_missing_product_counts` | view | `recipes_resolved` reads it | `scaling/002-recipes.sql` |
@@ -276,6 +287,9 @@ its plan, a function by the tuples it reads (see the next section).
 Views the paths read that are not on the list read no growth table: `products_resolved`,
 `uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
 permission views every request reads.
+
+The other triggers a stock booking or its undo fires read none either. Every booking runs them, so
+`scaling/005-stock-booking-triggers.sql` bounds them too, with `labels` and `print_jobs` grown as well.
 
 `victual_auth.holds` reads no growth table either, but a page can call it thirty times, so
 `scaling/004-principal.sql` bounds it against the number of users and grants.
@@ -464,6 +478,12 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.effective_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.holds` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql`, `scaling/004-principal.sql` |
 | `victual_auth.require_write` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_tracing` | function | managed file | `049-trace-points.sql` |
+| `victual_trace` | function | managed file | `049-trace-points.sql` |
+| `trg_prevent_adding_no_own_stock_products_to_stock` | function | baseline, trace point added in its managed file | `049-trace-points.sql` |
+| `trg_set_products_default_location_if_empty_stock` | function | baseline, trace point added in its managed file | `049-trace-points.sql` |
+| `trg_set_products_default_location_if_empty_stock_log` | function | baseline, trace point added in its managed file | `049-trace-points.sql` |
+| `trg_stock_next_use_DEL` | function | baseline, trace point added in its managed file | `049-trace-points.sql` |
 | `victual_auth.sweep` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0325 | `044-oauth-tables.sql` |
 | `oauth_link_requests` constraints | table, constraints | 0328 | `044-oauth-tables.sql` |

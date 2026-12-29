@@ -3,6 +3,10 @@
 -- Writes an update through stock_next_use to stock, carrying legacy_zero_price with the price it describes
 CREATE OR REPLACE FUNCTION trg_stock_next_use_UPD() RETURNS TRIGGER AS $$
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id));
+	END IF;
+
 	UPDATE stock
 	SET product_id = NEW.product_id,
 		amount = NEW.amount,

@@ -801,6 +801,12 @@ constraint or data change is still a numbered migration
   owner roles in `-- @owner:`, sets `search_path = pg_catalog, pg_temp`, and states its own
   grants.
 
+- **A trace point** says in the server log that a trigger or function ran, while the request is
+  traced ([ADR-0062](../../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md)).
+  It is the first statement of the body, in the form that `schema/functions/victual_trace.sql`
+  shows, so that it costs nothing otherwise. It names a row by its key, never by its contents.
+  Every trigger a stock booking or its undo can fire has one.
+
 `php .devtools/pgsql/check-schema-files.php` checks these rules. With `--database=<name>` it also
 compares the `@depends` headers with what PostgreSQL recorded in a migrated database, which
 `run-tests.sh pgtap` does. New logic needs a pgTAP test
