@@ -762,7 +762,7 @@ form shows its location field again.
 
 | # | Sev | Finding | Where | Fix |
 |---|---|---|---|---|
-| S29 | **High** — *fixed*, [12](plans/landed/12-frontend-shared-core.md) step 3a, 2026-09-02; **re-opened and closed again in review, 2026-09-03** — see the amendment under this table | **Every "are you sure" dialog and success toast is an HTML sink fed an unescaped name.** `bootbox` renders its message as HTML by construction (`body.find('.bootbox-body').html(options.message)`), and `toastr` ships `escapeHtml: false` as its default, unset by this fork. Around 45 sites across ~25 files interpolate a name straight from a text column into one of these sinks. See [affected sites](#s29-affected-sites). | `public/viewjs/*.js`, `public/js/victual_entity.js` | **Fixed in 12 step 3a.** Escaped at each interpolation, never at the sink. `Victual.EntityList.ConfirmDelete` handles the ~24 confirmations structurally; the ~20 toast sites and the remaining irregular confirmations are fixed by hand. See [remediation details](#s29-remediation-details). |
+| S29 | **High** — *fixed*, [12](plans/landed/12-frontend-shared-core.md) step 3a, 2026-09-02; **re-opened and closed again in review, 2026-09-03, and once more on 2026-12-29** — see the amendments under this table | **Every "are you sure" dialog and success toast is an HTML sink fed an unescaped name.** `bootbox` renders its message as HTML by construction (`body.find('.bootbox-body').html(options.message)`), and `toastr` ships `escapeHtml: false` as its default, unset by this fork. Around 45 sites across ~25 files interpolate a name straight from a text column into one of these sinks. See [affected sites](#s29-affected-sites). | `public/viewjs/*.js`, `public/js/victual_entity.js` | **Fixed in 12 step 3a.** Escaped at each interpolation, never at the sink. `Victual.EntityList.ConfirmDelete` handles the ~24 confirmations structurally; the ~20 toast sites and the remaining irregular confirmations are fixed by hand. See [remediation details](#s29-remediation-details). |
 | S28 | **Med** — *fixed* | **`javascript:` URIs in userfield links.** `components/userfields_tbody.blade.php` renders `<a href="{{ $userfieldObject->value }}">` for `USERFIELD_TYPE_LINK` and the decoded `$link` for `LINK_WITH_TITLE`. Blade's `{{ }}` escapes the *attribute* and does nothing about the *scheme*, and a userfield value is a text column with no markup for HTMLPurifier to act on. So any `MASTER_DATA_EDIT` account can store `javascript:…` and it runs in this origin on click. See [why it was missed](#s28-why-it-was-missed). | `views/components/userfields_tbody.blade.php`, `helpers/extensions.php` | Fixed in the hotfix: `SafeExternalUrl()` allows relative URLs plus `http`, `https` and `mailto`, and answers `#` otherwise. The probe strips whitespace and control characters before reading the scheme, because browsers ignore those inside one. The value is still shown as the link text, so nothing is hidden — it just does not navigate. |
 | S27 | **Low** — *fixed* | **The permissions API stores `permission_id` unvalidated, and a wrong value fails silently.** `SetPermissions` (`PUT`) and `AddPermission` (`POST`) write the body's `permission_id` into `user_permissions` verbatim, with no check that it exists in `permission_hierarchy`. `PUT …/permissions` with `{"permissions":["STOCK"]}` answers 204 and writes a row that grants nothing, because `uihelper_user_permissions` joins on the numeric id. See [failure mode](#s27-failure-mode). | `controllers/Api/UsersApiController.php::SetPermissions`, `::AddPermission` | Validate each id against `permission_hierarchy` and answer 400 otherwise. Body-schema validation is 14 piece 2's (S16); this one rides with 15-C1's user-permission work in wave 2. **Done 2026-09-04 in wave 2**, in `User::CheckMayGrant()`. See [remediation placement](#s27-remediation-placement). |
 
@@ -870,6 +870,37 @@ was named in four documents, this one included, before anyone wrote it, and
 checkable. The `shoppinglist.js` sink is fixed but **not** probed: it is behind
 `VICTUAL_FEATURE_FLAG_THERMAL_PRINTER`, which a demo instance does not set. Details in
 [12's second-pass record](plans/landed/12-frontend-shared-core.md#executed--s29-second-pass).
+
+#### Amendment, 2026-12-29 — the table options dialog was a missed S29 sink
+
+The table options dialog in `public/js/victual_datatables.js` lists every column by its
+header text. It read that text with `.text()` and concatenated it into two HTML strings,
+the column list and the "Group by" list, which `bootbox.dialog` rendered.
+
+`views/components/userfields_thead.blade.php` prints `userfields.caption` as a header when
+`show_as_column_in_tables` is set. Blade escapes the caption there, and `.text()` returns it
+decoded.
+
+**Confirmed on a booted demo instance, 2026-12-29.** A caption sent as
+`&lt;img src=x onerror=window.__xss=1&gt;` was stored as a live tag, because `caption` is a
+text column. A caption sent as a literal tag lost its `onerror` in HTMLPurifier, so the
+purifier covers the literal form alone. Opening the dialog on `/locations` executed the
+encoded payload in both lists.
+
+**Reach.** Writing a userfield requires `ADMIN`. The payload then ran in the session of any
+user who opened the dialog on a table of that entity. An administrator could therefore act
+as another user; a lower-privileged account could not plant the payload.
+
+**Fixed 2026-12-29.** The dialog is built as nodes, and each title is placed with `.text()`.
+`s29-payload.js` seeds a userfield caption and checks the two lists separately, as
+`table-options-columns` and `table-options-grouping`. Both probes failed on the unfixed code
+with `window.__xss` set. After the fix, all 30 probes in the run were clean.
+
+The earlier sweeps missed this sink because they followed record names. A caption is a
+column title, and no probe opened this dialog.
+
+To reproduce, boot a demo instance and run
+`node .devtools/frontend/s29-payload.js --url <base url> --only table-options-columns,table-options-grouping`.
 
 ### Regression found on the way
 

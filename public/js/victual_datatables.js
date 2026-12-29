@@ -216,28 +216,40 @@ $(".change-table-columns-visibility-button").on("click", function (e)
 	var dataTableSelector = $(e.currentTarget).attr("data-table-selector");
 	var dataTable = $(document).find(dataTableSelector).DataTable();
 
-	var columnCheckBoxesHtml = "";
-	var rowGroupRadioBoxesHtml = "";
+	var columnCheckBoxes = $("<div>").addClass("text-left form-group");
+	var rowGroupRadioBoxes = $("<div>").addClass("text-left form-group");
 
 	var rowGroupDefined = typeof dataTable.rowGroup === "function";
+
+	// One checkbox or radio button with its label. Built as nodes, because the label is a
+	// column title: a userfield caption is stored text, and .text() below returns it decoded.
+	var buildToggle = function (id, label, columnIndex, checked, inputAttributes, wrapperClass, inputClass, labelClass)
+	{
+		return $("<div>").addClass("custom-control").addClass(wrapperClass).append(
+			$("<input>")
+				.attr(inputAttributes)
+				.attr({
+					"id": id,
+					"data-table-selector": dataTableSelector,
+					"data-column-index": columnIndex
+				})
+				.addClass("custom-control-input").addClass(inputClass)
+				.prop("checked", checked),
+			$("<label>").addClass("custom-control-label").addClass(labelClass).attr("for", id).text(label)
+		);
+	};
+
+	var buildRowGroupRadioBox = function (id, label, columnIndex, checked, wrapperClass, labelClass)
+	{
+		return buildToggle(id, label, columnIndex, checked, { "type": "radio", "name": "column-rowgroup" },
+			"custom-radio " + wrapperClass, "change-table-columns-rowgroup-toggle", labelClass);
+	};
 
 	if (rowGroupDefined)
 	{
 		// "None" option (data-column-index="-1") to disable grouping
-		var rowGroupChecked = (dataTable.rowGroup().enabled()) ? "" : "checked";
-		rowGroupRadioBoxesHtml = ' \
-			<div class="custom-control custom-radio custom-control-inline"> \
-				<input ' + rowGroupChecked + ' class="custom-control-input change-table-columns-rowgroup-toggle" \
-					type="radio" \
-					name="column-rowgroup" \
-					id="column-rowgroup-none" \
-					data-table-selector="' + dataTableSelector + '" \
-					data-column-index="-1" \
-				> \
-				<label class="custom-control-label font-italic" \
-					for="column-rowgroup-none">' + __t("None") + ' \
-				</label > \
-			</div>';
+		rowGroupRadioBoxes.append(buildRowGroupRadioBox("column-rowgroup-none", __t("None"), -1,
+			!dataTable.rowGroup().enabled(), "custom-control-inline", "font-italic"));
 	}
 
 	// Build one checkbox per visible-configurable column
@@ -262,69 +274,36 @@ $(".change-table-columns-visibility-button").on("click", function (e)
 			indexForGrouping = shadowColumnIndex;
 		}
 
-		var checked = "checked";
-		if (!visible)
-		{
-			checked = "";
-		}
-
-		columnCheckBoxesHtml += ' \
-			<div class="custom-control custom-checkbox"> \
-				<input ' + checked + ' class="form-check-input custom-control-input change-table-columns-visibility-toggle" \
-					type="checkbox" \
-					id="column-' + index.toString() + '" \
-					data-table-selector="' + dataTableSelector + '" \
-					data-column-index="' + index.toString() + '" \
-					value="1"> \
-				<label class="form-check-label custom-control-label" \
-					for="column-' + index.toString() + '">' + title + ' \
-				</label> \
-			</div>';
+		columnCheckBoxes.append(buildToggle("column-" + index, title, index, visible, { "type": "checkbox", "value": "1" },
+			"custom-checkbox", "form-check-input change-table-columns-visibility-toggle", "form-check-label"));
 
 		// Grouping is only offered for columns with the header class "allow-grouping"
 		if (rowGroupDefined && headerCell.hasClass("allow-grouping"))
 		{
-			var rowGroupChecked = "";
-			if (dataTable.rowGroup().enabled() && dataTable.rowGroup().dataSrc() == index)
-			{
-				rowGroupChecked = "checked";
-			}
+			var rowGroupChecked = dataTable.rowGroup().enabled() && dataTable.rowGroup().dataSrc() == index;
 
-			rowGroupRadioBoxesHtml += ' \
-			<div class="custom-control custom-radio"> \
-				<input ' + rowGroupChecked + ' class="custom-control-input change-table-columns-rowgroup-toggle" \
-					type="radio" \
-					name="column-rowgroup" \
-					id="column-rowgroup-' + indexForGrouping.toString() + '" \
-					data-table-selector="' + dataTableSelector + '" \
-					data-column-index="' + indexForGrouping.toString() + '" \
-				> \
-				<label class="custom-control-label" \
-					for="column-rowgroup-' + indexForGrouping.toString() + '">' + title + ' \
-				</label > \
-			</div>';
+			rowGroupRadioBoxes.append(buildRowGroupRadioBox("column-rowgroup-" + indexForGrouping, title, indexForGrouping,
+				rowGroupChecked, "", ""));
 		}
 	});
 
-	var message = '\
-		<div class="text-center"> \
-			<h5>' + __t('Table options') + '</h5> \
-			<hr> \
-			<h5 class="mb-0">' + __t('Hide/view columns') + '</h5> \
-			<div class="text-left form-group"> \
-				' + columnCheckBoxesHtml + ' \
-			</div> \
-		</div>';
+	var message = $("<div>").append(
+		$("<div>").addClass("text-center").append(
+			$("<h5>").text(__t('Table options')),
+			$("<hr>"),
+			$("<h5>").addClass("mb-0").text(__t('Hide/view columns')),
+			columnCheckBoxes
+		)
+	);
 
 	if (rowGroupDefined)
 	{
-		message += ' \
-			<div class="text-center mt-1"> \
-				<h5 class="pt-3 mb-0">' + __t('Group by') + '</h5> \
-				<div class="text-left form-group"> \
-					' + rowGroupRadioBoxesHtml + ' \
-				</div> \
-			</div>';
+		message.append(
+			$("<div>").addClass("text-center mt-1").append(
+				$("<h5>").addClass("pt-3 mb-0").text(__t('Group by')),
+				rowGroupRadioBoxes
+			)
+		);
 	}
 
 	bootbox.dialog({

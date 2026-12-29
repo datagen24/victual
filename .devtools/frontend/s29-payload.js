@@ -331,7 +331,11 @@ const SINKS = {
 	// page carries a second `.custom-file-label` ("No file selected") that is never written
 	// to, and a class selector would read that one instead and report a clean sink forever.
 	'file-label': { selector: '#product-picture-label', read: 'textContent' },
-	'scanned-codes': { selector: '#scanned_codes', read: 'textContent' }
+	'scanned-codes': { selector: '#scanned_codes', read: 'textContent' },
+	// The two lists of the table options dialog. They are separate sinks: one column title is
+	// written into both, so reading the whole dialog would pass with either of them broken.
+	'column-list': { selector: '.bootbox .form-group:has(.change-table-columns-visibility-toggle)', read: 'innerText' },
+	'group-list': { selector: '.bootbox .form-group:has(.change-table-columns-rowgroup-toggle)', read: 'innerText' }
 };
 
 /**
@@ -486,7 +490,9 @@ let browser = null;
 		['taskcategory', '/api/objects/task_categories', { name: PAYLOAD_ENCODED }],
 		['productgroup', '/api/objects/product_groups', { name: PAYLOAD_ENCODED }],
 		['shoppinglocation', '/api/objects/shopping_locations', { name: PAYLOAD_ENCODED }],
-		['userentity', '/api/objects/userentities', { name: RUN_TOKEN.replace(/-/g, '_'), caption: PAYLOAD_ENCODED, description: PAYLOAD_ENCODED }]
+		['userentity', '/api/objects/userentities', { name: RUN_TOKEN.replace(/-/g, '_'), caption: PAYLOAD_ENCODED, description: PAYLOAD_ENCODED }],
+		// A caption is a column header on every table of its entity once show_as_column_in_tables is set
+		['userfield', '/api/objects/userfields', { entity: 'locations', name: RUN_TOKEN.replace(/-/g, '_'), caption: PAYLOAD_ENCODED, type: 'text-single-line', show_as_column_in_tables: 1 }]
 	];
 
 	for (const [key, apiPath, body] of seeds)
@@ -562,6 +568,12 @@ let browser = null;
 		stored[key] = row && (row.name || row.description);
 	}
 
+	if (ids.userfield)
+	{
+		const row = await apiGet(seed, '/api/objects/userfields/' + ids.userfield);
+		stored.userfield = row && row.caption;
+	}
+
 	if (ids.recipepos)
 	{
 		const row = await apiGet(seed, '/api/objects/recipes_pos/' + ids.recipepos);
@@ -628,6 +640,10 @@ let browser = null;
 		// `data-recipe-pos-note`, so the Blade template's attribute escaping is undone by
 		// the `.attr()` that reads it back, and bootbox renders the result as HTML.
 		['recipeform-note', '/recipe/' + ids.recipe, clickDelete('.recipe-pos-show-note-button'), 'dialog'],
+		// The table options dialog lists every column by its header text. Blade escapes the
+		// header, and the .text() that reads it back returns the decoded string.
+		['table-options-columns', '/locations', clickDelete('.change-table-columns-visibility-button'), 'column-list'],
+		['table-options-grouping', '/locations', clickDelete('.change-table-columns-visibility-button'), 'group-list'],
 		// The technical-details dialog behind the generic error toast. Nothing is seeded
 		// for this one: the payload is the server's *error message*, which is what a
 		// uniqueness violation on PostgreSQL quotes back. The route, the page and the
@@ -678,7 +694,7 @@ let browser = null;
 	// it from a probe that could not find its button.
 	for (const key of ['location', 'chore', 'quantityunit', 'shoppinglist', 'task', 'battery',
 		'equipment', 'taskcategory', 'productgroup', 'shoppinglocation', 'product', 'apikey',
-		'recipe', 'recipepos'])
+		'recipe', 'recipepos', 'userfield'])
 	{
 		if (!ids[key])
 		{
