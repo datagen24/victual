@@ -13,7 +13,7 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\SuiteConnection;
 
 /**
- * Migration 0324 (plan 47 piece 1): the four tables OAuth access tokens need.
+ * Migration 0325 (plan 47 piece 1): the four tables OAuth access tokens need.
  *
  * The constraints are pinned by .devtools/pgtap/044-oauth-tables.sql. This file pins what that one
  * cannot: that no generic route reaches the tables, that two connections cannot claim one slot, and

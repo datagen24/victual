@@ -7,7 +7,7 @@
 #
 # <source database> is rehearse.sh's, at migration 288.
 #
-#   1. SIGKILL while migration 0324's batch is open, after earlier batches have committed.
+#   1. SIGKILL while the second migration's batch is open, after earlier batches have committed.
 #   2. SIGKILL while the last batch is open, when every migration number and every file already
 #      match, so that only the release's own row says the database may not be served.
 #
@@ -25,7 +25,7 @@ check() { # <description> <expected> <actual>
 
 NEXT="$OUT/next-release"
 rm -rf "$NEXT" "$OUT"/lock-* "$OUT/stop-probing"
-"$HERE/next-release.sh" "$NEXT"
+FIRST=$("$HERE/next-release.sh" "$NEXT")
 WHOLE=rehearsal1157_whole
 BATCHED=rehearsal1157_batched
 PORT=${REHEARSAL_HTTP_PORT:-8397}
@@ -115,12 +115,12 @@ probe_for() { phase "$1"; sleep 3; }
 
 sleep 2
 
-# --- The first kill: numbered migration 0324 is open ------------------------------------------
+# --- The first kill: the second migration is open -------------------------------------------
 
 phase first-run
 kill_at first 'SELECT pg_advisory_xact_lock(1157)' "locktype = 'advisory' AND objid = 1157 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
-check 'after the first kill, the committed migrations end at the last whole batch' 323 "$(q $BATCHED 'SELECT max(migration) FROM migrations')"
-check 'after the first kill, nothing of migration 0324 is left' 0 "$(q $BATCHED "SELECT count(*) FROM pg_attribute WHERE attrelid = 'products'::regclass AND attname = 'rehearsal_grade'")"
+check 'after the first kill, the committed migrations end at the last whole batch' "$FIRST" "$(q $BATCHED 'SELECT max(migration) FROM migrations')"
+check 'after the first kill, nothing of the second migration is left' 0 "$(q $BATCHED "SELECT count(*) FROM pg_attribute WHERE attrelid = 'products'::regclass AND attname = 'rehearsal_grade'")"
 check 'after the first kill, the views its batch dropped are back' "$(ls "$NEXT/db/pgsql/schema/views" | wc -l)" "$(q $BATCHED "SELECT count(*) FROM pg_views WHERE schemaname = 'public'")"
 check 'after the first kill, the release row is there' 1 "$(q $BATCHED 'SELECT count(*) FROM schema_release')"
 probe_for after-first-kill
@@ -130,8 +130,8 @@ probe_for after-first-kill
 phase second-run
 # Every run brings this table's rows up to date, after the managed files and before the release row goes.
 kill_at second 'LOCK TABLE user_settings_defaults IN SHARE MODE' "relation = to_regclass('public.user_settings_defaults') AND mode IN ('ShareLock', 'RowExclusiveLock')"
-check 'the second run resumed after the last committed batch' 'batch committed: migration 324 and the managed objects' "$(grep -m1 '^batch committed' "$OUT/migrate-second.txt")"
-check 'after the second kill, every migration number matches' 325 "$(q $BATCHED 'SELECT max(migration) FROM migrations')"
+check 'the second run resumed after the last committed batch' "batch committed: migration $((FIRST + 1)) and the managed objects" "$(grep -m1 '^batch committed' "$OUT/migrate-second.txt")"
+check 'after the second kill, every migration number matches' $((FIRST + 2)) "$(q $BATCHED 'SELECT max(migration) FROM migrations')"
 php_at "$NEXT" $BATCHED bin/victual-migrate --status > "$OUT/status-marker-only.txt" 2>&1
 check 'after the second kill, the files match as well' 'Files match: yes' "$(grep '^Files match' "$OUT/status-marker-only.txt")"
 check 'after the second kill, the release row is there' 1 "$(q $BATCHED 'SELECT count(*) FROM schema_release')"

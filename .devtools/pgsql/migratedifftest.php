@@ -93,7 +93,7 @@ const ENGINE_EXCLUSIVE_TABLES = ['files', 'roles', 'role_permissions', 'user_rol
  // application data checked by pgTAP 033 and PHPUnit.
  'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates',
  'consumption_refill_orders', 'consumption_refill_acks',
- // Plan 47, migration 0324. Same freeze: OAuth links, clients, grants and signing keys are
+ // Plan 47, migration 0325. Same freeze: OAuth links, clients, grants and signing keys are
  // PostgreSQL-only application data checked by pgTAP 044 and PHPUnit.
  'user_identities', 'oauth_clients', 'oauth_grants', 'oauth_signing_keys'];
 

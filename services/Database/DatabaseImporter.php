@@ -167,7 +167,7 @@ class DatabaseImporter
 	 * never truncates, and an event of an earlier import epoch never matches an undo, so the
 	 * epoch bump below is what retires every pending revival without a write here.
 	 *
-	 * `oauth_clients` and `oauth_signing_keys` (0324, plan 47) describe this installation's own
+	 * `oauth_clients` and `oauth_signing_keys` (0325, plan 47) describe this installation's own
 	 * identity provider, as `mqtt_published_entities` describes its broker. A registered client still
 	 * exists in Keycloak after an import, and its row holds the only token that can remove it.
 	 *
@@ -239,7 +239,7 @@ class DatabaseImporter
 	 *   history of a private recipe and each user's acknowledged notices. They hang from the
 	 *   recipes above and the users, which this import replaces, so they are cleared with them for
 	 *   the same reason.
-	 * - `user_identities` and `oauth_grants` (0324, plan 47): who an identity provider's subject is
+	 * - `user_identities` and `oauth_grants` (0325, plan 47): who an identity provider's subject is
 	 *   here, and what each user let a client do. Both name `users` rows, which this import replaces,
 	 *   so a surviving row could sign a person in as someone else.
 	 */

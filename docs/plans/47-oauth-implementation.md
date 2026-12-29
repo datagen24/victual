@@ -8,7 +8,7 @@ source and the accepted records do not yet settle.
 
 Status: draft, 2026-12-28; all seven open questions answered the same day. The
 realm version in piece 3 is built ([plan 43](43-keycloak-realm-configuration.md), configuration version 5), and so is
-piece 1. The plan accepts and amends no record. It claims migrations 0323 and 0324. The [plan index](README.md) owns delivery status.
+piece 1. The plan accepts and amends no record. It claims migrations 0323 and 0325. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -247,7 +247,7 @@ Piece 1 is several pull requests.
 |---|---|
 | The credential ceiling: `User::LimitCredentialTo()`, which only narrows and which several limits intersect | Built, 2026-12-28. Nothing calls it yet, so no request changes. |
 | `users.disabled_at`, enforced for every credential (ADR-0067 decision 6) | Built, 2026-12-28, as migration 0323. `users.password_unusable` was added for the rule about the last administrator, because a hash of random bytes looks like any other. |
-| The four tables | Built, 2026-12-28, as migration 0324. No code uses them yet. The signing-key row also records the last fetch attempt, so that the limit of one refetch a minute holds while Keycloak is unreachable. |
+| The four tables | Built, 2026-12-28, as migration 0325. No code uses them yet. The signing-key row also records the last fetch attempt, so that the limit of one refetch a minute holds while Keycloak is unreachable. |
 
 ## Verification
 

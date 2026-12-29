@@ -133,10 +133,14 @@ answered question 5).
 | 0321 | [issue #1209](https://github.com/datagen24/victual/issues/1209) — every `sessions.session_key` replaced in place by its SHA-256, with migration 0264's already-hashed guard, so active sessions survive; `StoredSessionKeyHasher` does the same for imported rows | claimed (issue #1209) |
 | 0322 | [ADR-0060](../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 9, issue [#1157](https://github.com/datagen24/victual/issues/1157) — the cut-over to one source file per view, function and trigger: `schema_objects`, `schema_image`, `schema_drift`, `schema_pins`, `schema_release`, `schema_post_commit_steps` and `victual_auth.role_binding` | in this tree |
 | 0323 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 6, [plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `users.disabled_at`, and `users.password_unusable` for the rule about the last administrator | claimed (plan 47) |
-| 0324 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `user_identities`, `oauth_clients`, `oauth_grants` and `oauth_signing_keys` | claimed (plan 47) |
+| 0324 | [ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decisions 1 and 2, issue [#1179](https://github.com/datagen24/victual/issues/1179) — `victual_auth.principal_context`, `victual_auth.api_key_types` and `victual_auth.package_versions` with the special-purpose keys' package version 0, `sessions.origin`, and what `auth_owner` may read | claimed (issue #1179) |
+| 0325 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `user_identities`, `oauth_clients`, `oauth_grants` and `oauth_signing_keys` | claimed (plan 47) |
 
-Updated on 2026-12-28: plan 47's four tables take the next free number, **0324**. No other claim
-moves. The next unclaimed number is **0325**.
+Updated on 2026-12-29: plan 47's four tables take the next free number, **0325**. No other claim
+moves. The next unclaimed number is **0326**.
+
+Updated on 2026-12-29: issue #1179's transaction principal takes the next free number, **0324**. No
+other claim moves. The next unclaimed number is **0325**.
 
 Updated on 2026-12-28: plan 47's disabled-user flag takes the next free number, **0323**. No other
 claim moves. The next unclaimed number is **0324**.

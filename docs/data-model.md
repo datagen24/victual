@@ -264,11 +264,15 @@ same row.
 `roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
 `oauth_grants`, `oauth_signing_keys`.
 
+`sessions.origin` is `login` for a session somebody logged in to. The other values are for sessions
+the host keeps for a user no login page asked, one per user and origin: `reverse_proxy` and
+`default_user`. Nothing writes those two yet ([#1179](https://github.com/datagen24/victual/issues/1179)).
+
 `permission_hierarchy` is a self-referencing tree: holding a parent permission grants every
 child. `permission_tree` expands it and `user_permissions_resolved` unions direct grants
 with grants inherited through roles, which is the view every authorisation check reads.
 
-Migration 0324 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
+Migration 0325 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
 access tokens need. No code uses them yet, and none is an exposed entity.
 
 - `user_identities` maps an identity provider's `(issuer, subject)` to a user. It is the only way
@@ -282,6 +286,13 @@ access tokens need. No code uses them yet, and none is an exposed entity.
 
 An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
 keeps the other two, which describe this installation's own identity provider.
+
+**Schema `victual_auth` (4, outside `public`)** — `role_binding`, `principal_context`,
+`api_key_types`, `package_versions`. `principal_context` holds who each running transaction acts for,
+is unlogged, and has no meaning once the transaction ends. `api_key_types` says which kinds of API key
+a user can issue, and which stand for a fixed package of leaves that `package_versions` lists.
+[ADR-0063](adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+owns all but the first, and the application reaches them only through functions.
 
 **Household (7)** — `chores`, `chores_log`, `tasks`, `task_categories`, `batteries`,
 `battery_charge_cycles`, `equipment`. `equipment` references nothing and is referenced by

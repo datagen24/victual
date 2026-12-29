@@ -12,6 +12,8 @@
 #   as_migrate <command>     runs a command as the migrating role
 #   fresh_database <name>    drops and makes a database with nothing in it but the roles' grants
 #   migrated_database <name> the same, migrated by bin/victual-migrate
+#   principal_database <name> the same, with what the transaction principal's pgTAP files read
+#   principal_files          the pgTAP files that have to run as the application, one a line
 #
 # SUITE_ROLE_PREFIX names the roles (default victual_). Two suites sharing a server at the same
 # time need a prefix each.
@@ -107,4 +109,21 @@ build_migrated_template() {
 
 migrated_database() {
 	copy_database "$SUITE_MIGRATED_DB" "$1" || { printf 'could not create %s\n' "$1" >&2; exit 1; }
+}
+
+# pgTAP's own bookkeeping and the shadowing tests make temporary tables, which a deployment does not
+# let the application do. The second login exists and has been given nothing.
+principal_database() {
+	migrated_database "$1"
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v db="$1" -v app="$PGUSER" -v second="${SUITE_ROLE_PREFIX}second_login" <<-'SQL' \
+		&& as_migrate psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v role_prefix="$SUITE_ROLE_PREFIX" -f "$VICTUAL_ROOT/.devtools/pgtap/fixtures/principal.sql" \
+		|| { printf 'could not prepare %s\n' "$1" >&2; exit 1; }
+		CREATE EXTENSION IF NOT EXISTS pgtap;
+		GRANT TEMPORARY ON DATABASE :"db" TO :"app";
+		SELECT format('CREATE ROLE %I LOGIN', :'second') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'second') \gexec
+	SQL
+}
+
+principal_files() {
+	grep -l '^-- @runs-as: application$' "$VICTUAL_ROOT/.devtools/pgtap/"*.sql
 }

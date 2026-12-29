@@ -519,7 +519,7 @@ def erd_identity():
     b.append(label(1010, 52, "ROTATED FROM"))
     b.append(entity(40, 96, 280, "sessions", [
         ("# id", "int"), ("session_key", "text uq"), ("→ user_id", "int"),
-        ("expires", "timestamp"), ("last_used", "timestamp")]))
+        ("expires", "timestamp"), ("last_used", "timestamp"), ("origin", "text")]))
     b.append(entity(40, 340, 280, "user_settings", [
         ("# id", "int"), ("→ user_id", "int"), ("key", "text"), ("value", "text")]))
     b.append(entity(440, 96, 320, "users", [
@@ -531,7 +531,7 @@ def erd_identity():
         ("# id", "int"), ("api_key", "text uq"), ("→ user_id", "int"),
         ("key_type", "text"), ("→ rotated_from_id", "int"), ("read_only", "0/1"),
         ("expires", "timestamp")]))
-    # the tables of migration 0324; all their foreign keys are declared
+    # the tables of migration 0325; all their foreign keys are declared
     b.append(rel("M 600,320 V 380", dashed=False))
     b.append(card(612, 340, "1"))
     b.append(card(612, 362, "N"))

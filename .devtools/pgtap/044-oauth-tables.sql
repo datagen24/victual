@@ -1,4 +1,4 @@
--- migrations/0324.pgsql.sql (plan 47 piece 1): user_identities, oauth_clients, oauth_grants and
+-- migrations/0325.pgsql.sql (plan 47 piece 1): user_identities, oauth_clients, oauth_grants and
 -- oauth_signing_keys.
 --
 -- The tables' own rules: one user per (issuer, subject), one live client per slot, no registration
