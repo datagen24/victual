@@ -638,15 +638,15 @@ class ConsumptionRecipeService extends BaseService
 	}
 
 	/**
-	 * A stored `booked` event reads `stock_log.undone` for its bookings and does not copy it
-	 * (ADR-0040 rule 2, ADR-0041 rule 8): all undone is `undone`, some undone is
-	 * `needs_review` / `partially_undone`. UndoConsumption() is the next touch that persists it.
+	 * Reads the bookings for a booked or partially undone event (ADR-0040 rule 2, ADR-0041 rule 8).
+	 * Reversing the last booking in the journal makes either event read as undone.
 	 *
 	 * @return array{0: string, 1: string|null}
 	 */
 	private function DerivedState(array $event): array
 	{
-		if ($event['state'] !== 'booked' || $event['transaction_id'] === null)
+		$partial = $event['state'] === 'needs_review' && $event['reason'] === 'partially_undone';
+		if (($event['state'] !== 'booked' && !$partial) || $event['transaction_id'] === null)
 		{
 			return [$event['state'], $event['reason']];
 		}
@@ -665,7 +665,7 @@ class ConsumptionRecipeService extends BaseService
 			return ['needs_review', 'partially_undone'];
 		}
 
-		return ['booked', null];
+		return [$event['state'], $event['reason']];
 	}
 
 	/** The caller's own events for a recipe, newest first (ADR-0040 rule 2: a share does not expose another user's events). */
