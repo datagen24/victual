@@ -591,6 +591,111 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		unset($VICTUAL_DEFAULT_USER_SETTINGS['helperunits_probe']);
 	}
 
+	public function testExplicitUserSettingsPreserveDefaultTypesAndStoredNulls(): void
+	{
+		$userWithOverrides = 9060;
+		$userWithoutOverrides = 9061;
+		self::$db->exec("INSERT INTO users (id, username, password) VALUES
+			(9060, 'helperunits-settings-overrides', 'fixture'),
+			(9061, 'helperunits-settings-defaults', 'fixture')");
+		$insert = self::$db->prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)');
+		$insert->execute([$userWithOverrides, 'stock_due_soon_days', '0']);
+		$insert->execute([$userWithOverrides, 'show_clock_in_header', null]);
+		$insert->execute([$userWithOverrides, 'helperunits_custom_setting', '']);
+		$insert->execute([$userWithOverrides, 'helperunits_null_setting', null]);
+
+		$users = \Victual\Services\UsersService::GetInstance();
+		foreach ([
+			$userWithOverrides => ['stock_due_soon_days' => '0', 'show_clock_in_header' => null],
+			$userWithoutOverrides => ['stock_due_soon_days' => 5, 'show_clock_in_header' => false]
+		] as $user => $expected)
+		{
+			$settings = $users->GetUserSettings($user);
+			foreach ($expected as $key => $value)
+			{
+				self::assertSame($value, $users->GetUserSetting($user, $key));
+				self::assertArrayHasKey($key, $settings);
+				self::assertSame($value, $settings[$key]);
+			}
+		}
+
+		$settings = $users->GetUserSettings($userWithOverrides);
+		self::assertSame('', $users->GetUserSetting($userWithOverrides, 'helperunits_custom_setting'));
+		self::assertSame('', $settings['helperunits_custom_setting']);
+		self::assertNull($users->GetUserSetting($userWithOverrides, 'helperunits_null_setting'));
+		self::assertArrayHasKey('helperunits_null_setting', $settings);
+		self::assertNull($settings['helperunits_null_setting']);
+		self::assertNull($users->GetUserSetting($userWithOverrides, 'helperunits_unknown_setting'));
+		self::assertArrayNotHasKey('helperunits_unknown_setting', $settings);
+	}
+
+	public function testExplicitUserSettingsUseLiveDefaultsEvenForAMissingUser(): void
+	{
+		global $VICTUAL_DEFAULT_USER_SETTINGS;
+		$missingUser = 9062;
+		$stale = 'helperunits_stale_default';
+		$removed = 'helperunits_removed_default';
+		$added = 'helperunits_added_default';
+		self::$db->prepare('INSERT INTO user_settings_defaults (key, value) VALUES (?, ?), (?, ?)')
+			->execute([$stale, '99', $removed, 'old']);
+		self::$db->prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?)')
+			->execute([$missingUser, 'helperunits_orphan_override', 'retained']);
+
+		$VICTUAL_DEFAULT_USER_SETTINGS[$stale] = 17;
+		$VICTUAL_DEFAULT_USER_SETTINGS[$added] = false;
+		try
+		{
+			$users = \Victual\Services\UsersService::GetInstance();
+			$settings = $users->GetUserSettings($missingUser);
+			self::assertSame(17, $users->GetUserSetting($missingUser, $stale));
+			self::assertSame(17, $settings[$stale]);
+			self::assertSame(false, $users->GetUserSetting($missingUser, $added));
+			self::assertSame(false, $settings[$added]);
+			self::assertNull($users->GetUserSetting($missingUser, $removed));
+			self::assertArrayNotHasKey($removed, $settings);
+			self::assertSame('retained', $users->GetUserSetting($missingUser, 'helperunits_orphan_override'));
+			self::assertSame('retained', $settings['helperunits_orphan_override']);
+		}
+		finally
+		{
+			unset($VICTUAL_DEFAULT_USER_SETTINGS[$stale], $VICTUAL_DEFAULT_USER_SETTINGS[$added]);
+		}
+	}
+
+	public function testExplicitUserSettingsReadTheFrozenSQLiteTableInToolingMode(): void
+	{
+		$code = <<<'PHP'
+			<?php
+			define('VICTUAL_ROOT_PATH', getenv('VICTUAL_ROOT'));
+			define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH'));
+			define('VICTUAL_IS_EMBEDDED_INSTALL', false);
+			define('VICTUAL_USER_ID', 9000);
+			require VICTUAL_ROOT_PATH . '/packages/autoload.php';
+			require VICTUAL_ROOT_PATH . '/config-dist.php';
+			$pdo = \Victual\Services\DatabaseService::GetInstance()->GetDbConnectionRaw();
+			$pdo->exec('CREATE TABLE user_settings (id INTEGER PRIMARY KEY, user_id INTEGER, key TEXT, value TEXT)');
+			$pdo->exec("INSERT INTO user_settings (user_id, key, value) VALUES (9000, 'tooling_override', 'stored')");
+			$users = \Victual\Services\UsersService::GetInstance();
+			echo json_encode([
+				$pdo->query("SELECT victual_user_setting('tooling_override')")->fetchColumn(),
+				$users->GetUserSettings(9000)['tooling_override'],
+				$users->GetUserSetting(9000, 'stock_due_soon_days')
+			], JSON_THROW_ON_ERROR);
+			PHP;
+		$data = self::$scratch . '/sqlite-explicit-settings';
+		mkdir($data, 0700);
+		$probe = $data . '/read-settings.php';
+		file_put_contents($probe, $code);
+		$environment = array_merge(array_filter(array_merge($_SERVER, $_ENV), 'is_scalar'), [
+			'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
+			'VICTUAL_DATAPATH' => $data,
+			'VICTUAL_DB_DRIVER' => 'sqlite',
+			\Victual\Services\Database\DatabaseDialect::SQLITE_TOOLING_ENV => '1'
+		]);
+		$result = Subprocess::Completed(Subprocess::run([PHP_BINARY, $probe], $environment));
+		self::assertSame(['stored', 'stored', 5], json_decode($result['stdout'], true), $result['stderr']);
+	}
+
 	/**
 	 * Proves that GetUserDisplayName() uses first and last name, then whichever one is set,
 	 * then the username.

@@ -316,15 +316,7 @@ class ConsumptionRefillService extends BaseService
 			return (int)$settings['warning_lead_days'];
 		}
 
-		$statement = $this->Db()->prepare('SELECT value FROM user_settings WHERE user_id = ? AND key = ?');
-		$statement->execute([$userId, self::SETTING_LEAD_DAYS]);
-		$value = $statement->fetchColumn();
-
-		if ($value === false)
-		{
-			global $VICTUAL_DEFAULT_USER_SETTINGS;
-			$value = $VICTUAL_DEFAULT_USER_SETTINGS[self::SETTING_LEAD_DAYS] ?? null;
-		}
+		$value = UsersService::GetInstance()->GetUncachedUserSetting($userId, self::SETTING_LEAD_DAYS);
 
 		$lead = filter_var($value, FILTER_VALIDATE_INT);
 

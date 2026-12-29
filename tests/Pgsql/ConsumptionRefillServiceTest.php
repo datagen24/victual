@@ -529,6 +529,35 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 		self::userLead(self::OWNER, null);
 	}
 
+	public function testAStoredNullLeadSkipsTheConfiguredDefault(): void
+	{
+		global $VICTUAL_DEFAULT_USER_SETTINGS;
+		$key = 'refill_warning_lead_days';
+		$configuredDefault = $VICTUAL_DEFAULT_USER_SETTINGS[$key];
+		$updateDefault = self::$db->prepare('UPDATE user_settings_defaults SET value = ? WHERE key = ?');
+		$storedDefault = self::$db->query("SELECT value FROM user_settings_defaults WHERE key = 'refill_warning_lead_days'")->fetchColumn();
+
+		try
+		{
+			$VICTUAL_DEFAULT_USER_SETTINGS[$key] = 14;
+			$updateDefault->execute(['21', $key]);
+			$id = self::recipe();
+			self::fill($id, '2026-01-01', 90);
+			self::userLead(self::OWNER, null);
+			self::assertSame(14, self::state($id)['estimate']['lead_days']);
+
+			self::$db->prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, NULL)')->execute([self::OWNER, $key]);
+			$estimate = self::state($id)['estimate'];
+			self::assertSame([7, '2026-03-11'], [$estimate['lead_days'], $estimate['warning_date']]);
+		}
+		finally
+		{
+			self::userLead(self::OWNER, null);
+			$updateDefault->execute([$storedDefault, $key]);
+			$VICTUAL_DEFAULT_USER_SETTINGS[$key] = $configuredDefault;
+		}
+	}
+
 	public function testAUserSettingOutsideZeroToSixtyIsNotALead(): void
 	{
 		$id = self::recipe();
