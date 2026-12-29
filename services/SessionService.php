@@ -72,12 +72,7 @@ class SessionService extends BaseService
 			$expires = Instant::FromNow(self::GetStayLoggedInLifetimeSeconds());
 		}
 
-		$sessionRow = $this->DB->sessions()->createRow([
-			'user_id' => $userId,
-			'session_key' => self::HashKey($newSessionKey),
-			'expires' => $expires
-		]);
-		$sessionRow->save();
+		DatabaseService::GetInstance()->ExecuteCredentialStatement('INSERT INTO sessions (user_id, session_key, expires) VALUES (?, ?, ?)', [$userId, self::HashKey($newSessionKey), $expires]);
 
 		return $newSessionKey;
 	}
@@ -112,7 +107,7 @@ class SessionService extends BaseService
 			$database = DatabaseService::GetInstance();
 
 			// Two first requests can meet here; the index keeps one row and both find it
-			$database->RunAsBookkeeping(fn () => $database->ExecuteDbStatement(
+			$database->RunAsBookkeeping(fn () => $database->ExecuteCredentialStatement(
 				"INSERT INTO sessions (user_id, session_key, expires, origin) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, origin) WHERE origin <> 'login' DO NOTHING",
 				[$userId, self::HashKey($this->GenerateKey()), Instant::NEVER, $origin]
 			));
@@ -133,7 +128,7 @@ class SessionService extends BaseService
 			return null;
 		}
 
-		$sessionRow = $this->DB->sessions()->where('session_key', self::HashKey((string)$sessionKey))->fetch();
+		$sessionRow = DatabaseService::GetInstance()->FetchCredentialRow('sessions', 'SELECT * FROM sessions WHERE session_key = ?', [self::HashKey((string)$sessionKey)]);
 		if ($sessionRow !== null)
 		{
 			return $this->DB->users($sessionRow->user_id);
@@ -169,7 +164,7 @@ class SessionService extends BaseService
 		}
 		else
 		{
-			$sessionRow = $this->DB->sessions()->where('session_key = :1 AND expires > :2', self::HashKey((string)$sessionKey), Instant::Now())->fetch();
+			$sessionRow = DatabaseService::GetInstance()->FetchCredentialRow('sessions', 'SELECT * FROM sessions WHERE session_key = ? AND expires > ?', [self::HashKey((string)$sessionKey), Instant::Now()]);
 			if ($sessionRow !== null)
 			{
 				// This should not change the database file modification time as this is used
@@ -218,7 +213,7 @@ class SessionService extends BaseService
 			return;
 		}
 
-		$this->DB->sessions()->where('session_key', self::HashKey((string)$sessionKey))->delete();
+		DatabaseService::GetInstance()->ExecuteCredentialStatement('DELETE FROM sessions WHERE session_key = ?', [self::HashKey((string)$sessionKey)]);
 	}
 
 	/**
@@ -247,14 +242,10 @@ class SessionService extends BaseService
 	{
 		$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
 
-		$query = $this->DB->sessions()->where('user_id', $userId)->where('origin', 'login');
-
-		if ($exceptSessionKey !== null)
-		{
-			$query = $query->where('session_key != :1', self::HashKey($exceptSessionKey));
-		}
-
-		$query->delete();
+		DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			"DELETE FROM sessions WHERE user_id = ? AND origin = 'login'" . ($exceptSessionKey === null ? '' : ' AND session_key <> ?'),
+			$exceptSessionKey === null ? [$userId] : [$userId, self::HashKey($exceptSessionKey)]
+		);
 
 		DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
 	}

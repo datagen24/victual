@@ -5,6 +5,7 @@ namespace Victual\Services\Labels;
 use Victual\Services\Time\Instant;
 
 use Victual\Services\ApiKeyService;
+use Victual\Services\DatabaseService;
 
 class LabelWorkerCredentialService extends LabelService
 {
@@ -19,6 +20,11 @@ class LabelWorkerCredentialService extends LabelService
                 throw new \InvalidArgumentException('Durations must be positive');
             }
         }
+    }
+    /** Nearly every statement here reads or writes a key, or the material one is made from. */
+    protected function Query(string $sql, #[\SensitiveParameter] array $args = []): \PDOStatement
+    {
+        return DatabaseService::GetInstance()->RunCredentialWork(fn () => parent::Query($sql, $args));
     }
     private function Worker(int $workerId): array
     {

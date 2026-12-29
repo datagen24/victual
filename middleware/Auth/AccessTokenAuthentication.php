@@ -61,8 +61,10 @@ class AccessTokenAuthentication
 	{
 		try
 		{
-			$accepted = (new AccessTokenValidator(SigningKeyStore::GetInstance()))->Validate($token);
-			$this->Grant = AccessTokenGrants::GetInstance()->Resolve($accepted, $remoteAddress);
+			$this->Grant = DatabaseService::GetInstance()->RunCredentialWork(fn () => AccessTokenGrants::GetInstance()->Resolve(
+				(new AccessTokenValidator(SigningKeyStore::GetInstance()))->Validate($token),
+				$remoteAddress
+			));
 		}
 		catch (InvalidAccessTokenException $ex)
 		{

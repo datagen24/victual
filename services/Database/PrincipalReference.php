@@ -17,6 +17,12 @@ final class PrincipalReference
 	{
 	}
 
+	/** Whether a transaction acts for a user through it. A special-purpose key acts for nobody. */
+	public function ActsForAUser(): bool
+	{
+		return $this->EntryPoint !== 'establish_special_key';
+	}
+
 	/** A row of sessions. */
 	public static function Session(int $id): self
 	{

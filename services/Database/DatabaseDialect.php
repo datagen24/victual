@@ -531,6 +531,29 @@ abstract class DatabaseDialect
 	}
 
 	/**
+	 * Stops tracing and plan capture in the open transaction (ADR-0062 decision 5).
+	 *
+	 * @return array<string, string|null> What ResumeTracing() needs to put it back as it was
+	 */
+	public function SuspendTracing(\PDO $pdo): array
+	{
+		return [];
+	}
+
+	public function ResumeTracing(\PDO $pdo, array $before): void
+	{
+	}
+
+	/** Runs one statement with its values bound. */
+	public function RunBound(\PDO $pdo, string $sql, array $values): \PDOStatement
+	{
+		$statement = $pdo->prepare($sql);
+		$statement->execute($values);
+
+		return $statement;
+	}
+
+	/**
 	 * Establishes, for the open transaction only, which user the SQL side helpers resolve
 	 * user settings for (issue #1183). DatabaseService calls it inside a transaction, before
 	 * each statement that reads such a setting. Engines that resolve user settings in a

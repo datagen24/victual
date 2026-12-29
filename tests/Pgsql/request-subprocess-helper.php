@@ -56,6 +56,7 @@ use Victual\Middleware\CorsMiddleware;
 use Victual\Middleware\JsonMiddleware;
 use Victual\Middleware\LocaleMiddleware;
 use Victual\Middleware\RequestIdMiddleware;
+use Victual\Middleware\TraceMiddleware;
 use Victual\Middleware\ResourceMetadataMiddleware;
 use Victual\Middleware\SchemaVersionMiddleware;
 use Victual\Services\DatabaseService;
@@ -86,6 +87,7 @@ $container->set('ApiKeyHeaderName', fn () => 'VICTUAL-API-KEY');
 require_once VICTUAL_ROOT_PATH . '/routes.php';
 
 $app->add(new LocaleMiddleware($container, $app->getResponseFactory()));
+$app->add(new TraceMiddleware($container, $app->getResponseFactory()));
 $authMiddlewareClass = VICTUAL_AUTH_CLASS;
 $app->add(new $authMiddlewareClass($container, $app->getResponseFactory()));
 $app->addBodyParsingMiddleware();

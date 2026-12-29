@@ -2,6 +2,7 @@
 
 namespace Victual\Services;
 
+use Victual\Helpers\RequestTrace;
 use Victual\Services\Database\ChangeTrackingLessQlDatabase;
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\Database\PrincipalReference;
@@ -433,6 +434,70 @@ class DatabaseService
 	}
 
 	/**
+	 * Runs work that reads or writes a credential, with tracing and plan capture off until it is done
+	 * (ADR-0062 decision 5): a trace line comes with the text of the statement it was written in, and a
+	 * plan with its values. That holds for the open transaction and for one that $work opens. Without
+	 * a traced request it only calls $work.
+	 *
+	 * @return mixed Whatever $work returns
+	 */
+	public function RunCredentialWork(callable $work)
+	{
+		$pdo = self::$DbConnectionRaw;
+		$before = RequestTrace::IsActive() && $pdo?->inTransaction() ? $this->GetDialect()->SuspendTracing($pdo) : null;
+		RequestTrace::EnterCredentialWork();
+
+		try
+		{
+			return $work();
+		}
+		finally
+		{
+			RequestTrace::LeaveCredentialWork();
+
+			if ($before !== null && $pdo->inTransaction())
+			{
+				try
+				{
+					$this->GetDialect()->ResumeTracing($pdo, $before);
+				}
+				catch (\PDOException)
+				{
+					// The transaction has failed. It ends, or goes back to a savepoint, and either puts
+					// the settings back. The failure to report is the one $work met.
+				}
+			}
+		}
+	}
+
+	/**
+	 * Runs one statement that has a credential, or its hash, among its values. They are bound and never
+	 * part of the text, because PostgreSQL logs the text of a statement that fails, traced or not.
+	 */
+	public function ExecuteCredentialStatement(string $sql, #[\SensitiveParameter] array $params): \PDOStatement
+	{
+		$this->LogQuery($sql, []);
+		$execute = fn () => $this->RunCredentialWork(fn () => $this->GetDialect()->RunBound($this->GetDbConnectionRaw(), $sql, $params));
+		$statement = $this->GetDialect()->IsWriteStatement($sql) ? $this->RunWrite($execute) : $execute();
+		$this->TrackRawWrite($sql);
+
+		return $statement;
+	}
+
+	/**
+	 * The row ExecuteCredentialStatement() returns, as LessQL would have returned it, or null.
+	 *
+	 * @param string $table The table the row, which has all of its columns, is of
+	 * @return \LessQL\Row|null
+	 */
+	public function FetchCredentialRow(string $table, string $sql, #[\SensitiveParameter] array $params)
+	{
+		$row = $this->ExecuteCredentialStatement($sql, $params)->fetch(\PDO::FETCH_ASSOC);
+
+		return $row === false ? null : $this->GetDbConnection()->createRow($table, $row)->setClean();
+	}
+
+	/**
 	 * Runs $run, which executes $sql, so that a statement reading the acting user's settings
 	 * sees that user (issue #1183, ADR-0059 decision 8).
 	 *
@@ -663,6 +728,12 @@ class DatabaseService
 	public function SetPrincipal(?PrincipalReference $principal): void
 	{
 		self::$Principal = $principal;
+	}
+
+	/** The credential this request's transactions act through, or null when they act for nobody. */
+	public function GetPrincipal(): ?PrincipalReference
+	{
+		return self::$Principal;
 	}
 
 	/**

@@ -138,6 +138,7 @@
 			<file>tests/Pgsql/PrincipalTest.php</file>
 			<file>tests/Pgsql/RequestPrincipalTest.php</file>
 			<file>tests/Pgsql/TracePointsTest.php</file>
+			<file>tests/Pgsql/RequestTraceTest.php</file>
 			<file>tests/Pgsql/OAuthTablesTest.php</file>
 			<file>tests/Pgsql/AdminPasswordResetSessionRevocationTest.php</file>
 			<file>tests/Pgsql/SessionLifecycleTest.php</file>
