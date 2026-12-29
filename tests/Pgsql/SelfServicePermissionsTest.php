@@ -43,7 +43,7 @@ class SelfServicePermissionsTest extends PgsqlSchemaTestCase
 	private static PDO $db;
 
 	/**
-	 * Migrates the class's schema and adds the caller, user 9000, that POST /api/users runs as.
+	 * Migrates the class's database and adds the caller, user 9000, that POST /api/users runs as.
 	 */
 	public static function setUpBeforeClass(): void
 	{

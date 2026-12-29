@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\Depends;
 use Victual\Services\DemoDataGeneratorService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * The demo database, asserted through what a person opening a demo instance would see.
@@ -290,13 +291,14 @@ class DemoDataTest extends PgsqlSchemaTestCase
 		mkdir($datapath . '/viewcache', 0755, true);
 		copy(VICTUAL_DATAPATH . '/config.php', $datapath . '/config.php');
 
-		// The same database, a schema of the helper's own: the generator refuses to run
-		// twice and it has already run in this class's schema.
+		// A database of the helper's own: the generator refuses to run twice and it has already
+		// run in this class's.
+		$database = SuiteConnection::CreateMigratedDatabase();
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 		$environment = array_merge($inherited, [
 			'VICTUAL_MODE' => 'demo',
 			'VICTUAL_DATAPATH' => $datapath,
-			'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'),
+			'PHPUNIT_DB_NAME' => $database,
 			'PGHOST' => getenv('PGHOST'),
 			'PGPORT' => getenv('PGPORT'),
 			'PGUSER' => getenv('PGUSER'),
@@ -304,7 +306,14 @@ class DemoDataTest extends PgsqlSchemaTestCase
 			'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
 		]);
 
-		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/demodata-subprocess-helper.php'], $environment));
+		try
+		{
+			$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/demodata-subprocess-helper.php'], $environment));
+		}
+		finally
+		{
+			SuiteConnection::DropDatabase($database);
+		}
 		$output = $finished['stdout'];
 		$errors = $finished['stderr'];
 		$status = $finished['exit'];

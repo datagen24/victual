@@ -34,6 +34,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ImporterTargetOnlyTableRetentionTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 
 	protected function tearDown(): void

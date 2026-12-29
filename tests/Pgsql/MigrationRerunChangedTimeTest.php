@@ -18,6 +18,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class MigrationRerunChangedTimeTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private const EARLIER = '2024-01-02T03:04:05.000006Z';
 
 	public function testARunWithNothingToMigrateLeavesTheChangedTimeAlone(): void

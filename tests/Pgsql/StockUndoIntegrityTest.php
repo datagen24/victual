@@ -427,7 +427,7 @@ class StockUndoIntegrityTest extends PgsqlSchemaTestCase
 		// (PgsqlSchemaTestCase gives every test class its own, so this never touches another
 		// class's connection or constraint), and reinstated in `finally`, exactly as
 		// migration 0297 defines it, before the test returns - whether it passes or fails.
-		self::$db->exec('ALTER TABLE stock DROP CONSTRAINT stock_amount_non_negative_check');
+		self::MigratorPdo()->exec('ALTER TABLE stock DROP CONSTRAINT stock_amount_non_negative_check');
 		try
 		{
 			self::$db->prepare('INSERT INTO stock (product_id, amount, stock_id, best_before_date, location_id) VALUES (?, -1, ?, ?, ?)')
@@ -442,7 +442,7 @@ class StockUndoIntegrityTest extends PgsqlSchemaTestCase
 		finally
 		{
 			self::$db->prepare('DELETE FROM stock WHERE stock_id = ?')->execute(['corrupt-' . $product]);
-			self::$db->exec('ALTER TABLE stock ADD CONSTRAINT stock_amount_non_negative_check CHECK (amount >= 0)');
+			self::MigratorPdo()->exec('ALTER TABLE stock ADD CONSTRAINT stock_amount_non_negative_check CHECK (amount >= 0)');
 		}
 	}
 
@@ -703,7 +703,7 @@ class StockUndoIntegrityTest extends PgsqlSchemaTestCase
 		// guard, and this one, defence in depth rather than the only line of defence. The
 		// constraint is dropped for the width of this one corrupting UPDATE, in this test's
 		// own private schema, and reinstated in `finally` before the test returns.
-		self::$db->exec('ALTER TABLE stock DROP CONSTRAINT stock_amount_non_negative_check');
+		self::MigratorPdo()->exec('ALTER TABLE stock DROP CONSTRAINT stock_amount_non_negative_check');
 		try
 		{
 			self::$db->prepare('UPDATE stock SET amount = -5 WHERE product_id = ? AND location_id = ?')->execute([$product, self::$locationA]);
@@ -717,7 +717,7 @@ class StockUndoIntegrityTest extends PgsqlSchemaTestCase
 		finally
 		{
 			self::$db->prepare('DELETE FROM stock WHERE product_id = ? AND location_id = ?')->execute([$product, self::$locationA]);
-			self::$db->exec('ALTER TABLE stock ADD CONSTRAINT stock_amount_non_negative_check CHECK (amount >= 0)');
+			self::MigratorPdo()->exec('ALTER TABLE stock ADD CONSTRAINT stock_amount_non_negative_check CHECK (amount >= 0)');
 		}
 	}
 

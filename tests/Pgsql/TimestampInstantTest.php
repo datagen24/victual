@@ -15,6 +15,7 @@ use Victual\Services\Influx\InfluxEventWriter;
 use Victual\Services\Mqtt\StateSnapshotAssembler;
 use Victual\Services\Time\Instant;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\SuiteConnection;
 
 /**
  * Issue #650, ADR-0027 decision 2: the pieces that turn wall clocks into instants and
@@ -28,6 +29,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class TimestampInstantTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private static PDO $db;
 
 	public static function setUpBeforeClass(): void
@@ -128,7 +131,7 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 
 	public function testEveryFetchModeConvertsInstantsAndOnlyInstants(): void
 	{
-		self::$db->exec("CREATE TEMP TABLE tz650 (id int, at timestamptz, note text, day date, nothing timestamptz)");
+		self::$db->exec("CREATE TABLE tz650 (id int, at timestamptz, note text, day date, nothing timestamptz)");
 		self::$db->exec("INSERT INTO tz650 VALUES (1, '2026-10-04 18:30:00.5+00', '2026-10-04 14:30:00-04', '2026-10-04', NULL), (2, '2026-10-05 01:00:00+00', 'plain', '2026-10-05', NULL)");
 		$select = 'SELECT id, at, note, day, nothing FROM tz650 ORDER BY id';
 		$at = '2026-10-04T18:30:00.500000Z';
@@ -337,7 +340,7 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 
 	public function testTheRemainingFetchShapesAndTheTypeCache(): void
 	{
-		self::$db->exec("CREATE TEMP TABLE IF NOT EXISTS tz650b (at timestamptz)");
+		self::$db->exec("CREATE TABLE IF NOT EXISTS tz650b (at timestamptz)");
 		self::$db->exec("TRUNCATE tz650b; INSERT INTO tz650b VALUES ('2026-10-04 18:30:00+00')");
 
 		self::assertSame('2026-10-04T18:30:00.000000Z', self::$db->query('SELECT at FROM tz650b')->fetch(PDO::FETCH_COLUMN));
@@ -458,12 +461,14 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 
 	public function testTheMigrationKeepsAViewsOwnerAndColumnComments(): void
 	{
+		$admin = SuiteConnection::AsAdmin();
+		$role = 'tz650_owner_' . bin2hex(random_bytes(4));
+		$admin->exec('CREATE ROLE ' . $role . '; GRANT ' . $role . ' TO "' . getenv('SUITE_MIGRATE_USER') . '"');
 		$pdo = self::LegacySchema('tz650_owner', [
-			"DO $$ BEGIN CREATE ROLE tz650_owner_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$",
-			'GRANT USAGE, CREATE ON SCHEMA tz650_owner TO tz650_owner_role',
-			'GRANT SELECT ON things TO tz650_owner_role',
+			'GRANT USAGE, CREATE ON SCHEMA tz650_owner TO ' . $role,
+			'GRANT SELECT ON things TO ' . $role,
 			'CREATE VIEW owned_view AS SELECT id, happened FROM things',
-			'ALTER VIEW owned_view OWNER TO tz650_owner_role',
+			'ALTER VIEW owned_view OWNER TO ' . $role,
 			"COMMENT ON COLUMN things_view.happened IS 'when it happened'"
 		]);
 
@@ -473,7 +478,7 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 			(new TimestampMigration($pdo))->Apply('UTC');
 			$pdo->commit();
 
-			self::assertSame('tz650_owner_role', $pdo->query("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'owned_view'::regclass")->fetchColumn());
+			self::assertSame($role, $pdo->query("SELECT pg_get_userbyid(relowner) FROM pg_class WHERE oid = 'owned_view'::regclass")->fetchColumn());
 			self::assertSame('when it happened', $pdo->query("SELECT col_description('things_view'::regclass, 2)")->fetchColumn());
 		}
 		finally
@@ -484,7 +489,7 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 				$pdo->rollBack();
 			}
 			$pdo->exec('DROP SCHEMA IF EXISTS tz650_owner CASCADE; SET search_path TO ' . self::Schema() . ', public');
-			$pdo->exec('DROP OWNED BY tz650_owner_role; DROP ROLE tz650_owner_role');
+			$admin->exec('DROP OWNED BY ' . $role . '; DROP ROLE ' . $role);
 		}
 	}
 
@@ -507,7 +512,7 @@ class TimestampInstantTest extends PgsqlSchemaTestCase
 	public function testTheMigrationLocksItsTablesBeforeThePreflight(): void
 	{
 		$pdo = self::LegacySchema('tz650_lock');
-		$writer = new PDO('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'), getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+		$writer = new PDO('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'), getenv('SUITE_MIGRATE_USER'), getenv('SUITE_MIGRATE_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 		$writer->exec("SET search_path TO tz650_lock; SET lock_timeout = '200ms'");
 
 		try

@@ -20,6 +20,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	/**
 	 * The 41 permissions that existed before 0320: User.php's constants less the catalog
 	 * leaves, which ADR-0057 piece 2 added beside them.

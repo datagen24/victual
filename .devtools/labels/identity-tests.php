@@ -1,7 +1,7 @@
 <?php
 
 // Uses a disposable schema, never the configured application's tables.
-// LABEL_TEST_DSN='pgsql:host=...;dbname=...' PGUSER=... PGPASSWORD=... php ...
+// see README.md for the variables, then with-suite-roles.sh victual_label_tests php .devtools/labels/identity-tests.php
 define('VICTUAL_ROOT_PATH', dirname(__DIR__, 2));
 require_once VICTUAL_ROOT_PATH . '/tests/Support/Subprocess.php';
 spl_autoload_register(function ($class)
@@ -43,11 +43,12 @@ function LatestMigrationNumber(): int
 
 /**
  * Opens a PostgreSQL connection from LABEL_TEST_DSN with an 8 second statement timeout and the
- * search path set to $schema.
+ * search path set to $schema. As the migrating role: the script makes the tables, empties them
+ * and runs the importer over them.
  */
 function Connect(string $schema): PDO
 {
-	$db = new PDO(getenv('LABEL_TEST_DSN'), getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+	$db = new PDO(getenv('LABEL_TEST_DSN'), getenv('SUITE_MIGRATE_USER'), getenv('SUITE_MIGRATE_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 	$db->exec('SET search_path TO ' . $schema);
 	$db->exec("SET statement_timeout = '8s'");
 	return $db;

@@ -112,10 +112,10 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 		// #595 is about (a row that already exists and later loses its product), so it
 		// is disabled only around this one fixture insert that intentionally recreates
 		// that already-dangling state directly, then re-enabled immediately after.
-		self::$db->exec('ALTER TABLE recipes_pos DISABLE TRIGGER recipes_pos_qu_id_default');
+		self::MigratorPdo()->exec('ALTER TABLE recipes_pos DISABLE TRIGGER recipes_pos_qu_id_default');
 		self::$db->exec('INSERT INTO meal_plan(day, type, product_id, product_amount, product_qu_id) VALUES (CURRENT_DATE, '
 			. "'product', " . self::PRODUCT_TO_DELETE . ', 1, 2)');
-		self::$db->exec('ALTER TABLE recipes_pos ENABLE TRIGGER recipes_pos_qu_id_default');
+		self::MigratorPdo()->exec('ALTER TABLE recipes_pos ENABLE TRIGGER recipes_pos_qu_id_default');
 	}
 
 	private static function permissionId(string $name): int

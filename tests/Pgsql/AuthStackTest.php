@@ -410,7 +410,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	{
 		$required = self::requiredMigrations();
 
-		self::$db->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
+		self::MigratorPdo()->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
 
 		try
 		{
@@ -428,14 +428,14 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
+			self::MigratorPdo()->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
 		}
 
 		// A migrations relation that is present and cannot be read: the cheapest stand-in
 		// for an unreachable server or a role without SELECT, and the same PDOException
 		// shape reaching the middleware
-		self::$db->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
-		self::$db->exec('CREATE VIEW migrations AS SELECT (1 / 0) AS migration');
+		self::MigratorPdo()->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
+		self::MigratorPdo()->exec('CREATE VIEW migrations AS SELECT (1 / 0) AS migration');
 
 		try
 		{
@@ -453,8 +453,8 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('DROP VIEW migrations');
-			self::$db->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
+			self::MigratorPdo()->exec('DROP VIEW migrations');
+			self::MigratorPdo()->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
 		}
 	}
 
@@ -559,8 +559,8 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	 */
 	public function testTheDriverMessageIsOnlyInTheBodyInDevMode(): void
 	{
-		self::$db->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
-		self::$db->exec('CREATE VIEW migrations AS SELECT (1 / 0) AS migration');
+		self::MigratorPdo()->exec('ALTER TABLE migrations RENAME TO migrations_authstack_probe');
+		self::MigratorPdo()->exec('CREATE VIEW migrations AS SELECT (1 / 0) AS migration');
 
 		try
 		{
@@ -576,8 +576,8 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('DROP VIEW migrations');
-			self::$db->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
+			self::MigratorPdo()->exec('DROP VIEW migrations');
+			self::MigratorPdo()->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
 		}
 	}
 

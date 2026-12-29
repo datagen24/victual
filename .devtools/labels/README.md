@@ -4,11 +4,13 @@ Run from the repository with Composer dependencies installed, PHP with `pdo_pgsq
 `pdo_sqlite`, and PostgreSQL 16:
 
 ```sh
-LABEL_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=victual' \
-PGUSER=victual PGPASSWORD=victual php .devtools/labels/identity-tests.php
+export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=victual PGPASSWORD=victual
+export LABEL_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=victual_label_tests'
+.devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/identity-tests.php
 ```
 
-The database user must be able to create schemas. Each run creates a randomly named
+`PGUSER` is a superuser. `with-suite-roles.sh` uses it to make the database and the two logins
+the tests connect as: the application's and the migrating role's. Each run creates a randomly named
 schema and drops it afterwards; it does not use the application's configured database
 tables. Child processes use separate connections, and the test observes PostgreSQL lock
 waits before releasing the competing transaction. Timeouts fail the test.
@@ -28,14 +30,13 @@ SQLite fixtures through `bin/victual-db-import`, including refusal with and with
 
 ## Group B
 
-Against a disposable PostgreSQL database, with `LABEL_TEST_DSN`, `PGUSER` and `PGPASSWORD`
-set as above:
+With the same variables set as above:
 
 ```sh
-php .devtools/labels/registry-tests.php
-php .devtools/labels/print-job-tests.php
-php .devtools/labels/worker-api-tests.php
-php .devtools/labels/kinds-tests.php
+.devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/registry-tests.php
+.devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/print-job-tests.php
+.devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/worker-api-tests.php
+.devtools/pgsql/with-suite-roles.sh victual_label_tests php .devtools/labels/kinds-tests.php
 ```
 
 `kinds-tests.php` is plan 32: for each of the five kinds that joined the label subsystem

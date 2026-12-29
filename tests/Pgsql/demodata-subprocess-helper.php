@@ -45,7 +45,6 @@ if (VICTUAL_MODE !== 'demo')
 	exit(2);
 }
 
-use Victual\Services\DatabaseMigrationService;
 use Victual\Services\DatabaseService;
 use Victual\Services\DemoDataGeneratorService;
 
@@ -53,11 +52,8 @@ use Victual\Services\DemoDataGeneratorService;
 // reports it, rather than arriving in front of the answer and reducing json_decode() to null.
 ini_set('display_errors', 'stderr');
 
-// A schema of this process's own, migrated the way PgsqlSchemaTestCase migrates one. The
-// parent's schema is not reused: the generator refuses to run twice, and the parent has
-// already run it there.
-$schema = 'demodata_mode_' . bin2hex(random_bytes(8));
-
+// The parent names a migrated database of this process's own. Its own is not reused: the generator
+// refuses to run twice, and the parent has already run it there.
 $pdo = new PDO(
 	'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . $database,
 	getenv('PGUSER'),
@@ -65,15 +61,10 @@ $pdo = new PDO(
 	[PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
 );
 
-$pdo->exec('CREATE SCHEMA ' . $schema);
-$pdo->exec('SET search_path TO ' . $schema . ', public');
-
 DatabaseService::GetInstance()->GetDialect()->OnConnected($pdo);
 
 (new ReflectionProperty(DatabaseService::class, 'DbConnectionRaw'))->setValue(null, $pdo);
 (new ReflectionProperty(DatabaseService::class, 'DbConnection'))->setValue(null, null);
-
-DatabaseMigrationService::GetInstance()->MigrateDatabase();
 
 // The sentinels, in the nested layout this mode is expected to use. Their presence is what
 // stops the twelve fetches; the parent checks that they were not overwritten by asking
@@ -96,14 +87,7 @@ foreach ($resources as $folder => $files)
 	}
 }
 
-try
-{
-	DemoDataGeneratorService::GetInstance()->PopulateDemoData(false);
-}
-finally
-{
-	$pdo->exec('DROP SCHEMA ' . $schema . ' CASCADE');
-}
+DemoDataGeneratorService::GetInstance()->PopulateDemoData(false);
 
 $nestedFoldersExist = is_dir($nested . '/productpictures')
 	&& is_dir($nested . '/equipmentmanuals')

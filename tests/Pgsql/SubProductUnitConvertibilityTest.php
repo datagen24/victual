@@ -263,9 +263,9 @@ class SubProductUnitConvertibilityTest extends PgsqlSchemaTestCase
 		// own duration to keep exercising the read-side guard, and restores it afterwards.
 		// Migration 0318 (issue #952) refuses it in the conversion triggers as well, so the
 		// range rule is made permissive for the same duration and its definition put back.
-		self::$db->exec('ALTER TABLE quantity_unit_conversions DROP CONSTRAINT quantity_unit_conversions_factor_positive');
+		self::MigratorPdo()->exec('ALTER TABLE quantity_unit_conversions DROP CONSTRAINT quantity_unit_conversions_factor_positive');
 		$rangeRule = self::$db->query("SELECT pg_get_functiondef('quantity_unit_conversion_factor_in_range(double precision)'::regprocedure)")->fetchColumn();
-		self::$db->exec("CREATE OR REPLACE FUNCTION quantity_unit_conversion_factor_in_range(f DOUBLE PRECISION) RETURNS BOOLEAN AS 'SELECT true' LANGUAGE sql IMMUTABLE");
+		self::MigratorPdo()->exec("CREATE OR REPLACE FUNCTION quantity_unit_conversion_factor_in_range(f DOUBLE PRECISION) RETURNS BOOLEAN AS 'SELECT true' LANGUAGE sql IMMUTABLE");
 
 		try
 		{
@@ -278,8 +278,8 @@ class SubProductUnitConvertibilityTest extends PgsqlSchemaTestCase
 		finally
 		{
 			self::$db->prepare('DELETE FROM quantity_unit_conversions WHERE product_id = ?')->execute([$childId]);
-			self::$db->exec($rangeRule);
-			self::$db->exec("ALTER TABLE quantity_unit_conversions ADD CONSTRAINT quantity_unit_conversions_factor_positive CHECK (factor > 0 AND factor < 'Infinity')");
+			self::MigratorPdo()->exec($rangeRule);
+			self::MigratorPdo()->exec("ALTER TABLE quantity_unit_conversions ADD CONSTRAINT quantity_unit_conversions_factor_positive CHECK (factor > 0 AND factor < 'Infinity')");
 		}
 
 		// Then: the child holding the negative-factor conversion is excluded entirely, exactly
