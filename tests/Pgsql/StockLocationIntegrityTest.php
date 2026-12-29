@@ -77,7 +77,7 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 	{
 		self::insertStock(501, 0);
 		$before = self::state();
-		self::assertError(self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 501]), StockLocationConstraint::DELETE_MESSAGE);
+		self::assertError(self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 501]), 'Location has stock; move or consume it before deleting the location');
 		self::assertSame($before, self::state());
 
 		// 502 is fixture product 501's own location_id (see setUp()), so migrations/
@@ -88,6 +88,21 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		// no product - still deletes normally.
 		self::$db->exec("INSERT INTO locations(id, name) VALUES (503, 'Unused')");
 		self::assertSame(204, self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 503])->getStatusCode());
+	}
+
+	public function testLocationRefusalsPreserveWriteAndDeletePrecedence(): void
+	{
+		$before = self::state();
+		$booking = self::$api->AddProduct(self::request('POST', ['amount' => 1, 'location_id' => 999]), new Response(), ['productId' => 501]);
+		self::assertError($booking, 'Location does not exist');
+		self::assertSame($before, self::state());
+
+		self::insertStock(501);
+		self::$db->exec("INSERT INTO locations (name, parent_location_id) VALUES ('Child', 501)");
+		$before = self::state();
+		$delete = self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 501]);
+		self::assertError($delete, 'Location has child locations');
+		self::assertSame($before, self::state());
 	}
 
 	public function testForeignKeyAndNullableDefaultBehavior(): void

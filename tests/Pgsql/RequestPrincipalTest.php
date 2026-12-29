@@ -323,6 +323,24 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 
 	// A refusal --------------------------------------------------------------------------------------
 
+	public function testPrincipalErrorsClassifyTheFiveDatabaseCodesWithoutUsingTheirDiagnostic(): void
+	{
+		foreach (['VC001' => 500, 'VC002' => 500, 'VC003' => 500, 'VC004' => 401, 'VC005' => 500] as $code => $status)
+		{
+			try
+			{
+				self::Pdo()->exec("DO \$\$ BEGIN RAISE EXCEPTION 'fixture diagnostic' USING ERRCODE = '$code'; END \$\$");
+				$this->fail("expected $code");
+			}
+			catch (\PDOException $cause)
+			{
+				$error = new PrincipalNotEstablishedError($cause);
+				$this->assertSame($status, $error->HttpStatus(), $code);
+				$this->assertSame($status === 401 ? 'Unauthorized' : 'The database did not accept who this request acts for', $error->getMessage());
+			}
+		}
+	}
+
 	public static function RefusedCredentials(): array
 	{
 		return [
@@ -399,8 +417,7 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		}
 
 		$this->assertSame(401, $response['status'], $response['body']);
-		$this->assertStringNotContainsString('victual:', $response['body']);
-		$this->assertStringNotContainsString('VC004', $response['body']);
+		$this->assertSame(['error_message' => 'Unauthorized'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
 		$this->assertSame(0, self::Pdo()->query("SELECT count(*) FROM users WHERE username = 'by-disabled'")->fetchColumn());
 	}
 

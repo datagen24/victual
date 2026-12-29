@@ -183,8 +183,8 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$body = json_decode((string)$result['body'], true);
 		self::assertIsArray($body, "$message: response body must be JSON");
 		self::assertSame(
-			'Object is still referenced by other objects; remove those references before deleting it',
-			$body['error_message'] ?? null,
+			['error_message' => 'Object is still referenced by other objects; remove those references before deleting it'],
+			$body,
 			"$message: must carry the fixed, actionable refusal message - not driver text, and not any other wording"
 		);
 	}

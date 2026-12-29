@@ -230,14 +230,14 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		$name = 'finite api ' . uniqid();
 		$create = self::send('POST', '/api/objects/products', null, sprintf('{"name":"%s","location_id":%d,"qu_id_purchase":%d,"qu_id_stock":%d,"min_stock_amount":%s}', $name, self::$locationId, self::$quId, self::$quId, $literal));
 		self::assertSame(400, $create['status'], $create['body']);
-		self::assertStringContainsString('The min stock amount must be a finite number', $create['body']);
+		self::assertSame(['error_message' => 'The min stock amount must be a finite number'], json_decode($create['body'], true, flags: JSON_THROW_ON_ERROR));
 		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM products WHERE name = " . self::$db->quote($name))->fetchColumn());
 
 		$id = self::product('finite api edit', '3');
 		$before = self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
 		$update = self::send('PUT', '/api/objects/products/' . $id, null, sprintf('{"calories":%s}', $literal));
 		self::assertSame(400, $update['status'], $update['body']);
-		self::assertStringContainsString('The calories must be a finite number', $update['body']);
+		self::assertSame(['error_message' => 'The calories must be a finite number'], json_decode($update['body'], true, flags: JSON_THROW_ON_ERROR));
 		self::assertSame($before, self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC));
 
 		$read = self::send('GET', '/api/objects/products/' . $id);

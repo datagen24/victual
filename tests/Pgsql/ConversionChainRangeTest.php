@@ -144,6 +144,37 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame(0, self::touching([$a])['conversions'], 'nothing was written');
 	}
 
+	public static function namedChains(): array
+	{
+		return ['global' => [false], 'product-specific' => [true]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('namedChains')]
+	public function testRangeRefusalNamesBothUnitsAndTheProductWhenApplicable(bool $productSpecific): void
+	{
+		$a = self::unit('Small scoop');
+		$b = self::unit('Box');
+		$c = self::unit('Large crate');
+		$product = null;
+		if ($productSpecific)
+		{
+			$insert = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
+			$insert->execute(['Named range product', self::$locationId, $c, $c, $c, $c]);
+			$product = (int)$insert->fetchColumn();
+		}
+		self::conversion($b, $c, 2.0 ** 511, $product);
+		$before = self::touching([$a, $b, $c]);
+
+		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $product]);
+
+		$from = self::$db->query("SELECT name FROM quantity_units WHERE id = $a")->fetchColumn();
+		$to = self::$db->query("SELECT name FROM quantity_units WHERE id = $c")->fetchColumn();
+		$subject = "the conversion from $from to $to" . ($productSpecific ? " for product $product" : '');
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => "This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022"], $response['body']);
+		self::assertSame($before, self::touching([$a, $b, $c]));
+	}
+
 	/** Chained factors of exactly 2^1022 and 2^-1022 are accepted; one step past either is refused. */
 	public function testTheBoundariesOfTheNormalRangeHoldForChainedFactors(): void
 	{

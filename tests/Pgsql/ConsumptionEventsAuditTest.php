@@ -162,9 +162,13 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 	}
 
 	/** @return array{status: int, body: mixed} */
-	private static function send(string $method, string $path, bool $withUsersRead = false): array
+	private static function send(string $method, string $path, bool $withUsersRead = false, ?array $body = null, ?string $key = null): array
 	{
-		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => $withUsersRead ? self::$adminWithUsersKey : self::$adminKey]];
+		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => $key ?? ($withUsersRead ? self::$adminWithUsersKey : self::$adminKey)]];
+		if ($body !== null)
+		{
+			$spec['body'] = $body;
+		}
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 		$env = array_merge($inherited, [
 			'RBAC_TEST_SCHEMA' => self::Schema(), 'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'), 'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
@@ -356,6 +360,12 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 		try
 		{
 			$this->expectRefusal(fn() => self::$events->Resolve(self::ME, 'healthkit', $id, 'link', $manual), 422, 'invalid_link');
+			$key = bin2hex(random_bytes(25));
+			self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, ?, ?, now() + interval '1 day', ?)")
+				->execute([ApiKeyService::HashKey($key), substr($key, -4), self::ME, ApiKeyService::API_KEY_TYPE_DEFAULT]);
+			$response = self::send('POST', "/api/consumption/events/healthkit/$id/resolve", body: ['action' => 'link', 'transaction_id' => $manual], key: $key);
+			self::assertSame(422, $response['status']);
+			self::assertSame(['error_message' => 'That transaction cannot be linked', 'error' => 'invalid_link'], $response['body']);
 		}
 		finally
 		{
