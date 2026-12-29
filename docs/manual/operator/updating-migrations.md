@@ -162,6 +162,9 @@ committed. To return to the previous version instead, restore the backup.
 `bin/victual-migrate` records the role names and stops if the configured ones differ. After
 renaming a role, or creating it under another name, run it once with `--rebind-roles`.
 
+A new role gets the privileges its predecessor held. An old owner role loses them, and an old
+application login keeps them until you drop it.
+
 ## Moving from SQLite
 
 See [Getting started](../getting-started.md#moving-an-existing-sqlite-installation-across)
