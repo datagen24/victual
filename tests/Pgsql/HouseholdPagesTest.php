@@ -9,6 +9,7 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
 use Victual\Services\ApplicationService;
+use Victual\Services\TasksService;
 use Victual\Services\Time\Instant;
 use Victual\Controllers\BatteriesController;
 use Victual\Controllers\Api\RolesApiController;
@@ -870,6 +871,114 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	}
 
 	// ------------------------------------------------------------------------ tasks
+
+	/** Current tasks retain their association shapes, including unresolved IDs and query parameter behavior. */
+	public function testCurrentTaskReadAssociationsAndOrder(): void
+	{
+		self::$db->exec(<<<'SQL'
+			INSERT INTO users (id, username, password, first_name, last_name, row_created_timestamp) VALUES
+				(19000, 'task-assignee', 'fixture', 'Jo', 'López', '2026-03-07 20:30:00.123456-05'),
+				(0, 'task-zero-assignee', 'fixture', NULL, NULL, '2026-03-07 20:30:00-05');
+			INSERT INTO task_categories (id, name, description, active, row_created_timestamp) VALUES
+				(19000, 'Task read category', NULL, 1, '2026-03-08 20:30:00.654321-04'),
+				(19001, 'Task read inactive category', NULL, 0, NULL),
+				(0, 'Task read zero category', NULL, 1, NULL);
+			INSERT INTO tasks (id, name, due_date, done, category_id, assigned_to_user_id) VALUES
+				(19000, 'Z assigned task', '2026-03-08', 0, 19000, 19000),
+				(19001, 'Task with null IDs', NULL, 0, NULL, NULL),
+				(19002, 'Task with missing IDs', NULL, 0, 19999, 19999),
+				(19003, 'A task with inactive category', NULL, 0, 19001, 19000),
+				(19004, 'Task with zero IDs', NULL, 0, 0, 0),
+				(19005, 'Completed task with associations', NULL, 1, 19000, 19000);
+			SQL);
+
+		try
+		{
+			$result = self::sendThroughTheStack('GET', '/api/tasks', ['VICTUAL_TEST_TIMEZONE' => 'America/New_York'], 'household-entry-admin');
+			self::assertSame(200, $result['status'], $result['body']);
+			$rows = json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame(self::$db->query('SELECT id FROM tasks_current')->fetchAll(PDO::FETCH_COLUMN), array_column($rows, 'id'));
+			$byId = array_column($rows, null, 'id');
+
+			self::assertSame([
+				'id' => 19000,
+				'username' => 'task-assignee',
+				'first_name' => 'Jo',
+				'last_name' => 'López',
+				'row_created_timestamp' => '2026-03-08T01:30:00.123456Z',
+				'display_name' => 'Jo López',
+				'picture_file_name' => null,
+			], $byId[19000]['assigned_to_user']);
+			self::assertSame([
+				'id' => 19000,
+				'name' => 'Task read category',
+				'description' => null,
+				'row_created_timestamp' => '2026-03-09T00:30:00.654321Z',
+				'active' => 1,
+			], $byId[19000]['category']);
+			self::assertSame('2026-03-08', $byId[19000]['due_date']);
+			self::assertSame(0, $byId[19000]['done']);
+			self::assertNull($byId[19001]['due_date']);
+			foreach ([19001 => null, 19002 => 19999, 19004 => 0] as $taskId => $relationId)
+			{
+				self::assertSame($relationId, $byId[$taskId]['assigned_to_user_id']);
+				self::assertSame($relationId, $byId[$taskId]['category_id']);
+				self::assertNull($byId[$taskId]['assigned_to_user']);
+				self::assertNull($byId[$taskId]['category']);
+			}
+			self::assertSame(19001, $byId[19003]['category_id']);
+			self::assertSame($byId[19000]['assigned_to_user'], $byId[19003]['assigned_to_user']);
+			self::assertNull($byId[19003]['category']);
+			self::assertArrayNotHasKey(19005, $byId);
+
+			$page = self::sendThroughTheStack('GET', '/api/tasks?query%5B%5D=id%3E%3D19000&order=id:desc&limit=3&offset=1', [], 'household-entry-admin');
+			self::assertSame(200, $page['status'], $page['body']);
+			$pageRows = json_decode($page['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame([19003, 19002, 19001], array_column($pageRows, 'id'));
+			foreach ($pageRows as $row)
+			{
+				self::assertArrayNotHasKey('assigned_to_user', $row);
+				self::assertArrayNotHasKey('category', $row);
+			}
+
+			$current = TasksService::GetInstance()->GetCurrent();
+			self::assertSame('tasks_current', $current->getTable());
+			$assignedTask = $current->fetchAll()[array_search(19000, array_column($rows, 'id'), true)];
+			self::assertSame('users_dto', $assignedTask->assigned_to_user->getTable());
+			self::assertSame('task_categories', $assignedTask->category->getTable());
+		}
+		finally
+		{
+			self::$db->exec('DELETE FROM tasks WHERE id BETWEEN 19000 AND 19005; DELETE FROM task_categories WHERE id IN (0, 19000, 19001); DELETE FROM users WHERE id IN (0, 19000)');
+		}
+	}
+
+	/** The task API retains its view leaf and applies field policy for the current-task entity. */
+	public function testCurrentTaskReadPermissionAndRedaction(): void
+	{
+		$refused = self::sendThroughTheStack('GET', '/api/tasks', [], 'household-entry-narrow');
+		self::assertSame(403, $refused['status'], $refused['body']);
+
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name = 'TASKS_VIEW'");
+		self::$db->exec("INSERT INTO permission_fields (permission_name, entity, field) VALUES ('ADMIN', 'tasks_current', 'assigned_to_user')");
+		try
+		{
+			$allowed = self::sendThroughTheStack('GET', '/api/tasks', [], 'household-entry-narrow');
+			self::assertSame(200, $allowed['status'], $allowed['body']);
+			$rows = json_decode($allowed['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertNotEmpty($rows);
+			foreach ($rows as $row)
+			{
+				self::assertArrayNotHasKey('assigned_to_user', $row);
+				self::assertArrayHasKey('category', $row);
+			}
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM permission_fields WHERE permission_name = 'ADMIN' AND entity = 'tasks_current' AND field = 'assigned_to_user'");
+			self::$db->exec("DELETE FROM user_permissions WHERE user_id = 9011 AND permission_id = (SELECT id FROM permission_hierarchy WHERE name = 'TASKS_VIEW')");
+		}
+	}
 
 	/** The task list marks overdue, due-today and due-soon tasks with their row classes, leaves a task without a due date unmarked, and omits done tasks. */
 	public function testTaskListFlagsEachTaskByItsDueDateAndHidesDoneOnes(): void
