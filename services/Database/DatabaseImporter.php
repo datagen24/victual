@@ -167,10 +167,14 @@ class DatabaseImporter
 	 * never truncates, and an event of an earlier import epoch never matches an undo, so the
 	 * epoch bump below is what retires every pending revival without a write here.
 	 *
+	 * `oauth_clients` and `oauth_signing_keys` (0325, plan 47) describe this installation's own
+	 * identity provider, as `mqtt_published_entities` describes its broker. A registered client still
+	 * exists in Keycloak after an import, and its row holds the only token that can remove it.
+	 *
 	 * The `schema_*` tables (ADR-0060, migrations/0322.pgsql.php) are the target's own record of
 	 * its views, functions and triggers, for the reason `migrations` is here.
 	 */
-	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps'];
+	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps', 'oauth_clients', 'oauth_signing_keys'];
 
 	/**
 	 * Target tables that must not survive under a stale reference once the data they are
@@ -235,9 +239,13 @@ class DatabaseImporter
 	 *   history of a private recipe and each user's acknowledged notices. They hang from the
 	 *   recipes above and the users, which this import replaces, so they are cleared with them for
 	 *   the same reason.
+	 * - `user_identities` and `oauth_grants` (0325, plan 47): who an identity provider's subject is
+	 *   here, and what each user let a client do. Both name `users` rows, which this import replaces,
+	 *   so a surviving row could sign a person in as someone else.
 	 */
 	const DERIVED_STATE_TABLES = ['mqtt_product_entities', 'login_attempts', 'stock_entry_origins', 'stock_row_lots', 'stock_booking_lots', 'consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events',
-		'stock_booking_idempotency_keys', 'consumption_event_lines', 'consumption_mappings', 'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks'];
+		'stock_booking_idempotency_keys', 'consumption_event_lines', 'consumption_mappings', 'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks',
+		'user_identities', 'oauth_grants'];
 
 	/**
 	 * The SQLite-dialect migration numbers above DatabaseMigrationService::BASELINE_MIGRATION_ID

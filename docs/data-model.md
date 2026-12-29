@@ -44,7 +44,7 @@ step. They render at 1100px or wider and scroll horizontally below that.
 | Diagram | Shows |
 |---|---|
 | [Data access · from request to engine](diagrams/orm-stack.html) | How a request reaches the database: controllers and services, LessQL, `DatabaseService`, the dialect, and the work deferred to commit. |
-| [Schema map](diagrams/schema-map.html) | All 85 tables as eight clusters, and the columns by which one cluster names another's rows. |
+| [Schema map](diagrams/schema-map.html) | All 89 tables as eight clusters, and the columns by which one cluster names another's rows. |
 | [Stock & products](diagrams/erd-stock.html) | The hub cluster: `products` and the seven tables around it, including `product_substitutions`. |
 | [Places](diagrams/erd-locations.html) | Locations and their tree, storage classes, stores, shopping lists, and per-location minimums. |
 | [Recipes & meal plan](diagrams/erd-recipes.html) | Recipes, their line items, recipe nesting, and the meal plan. |
@@ -259,9 +259,10 @@ special case, since `product_group_id` and `parent_product_group_id` are indepen
 (ADR-0023 decision 6) — `Garlic` can be both a product's group and a subgroup's parent in the
 same row.
 
-**Identity & access (12)** — `users`, `user_settings`, `user_settings_defaults`,
+**Identity & access (16)** — `users`, `user_settings`, `user_settings_defaults`,
 `sessions`, `api_keys`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
-`roles`, `role_permissions`, `user_roles`, `login_attempts`.
+`roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
+`oauth_grants`, `oauth_signing_keys`.
 
 `sessions.origin` is `login` for a session somebody logged in to. The other values are for sessions
 the host keeps for a user no login page asked, one per user and origin: `reverse_proxy` and
@@ -270,6 +271,21 @@ the host keeps for a user no login page asked, one per user and origin: `reverse
 `permission_hierarchy` is a self-referencing tree: holding a parent permission grants every
 child. `permission_tree` expands it and `user_permissions_resolved` unions direct grants
 with grants inherited through roles, which is the view every authorisation check reads.
+
+Migration 0325 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
+access tokens need. No code uses them yet, and none is an exposed entity.
+
+- `user_identities` maps an identity provider's `(issuer, subject)` to a user. It is the only way
+  a token becomes a user.
+- `oauth_clients` holds one row per client registration. A slot has at most one live client, and a
+  freed row stays so that its slot can wait out the quarantine. The registration token is stored
+  encrypted.
+- `oauth_grants` holds what one user lets one client do: a list of scopes that a token can narrow
+  and never widen, and when the grant was revoked.
+- `oauth_signing_keys` caches each issuer's key set, with the time of the last fetch attempt.
+
+An import clears `user_identities` and `oauth_grants`, because it replaces the users they name. It
+keeps the other two, which describe this installation's own identity provider.
 
 **Schema `victual_auth` (4, outside `public`)** — `role_binding`, `principal_context`,
 `api_key_types`, `package_versions`. `principal_context` holds who each running transaction acts for,

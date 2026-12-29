@@ -457,6 +457,7 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.holds` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql`, `scaling/004-principal.sql` |
 | `victual_auth.require_write` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.sweep` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0325 | `044-oauth-tables.sql` |
 
 ## Completeness
 
