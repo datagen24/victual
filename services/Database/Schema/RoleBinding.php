@@ -49,7 +49,7 @@ class RoleBinding
 
 		if ($login !== $roles->Get('migrate'))
 		{
-			throw new SchemaReleaseException('This command migrates the database, and it connected as "' . $login . '", and the configured migrating role is "' . $roles->Get('migrate') . '". '
+			throw new SchemaReleaseException('This command migrates the database. It connected as "' . $login . '", and the configured migrating role is "' . $roles->Get('migrate') . '". '
 				. 'Connect as that role, or set DB_ROLE_PREFIX or DB_ROLE_MIGRATE to the names this deployment uses.');
 		}
 	}
