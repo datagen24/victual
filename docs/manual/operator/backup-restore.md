@@ -94,10 +94,9 @@ install with `php bin/victual-migrate`, or in the container deployment by starti
 whose `migrate` initContainer runs the same command from the `victual-migrate` image. On a
 restore of the same version it prints `Schema is up to date at migration <n>.`
 
-It also logs once
-that the application role could change the migration runner's records. A restore gives the role
-those permissions, and this run takes them back, so do not skip it. For each function the restore left
-out it logs that the function "was dropped", and creates it. Until then the application cannot work.
+It also logs once that the application role could change the migration runner's records. A restore
+gives the role those permissions, and this run takes them back, so do not skip it. For each function
+the restore left out it logs that the function "was dropped", and creates it.
 
 ```
 php bin/victual-migrate
