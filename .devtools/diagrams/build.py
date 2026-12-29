@@ -342,7 +342,7 @@ def schema_map():
         ("line", ("solid", "Column named for its target")),
     ]))
     write("schema-map.html", page(
-        "schema-map", "ARCHITECTURE · VICTUAL", "Schema map · 85 tables in eight clusters",
+        "schema-map", "ARCHITECTURE · VICTUAL", "Schema map · 89 tables in eight clusters",
         "0 0 1200 700",
         "Victual schema map",
         "Eight table clusters around a stock and products hub: recipes, household chores and tasks, "
@@ -542,10 +542,10 @@ def erd_identity():
     b.append(card(864, 430, "1"))
     b.append(card(776, 430, "N"))
     b.append(entity(40, 520, 280, "user_identities", [
-        ("# id", "int"), ("issuer", "text uq"), ("subject", "text uq"),
+        ("# id", "int"), ("issuer", "text"), ("subject", "text uq/issuer"),
         ("→ user_id", "int"), ("→ created_by_user_id", "int"), ("created_at", "timestamp")]))
     b.append(entity(440, 380, 320, "oauth_grants", [
-        ("# id", "int"), ("→ oauth_client_id", "int uq"), ("→ user_id", "int uq"),
+        ("# id", "int"), ("→ oauth_client_id", "int"), ("→ user_id", "int uq/client"),
         ("scope_ceiling", "text[]"), ("first_used_at", "timestamp"),
         ("last_used_at", "timestamp"), ("revoked_at", "timestamp")]))
     b.append(entity(880, 380, 280, "oauth_clients", [

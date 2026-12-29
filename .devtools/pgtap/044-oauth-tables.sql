@@ -37,7 +37,7 @@ SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, sc
 UPDATE oauth_clients SET registration_token = 'ciphertext' WHERE id = 94400;
 SELECT throws_ok($$UPDATE oauth_clients SET freed_at = now() WHERE id = 94400$$, '23514', NULL, 'a freed client keeps no registration token');
 SELECT lives_ok($$UPDATE oauth_clients SET freed_at = now(), registration_token = NULL WHERE id = 94400$$, 'a client is freed with its token removed');
-SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94401, 'k44-4', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read}')$$, 'a freed slot can hold a new client');
+SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94401, 'k44-4', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read}')$$, 'a freed row does not stop a new client taking its slot');
 
 -- Grants
 SELECT lives_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:read}'), (94401, 94401, '{}')$$, 'two users can each hold a grant for one client');
