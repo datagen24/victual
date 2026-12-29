@@ -76,11 +76,10 @@ VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php -S 127.0.0.1:8085 -t public > /t
 sleep 2 && curl -s -o /dev/null -w "%{http_code}\n" --max-time 300 http://127.0.0.1:8085/
 ```
 
-Migrate first: a request no longer migrates the database unless
-`MIGRATE_ON_ROOT_REQUEST` is on, and an application whose schema is behind
-its code answers **503** with a message saying exactly this (plan 10). The
-alternative is `VICTUAL_MIGRATE_ON_ROOT_REQUEST=true` in the environment of
-both commands, which restores the old "just hit the page" behaviour.
+Migrate first, as the migrating role: a request never migrates the database, and
+an application whose schema is behind its code answers **503** with a message
+saying exactly this (plan 10). It answers 503 as well when it is logged in as
+anything but the application role, a superuser included.
 
 Demo mode seeds the database with sample data and auto-logs-in as "Demo
 User" - no credentials needed. The first `GET /` generates the demo data and

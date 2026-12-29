@@ -4,6 +4,7 @@ namespace Victual\Services;
 
 use Victual\Services\Database\ChangeTrackingLessQlDatabase;
 use Victual\Services\Database\DatabaseDialect;
+use Victual\Services\Database\PrincipalReference;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Influx\InfluxEventWriter;
 use Victual\Services\Mqtt\MqttStatePublicationService;
@@ -37,6 +38,9 @@ class DatabaseService
 	 * @var int|null
 	 */
 	private static $ActingUserId = null;
+
+	/** The credential every transaction of this request acts through, or null; see SetPrincipal(). */
+	private static ?PrincipalReference $Principal = null;
 
 	/**
 	 * How many RunAsBookkeeping() calls are currently on the stack. Above zero, writes
@@ -322,6 +326,10 @@ class DatabaseService
 	 * cover an inner rollback-then-rethrow exactly as they cover a throw from the outermost
 	 * $work() itself.
 	 *
+	 * **Once the caller is authenticated, the transaction first establishes who it acts for**
+	 * (SetPrincipal()). A refusal ends the request: it is an \Error, which no controller
+	 * turns into an answer about what the caller sent.
+	 *
 	 * @see DatabaseDialect::WithMigrationLock() The per-engine locking used around migrations
 	 * @param callable $work Receives no arguments; its return value is passed through
 	 * @return mixed Whatever $work returns
@@ -344,6 +352,12 @@ class DatabaseService
 
 		try
 		{
+			// Before anything else: the database refuses it after a savepoint
+			if (self::$Principal !== null)
+			{
+				$dialect->SendTransactionPrologue($pdo, self::$Principal);
+			}
+
 			$result = $work();
 
 			// Still inside the transaction, and only for the outermost caller: this is the
@@ -603,6 +617,17 @@ class DatabaseService
 	public function SetCurrentUserId($userId)
 	{
 		self::$ActingUserId = $userId === null ? null : intval($userId);
+	}
+
+	/**
+	 * Records the credential this request was authenticated with. InTransaction() has the
+	 * database establish it at the start of every transaction from here on (ADR-0063). Not
+	 * called for a request nobody is authenticated for, or by a command: their transactions
+	 * act for nobody.
+	 */
+	public function SetPrincipal(?PrincipalReference $principal): void
+	{
+		self::$Principal = $principal;
 	}
 
 	/**
@@ -876,6 +901,9 @@ class DatabaseService
 	 */
 	private function RunRequestEndPublishes(): void
 	{
+		// The application publishes, not the caller, whose session this request may have ended
+		$this->SetPrincipal(null);
+
 		// Two independent pieces of evidence that there is work to do, not one. The dirty
 		// flag covers everything that writes through this service; the outbox covers the
 		// InfluxDB events specifically, which are recorded at StockService's entrypoints and

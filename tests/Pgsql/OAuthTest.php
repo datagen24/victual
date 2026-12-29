@@ -472,6 +472,28 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(2, self::Number('SELECT count(*) FROM oauth_grants'), 'the next client in the slot has a grant of its own');
 	}
 
+	/**
+	 * No entry point of ADR-0063 takes a token yet, so its transactions act for nobody. A key of the
+	 * same user, making the same request, shows that the request does open one.
+	 */
+	public function testATokensTransactionsActForNobody(): void
+	{
+		self::$db->exec("INSERT INTO locations (id, name) VALUES (9650, 'token-shelf') ON CONFLICT DO NOTHING");
+		self::$db->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9650, 'token-piece', 'token-pieces') ON CONFLICT DO NOTHING");
+		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (9650, 'token-product', 9650, 9650, 9650, 9650, 9650) ON CONFLICT DO NOTHING");
+		$booking = ['amount' => 1, 'transaction_type' => 'purchase'];
+		$principals = fn () => self::MigratorPdo()->query('SELECT principal_type, user_id FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_NUM);
+
+		self::MigratorPdo()->exec('DELETE FROM victual_auth.principal_context');
+		$response = self::withToken(self::token(['victual:read', 'victual:stock']), 'POST', '/api/stock/products/9650/add', $booking);
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertSame([], $principals());
+
+		$response = self::send('POST', '/api/stock/products/9650/add', ['VICTUAL-API-KEY' => self::$apiKey], $booking);
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertSame([['user_api_key', self::USER]], $principals());
+	}
+
 	/** ADR-0067 decision 5: a forced password change blocks a key and not a token. */
 	public function testAForcedPasswordChangeDoesNotBlockAToken(): void
 	{

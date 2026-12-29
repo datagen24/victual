@@ -26,6 +26,14 @@
 
 > ⚠️ The old "tare weight handling" product setting no longer does anything: `enable_tare_weight_handling` and `tare_weight` stay on `/objects/products` at their current values, but it can no longer be newly enabled (`PUT`/`POST` answers `400`), and its purchase/consume/inventory arithmetic is gone - the amount you enter for such a product is now the net amount, not a gross scale reading with the container weight subtracted automatically. Weigh an opened container by recording a measurement on the stock entry when you open it, or when you re-measure it later
 
+> ⚠️ Victual now refuses to serve unless it is logged in to PostgreSQL as its application role (`victual_app`, or the name set with `DB_ROLE_PREFIX` or `DB_ROLE_APP`), and never as a superuser or a role with `BYPASSRLS`. `bin/victual-migrate` and `bin/victual-db-import` need the migrating role (`victual_migrate`). The default of `DB_USER` is now `victual_app`. Run `deploy/postgres/roles.sql` and change the logins before upgrading. See the operator manual, "Updating and migrations"
+
+> ⚠️ The setting `MIGRATE_ON_ROOT_REQUEST` has been removed: the application role may not change the schema. Run `bin/victual-migrate` before starting the application
+
+> ⚠️ With `DISABLE_AUTH`, or in an embedded, demo or development mode, requests that change something are refused when the default user is disabled
+
+> 💡 `bin/victual-maintenance` is new and should run once a day with the application's login. The Helm chart and `deploy/k3s` schedule it
+
 ### New Feature: xxxx
 
 - xxx

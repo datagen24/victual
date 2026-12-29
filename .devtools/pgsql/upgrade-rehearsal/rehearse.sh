@@ -36,8 +36,8 @@ php_in() {
 	podman run --rm --network "$NETWORK" -v "$tree":/app:ro -v /app/packages -v "$HERE":/rehearsal:ro -v "$OUT":/out \
 		-w /app -e VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=rehearsal-admin-650 "$IMAGE" sh -c '
 			mkdir -p /tmp/d && printf "%s\n" "<?php" "Setting(\"DB_DRIVER\", \"pgsql\");" "Setting(\"DB_HOST\", \"'"$PG"'\");" \
-				"Setting(\"DB_PORT\", 5432);" "Setting(\"DB_NAME\", \"'"$db"'\");" "Setting(\"DB_USER\", \"victual\");" \
-				"Setting(\"DB_PASSWORD\", \"victual\");" > /tmp/d/config.php
+				"Setting(\"DB_PORT\", 5432);" "Setting(\"DB_NAME\", \"'"$db"'\");" "Setting(\"DB_USER\", \"victual_migrate\");" \
+				"Setting(\"DB_PASSWORD\", \"rehearsal-migrate\");" > /tmp/d/config.php
 			export VICTUAL_DATAPATH=/tmp/d
 			exec php -d date.timezone='"$ZONE"' -d display_errors=stderr "$@"' php "$@"
 }
@@ -46,6 +46,9 @@ fresh() {
 	case "$1" in rehearsal650_*) ;; *) echo "refusing to touch $1" >&2; exit 3 ;; esac
 	podman exec "$PG" dropdb -U victual --if-exists "$1"
 	podman exec "$PG" createdb -U victual "$1"
+	# Both versions migrate as the login a deployment's migrate step holds; bin/victual-migrate takes no other.
+	podman exec -i -e MIGRATE_PASSWORD=rehearsal-migrate -e APP_PASSWORD=rehearsal-app "$PG" \
+		psql -X -q -U victual -d "$1" -v ON_ERROR_STOP=1 -v db="$1" < "$TARGET/deploy/postgres/roles.sql" > /dev/null
 }
 
 source_fixture() {
@@ -64,9 +67,6 @@ log "source: $(git -C "$SOURCE" describe --tags --always) $(git -C "$SOURCE" rev
 log "target: $(git -C "$TARGET" rev-parse HEAD)$(git -C "$TARGET" diff --quiet HEAD -- . ':!.devtools/pgsql/upgrade-rehearsal' || echo ' (with uncommitted changes)')"
 log "zone: $ZONE; image: $IMAGE ($(podman image inspect "$IMAGE" --format '{{.Id}}' | cut -c1-12))"
 status=0
-
-# The database roles bin/victual-migrate requires.
-PSQL="podman exec -i $PG psql -U victual" "$TARGET/.devtools/pgsql/provision-roles.sh"
 
 # The valid fixture, upgraded twice.
 source_fixture rehearsal650_valid manifest-valid.json

@@ -487,42 +487,6 @@ class AuthStackTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * MIGRATE_ON_ROOT_REQUEST is the installation with nowhere to run a command from: the
-	 * root route is what migrates, so the gate cannot stand in front of it. Every other
-	 * route stays checked, which is what keeps the exemption from being a hole.
-	 *
-	 * Asserted with a database that is ahead rather than behind, so that the root request
-	 * has nothing to migrate and the two cases differ only in the gate.
-	 */
-	public function testTheRootRouteIsExemptOnlyWhenAutoMigrationIsOn(): void
-	{
-		$required = self::requiredMigrations();
-		$ahead = end($required) + 1;
-
-		self::$db->exec('INSERT INTO migrations (migration) VALUES (' . $ahead . ')');
-
-		try
-		{
-			$gated = self::send('GET', '/');
-			self::assertSame(503, $gated['status'], 'the root route is checked by default: ' . $gated['body']);
-
-			$exempt = self::send('GET', '/', ['settings' => ['MIGRATE_ON_ROOT_REQUEST' => 'true']]);
-			self::assertNotSame(503, $exempt['status'], 'the root route is not checked when it is the migrator');
-
-			// The exemption is for "/" alone - the API still refuses to answer
-			$api = self::send('GET', '/api/user', [
-				'headers' => ['VICTUAL-API-KEY' => self::$adminKey],
-				'settings' => ['MIGRATE_ON_ROOT_REQUEST' => 'true']
-			]);
-			self::assertSame(503, $api['status'], $api['body']);
-		}
-		finally
-		{
-			self::$db->exec('DELETE FROM migrations WHERE migration = ' . $ahead);
-		}
-	}
-
-	/**
 	 * A database that is behind in one place and ahead in another - a rollback onto an image
 	 * that also never ran one migration. Both halves of the diagnosis are reported, because
 	 * fixing one of them still leaves the database unserveable.
@@ -578,37 +542,6 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		{
 			self::MigratorPdo()->exec('DROP VIEW migrations');
 			self::MigratorPdo()->exec('ALTER TABLE migrations_authstack_probe RENAME TO migrations');
-		}
-	}
-
-	/**
-	 * The root-route exemption is matched on the path, before routing, so it has to allow
-	 * for an installation served under a base path - otherwise the one route that is
-	 * supposed to be able to migrate the database is refused by the gate in front of it.
-	 */
-	public function testTheRootExemptionAllowsForABasePath(): void
-	{
-		$required = self::requiredMigrations();
-		$ahead = end($required) + 1;
-
-		self::$db->exec('INSERT INTO migrations (migration) VALUES (' . $ahead . ')');
-
-		try
-		{
-			$settings = ['BASE_PATH' => '/victual', 'MIGRATE_ON_ROOT_REQUEST' => 'true'];
-
-			$root = self::send('GET', '/victual/', ['settings' => $settings]);
-			self::assertNotSame(503, $root['status'], 'the root route under the base path is the exempt one');
-
-			$api = self::send('GET', '/victual/api/user', [
-				'headers' => ['VICTUAL-API-KEY' => self::$adminKey],
-				'settings' => $settings
-			]);
-			self::assertSame(503, $api['status'], 'every other route under it is still checked');
-		}
-		finally
-		{
-			self::$db->exec('DELETE FROM migrations WHERE migration = ' . $ahead);
 		}
 	}
 

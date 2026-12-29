@@ -256,24 +256,6 @@ class ApiKeyService extends BaseService
 	}
 
 	/**
-	 * Returns the user row the given API key belongs to, or null for an unknown key.
-	 *
-	 * @param string $apiKey
-	 * @return \LessQL\Row|null
-	 */
-	public function GetUserByApiKey($apiKey, string $keyType = self::API_KEY_TYPE_DEFAULT)
-	{
-		$apiKeyRow = $this->DB->api_keys()->where('api_key', self::StoredValueOf($apiKey, $keyType))->fetch();
-
-		if ($apiKeyRow !== null)
-		{
-			return $this->DB->users($apiKeyRow->user_id);
-		}
-
-		return null;
-	}
-
-	/**
 	 * Checks that the given key exists with the given type and is not expired, and stamps
 	 * last_used on the first success of each day (without advancing the db changed time,
 	 * since that would make API clients refetch unchanged data).

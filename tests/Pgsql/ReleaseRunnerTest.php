@@ -81,7 +81,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->AssertReported('batch committed: migration ' . ($this->Last + 3) . ' and the managed objects');
 		$this->assertSame($this->Last + 3, $this->Scalar('SELECT max(migration) FROM migrations'));
 		$this->assertSame('99.0.0', $this->Scalar('SELECT version FROM schema_release'));
-		$this->assertSame('99.0.0', SchemaState::ForRequest($this->Database->AsRole('app'))['release'], 'the application sees the release in progress');
+		$this->assertSame('99.0.0', SchemaState::ForRequest($this->Database->AsRole('app'), false)['release'], 'the application sees the release in progress');
 
 		$this->Reported = [];
 		$this->Release();

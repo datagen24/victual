@@ -155,6 +155,7 @@ class ValuesMatrixTest(unittest.TestCase):
             ("Deployment", "victual-mcp"),
             ("CronJob", "victual-label-renderer"),
             ("CronJob", "victual-label-worker"),
+            ("CronJob", "victual-maintenance"),
             ("Ingress", "victual"),
             ("Ingress", "victual-mcp"),
             ("OnePasswordItem", "victual-db-migrate"),
@@ -347,7 +348,7 @@ class DeploymentValuesTest(unittest.TestCase):
         self.assertEqual(by_kind(docs, "Secret"), {})
         self.assertEqual(set(by_kind(docs, "OnePasswordItem")),
                          {"victual-db-migrate", "victual-db-app", "victual-bootstrap-admin"})
-        self.assertEqual(by_kind(docs, "CronJob"), {})
+        self.assertEqual(set(by_kind(docs, "CronJob")), {"victual-maintenance"})
 
 
 def filled_inline(features):
@@ -515,6 +516,7 @@ class PodHardeningTest(unittest.TestCase):
         """#851: the renderer must not hold worker-key, nor the worker renderer-key."""
         docs = render(self.INLINE_ALL)
         cronjobs = by_kind(docs, "CronJob")
+        cronjobs = {name: doc for name, doc in cronjobs.items() if name.startswith("victual-label-")}
         self.assertTrue(cronjobs, "no label-worker CronJob rendered")
         seen = {}
         for name, doc in cronjobs.items():

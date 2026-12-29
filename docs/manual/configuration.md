@@ -35,14 +35,17 @@ setting's allowed values or cross-setting requirements matter, they are noted be
 | `DB_HOST` | `localhost` | Required when `DB_DRIVER` is `pgsql`. |
 | `DB_PORT` | `5432` | |
 | `DB_NAME` | `victual` | Required. |
-| `DB_USER` | `victual` | Required. |
+| `DB_USER` | `victual_app` | Required. The application's login, or for `bin/victual-migrate` and `bin/victual-db-import` the migrating one (`victual_migrate`). |
 | `DB_PASSWORD` | *(empty)* | |
 | `DB_SSLMODE` | *(empty)* | One of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`, or empty for libpq's own default. |
 | `DB_ROLE_PREFIX` | `victual_` | The start of the names of the nine database roles, e.g. `victual_app`. [`roles.sql`](../../deploy/postgres/roles.sql) creates the roles; give it the same value with `-v role_prefix=`. Change it when something else on the PostgreSQL server already uses these names. |
 | `DB_ROLE_MIGRATE`, `DB_ROLE_APP`, `DB_ROLE_AUTH_OWNER`, `DB_ROLE_ACCESS_OWNER`, `DB_ROLE_STOCK_OWNER`, `DB_ROLE_HOUSEHOLD_OWNER`, `DB_ROLE_CATALOG_OWNER`, `DB_ROLE_LABELS_OWNER`, `DB_ROLE_EVENTS_OWNER` | *(empty)* | The name of one role that does not follow the prefix. Empty means the prefix and the purpose, e.g. `victual_stock_owner`. |
 
-Only `bin/victual-migrate` and `bin/victual-db-import` read the role settings. They name the roles
-and do not log in with them: `DB_USER` is still the login.
+The role settings name the roles and do not choose the login: that is `DB_USER`. Each command and
+the application compare the two, and stop when they differ. The application answers 503 unless it
+is logged in as the role for `app`, and `bin/victual-migrate` stops unless it is logged in as the
+role for `migrate`. The application also refuses a login that is a superuser or has `BYPASSRLS`. No
+setting turns this off.
 
 ## View cache {: #view-cache }
 
@@ -70,13 +73,12 @@ removing the old storage directory.
 
 ## Database migrations {: #database-migrations }
 
-| Setting | Default | Notes |
-|---|---|---|
-| `MIGRATE_ON_ROOT_REQUEST` | `false` | Allows a request to `/` to run pending migrations. Off by default: migrating is something a deployment's init step does, not something that happens to whoever loads the page first. |
+No setting lets a request migrate the database: the application's login may not change the schema.
+Run [`bin/victual-migrate`](operator/updating-migrations.md#running-a-migration) as the migrating
+login before starting the application. An application that finds the schema out of date refuses to
+serve rather than guessing.
 
-Turn `MIGRATE_ON_ROOT_REQUEST` on only if you run from a stock image with no init step.
-Either way, an application that finds the schema out of date refuses to serve rather than
-guessing.
+`MIGRATE_ON_ROOT_REQUEST` was removed. A value left in `config.php` or the environment is ignored.
 
 ## Localization and display {: #localization-and-display }
 

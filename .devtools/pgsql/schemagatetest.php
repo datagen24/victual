@@ -332,7 +332,13 @@ finally
 /** The status and the body the request-time check answers with; 200 when it lets a request through. */
 function AskTheGate(): array
 {
+	global $pdo;
 	ForgetMemo();
+	$connection = new ReflectionProperty(\Victual\Services\DatabaseService::class, 'DbConnectionRaw');
+
+	// A request connects as the application's login, and is refused as any other
+	$connection->setValue(null, new PDO('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . VICTUAL_DB_NAME, getenv('SUITE_APP_USER'), getenv('SUITE_APP_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]));
+
 	$handler = new class implements \Psr\Http\Server\RequestHandlerInterface
 	{
 		public function handle(\Psr\Http\Message\ServerRequestInterface $request): \Psr\Http\Message\ResponseInterface
@@ -340,7 +346,16 @@ function AskTheGate(): array
 			return new Response(200);
 		}
 	};
-	$response = (new SchemaVersionMiddleware(new \DI\Container(), new \Slim\Psr7\Factory\ResponseFactory()))((new ServerRequestFactory())->createServerRequest('GET', '/api/system/info'), $handler);
+
+	try
+	{
+		$response = (new SchemaVersionMiddleware(new \DI\Container(), new \Slim\Psr7\Factory\ResponseFactory()))((new ServerRequestFactory())->createServerRequest('GET', '/api/system/info'), $handler);
+	}
+	finally
+	{
+		$connection->setValue(null, $pdo);
+		ForgetMemo();
+	}
 
 	return [$response->getStatusCode(), (string)$response->getBody()];
 }

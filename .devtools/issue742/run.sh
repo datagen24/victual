@@ -26,8 +26,6 @@ cp .devtools/issue742/Probe742Test.php tests/Pgsql/Probe742Test.php
 	-e VICTUAL_ROOT=/app -e PGHOST="victual-pg-$sfx" -e PGPORT=5432 -e PGUSER=victual -e PGPASSWORD=victual \
 	-e PHPUNIT_DB_NAME=victual_probe -e VICTUAL_DATAPATH=/tmp/probe-data "${DEV_IMAGE:-localhost/victual:dev}" bash -c '
 	sleep 2
-	createdb -h "$PGHOST" -U victual victual_probe
-	.devtools/pgsql/provision-roles.sh
 	mkdir -p /tmp/probe-data
 	cat > /tmp/probe-data/config.php <<PHPC
 <?php
@@ -38,4 +36,4 @@ Setting("DB_NAME", getenv("PHPUNIT_DB_NAME"));
 Setting("DB_USER", getenv("PGUSER"));
 Setting("DB_PASSWORD", getenv("PGPASSWORD"));
 PHPC
-	php packages/bin/phpunit --bootstrap tests/bootstrap.php tests/Pgsql/Probe742Test.php 2>&1' | grep -E '^PROBE|^Tests:|^OK' || true
+	.devtools/pgsql/with-suite-roles.sh victual_probe php packages/bin/phpunit --bootstrap tests/bootstrap.php tests/Pgsql/Probe742Test.php 2>&1' | grep -E '^PROBE|^Tests:|^OK' || true

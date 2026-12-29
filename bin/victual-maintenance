@@ -1,0 +1,64 @@
+#!/usr/bin/env php
+<?php
+
+// Housekeeping in the database that no request does, then exits. Run it once a day.
+//
+//   php bin/victual-maintenance [--quiet]
+//
+// Every request that changes something leaves a row saying who its transaction acted for
+// (victual_auth.principal_context, ADR-0063 decision 3). The row means nothing once the
+// transaction is over, and PHP opens a connection per request, so nothing else removes it.
+// This does, and it leaves running transactions alone, so it is safe while the application
+// serves. A missed day costs disk space and nothing else. bin/victual-migrate does the same.
+//
+// It connects as the application does: the same config.php, the same database login.
+//
+// Exit codes: 0 when it is done, 1 on any failure.
+
+use Victual\Services\DatabaseService;
+
+if (PHP_SAPI !== 'cli')
+{
+	exit('This is a command line script');
+}
+
+$arguments = array_slice($argv, 1);
+
+if (in_array('--help', $arguments, true) || in_array('-h', $arguments, true))
+{
+	echo "Usage: php bin/victual-maintenance [--quiet]\n\n";
+	echo "  Removes what finished requests left behind in the database. Run it once a day,\n";
+	echo "  with the application's own database login. It is safe while Victual is serving.\n\n";
+	echo "  --quiet  Only print errors.\n";
+	exit(0);
+}
+
+if (!defined('VICTUAL_DATAPATH'))
+{
+	define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH') ?: __DIR__ . '/../data');
+}
+
+require_once __DIR__ . '/../packages/autoload.php';
+
+if (file_exists(VICTUAL_DATAPATH . '/config.php'))
+{
+	require_once VICTUAL_DATAPATH . '/config.php';
+}
+
+require_once __DIR__ . '/../config-dist.php';
+
+try
+{
+	(new Victual\Helpers\ConfigurationValidator())->validateConfig();
+	$removed = DatabaseService::GetInstance()->ExecuteDbQuery('SELECT victual_auth.sweep()')->fetchColumn();
+}
+catch (\Throwable $ex)
+{
+	fwrite(STDERR, 'Maintenance failed: ' . $ex->getMessage() . PHP_EOL);
+	exit(1);
+}
+
+if (!in_array('--quiet', $arguments, true))
+{
+	echo 'Removed ' . $removed . ' row(s) of finished transactions.' . PHP_EOL;
+}

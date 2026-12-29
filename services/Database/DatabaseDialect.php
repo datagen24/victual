@@ -491,6 +491,17 @@ abstract class DatabaseDialect
 	}
 
 	/**
+	 * Sends the one statement that has to come straight after a request transaction's BEGIN
+	 * (ADR-0063 decision 3): it establishes who the transaction acts for. Anything else a
+	 * transaction needs from its start (ADR-0062 decision 2) belongs in the same statement.
+	 *
+	 * @throws PrincipalNotEstablishedError When the database refuses, or the statement fails
+	 */
+	public function SendTransactionPrologue(\PDO $pdo, PrincipalReference $principal): void
+	{
+	}
+
+	/**
 	 * Establishes, for the open transaction only, which user the SQL side helpers resolve
 	 * user settings for (issue #1183). DatabaseService calls it inside a transaction, before
 	 * each statement that reads such a setting. Engines that resolve user settings in a

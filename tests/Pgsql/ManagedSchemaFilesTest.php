@@ -255,6 +255,7 @@ class ManagedSchemaFilesTest extends TestCase
 
 		$info = ImageKey::BuildInfo($this->Root);
 		$this->assertSame(ManagedSchema::Load()->Digest(), $info['schema_digest']);
+		$this->assertSame($info['schema_digest'], ManagedSchema::DigestOfFiles(ManagedSchema::DefaultPath()), 'what a request compares in a source checkout');
 		$this->assertSame('1.2.3, committed 2025-12-28T05:33:20Z, revision abc', (string)ImageKey::OfThisImage($this->Root));
 	}
 
