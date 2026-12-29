@@ -25,10 +25,7 @@ with --no-hooks, and a comment-only chunk would become a file there (render_k3s.
 {{- if .Values.keycloakSetup.enabled }}
 {{- $k := .Values.keycloakSetup }}
 {{- $base := include "victual.baseUrl" . | trimSuffix "/" }}
-{{- $mcpAudience := $k.mcpAudience }}
-{{- if and (not $mcpAudience) .Values.mcp.enabled .Values.mcp.ingress.enabled .Values.mcp.ingress.host }}
-{{- $mcpAudience = printf "https://%s/mcp" .Values.mcp.ingress.host }}
-{{- end }}
+{{- $mcpAudience := include "victual.mcpAudience" . }}
 {{- if not $mcpAudience }}
 {{- fail "keycloakSetup.mcpAudience: empty, and there is no mcp.ingress.host to derive it from" }}
 {{- end }}

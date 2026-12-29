@@ -16,8 +16,21 @@
 # (ADR-0010). Publishing /mcp beyond that network is a later stage that needs OAuth (§4.1).
 #
 # Clients authenticate with `Authorization: Bearer <Victual API key>`; the sidecar forwards
-# the key to Victual on every call and stores nothing (§2, §4).
+# the key to Victual on every call and stores nothing (§2, §4). With settings.OAUTH_ISSUER set
+# it also accepts access tokens, which it exchanges at the issuer (§4.3).
 {{- if .Values.mcp.enabled }}
+{{- if include "victual.mcpOAuth" . }}
+---
+# The sidecar's identity at Keycloak, whose realm names this account (deploy/keycloak/realm.json).
+# It has no rights in the cluster and needs none.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victual-mcp
+  labels:
+    app.kubernetes.io/name: victual-mcp
+automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -62,6 +75,9 @@ spec:
         # envFrom is read once, at container start: a changed ConfigMap rolls the pods (issue #852).
         checksum/config: {{ include "victual.mcpConfig" . | sha256sum }}
     spec:
+      {{- if include "victual.mcpOAuth" . }}
+      serviceAccountName: victual-mcp
+      {{- end }}
       # Nothing here talks to the Kubernetes API.
       automountServiceAccountToken: false
       securityContext:
@@ -75,6 +91,17 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 16Mi
+        {{- if include "victual.mcpOAuth" . }}
+        # What the sidecar authenticates to Keycloak with, instead of a stored secret. Good for
+        # Keycloak alone, because the Kubernetes API is not in its audience.
+        - name: oauth-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.settings.OAUTH_ISSUER | quote }}
+                  expirationSeconds: 600
+        {{- end }}
       containers:
         - name: mcp
           image: {{ include "victual.image" (dict "root" . "name" "victual-mcp") }}
@@ -87,6 +114,11 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if include "victual.mcpOAuth" . }}
+            - name: oauth-token
+              mountPath: /var/run/secrets/victual-oauth
+              readOnly: true
+            {{- end }}
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
@@ -139,6 +171,17 @@ spec:
                 name: victual-mcp
                 port:
                   name: http
+          {{- if include "victual.mcpOAuth" . }}
+          # Where a client learns which authorization server to use (RFC 9728): this path, and
+          # the same with /mcp after it.
+          - path: /.well-known/oauth-protected-resource
+            pathType: Prefix
+            backend:
+              service:
+                name: victual-mcp
+                port:
+                  name: http
+          {{- end }}
   {{- if .Values.mcp.ingress.tls.enabled }}
   tls:
     - hosts:
