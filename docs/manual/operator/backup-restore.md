@@ -11,12 +11,15 @@ before relying on it for a household's data.
   there. An ordinary `pg_dump` captures all of it in one consistent snapshot:
 
   ```
-  pg_dump -Fc -h <DB_HOST> -p <DB_PORT> -U victual_migrate <DB_NAME> > victual.dump
+  pg_dump -Fc --exclude-table-data=victual_auth.principal_context -h <DB_HOST> -p <DB_PORT> -U victual_migrate <DB_NAME> > victual.dump
   ```
+
+  The table it leaves empty says who each running transaction acts for, which means nothing on
+  another server. A dump that has its rows restores as well, and the migrator removes them.
 
   Take it as `victual_migrate`, the [role that owns the schema](../../../deploy/README.md#database-roles).
   The application role `victual_app` could take it up to migration 321. From migration 322 on
-  it cannot: the dump stops with "permission denied for schema victual_auth". **Change a backup
+  it cannot: the dump stops with "permission denied" on a table or schema in `victual_auth`. **Change a backup
   job that uses `victual_app` before you upgrade past 321**, and check that the first backup
   after the upgrade succeeded.
 
@@ -64,7 +67,7 @@ the custom-format dump contains the schema, so pre-created tables cause "relatio
 exists" errors.
 
 ```
-pg_restore -l victual.dump | grep -v ' DEFAULT ACL ' > restore-list.txt
+pg_restore -l victual.dump | grep -Ev ' DEFAULT ACL | victual_(auth|access|stock|household|catalog|labels|events)_owner$' > restore-list.txt
 pg_restore --exit-on-error -L restore-list.txt -h <DB_HOST> -p <DB_PORT> -U victual_migrate -d <DB_NAME> victual.dump
 ```
 
@@ -75,6 +78,11 @@ The first command leaves out the dump's default privileges, which `roles.sql` ha
 PostgreSQL 16 does not let `victual_migrate` set them for the other roles, and without the list the
 restore stops with "permission denied to change default privileges".
 
+From migration 324 on it also leaves out the functions that belong to the seven owner roles. They may
+not create anything outside a migration, so the restore would stop with "permission denied for schema
+victual_auth". The migrator, which you run next, creates them from its own files. If the deployment
+uses other role names, use those in the expression.
+
 Without `roles.sql`, the restore stops with "must be owner of schema
 public". As `victual_app`, it stops with "permission denied for schema public". The
 [0.5.0 restore drill](../../releases/0.5.0-restore-drill.md) observed all three. That drill took its
@@ -84,9 +92,11 @@ Restore the storage directory (if used) to `<data path>/storage`, then apply any
 required by the installed version. Run the migrator as `victual_migrate`: from a source
 install with `php bin/victual-migrate`, or in the container deployment by starting the pod,
 whose `migrate` initContainer runs the same command from the `victual-migrate` image. On a
-restore of the same version it prints `Schema is up to date at migration <n>.` It also logs once
-that the application role could change the migration runner's records. A restore gives the role
-those permissions, and this run takes them back, so do not skip it.
+restore of the same version it prints `Schema is up to date at migration <n>.`
+
+It also logs once that the application role could change the migration runner's records. A restore
+gives the role those permissions, and this run takes them back, so do not skip it. For each function
+the restore left out it logs that the function "was dropped", and creates it.
 
 ```
 php bin/victual-migrate

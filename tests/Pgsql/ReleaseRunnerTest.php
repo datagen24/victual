@@ -89,6 +89,34 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
 	}
 
+	/**
+	 * In a batched release a file waits for the migration that makes what it uses.
+	 *
+	 * @return array<string, array{0: string, 1: string, 2: string}>
+	 */
+	public static function WhatAFileCanWaitFor(): array
+	{
+		$returns = fn (string $type) => "CREATE OR REPLACE FUNCTION probe_waits() RETURNS $type LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END';";
+
+		return [
+			'a table' => ['CREATE TABLE probe_later (id INTEGER);', 'views/probe_waits.sql', 'CREATE OR REPLACE VIEW probe_waits AS SELECT id FROM probe_later;'],
+			'a table as a type' => ['CREATE TABLE probe_later (id INTEGER);', 'functions/probe_waits.sql', $returns('probe_later')],
+			'a type in another schema' => ["CREATE TABLE victual_auth.probe_later (id INTEGER);", 'functions/probe_waits.sql', $returns('victual_auth.probe_later')]
+		];
+	}
+
+	#[DataProvider('WhatAFileCanWaitFor')]
+	public function testABatchWaitsForWhatALaterMigrationMakes(string $later, string $path, string $file): void
+	{
+		$this->Migration($this->Last + 1, "-- @alters none\nSELECT 1;");
+		$this->Migration($this->Last + 2, "-- @alters *\n" . $later);
+		$this->Write($path, $file);
+
+		$this->Release(new ReleaseOptions(Batched: true));
+
+		$this->AssertReported('batch committed: migration ' . ($this->Last + 1) . ', ' . ($this->Last + 2) . ' and the managed objects');
+	}
+
 	/** A release that does not fit the server's lock table is batched without being asked. */
 	public function testTheLockBudgetChoosesTheMode(): void
 	{
@@ -291,7 +319,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			}
 		}
 
-		$this->expectExceptionMessage('permission denied for schema victual_auth');
+		$this->expectExceptionMessage('permission denied for table role_binding');
 		$app->query('SELECT * FROM victual_auth.role_binding');
 	}
 
