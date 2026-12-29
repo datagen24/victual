@@ -134,6 +134,20 @@ when no label was affected, and a refused undo never carries it
 section 12a). A browser client on another origin can read it when its origin is in
 `CORS_ALLOWED_ORIGINS`.
 
+## Request identifiers
+
+Every response, including an error, a page and a CORS preflight, carries `X-Request-Id`: 32
+hexadecimal characters that Victual generates for that request. Quote it when you report a
+problem. The error line Victual writes to its own log has it as `request_id`.
+
+Victual reads an `X-Request-Id` that you or a reverse proxy sends and never adopts it. If it is 1
+to 64 letters, digits, dots, underscores, colons or hyphens, the error line repeats it as
+`upstream_request_id`.
+
+In PostgreSQL, a transaction that Victual opens for the request has `application_name` set to
+`victual/` and the identifier. Add `%a` to `log_line_prefix` to see it in the server log. A
+statement outside a transaction does not carry it.
+
 ## Comparing against upstream grocy
 
 The [parity suite](../../../.devtools/parity/README.md) exercises Victual against grocy

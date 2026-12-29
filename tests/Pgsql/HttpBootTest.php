@@ -404,8 +404,8 @@ class HttpBootTest extends PgsqlSchemaTestCase
 		// Idempotency-Key is the optional key of the five stock bookings (ADR-0046)
 		self::assertSame('Content-Type, Idempotency-Key, VICTUAL-API-KEY', self::Header($response, 'Access-Control-Allow-Headers'),
 			"$what must allow the API key and idempotency key headers");
-		self::assertSame('Victual-Label-Revival, Idempotent-Replayed', self::Header($response, 'Access-Control-Expose-Headers'),
-			"$what must expose the label revival and replay headers to a browser");
+		self::assertSame('Victual-Label-Revival, Idempotent-Replayed, X-Request-Id', self::Header($response, 'Access-Control-Expose-Headers'),
+			"$what must expose the label revival, replay and request id headers to a browser");
 		self::assertStringContainsString('Origin', (string)self::Header($response, 'Vary'),
 			"$what varies by origin and a cache has to be told so");
 	}
@@ -683,6 +683,47 @@ class HttpBootTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('WARNING:', $logged, 'a 404 is the caller\'s error, not a fault');
 		self::assertStringNotContainsString('ERROR:', $logged, 'and is not recorded as one');
 		self::assertStringContainsString('"status":404', $logged, 'the record carries the status it answered');
+	}
+
+	/** ADR-0062 decision 1, over every kind of answer app.php can give. */
+	public function testEveryResponseCarriesItsOwnRequestId(): void
+	{
+		$requests = [
+			'an API answer' => ['GET', '/api/system/info', self::ApiKeyHeaders(), 200],
+			'an API refusal' => ['GET', '/api/system/info', [], 401],
+			'an API error' => ['GET', '/api/no-such-endpoint', self::ApiKeyHeaders(), 404],
+			'a CORS preflight' => ['OPTIONS', '/api/system/info', self::AllowedOriginHeaders(), 204],
+			'a page' => ['GET', '/login', [], 200],
+			'a redirect' => ['GET', '/stockoverview', [], 302],
+			'an error page' => ['GET', '/no-such-page', [], 404]
+		];
+		$seen = [];
+
+		foreach ($requests as $what => [$method, $path, $headers, $status])
+		{
+			$response = self::Send($method, $path, $headers + ['X-Request-Id' => 'chosen-by-the-caller']);
+
+			self::assertSame($status, $response['status'], $what);
+			self::assertMatchesRegularExpression('/^[0-9a-f]{32}$/D', (string)self::Header($response, 'X-Request-Id'), $what);
+			$seen[] = self::Header($response, 'X-Request-Id');
+		}
+
+		self::assertSame($seen, array_unique($seen), 'two requests were given one identifier');
+	}
+
+	/** The caller's identifier is logged beside the request's own when it is well formed, and not at all otherwise. */
+	public function testTheErrorLineNamesTheRequestAndAWellFormedUpstreamId(): void
+	{
+		foreach (['proxy:a.B_9-' => true, str_repeat('x', 64) => true, str_repeat('x', 65) => false, 'forged","status":200' => false, 'two words' => false] as $sent => $recorded)
+		{
+			$offset = self::ServerLogOffset();
+			$response = self::Send('GET', '/api/no-such-endpoint', self::ApiKeyHeaders() + ['X-Request-Id' => $sent]);
+			$logged = self::ServerLogSince($offset);
+
+			self::assertStringContainsString('"request_id":"' . self::Header($response, 'X-Request-Id') . '"', $logged);
+			self::assertSame($recorded, str_contains($logged, '"upstream_request_id":"' . $sent . '"'), $sent);
+			self::assertSame($recorded, str_contains($logged, $sent), 'a refused identifier was logged: ' . $sent);
+		}
 	}
 
 	// --- 4. Authentication end to end ----------------------------------------------

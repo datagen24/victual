@@ -348,15 +348,9 @@ class DatabaseService
 		$dataChangedBeforeTransaction = self::$DataChanged;
 		$pendingChangeBeforeTransaction = $dialect->CapturePendingChangeState();
 
-		$pdo->beginTransaction();
-
 		try
 		{
-			// Before anything else: the database refuses it after a savepoint
-			if (self::$Principal !== null)
-			{
-				$dialect->SendTransactionPrologue($pdo, self::$Principal);
-			}
+			$dialect->BeginTransaction($pdo, self::$Principal);
 
 			$result = $work();
 

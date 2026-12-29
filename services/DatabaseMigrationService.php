@@ -600,7 +600,7 @@ class DatabaseMigrationService extends BaseService
 		}
 
 		$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
-		$pdo->beginTransaction();
+		$dialect->BeginTransaction($pdo);
 
 		try
 		{

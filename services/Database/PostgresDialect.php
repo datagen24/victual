@@ -2,6 +2,7 @@
 
 namespace Victual\Services\Database;
 
+use Victual\Helpers\RequestIdentifier;
 use Victual\Services\Time\Instant;
 
 /**
@@ -705,17 +706,25 @@ class PostgresDialect extends DatabaseDialect
 		'recipes_missing_product_counts',
 	];
 
-	public function SendTransactionPrologue(\PDO $pdo, PrincipalReference $principal): void
+	protected function SendTransactionPrologue(\PDO $pdo, ?PrincipalReference $principal): void
 	{
+		$sql = "SELECT set_config('victual.request_id', ?, true), set_config('application_name', ?, true)";
+		$values = [RequestIdentifier::Current(), 'victual/' . RequestIdentifier::Current()];
+
+		if ($principal !== null)
+		{
+			$sql .= ', victual_auth.' . $principal->EntryPoint . '(?)';
+			$values[] = $principal->CredentialId;
+		}
+
 		try
 		{
-			// One round trip, with the value still bound: preparing it first would be a second one.
-			$pdo->prepare('SELECT victual_auth.' . $principal->EntryPoint . '(?)', [\PDO\Pgsql::ATTR_DISABLE_PREPARES => true])
-				->execute([$principal->CredentialId]);
+			// One round trip, with the values still bound: preparing it first would be a second one.
+			$pdo->prepare($sql, [\PDO\Pgsql::ATTR_DISABLE_PREPARES => true])->execute($values);
 		}
 		catch (\PDOException $ex)
 		{
-			throw new PrincipalNotEstablishedError($ex);
+			throw $principal === null ? $ex : new PrincipalNotEstablishedError($ex);
 		}
 	}
 

@@ -1701,6 +1701,17 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		);
 	}
 
+	/** ADR-0062 decision 4, until the credential tests of issue #1158 pass. */
+	public function testTracingCannotBeTurnedOnYet()
+	{
+		self::assertConfigurationAccepted(['DB_TRACE' => 'off'], 'the default, spelled out');
+
+		foreach (['request', 'all', 'on', 'OFF'] as $mode)
+		{
+			self::assertConfigurationRefused(['DB_TRACE' => $mode], 'Invalid DB_TRACE', $mode);
+		}
+	}
+
 	/** The migration run deletes audit rows by this number, so a wrong one must not get that far. */
 	public function testTheAuditRetentionIsAWholeNumberOfDays()
 	{

@@ -4,6 +4,7 @@ namespace Victual\Controllers;
 
 use DI\Container;
 use Victual\Controllers\Api\BaseApiController;
+use Victual\Helpers\RequestIdentifier;
 use Victual\Services\ApplicationService;
 use Victual\Services\Database\PrincipalNotEstablishedError;
 use Victual\Services\DatabaseService;
@@ -341,7 +342,7 @@ class ExceptionController extends BaseApiController
 			'path' => $request->getUri()->getPath(),
 			'status' => $status,
 			'exception' => get_class($exception)
-		];
+		] + RequestIdentifier::LogContext();
 
 		if ($logErrorDetails)
 		{

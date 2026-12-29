@@ -4,6 +4,7 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Helpers\RequestIdentifier;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalNotEstablishedError;
 use Victual\Services\Database\PrincipalReference;
@@ -173,9 +174,10 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		try
 		{
 			$work = fn () => $service->InTransaction(fn () => $service->ExecuteDbQuery('SELECT 1 AS inner_work'));
+			$identifier = "SELECT set_config('victual.request_id', ?, true), set_config('application_name', ?, true)";
 
 			$service->InTransaction($work);
-			$this->assertSame('BEGIN', $recording->Statements[0]);
+			$this->assertSame(['BEGIN', $identifier], array_slice($recording->Statements, 0, 2));
 			$this->assertStringNotContainsString('establish_', implode("\n", $recording->Statements));
 
 			$service->SetPrincipal(PrincipalReference::Session(self::SESSION));
@@ -184,8 +186,8 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 			{
 				$recording->Statements = [];
 				$service->InTransaction($work);
-				$this->assertSame(['BEGIN', 'SELECT victual_auth.establish_session(?)'], array_slice($recording->Statements, 0, 2));
-				$this->assertCount(1, preg_grep('/establish_/', $recording->Statements));
+				$this->assertSame(['BEGIN', $identifier . ', victual_auth.establish_session(?)'], array_slice($recording->Statements, 0, 2));
+				$this->assertCount(1, preg_grep('/establish_|set_config/', $recording->Statements));
 				$this->assertNotEmpty(preg_grep('/inner_work/', $recording->Statements));
 			}
 		}
@@ -193,6 +195,79 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		{
 			$raw->setValue(null, $connection);
 		}
+	}
+
+	/** ADR-0062 decision 2: nobody has to be known for it, and a savepoint does not remove it. */
+	public function testEveryTransactionNamesTheRequestAndNothingOutsideOneDoes(): void
+	{
+		$service = DatabaseService::GetInstance();
+		$read = fn (): array => array_map('strval', self::Pdo()->query("SELECT current_setting('victual.request_id', true), current_setting('application_name')")->fetch(PDO::FETCH_NUM));
+		$before = $read();
+
+		foreach ([null, PrincipalReference::Session(self::SESSION)] as $principal)
+		{
+			$service->SetPrincipal($principal);
+			RequestIdentifier::StartRequest();
+			$id = RequestIdentifier::Current();
+
+			$service->InTransaction(function () use ($read, $id)
+			{
+				$this->assertSame([$id, 'victual/' . $id], $read());
+				self::Pdo()->exec("SAVEPOINT s; SELECT set_config('victual.request_id', 'other', true); ROLLBACK TO SAVEPOINT s");
+				$this->assertSame([$id, 'victual/' . $id], $read());
+			});
+
+			$this->assertSame(['', $before[1]], $read());
+		}
+	}
+
+	public function testAPrologueThatFailsLeavesNoTransactionOpen(): void
+	{
+		$pdo = new class('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'), getenv('PGUSER'), getenv('PGPASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]) extends PDO
+		{
+			public function prepare(string $query, array $options = []): \PDOStatement|false
+			{
+				return parent::prepare('SELECT 1/0', $options);
+			}
+		};
+
+		foreach ([[null, \PDOException::class], [PrincipalReference::Session(self::SESSION), PrincipalNotEstablishedError::class]] as [$principal, $expected])
+		{
+			try
+			{
+				DatabaseService::GetInstance()->GetDialect()->BeginTransaction($pdo, $principal);
+				$this->fail('the prologue did not fail');
+			}
+			catch (\PDOException | PrincipalNotEstablishedError $ex)
+			{
+				$this->assertInstanceOf($expected, $ex);
+			}
+
+			$this->assertFalse($pdo->inTransaction());
+		}
+	}
+
+	/** A transaction opened any other way would be missing from a trace. */
+	public function testNothingElseOpensATransaction(): void
+	{
+		$found = [];
+
+		foreach (['bin', 'controllers', 'helpers', 'middleware', 'plugins', 'services'] as $directory)
+		{
+			foreach (new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(__DIR__ . '/../../' . $directory, \FilesystemIterator::SKIP_DOTS)) as $file)
+			{
+				foreach (preg_grep('/->beginTransaction\(|[\'"](BEGIN|START TRANSACTION)\b/', file($file->getPathname()) ?: []) as $line)
+				{
+					if (!preg_match('#^\s*(\*|//)#', $line))
+					{
+						$found[] = $directory . '/' . $file->getFilename() . ': ' . trim($line);
+					}
+				}
+			}
+		}
+
+		sort($found);
+		$this->assertSame(['services/DatabaseDialect.php: $pdo->beginTransaction();', 'services/DatabaseImporter.php: $this->Source->beginTransaction();'], $found);
 	}
 
 	/** What is published after the answer is the application's doing, and the caller may have logged out. */

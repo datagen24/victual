@@ -924,7 +924,7 @@ class DatabaseImporter
 		// The trigger toggling has to be inside it for the same reason. A failure between
 		// disabling and re-enabling would otherwise leave the target with its triggers
 		// off, which is a database that looks fine and quietly stops maintaining itself.
-		$this->Target->beginTransaction();
+		$this->TargetDialect->BeginTransaction($this->Target);
 
 		try
 		{
@@ -1104,7 +1104,7 @@ class DatabaseImporter
 			$permissionSnapshot = null;
 			if ($checkPermissions)
 			{
-				$this->Target->beginTransaction();
+				$this->TargetDialect->BeginTransaction($this->Target);
 				$permissionSnapshot = $this->Target->query("SELECT permission_snapshot_record(ARRAY['user', 'api_key'])")->fetchColumn();
 			}
 
@@ -2012,7 +2012,7 @@ class DatabaseImporter
 			return;
 		}
 
-		$this->Target->beginTransaction();
+		$this->TargetDialect->BeginTransaction($this->Target);
 
 		try
 		{
