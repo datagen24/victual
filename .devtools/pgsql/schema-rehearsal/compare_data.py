@@ -3,7 +3,9 @@
     compare_data.py <a.json> <b.json>
 
 Two runs of one release differ in the moment each ran, and in the generated ids of the three caches,
-which a reconciler empties and refills once per run that changes them. No table refers to those ids.
+which a reconciler empties and refills once per run that changes them. So do the generated ids of the
+two lineage tables: stock_lineage_backfill() inserts the rows of a join, whose order follows the plan
+the server picked. No table refers to any of those ids, and the rest of each row is compared.
 The columns below hold one or the other and are left out, by name. Nothing else is.
 """
 import json
@@ -18,6 +20,8 @@ LEFT_OUT = {
     "cache__products_average_price": {"id"},
     "cache__products_last_purchased": {"id"},
     "cache__quantity_unit_conversions_resolved": {"id"},
+    "stock_row_lots": {"id"},
+    "stock_booking_lots": {"id"},
 }
 
 

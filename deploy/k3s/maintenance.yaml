@@ -1,0 +1,72 @@
+# GENERATED from deploy/helm/victual/templates/maintenance.yaml by .devtools/ci/render_k3s.py
+# with ci/k3s-values.yaml. Edit the template and run the script; the lint job fails
+# when this file and the chart disagree (ADR-0038 decision 2).
+#
+# Daily housekeeping in the database: bin/victual-maintenance removes the rows that say who
+# finished transactions acted for
+# ([ADR-0063](../../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+# decision 3). It is safe while Victual serves, and a missed day costs disk space only.
+#
+# The app container's image, configuration and database login: the command may do nothing the
+# application may not. It neither calls MQTT nor InfluxDB, so it does not get their Secrets.
+# podman has no CronJob; deploy/README.md says how to run it there.
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: victual-maintenance
+  labels:
+    app.kubernetes.io/name: victual
+    app.kubernetes.io/component: maintenance
+spec:
+  schedule: "17 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: victual-maintenance
+        spec:
+          # Nothing here talks to the Kubernetes API (issue #861).
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          os:
+            name: linux
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
+          containers:
+            - name: maintenance
+              image: ghcr.io/datagen24/victual-app:0.5.5
+              command: ["/opt/victual/php", "bin/victual-maintenance"]
+              envFrom:
+                - configMapRef:
+                    name: victual-config
+                - secretRef:
+                    name: victual-db-app
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]

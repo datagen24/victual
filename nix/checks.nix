@@ -278,6 +278,7 @@ in
       bin/victual-migrate \
       bin/victual-timestamp-preflight \
       bin/victual-publish-state \
+      bin/victual-maintenance \
       viewcache
     do
       if [ ! -e "${appRoot}/$required" ]; then

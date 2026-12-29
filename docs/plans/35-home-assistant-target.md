@@ -96,7 +96,7 @@ The settings an add-on maps are all existing settings in `config-dist.php`:
 | Area | Settings |
 |---|---|
 | PostgreSQL | `DB_DRIVER`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSLMODE` |
-| Mode and lifecycle | `MODE`, `MIGRATE_ON_ROOT_REQUEST` (default false) |
+| Mode and lifecycle | `MODE` |
 | Paths | `BASE_PATH`, `BASE_URL` |
 | Printing prerequisites | `FEATURE_FLAG_LABELS=true` and `FILE_STORAGE=database` (`helpers/ConfigurationValidator.php:209-227`) |
 | MQTT | `MQTT_ENABLED`, `MQTT_HOST`, `MQTT_PORT`, `MQTT_USERNAME`, `MQTT_PASSWORD`, `MQTT_TLS`, `MQTT_CLIENT_ID`, `MQTT_TOPIC_PREFIX`, `MQTT_DISCOVERY_PREFIX`, `MQTT_DISCOVERY_MODE`, `MQTT_CONNECT_TIMEOUT_SECONDS`, `MQTT_DEVICE_NAME` |

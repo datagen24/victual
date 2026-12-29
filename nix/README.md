@@ -73,8 +73,7 @@ its own database role, least privilege for the one job it does".
 in all three images and is meant to be. `migrations/` and `db/` ship in every one because
 they are read on the request path — `SchemaVersionMiddleware` asks
 `GetLatestMigrationNumber($dialect)` on every request, which reads the migration
-directory, and the check is deliberately unconditional even though auto-migration
-(`MIGRATE_ON_ROOT_REQUEST`) is off by default.
+directory, and the check is deliberately unconditional.
 
 Trimming them is not blocked on plan 10, as an earlier draft of this file said. It is ruled
 out by the view cache below, whose compiled file names hash the application root, so a

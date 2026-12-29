@@ -260,6 +260,10 @@ resources:
   labelWorker:
     requests: {cpu: 50m, memory: 32Mi}
     limits: {cpu: "1", memory: 128Mi}
+  # The daily database housekeeping.
+  maintenance:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
   # The hook Jobs above.
   upgradePreflight:
     requests: {cpu: 50m, memory: 128Mi}

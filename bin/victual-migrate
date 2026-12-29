@@ -192,6 +192,8 @@ $upToDate = true;
 
 try
 {
+	DatabaseMigrationService::AssertMigratingLogin();
+
 	// Printed even with --quiet, and to stderr so a redirected stdout does not swallow it:
 	// on a fresh database with no VICTUAL_BOOTSTRAP_ADMIN_PASSWORD this line is the only
 	// copy of the first administrator's password that exists.

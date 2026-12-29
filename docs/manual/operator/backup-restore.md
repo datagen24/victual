@@ -102,7 +102,9 @@ the restore left out it logs that the function "was dropped", and creates it.
 php bin/victual-migrate
 ```
 
-Resume the application and workers only after the restore and migrations succeed.
+Resume the application and workers only after the restore and migrations succeed. The application
+logs in as `victual_app` and refuses to serve as any other role, so `DB_USER` must not still name the
+one you restored with.
 An application that finds the schema out of date refuses to serve rather than
 guessing, which is the same refusal [Updating and migrations](updating-migrations.md)
 describes for an ordinary upgrade.

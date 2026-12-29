@@ -20,6 +20,10 @@ class SessionService extends BaseService
 {
 	const SESSION_COOKIE_NAME = 'victual_session';
 
+	/** sessions.origin where nobody logged in; see GetHostSessionId(). */
+	const ORIGIN_REVERSE_PROXY = 'reverse_proxy';
+	const ORIGIN_DEFAULT_USER = 'default_user';
+
 	/**
 	 * How long a session created with "stay logged in" is valid for, in seconds.
 	 *
@@ -89,6 +93,36 @@ class SessionService extends BaseService
 	}
 
 	/**
+	 * The id of the session that stands for a user nobody logged in as: the one a reverse
+	 * proxy named, or the default user where authentication is off. A transaction's principal
+	 * is read from a stored credential (ADR-0063 decision 2), and such a request presents none.
+	 *
+	 * There is one per user and origin, created on first use. Its key is thrown away, so it
+	 * lets nobody in.
+	 *
+	 * @param string $origin One of the ORIGIN_* constants
+	 */
+	public function GetHostSessionId(int $userId, string $origin): int
+	{
+		$find = fn () => $this->DB->sessions()->where('user_id', $userId)->where('origin', $origin)->fetch();
+		$session = $find();
+
+		if ($session === null)
+		{
+			$database = DatabaseService::GetInstance();
+
+			// Two first requests can meet here; the index keeps one row and both find it
+			$database->RunAsBookkeeping(fn () => $database->ExecuteDbStatement(
+				"INSERT INTO sessions (user_id, session_key, expires, origin) VALUES (?, ?, ?, ?) ON CONFLICT (user_id, origin) WHERE origin <> 'login' DO NOTHING",
+				[$userId, self::HashKey($this->GenerateKey()), Instant::NEVER, $origin]
+			));
+			$session = $find();
+		}
+
+		return (int)$session->id;
+	}
+
+	/**
 	 * The user row the session key belongs to, or null for an unknown key
 	 * (expiry is NOT checked here - use IsValidSession() for that).
 	 */
@@ -118,9 +152,20 @@ class SessionService extends BaseService
 	 */
 	public function IsValidSession($sessionKey)
 	{
+		return $this->FindValidSession($sessionKey) !== null;
+	}
+
+	/**
+	 * The unexpired session the key belongs to, or null; otherwise as IsValidSession().
+	 *
+	 * @param string|null $sessionKey
+	 * @return mixed|null The sessions row
+	 */
+	public function FindValidSession($sessionKey)
+	{
 		if ($sessionKey === null || empty($sessionKey))
 		{
-			return false;
+			return null;
 		}
 		else
 		{
@@ -135,11 +180,11 @@ class SessionService extends BaseService
 				]);
 				DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
 
-				return true;
+				return $sessionRow;
 			}
 			else
 			{
-				return false;
+				return null;
 			}
 		}
 	}
@@ -190,6 +235,9 @@ class SessionService extends BaseService
 	 * of that user's sessions" (issue #513): there is no session of the target's own to
 	 * spare.
 	 *
+	 * Only sessions somebody logged in to: a GetHostSessionId() row is no way in, and the
+	 * request making this change may be acting through it.
+	 *
 	 * Like IsValidSession()'s and RemoveExpiredSessions()'s bookkeeping, this restores the
 	 * database changed time afterwards: the write a password change itself makes is the
 	 * change a polling client should see, and clearing superseded sessions is a
@@ -199,7 +247,7 @@ class SessionService extends BaseService
 	{
 		$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
 
-		$query = $this->DB->sessions()->where('user_id', $userId);
+		$query = $this->DB->sessions()->where('user_id', $userId)->where('origin', 'login');
 
 		if ($exceptSessionKey !== null)
 		{

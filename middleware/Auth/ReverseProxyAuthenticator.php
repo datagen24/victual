@@ -2,7 +2,9 @@
 
 namespace Victual\Middleware\Auth;
 
+use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
+use Victual\Services\SessionService;
 use Victual\Services\UsersService;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Exception\HttpForbiddenException;
@@ -57,6 +59,8 @@ class ReverseProxyAuthenticator extends Authenticator
 			// already uses for POST /users under the same "no local password to check" logic.
 			$user = UsersService::GetInstance()->CreateUser($username, '', '', null);
 		}
+
+		$this->Principal = PrincipalReference::Session(SessionService::GetInstance()->GetHostSessionId((int)$user->id, SessionService::ORIGIN_REVERSE_PROXY));
 
 		return $user;
 	}

@@ -705,6 +705,20 @@ class PostgresDialect extends DatabaseDialect
 		'recipes_missing_product_counts',
 	];
 
+	public function SendTransactionPrologue(\PDO $pdo, PrincipalReference $principal): void
+	{
+		try
+		{
+			// One round trip, with the value still bound: preparing it first would be a second one.
+			$pdo->prepare('SELECT victual_auth.' . $principal->EntryPoint . '(?)', [\PDO\Pgsql::ATTR_DISABLE_PREPARES => true])
+				->execute([$principal->CredentialId]);
+		}
+		catch (\PDOException $ex)
+		{
+			throw new PrincipalNotEstablishedError($ex);
+		}
+	}
+
 	/**
 	 * Stores the acting user's id in the "victual.user_id" setting for the open transaction
 	 * only, which the SQL victual_user_setting() function reads (issue #1183, ADR-0059

@@ -109,7 +109,9 @@ the units and says how to run it.
 
 `DB_DRIVER` is `pgsql`; there is no other supported value. Set `DB_HOST`, `DB_PORT`,
 `DB_NAME`, `DB_USER`, `DB_PASSWORD` and, if your server requires it, `DB_SSLMODE` — see
-[Configuration](configuration.md#database). A fresh, empty database is a valid target: the
+[Configuration](configuration.md#database). Create the logins first with
+[`deploy/postgres/roles.sql`](../../deploy/postgres/roles.sql): `bin/victual-migrate` needs
+`victual_migrate`, and the application needs `victual_app`. A fresh, empty database is a valid target: the
 schema is created from a squashed baseline on first migration, not by replaying grocy's
 SQLite migration history.
 
