@@ -50,8 +50,7 @@ require_once __DIR__ . '/../config-dist.php';
 try
 {
 	(new Victual\Helpers\ConfigurationValidator())->validateConfig();
-	// Not ExecuteDbQuery(): it sends a statement twice, and the second would count nothing.
-	$removed = DatabaseService::GetInstance()->GetDbConnectionRaw()->query('SELECT victual_auth.sweep()')->fetchColumn();
+	$removed = DatabaseService::GetInstance()->ExecuteDbQuery('SELECT victual_auth.sweep()')->fetchColumn();
 }
 catch (\Throwable $ex)
 {
