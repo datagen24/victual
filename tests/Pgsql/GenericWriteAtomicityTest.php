@@ -196,6 +196,20 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 		return $result;
 	}
 
+	public function testAddingALocationWithoutABodyReturnsOneErrorAndCreatesNoRow(): void
+	{
+		$before = self::$db->query('SELECT count(*) FROM locations')->fetchColumn();
+		$request = (new ServerRequestFactory())->createServerRequest('POST', '/api/objects/locations');
+		$response = self::$generic->AddObject($request, new Response(), ['entity' => 'locations']);
+
+		self::assertSame(400, $response->getStatusCode());
+		self::assertSame(
+			['error_message' => 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR)
+		);
+		self::assertSame($before, self::$db->query('SELECT count(*) FROM locations')->fetchColumn());
+	}
+
 	public function testACommitTimeRefusalDoesNotSendTheIdOfTheRolledBackRow(): void
 	{
 		$migrator = self::MigratorPdo();
