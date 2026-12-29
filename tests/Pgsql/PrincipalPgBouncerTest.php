@@ -59,7 +59,13 @@ class PrincipalPgBouncerTest extends TestCase
 	{
 		$prefix = (string)getenv('SUITE_ROLE_PREFIX');
 		$files = explode("\n", (string)getenv('SUITE_PRINCIPAL_FILES'));
-		$this->assertCount(4, $files);
+		$this->assertEqualsCanonicalizing([
+			'045-principal-context.sql',
+			'046-principal-privileges.sql',
+			'047-integration-events.sql',
+			'049-trace-points.sql',
+			'domain-error-registry-access.sql',
+		], array_map('basename', $files));
 
 		foreach ($files as $file)
 		{
