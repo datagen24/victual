@@ -54,14 +54,15 @@ class AccessTokenAuthentication
 	}
 
 	/**
+	 * @param string|null $remoteAddress The client's address, for the audit
 	 * @return mixed|null The user the token acts as, or null when it is refused; see Refusal()
 	 */
-	public function Authenticate(string $token)
+	public function Authenticate(string $token, ?string $remoteAddress)
 	{
 		try
 		{
 			$accepted = (new AccessTokenValidator(SigningKeyStore::GetInstance()))->Validate($token);
-			$this->Grant = AccessTokenGrants::GetInstance()->Resolve($accepted);
+			$this->Grant = AccessTokenGrants::GetInstance()->Resolve($accepted, $remoteAddress);
 		}
 		catch (InvalidAccessTokenException $ex)
 		{

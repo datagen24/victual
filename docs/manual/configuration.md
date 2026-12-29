@@ -151,6 +151,7 @@ leave `OAUTH_ISSUER` empty.
 | `OAUTH_ISSUER` | *(empty)* | The issuer exactly as its tokens name it, e.g. `https://id.example.com/realms/victual`. Empty (the default) turns access tokens off. Must be https, except on localhost. |
 | `OAUTH_API_AUDIENCE` | *(empty)* | The public address of this installation's API, e.g. `https://victual.example.com/api`. A token issued for another address is refused. Required with `OAUTH_ISSUER`, and must be https (except on localhost) and end in `/api`. |
 | `OAUTH_DISCOVERY_URL` | *(empty)* | Where to read the issuer's discovery document if Victual cannot reach the public address, e.g. `http://keycloak:8080/realms/victual/.well-known/openid-configuration`. Use http only on a network you trust: whoever can change the answer can sign tokens for any linked user. |
+| `AUTH_AUDIT_RETENTION_DAYS` | `365` | How many days the [authentication audit](operator/roles-permissions.md#authentication-audit) keeps a row. `bin/victual-migrate` deletes older rows each time it runs, so it needs this setting too, and a row can stay longer than this. |
 
 If Victual is served below a path, route `/.well-known/oauth-protected-resource` on the same host
 to it as well. Clients look for the metadata there and not below the path.

@@ -1,4 +1,10 @@
 {
+    "GET /api/auth-audit": {
+        "status": 403,
+        "shape": {
+            "error_message": "string"
+        }
+    },
     "GET /api/batteries": {
         "status": 403,
         "shape": {
@@ -1803,6 +1809,9 @@
             "messages": {
                 "": {
                     "ADMIN": [
+                        "string"
+                    ],
+                    "AUTH_AUDIT_VIEW": [
                         "string"
                     ],
                     "BATTERIES": [

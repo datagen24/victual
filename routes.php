@@ -217,6 +217,7 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->get('/users/{userId}/permissions', [UsersApiController::class, 'ListPermissions']);
 	$group->post('/users/{userId}/permissions', [UsersApiController::class, 'AddPermission']);
 	$group->put('/users/{userId}/permissions', [UsersApiController::class, 'SetPermissions']);
+	$group->get('/auth-audit', [UsersApiController::class, 'ListAuthAudit']);
 
 	// Role bundles
 	$group->get('/roles', [RolesApiController::class, 'ListRoles']);

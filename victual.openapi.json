@@ -2232,6 +2232,90 @@
 				}
 			}
 		},
+		"/auth-audit": {
+			"get": {
+				"summary": "Returns the authentication audit, newest first",
+				"description": "Requires AUTH_AUDIT_VIEW. Not available to an OAuth access token. For the next page, pass the id of the last row as *before*.",
+				"tags": [
+					"User management"
+				],
+				"parameters": [
+					{
+						"in": "query",
+						"name": "limit",
+						"required": false,
+						"description": "How many rows to return",
+						"schema": {
+							"type": "integer",
+							"minimum": 1,
+							"maximum": 500,
+							"default": 100
+						}
+					},
+					{
+						"in": "query",
+						"name": "before",
+						"required": false,
+						"description": "Return only rows with a lower id than this",
+						"schema": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Authentication events",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/AuthAuditEvent"
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "The authenticated user lacks a permission this operation requires",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/users/{userId}/permissions": {
 			"get": {
 				"summary": "Returns the assigned permissions of the given user",
@@ -17017,6 +17101,123 @@
 						"format": "date-time",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
+					}
+				}
+			},
+			"AuthAuditEvent": {
+				"type": "object",
+				"description": "One event of the authentication audit",
+				"required": [
+					"id",
+					"occurred_at",
+					"event",
+					"user_id",
+					"issuer",
+					"subject",
+					"actor_user_id",
+					"client_id",
+					"exchanger",
+					"grant_id",
+					"attribution_source",
+					"act_subject",
+					"token_id",
+					"reason",
+					"remote_address"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"occurred_at": {
+						"type": "string",
+						"format": "date-time"
+					},
+					"event": {
+						"type": "string",
+						"enum": [
+							"provider_login",
+							"provider_login_refused",
+							"link",
+							"unlink",
+							"token_exchange_used"
+						]
+					},
+					"user_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "The user the event is about, or null for a refused sign-in that matched nobody"
+					},
+					"issuer": {
+						"type": "string"
+					},
+					"subject": {
+						"type": "string",
+						"description": "The issuer's identifier of the user"
+					},
+					"actor_user_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "Who linked or unlinked the account"
+					},
+					"client_id": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The client the user approved"
+					},
+					"exchanger": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The client that obtained the token by exchange"
+					},
+					"grant_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"description": "The grant the token was used under"
+					},
+					"attribution_source": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The token's claim that names the exchanger: act or azp"
+					},
+					"act_subject": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The subject of the token's act claim, when it has one"
+					},
+					"token_id": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The token's identifier (jti)"
+					},
+					"reason": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "Why a sign-in was refused"
+					},
+					"remote_address": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The address the request came from, as Victual saw it"
 					}
 				}
 			},

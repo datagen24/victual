@@ -136,6 +136,10 @@ answered question 5).
 | 0324 | [ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decisions 1 and 2, issue [#1179](https://github.com/datagen24/victual/issues/1179) — `victual_auth.principal_context`, `victual_auth.api_key_types` and `victual_auth.package_versions` with the special-purpose keys' package version 0, `sessions.origin`, and what `auth_owner` may read | claimed (issue #1179) |
 | 0325 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 1 — `user_identities`, `oauth_clients`, `oauth_grants` and `oauth_signing_keys` | claimed (plan 47) |
 | 0326 | [ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 6, issue [#1179](https://github.com/datagen24/victual/issues/1179) — `outbox.event_version`, `victual_auth.event_types`, and what `events_owner` may do with both | claimed (issue #1179) |
+| 0327 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 8, [plan 47](../docs/plans/47-oauth-implementation.md) piece 2 — `victual_auth.auth_audit` and the permission leaf `AUTH_AUDIT_VIEW` under `USERS_READ` | claimed (plan 47) |
+
+Updated on 2026-12-29: plan 47's authentication audit takes the next free number, **0327**. No
+other claim moves. The next unclaimed number is **0328**.
 
 Updated on 2026-12-29: issue #1179's event entry points take the next free number, **0326**. No
 other claim moves. The next unclaimed number is **0327**.

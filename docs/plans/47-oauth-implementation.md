@@ -256,7 +256,7 @@ Piece 2 is two pull requests.
 | Part | State |
 |---|---|
 | Token checks, scopes, the challenge and metadata, the nginx location, CORS and the capabilities field | Built, 2026-12-29. Off while `OAUTH_ISSUER` is empty. |
-| The audit table of ADR-0067 decision 8, its permission, and the row for a token's first use | Not started. |
+| The audit table of ADR-0067 decision 8, its permission, and the row for a token's first use | Built, 2026-12-29, as migration 0327. `GET /api/auth-audit` reads it. |
 
 Three things were settled while building the first part:
 

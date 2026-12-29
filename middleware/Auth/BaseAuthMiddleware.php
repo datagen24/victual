@@ -141,7 +141,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 				// The Origin check, the read-only key and the forced password change below are
 				// about other credentials. The last is ADR-0067 decision 5.
 				$authentication = new AccessTokenAuthentication($this->ResponseFactory);
-				$user = $authentication->Authenticate($accessToken);
+				$user = $authentication->Authenticate($accessToken, $request->getServerParams()['REMOTE_ADDR'] ?? null);
 
 				if ($user === null)
 				{

@@ -2,6 +2,7 @@
 
 namespace Victual\Services\OAuth;
 
+use Victual\Services\AuthAuditService;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
 use Victual\Services\UsersService;
@@ -21,11 +22,12 @@ class AccessTokenGrants extends BaseService
 	/**
 	 * The grant the token acts under. The first token of a client and user creates it, with the
 	 * client's registered scopes as its ceiling, because Keycloak holds the consent and a token is
-	 * how Victual learns of it.
+	 * how Victual learns of it. The first request of each accepted token is written to the
+	 * authentication audit, and a request that cannot be recorded fails.
 	 *
 	 * @throws InvalidAccessTokenException When no enabled user, live client or unrevoked grant is behind it
 	 */
-	public function Resolve(AccessToken $token): ActingGrant
+	public function Resolve(AccessToken $token, ?string $remoteAddress): ActingGrant
 	{
 		$userId = $this->Value('SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
 
@@ -35,25 +37,28 @@ class AccessTokenGrants extends BaseService
 			throw new InvalidAccessTokenException('The access token is for an account that is not linked to an enabled Victual user');
 		}
 
-		$clientId = $this->Value('SELECT id FROM oauth_clients WHERE slot = ? AND freed_at IS NULL', [$token->Slot]);
+		$client = $this->Run('SELECT id, client_id FROM oauth_clients WHERE slot = ? AND freed_at IS NULL', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
 
-		if ($clientId === null)
+		if ($client === false)
 		{
 			throw new InvalidAccessTokenException('The access token is from a client that is not registered');
 		}
 
-		$grant = $this->GrantOf((int)$clientId, (int)$userId);
+		$grant = $this->GrantOf((int)$client['id'], (int)$userId);
 
 		if ($grant['revoked'])
 		{
 			throw new InvalidAccessTokenException('The access of this client was revoked');
 		}
 
-		$this->RecordUse((int)$grant['id'], (int)$clientId);
+		$this->RecordUse((int)$grant['id'], (int)$client['id']);
 
 		$ceiling = OAuthScopes::Known(json_decode($grant['scope_ceiling'], true));
 
-		return new ActingGrant((int)$grant['id'], (int)$userId, array_values(array_intersect($ceiling, $token->Scopes)), $ceiling);
+		$acting = new ActingGrant((int)$grant['id'], (int)$userId, $client['client_id'], array_values(array_intersect($ceiling, $token->Scopes)), $ceiling);
+		AuthAuditService::GetInstance()->RecordTokenExchange($token, $acting, $remoteAddress);
+
+		return $acting;
 	}
 
 	/** Records the grant that authenticated the current request. */

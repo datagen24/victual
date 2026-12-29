@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Middleware\Auth\SessionCookie;
 use Victual\Services\ApiKeyService;
+use Victual\Services\AuthAuditService;
 use Victual\Services\OAuth\AccessTokenGrants;
 use Victual\Services\ConsumptionException;
 use Victual\Services\ConsumptionRefillService;
@@ -687,6 +688,23 @@ class UsersApiController extends BaseApiController
 				'permissions' => $permissions,
 				'user_permissions' => $userPermissions
 			]);
+		});
+	}
+
+	/**
+	 * GET /api/auth-audit - the authentication audit, newest first (ADR-0067 decision 8). Query
+	 * parameters: limit, and before (an id) for the next page. Requires AUTH_AUDIT_VIEW, which no
+	 * OAuth scope grants.
+	 */
+	public function ListAuthAudit(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_AUTH_AUDIT_VIEW);
+
+		return $this->HandleApiCall($response, function () use ($request, $response)
+		{
+			$query = $request->getQueryParams();
+
+			return $this->ApiResponse($response, AuthAuditService::GetInstance()->GetEvents($query['limit'] ?? null, $query['before'] ?? null));
 		});
 	}
 

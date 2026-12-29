@@ -29,6 +29,7 @@ class AccessTokenValidator
 
 	private const LEEWAY_SECONDS = 60;
 	private const MAX_LENGTH = 16384;
+	private const MAX_ID_LENGTH = 255;
 
 	public function __construct(private readonly SigningKeyStore $Keys)
 	{
@@ -142,7 +143,17 @@ class AccessTokenValidator
 			throw new InvalidAccessTokenException('The access token does not name its user and client');
 		}
 
-		return new AccessToken($subject, $slot, preg_split('/ +/', $scope, -1, PREG_SPLIT_NO_EMPTY));
+		// Without an identifier the token's first use could not be recorded once (ADR-0067 decision 8)
+		$id = $claims->jti ?? null;
+
+		if (!is_string($id) || $id === '' || strlen($id) > self::MAX_ID_LENGTH)
+		{
+			throw new InvalidAccessTokenException('The access token has no usable identifier');
+		}
+
+		$actSubject = is_object($claims->act ?? null) ? ($claims->act->sub ?? null) : null;
+
+		return new AccessToken($id, $claims->azp, is_string($actSubject) ? $actSubject : null, $subject, $slot, preg_split('/ +/', $scope, -1, PREG_SPLIT_NO_EMPTY));
 	}
 
 	private static function Segment(string $segment): \stdClass

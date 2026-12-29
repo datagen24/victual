@@ -284,6 +284,10 @@ Setting('OAUTH_API_AUDIENCE', '');
 // change the answer can sign tokens for any linked user
 Setting('OAUTH_DISCOVERY_URL', '');
 
+// How many days a row of the authentication audit is kept. bin/victual-migrate deletes older rows
+// each time it runs, so it needs this setting too, and rows can stay longer than this
+Setting('AUTH_AUDIT_RETENTION_DAYS', 365);
+
 // Thermal printer options
 // Thermal printers are receipt printers, not regular printers,
 // the printer must support the ESC/POS protocol, see https://github.com/mike42/escpos-php

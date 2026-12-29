@@ -81,6 +81,10 @@ The [managed schema privilege tests](043-managed-schema-privileges.sql) cover mi
 record of the migration runner, and what a function created from now on gets. Their database is
 migrated by the role `deploy/postgres/roles.sql` makes, under names that are not the defaults.
 
+The [authentication audit tests](048-auth-audit.sql) cover migration 0327 (plan 47,
+[ADR-0067](../../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md)
+decision 8): what a row has to say, that nobody changes one, and who may delete one and when.
+
 The [transaction principal tests](045-principal-context.sql) and the
 [principal privilege tests](046-principal-privileges.sql) cover migration 0324 (issue #1179,
 [ADR-0063](../../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
@@ -91,7 +95,7 @@ The [integration event tests](047-integration-events.sql) cover migration 0326 (
 decisions 6 and 12): each area's function records that area's events and no other's, and nobody but
 the events owner writes an event any other way.
 
-The three carry the line
+These three carry the line
 `-- @runs-as: application`. `run-tests.sh` runs such a file as the application's own login, against a
 database that [`fixtures/principal.sql`](fixtures/principal.sql) has filled and committed, because a
 superuser passes every check they make. The `usercontext` phase runs them again through a
@@ -469,6 +473,9 @@ that is new or changed since 0322 names the issue instead.
 | `record_household_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_catalog_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_labels_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `victual_auth.auth_audit` constraints and privileges | table, constraints | 0327 | `048-auth-audit.sql` |
+| `guard_auth_audit` | function + trigger | managed files, table 0327 | `048-auth-audit.sql` |
+| `victual_auth.purge_auth_audit` | function | managed file, table 0327 | `048-auth-audit.sql` |
 
 ## Completeness
 

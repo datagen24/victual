@@ -15,7 +15,7 @@ class EInvalidConfig extends \Exception
 /**
  * Validates the VICTUAL_* configuration constants (mode, database driver, file storage,
  * locale, currency, installation country, entry page, week start days, auto night mode
- * range, the CORS origins, the OAuth issuer, and the MQTT and InfluxDB outbound targets) on application startup, in that order.
+ * range, the CORS origins, the OAuth issuer, the audit retention, and the MQTT and InfluxDB outbound targets) on application startup, in that order.
  */
 class ConfigurationValidator
 {
@@ -40,6 +40,7 @@ class ConfigurationValidator
 		self::checkAutoNightModeRange();
 		self::checkCorsAllowedOrigins();
 		self::checkOAuthSettings();
+		self::checkAuthAuditRetention();
 		self::checkMqttSettings();
 		self::checkInfluxDbSettings();
 	}
@@ -355,6 +356,15 @@ class ConfigurationValidator
 		if (VICTUAL_OAUTH_DISCOVERY_URL !== '' && !preg_match(self::URL_PATTERN, VICTUAL_OAUTH_DISCOVERY_URL))
 		{
 			throw new EInvalidConfig('Invalid OAUTH_DISCOVERY_URL "' . VICTUAL_OAUTH_DISCOVERY_URL . '" - it has to be the http or https address of a discovery document');
+		}
+	}
+
+	/** The migration run deletes by this number, so a value that is not one must not reach it. */
+	private function checkAuthAuditRetention()
+	{
+		if (filter_var(VICTUAL_AUTH_AUDIT_RETENTION_DAYS, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 36500]]) === false)
+		{
+			throw new EInvalidConfig('Invalid AUTH_AUDIT_RETENTION_DAYS "' . VICTUAL_AUTH_AUDIT_RETENTION_DAYS . '" - it has to be a whole number of days from 1 to 36500');
 		}
 	}
 

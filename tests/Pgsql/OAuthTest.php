@@ -36,6 +36,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 	private static string $issuerUrl;
 	private static string $directory;
 	private static string $apiKey;
+	/** The audit cannot be emptied between tests, so this is what it held before the current one. */
+	private static int $auditRows;
 
 	/** @var array<string, array{private: string, jwk: array<string, string>}> */
 	private static array $keys = [];
@@ -93,6 +95,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::link('subject-1', self::USER);
 		self::client('slot-01', self::ALL_SCOPES);
 		self::issue(['rsa', 'ec']);
+		self::$auditRows = self::Number('SELECT count(*) FROM victual_auth.auth_audit');
 	}
 
 	// ------------------------------------------------------------------ fixtures
@@ -224,9 +227,9 @@ class OAuthTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	private static function start(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = []): Subprocess
+	private static function start(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = [], array $server = []): Subprocess
 	{
-		$spec = array_filter(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body, 'cookie' => $cookie], fn ($v) => $v !== null);
+		$spec = array_filter(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body, 'cookie' => $cookie, 'server' => $server], fn ($v) => $v !== null);
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 
 		return Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], array_filter($env + self::configuration() + [
@@ -570,7 +573,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 			foreach (User::PermissionNamesGrantedBy($ids) as $name)
 			{
-				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|PERMISSIONS_READ|API_KEYS_.*|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
+				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|PERMISSIONS_READ|API_KEYS_.*|AUTH_AUDIT_VIEW|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
 			}
 		}
 
@@ -804,5 +807,130 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$preflight = self::send('OPTIONS', '/api/stock', ['Origin' => 'https://app.example.test'], env: $classic);
 		self::assertStringNotContainsString('Authorization', $preflight['headers']['Access-Control-Allow-Headers'][0]);
 		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_signing_keys'));
+		self::assertSame(self::$auditRows, self::Number('SELECT count(*) FROM victual_auth.auth_audit'));
+	}
+
+	// ------------------------------------------------------------------ the audit
+
+	/** The first use of a token is one row, whatever the token does afterwards, and says who used what. */
+	public function testTheFirstUseOfATokenIsRecordedOnce(): void
+	{
+		$changed = self::$db->query('SELECT changed_time FROM system_db_changed_time')->fetchColumn();
+		$token = self::token(claims: ['jti' => 'audit-first', 'act' => ['sub' => 'service-account', 'iss' => self::ISSUER]]);
+
+		foreach (['/api/stock', '/api/stock', '/api/user/capabilities'] as $path)
+		{
+			self::assertSame(200, self::finish(self::start('GET', $path, ['Authorization' => 'Bearer ' . $token], server: ['REMOTE_ADDR' => '2001:db8::7']))['status']);
+		}
+
+		$rows = self::audit('audit-first');
+		self::assertCount(1, $rows);
+		self::assertEqualsWithDelta(time(), strtotime($rows[0]['occurred_at']), 60);
+		unset($rows[0]['id'], $rows[0]['occurred_at']);
+		self::assertSame([
+			'event' => 'token_exchange_used', 'user_id' => self::USER, 'issuer' => self::ISSUER, 'subject' => 'subject-1', 'actor_user_id' => null,
+			'client_id' => self::$db->query('SELECT client_id FROM oauth_clients')->fetchColumn(), 'exchanger' => 'victual-mcp',
+			'grant_id' => self::Number('SELECT id FROM oauth_grants'), 'attribution_source' => 'azp', 'act_subject' => 'service-account',
+			'token_id' => 'audit-first', 'reason' => null, 'remote_address' => '2001:db8::7'
+		], $rows[0]);
+		self::assertSame($changed, self::$db->query('SELECT changed_time FROM system_db_changed_time')->fetchColumn(), 'a token\'s use is no change of household data');
+
+		self::withToken(self::token(claims: ['jti' => 'audit-second']));
+		$second = self::audit('audit-second');
+		self::assertSame([null, null], [$second[0]['act_subject'], $second[0]['remote_address']], 'neither is made up from something else');
+	}
+
+	/** Requests that bring a new token together write one row between them, and all are answered. */
+	public function testConcurrentFirstUsesAreOneRow(): void
+	{
+		self::withToken(self::token());
+		$token = self::token(claims: ['jti' => 'audit-race']);
+		$requests = array_map(fn () => self::start('GET', '/api/stock', ['Authorization' => 'Bearer ' . $token]), range(1, 4));
+		self::assertSame([200, 200, 200, 200], array_map(fn ($request) => self::finish($request)['status'], $requests));
+		self::assertCount(1, self::audit('audit-race'));
+	}
+
+	/** A token that was not accepted was not used. One without an identifier could not be recorded, so it is refused. */
+	public function testARefusedTokenIsNotRecorded(): void
+	{
+		self::assertInvalid(self::token(claims: ['jti' => 'audit-refused', 'sub' => 'subject-2']), 'not linked');
+		self::assertSame([], self::audit('audit-refused'));
+
+		foreach ([null, '', 7, str_repeat('x', 256)] as $id)
+		{
+			self::assertInvalid(self::token(claims: ['jti' => $id]), 'no usable identifier', var_export($id, true) . ' ');
+		}
+
+		self::assertSame(self::$auditRows, self::Number('SELECT count(*) FROM victual_auth.auth_audit'));
+	}
+
+	/** When the use cannot be recorded, the request does not happen. */
+	public function testAUseThatCannotBeRecordedFails(): void
+	{
+		$app = self::$db->query('SELECT quote_ident(current_user)')->fetchColumn();
+		self::MigratorPdo()->exec("REVOKE INSERT (token_id) ON victual_auth.auth_audit FROM $app");
+
+		try
+		{
+			self::assertSame(500, self::withToken(self::token(['victual:read', 'victual:shopping'], ['jti' => 'audit-failed']), 'POST', '/api/objects/shopping_lists', ['name' => 'audit-failed'])['status']);
+			self::assertSame(0, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'audit-failed'"));
+		}
+		finally
+		{
+			self::MigratorPdo()->exec("GRANT INSERT (token_id) ON victual_auth.auth_audit TO $app");
+		}
+	}
+
+	/** The audit is read newest first, a page at a time, by whoever holds its permission, and by no token. */
+	public function testReadingTheAudit(): void
+	{
+		foreach (['page-1', 'page-2', 'page-3'] as $id)
+		{
+			self::withToken(self::token(claims: ['jti' => $id]));
+		}
+
+		$read = fn (string $query) => self::send('GET', '/api/auth-audit' . $query, ['VICTUAL-API-KEY' => self::$apiKey]);
+		$newest = $read('?limit=2');
+		self::assertSame(200, $newest['status'], $newest['body']);
+		self::assertSame(['page-3', 'page-2'], array_column($newest['json'], 'token_id'));
+		self::assertSame(['page-1'], array_column($read('?limit=1&before=' . $newest['json'][1]['id'])['json'], 'token_id'));
+		self::assertSame(200, $read('')['status']);
+
+		foreach (['?limit=0', '?limit=501', '?limit=x', '?limit[]=1', '?before=0', '?before=x'] as $query)
+		{
+			self::assertSame(400, $read($query)['status'], $query);
+		}
+
+		$refused = self::withToken(self::token(self::ALL_SCOPES), path: '/api/auth-audit');
+		self::assertSame(403, $refused['status']);
+		self::assertStringContainsString('not available to an access token', $refused['body']);
+
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::assertSame(403, $read('')['status']);
+		self::grant('AUTH_AUDIT_VIEW');
+		self::assertSame(200, $read('')['status'], 'the leaf is enough');
+		self::assertSame(403, self::send('GET', '/api/users', ['VICTUAL-API-KEY' => self::$apiKey])['status'], 'and opens nothing else');
+	}
+
+	/** bin/victual-migrate deletes what is past AUTH_AUDIT_RETENTION_DAYS, with nothing to migrate. */
+	public function testAMigrationRunDeletesOldRows(): void
+	{
+		foreach (['kept' => 364, 'purged' => 366] as $id => $days)
+		{
+			self::MigratorPdo()->exec("INSERT INTO victual_auth.auth_audit (occurred_at, event, user_id, issuer, subject, exchanger, attribution_source, token_id)
+				VALUES (now() - interval '$days days', 'token_exchange_used', 1, 'i', 's', 'x', 'azp', '$id')");
+		}
+
+		self::MigrateAsMigrator();
+		self::assertCount(1, self::audit('kept'));
+		self::assertSame([], self::audit('purged'));
+	}
+
+	private static function audit(string $tokenId): array
+	{
+		$rows = self::$db->prepare('SELECT *, host(remote_address) AS remote_address FROM victual_auth.auth_audit WHERE token_id = ?');
+		$rows->execute([$tokenId]);
+
+		return $rows->fetchAll(PDO::FETCH_ASSOC);
 	}
 }

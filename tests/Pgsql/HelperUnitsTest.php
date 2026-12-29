@@ -1701,6 +1701,18 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		);
 	}
 
+	/** The migration run deletes audit rows by this number, so a wrong one must not get that far. */
+	public function testTheAuditRetentionIsAWholeNumberOfDays()
+	{
+		self::assertConfigurationAccepted([], 'the default');
+		self::assertConfigurationAccepted(['AUTH_AUDIT_RETENTION_DAYS' => '30'], 'a number from the environment is text');
+
+		foreach (['0', '-1', '1.5', '30 days', '36501'] as $days)
+		{
+			self::assertConfigurationRefused(['AUTH_AUDIT_RETENTION_DAYS' => $days], 'Invalid AUTH_AUDIT_RETENTION_DAYS', $days);
+		}
+	}
+
 	/**
 	 * A wrong OAuth setting would show only as every token being refused, or would read the
 	 * signing keys over a connection anyone can change.

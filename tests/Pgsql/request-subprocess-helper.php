@@ -18,6 +18,7 @@
 // (truncated JSON, a bare scalar, the literal "null", a JSON array) rather than a
 // well-formed object built from a PHP array. "body" and "rawBody" are mutually exclusive;
 // "rawBody" wins if both are given.
+// "server" holds server parameters, such as REMOTE_ADDR.
 // Output: {"status": <int>, "body": "<response body>", "headers": {name: [values]}}. Attaches to the schema the calling
 // test class migrated (RBAC_TEST_SCHEMA / PHPUNIT_DB_NAME), like the root helper.
 
@@ -95,7 +96,7 @@ $app->add(new JsonMiddleware($container, $app->getResponseFactory()));
 $app->add(new ResourceMetadataMiddleware($container, $app->getResponseFactory()));
 $app->add(new CorsMiddleware($container, $app->getResponseFactory()));
 
-$request = (new ServerRequestFactory())->createServerRequest($spec['method'], 'http://localhost' . $spec['path']);
+$request = (new ServerRequestFactory())->createServerRequest($spec['method'], 'http://localhost' . $spec['path'], $spec['server'] ?? []);
 
 foreach ($spec['headers'] ?? [] as $name => $value)
 {

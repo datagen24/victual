@@ -45,6 +45,28 @@
         "status": 204,
         "shape": "empty"
     },
+    "GET /api/auth-audit": {
+        "status": 200,
+        "shape": [
+            {
+                "act_subject": "null",
+                "actor_user_id": "null",
+                "attribution_source": "string",
+                "client_id": "null",
+                "event": "string",
+                "exchanger": "string",
+                "grant_id": "null",
+                "id": "integer",
+                "issuer": "string",
+                "occurred_at": "string(date-time)",
+                "reason": "null",
+                "remote_address": "null",
+                "subject": "string",
+                "token_id": "string",
+                "user_id": "integer"
+            }
+        ]
+    },
     "GET /api/batteries": {
         "status": 200,
         "shape": [
@@ -2192,6 +2214,9 @@
             "messages": {
                 "": {
                     "ADMIN": [
+                        "string"
+                    ],
+                    "AUTH_AUDIT_VIEW": [
                         "string"
                     ],
                     "BATTERIES": [
