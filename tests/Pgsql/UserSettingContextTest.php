@@ -100,8 +100,7 @@ class UserSettingContextTest extends PgsqlSchemaTestCase
 
 	/**
 	 * The fixture recipe position's due_score, read through ExecuteDbQuery() with no
-	 * parameters - which runs the statement twice, once through PDO::exec() and once through
-	 * PDO::query().
+	 * parameters.
 	 */
 	protected static function recipePositionDueScore(): int
 	{
