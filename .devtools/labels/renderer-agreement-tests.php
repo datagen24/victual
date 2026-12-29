@@ -3,8 +3,7 @@
 //
 //   VICTUAL_RENDERER_BIN=/path/to/victual-label-renderer \
 //   VICTUAL_RENDERER_FONT=/path/to/NotoSans-Regular.ttf \
-//   LABEL_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=victual' PGUSER=... PGPASSWORD=... \
-//     php .devtools/labels/renderer-agreement-tests.php
+//   see README.md for the variables, then with-suite-roles.sh victual_label_tests php .devtools/labels/renderer-agreement-tests.php
 //
 // This is the check neither repository can make on its own. The renderer's own tests assert
 // that its output has the form it meant to produce; Victual's assert that its verifier

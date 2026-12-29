@@ -41,9 +41,13 @@ usual state - starts one and gets a role in two commands:
 pg_ctlcluster 16 main start          # or: service postgresql start
 su postgres -c "psql -c \"CREATE ROLE victual LOGIN SUPERUSER PASSWORD 'victual'\""
 export PGHOST=127.0.0.1 PGPORT=5432 PGUSER=victual PGPASSWORD=victual
-createdb victual_demo
-.devtools/pgsql/provision-roles.sh      # the database roles bin/victual-migrate requires
+. .devtools/pgsql/suite-roles.sh        # the database roles a deployment has
+suite_roles_use && suite_roles_provision
+fresh_database victual_demo
 ```
+
+From here on `PGUSER` is `victual_app`, the application's login. `as_migrate` and
+`as_admin` in front of a command run it as the migrating role and as the superuser.
 
 `pg_isready` says whether the cluster came up. If PostgreSQL is not
 installed at all, `docker-compose.yml` has a service for it.
@@ -64,10 +68,10 @@ Setting('DB_DRIVER', 'pgsql');
 Setting('DB_HOST', '127.0.0.1');
 Setting('DB_PORT', 5432);
 Setting('DB_NAME', 'victual_demo');
-Setting('DB_USER', 'victual');
-Setting('DB_PASSWORD', 'victual');
+Setting('DB_USER', getenv('PGUSER'));
+Setting('DB_PASSWORD', getenv('PGPASSWORD'));
 PHPCONFIG
-VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php bin/victual-migrate
+VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" as_migrate php bin/victual-migrate
 VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php -S 127.0.0.1:8085 -t public > /tmp/php-server.log 2>&1 &
 sleep 2 && curl -s -o /dev/null -w "%{http_code}\n" --max-time 300 http://127.0.0.1:8085/
 ```

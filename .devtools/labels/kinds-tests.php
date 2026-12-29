@@ -3,8 +3,7 @@
 // stock_entry, recipe, chore, battery. Verification 2: issue, resolve and retire one label
 // of each kind, and the retired branch carries each kind's snapshot.
 //
-//   LABEL_TEST_DSN='pgsql:host=127.0.0.1;port=5432;dbname=victual' PGUSER=... PGPASSWORD=... \
-//     php .devtools/labels/kinds-tests.php
+//   see README.md for the variables, then with-suite-roles.sh victual_label_tests php .devtools/labels/kinds-tests.php
 require __DIR__.'/test-support.php';
 
 use Victual\Services\Labels\{FieldCatalogue,LabelCaptureService,LabelIdentityService,LabelOperationsService};
