@@ -22,7 +22,8 @@
 //
 // The description is {"method": "GET", "path": "/api/user", "headers": {...},
 // "cookie": "<session key>", "body": {...}, "rawBody": "<string>", "server": {...},
-// "authority": "host[:port]"}; everything but method and path is optional. "body" is sent as
+// "authority": "host[:port]", "control": true}; everything but method and path is optional. "control"
+// serves the request on a TracedTransactionsPdo and adds what it noted to the output. "body" is sent as
 // JSON; "rawBody" is sent as it is, under whatever Content-Type "headers" names. A query string on the path is parsed into the
 // request's query params.
 // Output: {"status": <int>, "headers": {"<name>": ["<value>", ...]}, "body": "...",
@@ -91,7 +92,8 @@ use Victual\Services\DatabaseService;
 // reports it, rather than arriving in front of the answer and reducing json_decode() to null.
 ini_set('display_errors', 'stderr');
 
-$pdo = new \Victual\Tests\Support\WritesInTransactionsPdo(
+$connectionClass = ($spec['control'] ?? false) ? \Victual\Tests\Support\TracedTransactionsPdo::class : \Victual\Tests\Support\WritesInTransactionsPdo::class;
+$pdo = new $connectionClass(
 	'pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . getenv('PHPUNIT_DB_NAME'),
 	getenv('PGUSER'),
 	getenv('PGPASSWORD'),
@@ -175,4 +177,4 @@ echo json_encode([
 	'headers' => $response->getHeaders(),
 	'body' => (string)$response->getBody(),
 	'cookies' => $GLOBALS['victualRecordedCookies'] ?? []
-]);
+] + ($pdo instanceof \Victual\Tests\Support\TracedTransactionsPdo ? ['control' => ['marker' => $pdo->Marker, 'transactions' => $pdo->Transactions]] : []));

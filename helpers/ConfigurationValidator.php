@@ -375,15 +375,12 @@ class ConfigurationValidator
 		}
 	}
 
-	/**
-	 * Tracing can write credentials to the server log until the code that handles them suppresses
-	 * it, so no other value is accepted yet (ADR-0062 decision 4).
-	 */
+	/** Which requests write a trace to the PostgreSQL server log (ADR-0062 decision 4). */
 	private function checkDatabaseTrace()
 	{
-		if (VICTUAL_DB_TRACE !== 'off')
+		if (!in_array(VICTUAL_DB_TRACE, ['off', 'request', 'all'], true))
 		{
-			throw new EInvalidConfig('Invalid DB_TRACE "' . VICTUAL_DB_TRACE . '" - "off" is the only value this version accepts');
+			throw new EInvalidConfig('Invalid DB_TRACE "' . VICTUAL_DB_TRACE . '" - only off, request, all allowed');
 		}
 	}
 

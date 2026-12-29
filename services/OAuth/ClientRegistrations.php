@@ -69,7 +69,8 @@ class ClientRegistrations extends BaseService
 		try
 		{
 			$token = $this->Keycloak->Create($clientId, $redirectUris, $slot);
-			$this->Write('UPDATE oauth_clients SET registration_token = ? WHERE client_id = ?', [RegistrationTokenCipher::Encrypt($token, $clientId), $clientId]);
+			$stored = RegistrationTokenCipher::Encrypt($token, $clientId);
+			DatabaseService::GetInstance()->InTransaction(fn () => $this->RunCredential('UPDATE oauth_clients SET registration_token = ? WHERE client_id = ?', [$stored, $clientId]));
 		}
 		catch (\Exception $ex)
 		{
@@ -130,7 +131,7 @@ class ClientRegistrations extends BaseService
 	 */
 	private function Remove(int $id): void
 	{
-		$client = $this->Run('SELECT client_id, slot, registration_token, array_to_json(redirect_uris) AS redirect_uris FROM oauth_clients
+		$client = $this->RunCredential('SELECT client_id, slot, registration_token, array_to_json(redirect_uris) AS redirect_uris FROM oauth_clients
 			WHERE id = ? AND ' . self::REMOVABLE . ' FOR UPDATE SKIP LOCKED', [$id])->fetch(\PDO::FETCH_ASSOC);
 
 		if ($client === false)
@@ -261,6 +262,12 @@ class ClientRegistrations extends BaseService
 	private function Write(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement
 	{
 		return DatabaseService::GetInstance()->InTransaction(fn () => $this->Run($sql, $parameters));
+	}
+
+	/** Runs a statement that reads or writes a registration token, which no trace may show (ADR-0062 decision 5). */
+	private function RunCredential(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement
+	{
+		return DatabaseService::GetInstance()->RunCredentialWork(fn () => $this->Run($sql, $parameters));
 	}
 
 	private function Run(string $sql, #[\SensitiveParameter] array $parameters): \PDOStatement

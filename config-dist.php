@@ -51,7 +51,8 @@ Setting('DB_ROLE_LABELS_OWNER', '');
 Setting('DB_ROLE_EVENTS_OWNER', '');
 
 // Whether database logic writes a trace of each request to the PostgreSQL server log
-// (ADR-0062). "off" is the only value this version accepts
+// (ADR-0062): "off", "request" for those where an administrator sends "X-Victual-Trace: on",
+// or "all". The trace holds household data. See docs/manual/operator/request-tracing.md
 Setting('DB_TRACE', 'off');
 
 // Where the compiled Blade templates, the route cache and the HTMLPurifier definition

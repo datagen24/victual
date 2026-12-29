@@ -9,7 +9,7 @@
 # So the suite still builds a SQLite side, through an escape hatch no installation has (see
 # DIFFTEST_SQLITE_RUNTIME below), and everything here goes when that snapshot lands.
 #
-#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|oauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext|canonicaljson|pathparameters|labelidentity|labelartifacts|labelprintjobs|labelkinds|labelworkerapi|labelregistry|rendereragreement]
+#   .devtools/pgsql/run-tests.sh [migrate|views|triggers|rollback|filter|schema|richtext|files|mqtt|import|rbac|pricevisibility|chores|errors|average|groupminstock|locations|productgroups|substitutions|openmeasure|workingcontainer|apikeys|pgtap|contract|shopliststores|credentialsplit|mealplan|rootentry|mcpauth|oauth|bootstrapadmin|uploadclamp|labeltracking|serverversion|openapisecurity|wirecontract|bookingidempotency|stockpages|householdpages|labelapi|labelservices|authstack|tracing|helperunits|barcodelookup|storagefiles|stockcoverage|stockconcurrency|demodata|dialectpolicy|httpboot|mqttcoverage|genericquery|recipeoperations|openapidocument|stocklocations|stockmaintenance|consumption|usercontext|canonicaljson|pathparameters|labelidentity|labelartifacts|labelprintjobs|labelkinds|labelworkerapi|labelregistry|rendereragreement]
 #
 # Many kinds of check. Views are compared by what they return, because
 # that is all a view is. Triggers cannot be compared that way — what a trigger does is
@@ -324,7 +324,7 @@ PHASES=(
 	wirecontract consumption stockcoverage pgtap labelapi authstack rbac stocklocations
 	rendereragreement labelservices managedschema bootstrapadmin oauth usercontext
 	stockpages httpboot householdpages mqtt dialectpolicy contract bookingidempotency
-	mqttcoverage helperunits stockmaintenance storagefiles import stockconcurrency chores
+	tracing mqttcoverage helperunits stockmaintenance storagefiles import stockconcurrency chores
 	demodata recipeoperations credentialsplit genericquery mealplan migrate views triggers
 	rollback filter schema richtext files pricevisibility errors average groupminstock
 	locations productgroups substitutions openmeasure workingcontainer apikeys
@@ -2265,6 +2265,42 @@ run_authstack_tests() {
 	rm -rf "$datapath"
 }
 
+# --- tracing -------------------------------------------------------------------------
+#
+# Request tracing (ADR-0062, issue #1158): who can turn it on, what a booking writes, and that no
+# credential reaches the server's log. The last needs that log, which no client can read, so
+# SUITE_SERVER_LOG names a command that prints it, such as "docker logs <container> 2>&1". Without one
+# those cases skip with a reason, unless VICTUAL_REQUIRE_SERVER_LOG is set, as CI sets it.
+#
+# This is the only phase that grants the application server settings, and it takes them back.
+
+run_tracing_tests() {
+	local dbname="victual_tracing"
+	fresh_database "$dbname"
+
+	local datapath="$SUITE_SCRATCH/tracing-data"
+	rm -rf "$datapath"
+	mkdir -p "$datapath"
+	mkdir -p "$datapath/viewcache"
+	cat > "$datapath/config.php" <<-'PHPCONFIG'
+		<?php
+		Setting('DB_DRIVER', 'pgsql');
+		Setting('DB_HOST', getenv('PGHOST'));
+		Setting('DB_PORT', intval(getenv('PGPORT')));
+		Setting('DB_NAME', getenv('PHPUNIT_DB_NAME'));
+		Setting('DB_USER', getenv('PGUSER'));
+		Setting('DB_PASSWORD', getenv('PGPASSWORD'));
+	PHPCONFIG
+
+	say ""
+	if ! VICTUAL_DATAPATH="$datapath" PHPUNIT_DB_NAME="$dbname" \
+		php "$VICTUAL_ROOT/packages/bin/phpunit" --configuration "$VICTUAL_ROOT/phpunit.xml" --testsuite tracing; then
+		failures=$((failures + 1))
+	fi
+
+	rm -rf "$datapath"
+}
+
 # --- helperunits -----------------------------------------------------------------------
 #
 # The helpers and small services nothing else enters: the date and string helpers in
@@ -3022,6 +3058,7 @@ case "$WHICH" in
 	labelapi) run_labelapi_tests ;;
 	labelservices) run_labelservices_tests ;;
 	authstack) run_authstack_tests ;;
+	tracing) run_tracing_tests ;;
 	helperunits) run_helperunits_tests ;;
 	barcodelookup) run_barcodelookup_tests ;;
 	storagefiles) run_storagefiles_tests ;;

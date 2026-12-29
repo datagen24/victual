@@ -10,7 +10,7 @@ namespace Victual\Tests\Support;
  * The statement is looked at when it is prepared: one prepared before the transaction it runs in is
  * refused as well.
  */
-final class WritesInTransactionsPdo extends \PDO
+class WritesInTransactionsPdo extends \PDO
 {
 	/**
 	 * What may be written without one: the changed time, which is no part of the data, and what

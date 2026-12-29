@@ -237,6 +237,17 @@ jobs:
       php: '8.4'
       coverage: true
 
+  # No release may offer request tracing unless no credential reaches the server log (ADR-0062), and
+  # PostgreSQL 15 and 16 differ in what they log. The phases above run on 16.
+  tracing:
+    needs: select
+    if: contains(fromJSON(needs.select.outputs.phases || '[]'), 'tracing')
+    uses: ./.github/workflows/phases.yml
+    with:
+      phases: '["tracing"]'
+      postgres: '15'
+      php: '8.4'
+
   # The verdict on all of them, and the coverage they add up to.
   suite:
     needs: [select, phases]

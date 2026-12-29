@@ -14,9 +14,7 @@ use Victual\Tests\Support\SuiteConnection;
 
 /**
  * Who can have a request traced, what the host logs about it, and what a traced transaction sets
- * (ADR-0062 decisions 4, 5 and 7, issue #1158). What reaches the server's own log is not read here.
- *
- * The configuration validator accepts only DB_TRACE=off. The requests of this test do not go through it.
+ * (ADR-0062 decisions 4, 5 and 7, issue #1158). TracedCredentialsTest reads what reaches the server's log.
  */
 class RequestTraceTest extends PgsqlSchemaTestCase
 {

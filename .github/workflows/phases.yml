@@ -134,6 +134,9 @@ jobs:
           SUITE_COVERAGE_REPORT: 0
           VICTUAL_REQUIRE_PGBOUNCER: 1
           VICTUAL_REQUIRE_RENDERER: 1
+          # The tracing phase reads what the server logged.
+          SUITE_SERVER_LOG: docker logs ${{ job.services.postgres.id }} 2>&1
+          VICTUAL_REQUIRE_SERVER_LOG: 1
           # Not the default, so that anything which spells a role's name instead of resolving it
           # fails here (ADR-0063 decision 7).
           SUITE_ROLE_PREFIX: grocery_

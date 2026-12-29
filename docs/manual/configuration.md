@@ -40,7 +40,7 @@ setting's allowed values or cross-setting requirements matter, they are noted be
 | `DB_SSLMODE` | *(empty)* | One of `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`, or empty for libpq's own default. |
 | `DB_ROLE_PREFIX` | `victual_` | The start of the names of the nine database roles, e.g. `victual_app`. [`roles.sql`](../../deploy/postgres/roles.sql) creates the roles; give it the same value with `-v role_prefix=`. Change it when something else on the PostgreSQL server already uses these names. |
 | `DB_ROLE_MIGRATE`, `DB_ROLE_APP`, `DB_ROLE_AUTH_OWNER`, `DB_ROLE_ACCESS_OWNER`, `DB_ROLE_STOCK_OWNER`, `DB_ROLE_HOUSEHOLD_OWNER`, `DB_ROLE_CATALOG_OWNER`, `DB_ROLE_LABELS_OWNER`, `DB_ROLE_EVENTS_OWNER` | *(empty)* | The name of one role that does not follow the prefix. Empty means the prefix and the purpose, e.g. `victual_stock_owner`. |
-| `DB_TRACE` | `off` | Request tracing in the PostgreSQL server log. `off` is the only value this version accepts. |
+| `DB_TRACE` | `off` | Which requests write a trace to the PostgreSQL server log: `off`, `request` or `all`. Read [Request tracing](operator/request-tracing.md) first, because a trace holds household data. |
 
 The role settings name the roles and do not choose the login: that is `DB_USER`. Each command and
 the application compare the two, and stop when they differ. The application answers 503 unless it
