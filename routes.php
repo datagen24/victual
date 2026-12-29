@@ -3,6 +3,7 @@
 use Victual\Controllers\Api\BatteriesApiController;
 use Victual\Controllers\Api\CalendarApiController;
 use Victual\Controllers\Api\ChoresApiController;
+use Victual\Controllers\Api\ConnectedAppsApiController;
 use Victual\Controllers\Api\ConsumptionEventsApiController;
 use Victual\Controllers\Api\ConsumptionRecipesApiController;
 use Victual\Controllers\Api\ConsumptionRefillsApiController;
@@ -26,6 +27,7 @@ use Victual\Controllers\Api\TasksApiController;
 use Victual\Controllers\Api\UsersApiController;
 use Victual\Controllers\BatteriesController;
 use Victual\Controllers\CalendarController;
+use Victual\Controllers\ConnectedAppsController;
 use Victual\Controllers\ConsumptionInboxController;
 use Victual\Controllers\ConsumptionRecipesController;
 use Victual\Controllers\ConsumptionRefillsController;
@@ -77,6 +79,10 @@ $app->group('', function (RouteCollectorProxy $group)
 	// Account links (404 while no OAuth issuer is configured)
 	$group->get('/user/{userId}/identities', [IdentitiesController::class, 'IdentitiesPage']);
 	$group->get('/oauth/callback', [IdentitiesController::class, 'Callback']);
+
+	// Connected apps and their registration (404 while they are not configured)
+	$group->get('/connectedapps', [ConnectedAppsController::class, 'ConnectedAppsPage']);
+	$group->post('/oauth/register', [ConnectedAppsController::class, 'Register'])->setName('oauth-register');
 
 	$group->get('/roles', [UsersController::class, 'RolesList']);
 	$group->get('/role/{roleId}', [UsersController::class, 'RoleEditForm']);
@@ -230,6 +236,10 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/users/{userId}/identities', [IdentitiesApiController::class, 'LinkIdentity']);
 	$group->post('/users/{userId}/identities/{identityId}/unlink', [IdentitiesApiController::class, 'UnlinkIdentity']);
 	$group->post('/user/identities/start-link', [IdentitiesApiController::class, 'StartLink']);
+
+	// Connected apps (404 while no OAuth issuer is configured)
+	$group->get('/user/connected-apps', [ConnectedAppsApiController::class, 'ListConnectedApps']);
+	$group->post('/user/connected-apps/{grantId}/revoke', [ConnectedAppsApiController::class, 'RevokeConnectedApp']);
 
 	// Role bundles
 	$group->get('/roles', [RolesApiController::class, 'ListRoles']);

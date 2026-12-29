@@ -2592,6 +2592,20 @@
             ]
         }
     },
+    "GET /api/user/connected-apps": {
+        "status": 200,
+        "shape": [
+            {
+                "client_id": "string",
+                "first_used_at": "string(date-time)",
+                "id": "integer",
+                "last_used_at": "string(date-time)",
+                "name": "string",
+                "redirect_uris": "object",
+                "used_scopes": "object"
+            }
+        ]
+    },
     "GET /api/user/settings": {
         "status": 200,
         "shape": {
@@ -3901,6 +3915,10 @@
         "shape": "empty"
     },
     "POST /api/tasks/{taskId}/undo": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/user/connected-apps/{grantId}/revoke": {
         "status": 204,
         "shape": "empty"
     },

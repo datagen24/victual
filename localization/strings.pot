@@ -3971,3 +3971,36 @@ msgstr ""
 
 msgid "The account links were not changed"
 msgstr ""
+
+msgid "Connected apps"
+msgstr ""
+
+msgid "Change shopping lists"
+msgstr ""
+
+msgid "Book stock"
+msgstr ""
+
+msgid "Create and edit master data"
+msgstr ""
+
+msgid "These apps act as you, with the access you approved when you signed in to Keycloak. An app chooses its own name, so check the address too."
+msgstr ""
+
+msgid "No app is connected."
+msgstr ""
+
+msgid "App"
+msgstr ""
+
+msgid "Access used so far"
+msgstr ""
+
+msgid "Disconnect"
+msgstr ""
+
+msgid "Are you sure you want to disconnect this app? It loses access at once. To use it again, clear its saved login in the app first."
+msgstr ""
+
+msgid "The app was not disconnected"
+msgstr ""

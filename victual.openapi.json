@@ -2609,6 +2609,127 @@
 				}
 			}
 		},
+		"/user/connected-apps": {
+			"get": {
+				"summary": "Returns the apps that act for the calling user",
+				"description": "Each app is an OAuth client the user approved at the authorization server and has not disconnected. Not available to an OAuth access token.",
+				"tags": [
+					"User management"
+				],
+				"responses": {
+					"200": {
+						"description": "The connected apps, the last used first",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/ConnectedApp"
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
+		"/user/connected-apps/{grantId}/revoke": {
+			"post": {
+				"summary": "Disconnects an app from the calling user",
+				"description": "The app's next request is refused. Its registration is removed too, unless another user still uses it. Not available to an OAuth access token.",
+				"tags": [
+					"User management"
+				],
+				"parameters": [
+					{
+						"in": "path",
+						"name": "grantId",
+						"required": true,
+						"description": "The id of the connected app",
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "The operation was successful"
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"404": {
+						"description": "No OAuth issuer is configured, or the user has no such connected app",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/auth-audit": {
 			"get": {
 				"summary": "Returns the authentication audit, newest first",
@@ -17512,6 +17633,59 @@
 							"null"
 						],
 						"description": "Who made the link, null when that user was deleted"
+					}
+				}
+			},
+			"ConnectedApp": {
+				"type": "object",
+				"description": "An app that acts for the calling user",
+				"required": [
+					"id",
+					"client_id",
+					"name",
+					"redirect_uris",
+					"used_scopes",
+					"first_used_at",
+					"last_used_at"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"client_id": {
+						"type": "string"
+					},
+					"name": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "The name the app gave itself, which nobody checked"
+					},
+					"redirect_uris": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "Where a sign-in returns to"
+					},
+					"used_scopes": {
+						"type": "array",
+						"items": {
+							"type": "string"
+						},
+						"description": "The scopes the app has used so far"
+					},
+					"first_used_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"last_used_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
+						"description": "At most a minute behind"
 					}
 				}
 			},

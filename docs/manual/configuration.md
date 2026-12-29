@@ -146,9 +146,9 @@ expiry and rotation story and are unaffected.
 
 These settings let the API accept access tokens from a Keycloak set up from
 [`deploy/keycloak`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md).
-The feature is not finished: users can [link their Keycloak
-account](operator/roles-permissions.md#keycloak-accounts), but there is no way yet to register a
-client, so leave `OAUTH_ISSUER` empty unless you are testing it.
+Users [link their Keycloak account](operator/roles-permissions.md#keycloak-accounts), and an app
+such as Claude Code then needs only the MCP sidecar's address: it registers itself, and its user
+signs in and approves what it may do. The feature is new, so try it on a test installation first.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -156,12 +156,40 @@ client, so leave `OAUTH_ISSUER` empty unless you are testing it.
 | `OAUTH_API_AUDIENCE` | *(empty)* | The public address of this installation's API, e.g. `https://victual.example.com/api`. A token issued for another address is refused. Required with `OAUTH_ISSUER`, and must be https (except on localhost) and end in `/api`. |
 | `OAUTH_DISCOVERY_URL` | *(empty)* | Where to read the issuer's discovery document if Victual cannot reach the public address, e.g. `http://keycloak:8080/realms/victual/.well-known/openid-configuration`. Use http only on a network you trust: whoever can change the answer can sign tokens for any linked user. |
 | `OAUTH_CLIENT_SECRET` | *(empty)* | The secret of Victual's own client in the realm, `VICTUAL_CLIENT_SECRET` in the realm's configuration. Users need it to link their own account; without it, only an administrator can link accounts. The redirect address registered for that client must be `OAUTH_API_AUDIENCE` with `/oauth/callback` in place of `/api`, e.g. `https://victual.example.com/oauth/callback`. The Helm chart passes this secret from the Secret named in `keycloakSetup.realmSecret`. |
+| `OAUTH_ASSERTION_FILE` | *(empty)* | A file with the service-account token of Victual's pod, which Keycloak accepts as Victual's credential for registering apps. The Helm chart mounts it and sets this. |
+| `OAUTH_REGISTRATION_KEY` | *(empty)* | Encrypts what Victual stores to remove an app from Keycloak again. Any random text of at least 32 characters, e.g. from `openssl rand -hex 32`. Apps can register only when this and `OAUTH_ASSERTION_FILE` are set. The Helm chart passes `VICTUAL_REGISTRATION_KEY` from the Secret named in `keycloakSetup.realmSecret`. After a change of the key, Victual cannot remove the apps registered before it: delete those in Keycloak. |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | How many days the [authentication audit](operator/roles-permissions.md#authentication-audit) keeps a row. `bin/victual-migrate` deletes older rows each time it runs, so it needs this setting too, and a row can stay longer than this. |
 
 The Helm chart gives the MCP sidecar the same settings, and an identity of its own at Keycloak,
 when `OAUTH_ISSUER` is set under `settings` and the sidecar has a public address:
 `mcp.ingress.host`, or `keycloakSetup.mcpAudience` if something else publishes it. Without an
 address the sidecar accepts API keys only. OAuth in the sidecar needs Kubernetes.
+
+### Letting apps register {: #oauth-registration }
+
+Apps register at `/oauth/register`, which is public, because an app has no credential before it is
+registered. A registered app can do nothing until a user signs in and approves it. Victual accepts
+10 registrations an hour and 32 apps at a time, and removes an app that nobody used within an hour.
+
+Apps find the address in Keycloak's discovery documents. Keycloak has to be told to put it there,
+with a file such as this one:
+
+```json
+{
+  "registration_endpoint": "https://victual.example.com/oauth/register",
+  "scopes_supported": ["openid", "victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+}
+```
+
+Start Keycloak with both of these options:
+
+```sh
+--spi-well-known--openid-configuration--openid-configuration-override=/path/to/discovery.json
+--spi-well-known--oauth-authorization-server--openid-configuration-override=/path/to/discovery.json
+```
+
+**The options apply to every realm on that Keycloak server.** If other realms on it let apps
+register, those apps are sent to Victual instead, so use a Keycloak of its own for Victual then.
 
 If Victual is served below a path, route `/.well-known/oauth-protected-resource` on the same host
 to it as well. Clients look for the metadata there and not below the path.

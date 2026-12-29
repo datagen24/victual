@@ -302,6 +302,17 @@ Unlinking takes effect with the next request a token makes. Unlinking your own a
 password too. If Victual does not hold your password, for example behind an authenticating reverse
 proxy, another administrator has to link and unlink your account.
 
+## Connected apps {: #connected-apps }
+
+**Connected apps** in the settings menu lists the apps that act for you, with the access each has
+used so far and when it was last used. Everyone sees only their own. An app chooses its own name, so
+look at the address below it too.
+
+**Disconnect** ends the app's access with its next request, even while Keycloak is stopped. Your
+other apps keep working, also when you signed in to them at the same time. If nobody else uses the
+app, it is removed from Keycloak too. To use it again, clear the login that the app saved, for
+example with `claude mcp logout victual`, and sign in again.
+
 ## Authentication audit {: #authentication-audit }
 
 `GET /api/auth-audit` returns the history of authentication events, newest first. It requires

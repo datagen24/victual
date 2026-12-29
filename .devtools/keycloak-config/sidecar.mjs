@@ -1,10 +1,10 @@
 // The MCP sidecar end to end: a real Keycloak with deploy/keycloak applied, a real Victual and a
-// real sidecar (plan 47 gates A and C). Prints one line per case and exits 1 when one fails.
+// real sidecar (plan 47 gates A, C and D). Prints one line per case and exits 1 when one fails.
 // README.md, "The sidecar end to end", says how to run it.
 //
 // It starts the sidecar itself, on port 3000, with a proxy between it and Victual that records
-// what the sidecar sends. The database is seeded with psql, because Victual has no client
-// registration yet. Everything it touches must be a throwaway.
+// what the sidecar sends. The people and their links are seeded with psql, and the clients register
+// at Victual. Everything it touches must be a throwaway.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -13,11 +13,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as L from "./lib.mjs";
 import * as A from "../../deploy/keycloak/adapter.mjs";
+import { startClaude } from "./claude.mjs";
 
 const VICTUAL = L.ENV.VICTUAL_API_AUDIENCE.replace(/\/api$/, "");
 const SIDECAR = L.ENV.VICTUAL_MCP_AUDIENCE;
 const COMMAND = (process.env.SIDECAR_COMMAND ?? `${process.execPath} ${new URL("../../mcp/dist/main.js", import.meta.url).pathname}`).split(" ");
-const RECIPE = A.loadRecipe(new URL("../../deploy/keycloak/adapter-recipe.json", import.meta.url).pathname);
 const PROXY_PORT = 8198;
 const RUN = randomBytes(4).toString("hex");
 
@@ -51,6 +51,9 @@ const sa = L.startSaIssuer();
 const work = mkdtempSync(join(tmpdir(), "victual-sidecar-"));
 const assertionFile = join(work, "token");
 writeFileSync(assertionFile, sa.mint(serviceAccount("victual-mcp")));
+// Where the Victual under test reads its own, as the kubelet would put it there
+if (!process.env.VICTUAL_OAUTH_ASSERTION_FILE) throw new Error("VICTUAL_OAUTH_ASSERTION_FILE has to name the file Victual reads");
+writeFileSync(process.env.VICTUAL_OAUTH_ASSERTION_FILE, sa.mint(serviceAccount("victual")));
 
 const sidecar = spawn(COMMAND[0], COMMAND.slice(1), {
   stdio: ["ignore", "pipe", "pipe"],
@@ -100,21 +103,46 @@ try {
   const link = () => psql(`INSERT INTO user_identities (issuer, subject, user_id) VALUES ('${L.ISSUER}', '${person.id}', ${userId})`);
   link();
 
-  // An assistant, registered as Victual will do it
-  const used = (await kc.call("GET", "/clients?max=500")).map((c) => c.attributes?.[A.SLOT_ATTR]).filter(Boolean);
-  const slot = A.slotNames(RECIPE).find((name) => !used.includes(name));
+  /** Registers a client as an assistant does, at the address Keycloak names. */
+  const { registration_endpoint: REGISTER, issuer } = await (await fetch(`${L.ISSUER}/.well-known/oauth-authorization-server`)).json();
+  const register = async (changes = {}) => {
+    const response = await fetch(REGISTER, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ client_name: `Assistant ${RUN}`, redirect_uris: [L.REDIRECT], token_endpoint_auth_method: "none", scope: "victual:read", ...changes }),
+    });
+    return { status: response.status, ...(await response.json()) };
+  };
+  /** Makes every registration so far an hour old, which clears the hourly limit and expires the unused ones. */
+  const anHourLater = () => psql("UPDATE oauth_clients SET created_at = created_at - interval '61 minutes'");
+  const atKeycloak = async (id) => (await kc.call("GET", `/clients?clientId=${id}`))[0];
+  // What earlier runs left: the next registrations remove those clients, and their slots are free
+  psql("UPDATE oauth_grants SET revoked_at = now() WHERE revoked_at IS NULL; UPDATE oauth_clients SET freed_at = freed_at - interval '1 hour'");
+  anHourLater();
+
   // Keycloak may still hold the key of an earlier run's service-account issuer
-  const adapter = await wait("the service-account issuer", async () =>
+  await wait("the service-account issuer", async () =>
     (await L.tokenCall({ grant_type: "client_credentials", client_id: A.OWNER, ...L.assertion(sa.mint(serviceAccount("victual"))) })).body.access_token);
-  const client = await A.registerMcpClient(L.ISSUER, adapter, RECIPE, { clientId: `assistant-${RUN}`, redirectUris: [L.REDIRECT], slot });
-  psql(`UPDATE oauth_clients SET freed_at = now(), registration_token = NULL WHERE slot = '${slot}' AND freed_at IS NULL;
-    INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('${client.clientId}', '${slot}', ARRAY['${L.REDIRECT}'], ARRAY['victual:read', 'victual:shopping', 'victual:stock', 'victual:catalog'])`);
+  const client = await register();
+
+  await kase("Keycloak names Victual's endpoint, and a client registers there", async () => {
+    const made = await atKeycloak(client.client_id);
+    return [REGISTER === `${VICTUAL}/oauth/register` && issuer === L.ISSUER && client.status === 201 && made.consentRequired && made.publicClient && !made.fullScopeAllowed,
+      `${REGISTER}; ${client.client_id} in ${made?.attributes[A.SLOT_ATTR]}`];
+  });
+
+  const apiKey = randomBytes(25).toString("hex");
+  psql(`INSERT INTO api_keys (api_key, user_id, expires, key_type) VALUES ('${createHash("sha256").update(apiKey).digest("hex")}', ${userId}, now() + interval '1 hour', 'default')`);
+  const connected = async () => (await fetch(`${L.ENV.VICTUAL_API_AUDIENCE}/user/connected-apps`, { headers: { "victual-api-key": apiKey } })).json();
+  const disconnect = async (id) => {
+    const { id: grant } = (await connected()).find((app) => app.client_id === id);
+    return (await fetch(`${L.ENV.VICTUAL_API_AUDIENCE}/user/connected-apps/${grant}/revoke`, { method: "POST", headers: { "victual-api-key": apiKey } })).status;
+  };
 
   /** Signs the person in and approves `scope`, as a client does that was told to ask for it. */
   const login = async (scope) => {
-    const page = await L.browserLogin({ clientId: client.clientId, params: { scope: `openid ${scope}`, resource: SIDECAR }, steps: [{ username, password }] });
+    const page = await L.browserLogin({ clientId: client.client_id, params: { scope: `openid ${scope}`, resource: SIDECAR }, steps: [{ username, password }] });
     if (!page.code) throw new Error(`login: ${page.error} ${page.text}`);
-    const { body } = await L.redeem(page, client.clientId);
+    const { body } = await L.redeem(page, client.client_id);
     if (!body.access_token) throw new Error(`redeem: ${JSON.stringify(body)}`);
     return body;
   };
@@ -160,7 +188,7 @@ try {
   });
 
   await kase("Victual's audit names the person, the sidecar and the client", async () => {
-    const rows = psql(`SELECT count(*) FROM victual_auth.auth_audit WHERE event = 'token_exchange_used' AND client_id = '${client.clientId}' AND exchanger = 'victual-mcp' AND subject = '${person.id}' AND user_id = ${userId}`);
+    const rows = psql(`SELECT count(*) FROM victual_auth.auth_audit WHERE event = 'token_exchange_used' AND client_id = '${client.client_id}' AND exchanger = 'victual-mcp' AND subject = '${person.id}' AND user_id = ${userId}`);
     return [Number(rows) > 0, `${rows} exchanged tokens recorded`];
   });
 
@@ -205,12 +233,72 @@ try {
     return [status === 502 && challenge === null && again.status === 200, `${status}; with its own ${again.status}`];
   });
 
-  await kase("a deleted client's token is no longer exchanged", async () => {
-    const token = (await login("victual:read")).access_token;
-    await A.deregisterMcpClient(L.ISSUER, client);
-    const { status, challenge, message } = await call(token, "stock_overview");
-    return [status === 401 && /invalid_token/.test(challenge), `${status} ${message}`];
+  await kase("disconnecting an app ends it at Keycloak too, and no other app of the same sign-in", async () => {
+    const jar = new L.Jar(), grants = [];
+    for (const [i, id] of [client.client_id, (await register()).client_id].entries()) {
+      const page = await L.browserLogin({ clientId: id, params: { scope: "openid victual:read", resource: SIDECAR }, steps: i ? [] : [{ username, password }], jar });
+      const { body } = await L.redeem(page, id);
+      grants.push({ id, ...body, sid: L.claims(body.access_token).sid, first: (await call(body.access_token, "stock_overview")).status });
+    }
+    const [gone, kept] = grants;
+    const refresh = ({ id, refresh_token }) => L.tokenCall({ grant_type: "refresh_token", client_id: id, refresh_token });
+    const { body: newer } = await refresh(gone), revoked = await disconnect(gone.id);
+    // The sidecar still holds what it exchanged the first token for, and has to exchange the newer one
+    const after = await call(gone.access_token, "stock_overview"), unexchanged = await call(newer.access_token, "stock_overview");
+    const other = await call(kept.access_token, "stock_overview");
+    const refreshed = [(await refresh({ id: gone.id, ...newer })).status, (await refresh(kept)).status];
+    return [gone.first === 200 && kept.first === 200 && gone.sid === kept.sid && revoked === 204 && (after.status === 401 || after.result.isError) && unexchanged.status === 401 && /invalid_token/.test(unexchanged.challenge) && other.status === 200 && refreshed.join() === "401,200" && !(await atKeycloak(gone.id)),
+      `one session: ${gone.sid === kept.sid}; disconnected: ${after.message ?? after.result.content[0].text}, and ${unexchanged.status} ${unexchanged.message}; other ${other.status}; refresh ${refreshed}`];
   });
+
+  await kase("registrations at the same time get slots of their own", async () => {
+    anHourLater();
+    const made = await Promise.all(Array.from({ length: 6 }, () => register()));
+    const slots = await Promise.all(made.map(async (m) => (await atKeycloak(m.client_id))?.attributes[A.SLOT_ATTR]));
+    return [made.every((m) => m.status === 201) && new Set(slots).size === 6, `${made.map((m) => m.status)}; ${slots}`];
+  });
+
+  await kase("unused clients expire, also one that is gone from Keycloak already", async () => {
+    const unused = psql("SELECT client_id FROM oauth_clients WHERE freed_at IS NULL AND first_used_at IS NULL").split("\n");
+    await kc.call("DELETE", `/clients/${(await atKeycloak(unused[0])).id}`);
+    anHourLater();
+    await register();
+    const left = (await Promise.all(unused.map(atKeycloak))).filter(Boolean).length;
+    const live = psql(`SELECT count(*) FROM oauth_clients WHERE freed_at IS NULL AND client_id IN ('${unused.join("','")}')`);
+    return [unused.length >= 6 && left === 0 && live === "0", `${unused.length} were unused; ${left} left at Keycloak, ${live} in Victual`];
+  });
+
+  const claude = await startClaude({ url: SIDECAR, directory: work, steps: [{ username, password }] });
+  let claudeId;
+  await kase("Claude Code registers through Victual, asks to read, and reads", async () => {
+    const { ok, request, consent, problem } = await claude.login();
+    claudeId = request?.client_id;
+    const [app] = psql(`SELECT name FROM oauth_clients WHERE client_id = '${claudeId}'`).split("\n");
+    const result = ok ? await claude.call("stock_overview") : problem;
+    return [ok && app !== "" && !/victual:(stock|shopping|catalog)/.test(request.scope) && consent.length > 0 && /product/i.test(result),
+      `${claude.version}; "${app}"; scope "${request?.scope}"; consent ${JSON.stringify(consent)}; ${result.slice(0, 120)}`];
+  });
+
+  await kase("Claude Code is refused a write, steps up, and writes", async () => {
+    const name = `Claude ${RUN}`, count = () => psql(`SELECT count(*) FROM locations WHERE name = '${name}'`);
+    const refused = await claude.call("create_location", { name }), before = count();
+    const { ok, request, consent, problem } = await claude.login();
+    const result = ok ? await claude.call("create_location", { name }) : problem;
+    const app = (await connected()).find((a) => a.client_id === claudeId);
+    return [before === "0" && ok && /victual:catalog/.test(request.scope) && request.client_id === claudeId && consent?.length > 0 && count() === "1" && app.used_scopes.includes("victual:catalog"),
+      `refused: ${refused.slice(0, 120)}; scope "${request?.scope}"; consent ${JSON.stringify(consent)}; ${result.slice(0, 120)}; the page shows ${app?.used_scopes}`];
+  });
+
+  await kase("Claude Code loses access when it is disconnected, and registers again after a logout", async () => {
+    await disconnect(claudeId);
+    const refused = await claude.call("stock_overview");
+    // Without the logout it asks for its last token's scopes, the slot of the removed client included
+    await claude.logout();
+    const { ok, request, problem } = await claude.login();
+    const result = ok ? await claude.call("stock_overview") : problem;
+    return [!/product/i.test(refused) && ok && request.client_id !== claudeId && /product/i.test(result), `while disconnected: ${refused.slice(0, 120) || "no tool"}; ${request?.client_id}; ${result.slice(0, 300)}`];
+  });
+  claude.close();
 
   await kase("no user's token reached Victual, and no token is in the sidecar's log", async () => {
     const signatures = [read, write].map((t) => t.split(".")[2]);
@@ -218,7 +306,6 @@ try {
     return [recorded.length > 0 && !signatures.some((s) => sent.includes(s)) && !/eyJ/.test(log), `${recorded.length} requests, ${log.length} bytes of log`];
   });
 
-  psql(`UPDATE oauth_clients SET freed_at = now() WHERE client_id = '${client.clientId}'`);
 } catch (error) {
   failed++;
   console.error(error);

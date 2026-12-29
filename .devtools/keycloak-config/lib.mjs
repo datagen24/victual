@@ -157,6 +157,23 @@ async function walk(jar, url, init = {}, stop = REDIRECT) {
 }
 
 /**
+ * Plays the person who opens an authorization address: signs in when asked, and accepts what is
+ * asked for. Returns { redirect, consent }, where consent lists what the screen named.
+ */
+export async function answerPages(address, redirectUri, steps, jar = new Jar()) {
+  const post = (action, form) => walk(jar, new URL(unhtml(action), KC).toString(), { method: "POST", body: new URLSearchParams(form), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, redirectUri);
+  let page = await walk(jar, address, {}, redirectUri), consent = null;
+  for (const step of steps) {
+    const form = /<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"/.exec(page.html ?? "");
+    if (form) page = await post(form[1], step);
+  }
+  const grant = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/.exec(page.html ?? "");
+  if (grant) { consent = consentItems(page.html); page = await post(grant[1], { accept: "Yes" }); }
+  if (!page.redirect) throw new Error(`stopped at ${page.status}: ${pageText(page.html ?? "").slice(0, 300)}`);
+  return { redirect: page.redirect, consent };
+}
+
+/**
  * Drives one authorization-code login at `realm` for `clientId`. `steps` is a list of form posts:
  * each { username, password } fills the login form of the page reached so far. `params` adds
  * authorization parameters (kc_idp_hint, scope, code_challenge_method...). `accept` answers a consent

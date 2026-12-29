@@ -546,7 +546,7 @@ def erd_identity():
         ("→ user_id", "int"), ("→ created_by_user_id", "int"), ("created_at", "timestamp")]))
     b.append(entity(440, 380, 320, "oauth_grants", [
         ("# id", "int"), ("→ oauth_client_id", "int"), ("→ user_id", "int uq/client"),
-        ("scope_ceiling", "text[]"), ("first_used_at", "timestamp"),
+        ("scope_ceiling", "text[]"), ("used_scopes", "text[]"), ("first_used_at", "timestamp"),
         ("last_used_at", "timestamp"), ("revoked_at", "timestamp")]))
     b.append(entity(880, 380, 280, "oauth_clients", [
         ("# id", "int"), ("client_id", "text uq"), ("slot", "text uq live"),

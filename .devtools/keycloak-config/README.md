@@ -32,14 +32,19 @@ the start of each run. No credential is in the repository or in `results/`.
 ## The sidecar end to end
 
 `sidecar.mjs` starts the MCP sidecar between this Keycloak and a Victual, signs a person in, and
-runs the cases of [plan 47](../../docs/plans/47-oauth-implementation.md)'s gates A and C that need
-all three. It takes about 15 seconds. It needs:
+runs the cases of [plan 47](../../docs/plans/47-oauth-implementation.md)'s gates A, C and D that need
+all three. The clients register at Victual, and one of them is the real Claude Code, with a stub in
+place of its model. It takes about 40 seconds. It needs:
 
 - Keycloak up, with the realm applied: `. ./env.sh && node ../../deploy/keycloak/reconcile.mjs`.
 - A throwaway Victual on `localhost:8080` with `OAUTH_ISSUER` set to
-  `http://localhost:8180/realms/victual` and `OAUTH_API_AUDIENCE` to `http://localhost:8080/api`.
+  `http://localhost:8180/realms/victual`, `OAUTH_API_AUDIENCE` to `http://localhost:8080/api`,
+  `OAUTH_REGISTRATION_KEY` to any 32 characters and `OAUTH_ASSERTION_FILE` to a file the script
+  writes. Give the script that path in `VICTUAL_OAUTH_ASSERTION_FILE`. The registrations at the
+  same time need `PHP_CLI_SERVER_WORKERS=4` when Victual runs on PHP's own server.
 - `psql` able to write that Victual's database through the usual `PG*` variables. The script adds
-  a client, a linked account and an MCP key there.
+  a linked account and two API keys there, disconnects every app and makes registrations look older.
+- `claude` (Claude Code) on the `PATH`, and `script` from util-linux.
 - The sidecar built (`npm run build` in `mcp/`), or `SIDECAR_COMMAND` set to another way to start it.
 
 ```sh
@@ -53,7 +58,7 @@ node sidecar.mjs             # one line per case; exit 1 when one fails
 | The cluster's service-account issuer | A stub in `lib.mjs` on 127.0.0.1:8199: OIDC discovery, a JWKS, and RS256 tokens shaped like projected service-account tokens |
 | An upstream identity provider (Entra ID in production) | A second realm, `upstream`, on the same Keycloak, brokered over OIDC |
 | The upstream's SCIM provisioning service | `fetch` calls with the `victual-scim` client's token |
-| Victual's registration adapter | `deploy/keycloak/adapter.mjs` |
+| Victual's registration adapter | In `test.mjs`, `deploy/keycloak/adapter.mjs`. `sidecar.mjs` uses the real one |
 | Victual, the sidecar and the label workloads | In `test.mjs`, token requests made by the harness. `sidecar.mjs` runs the first two |
 
 ## Files
@@ -64,7 +69,8 @@ node sidecar.mjs             # one line per case; exit 1 when one fails
 | `env.sh` | The reconciler's environment for this instance |
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
 | `test.mjs` | The cases, in phases U, M, D, N, G, W, F and I |
-| `sidecar.mjs` | The MCP sidecar end to end |
+| `sidecar.mjs`, `claude.mjs` | The MCP sidecar end to end, and Claude Code for it |
+| `discovery.json` | What `run.sh` has Keycloak's discovery documents say, so that clients find Victual's registration endpoint |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
 | `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |
 | `results/` | The last recorded run: `results.md` (the table), `results.json`, and the reconciler's change lists for the upgrade and the drift repair |

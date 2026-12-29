@@ -712,7 +712,8 @@ run_mcpauth_tests() {
 	rm -rf "$datapath"
 }
 
-# OAuth access tokens on /api (tests/Pgsql/OAuthTest.php, plan 47 piece 2), against a stand-in
+# OAuth access tokens on /api and client registration (tests/Pgsql/OAuthTest.php and
+# OAuthRegistrationTest.php, plan 47), against a stand-in
 # issuer that the test starts. A phase of its own because the test sets the OAuth settings
 # before the configuration is read, which can happen once in a process. Same shape as
 # run_mcpauth_tests().

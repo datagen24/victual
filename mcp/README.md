@@ -201,8 +201,9 @@ read the traffic.** The sidecar speaks plain HTTP by design, and TLS is the ingr
 - The manifest publishes no ingress, and the spec keeps the sidecar on the cluster or
   tailnet (§9, plan 02 Q4).
 
-With OAuth on (spec §4.3), a client that supports MCP authorization needs only the URL. There is
-no way to register such a client yet (plan 47 piece 5).
+With OAuth on (spec §4.3), a client that supports MCP authorization needs only the URL. It
+registers itself with Victual, if [registration is set
+up](../docs/manual/configuration.md#oauth-registration).
 
 Inside the cluster, the sidecar forwards the key to Victual over the cluster network. If
 you don't trust pod-to-pod traffic there, encrypting it is a mesh or CNI concern (mTLS);

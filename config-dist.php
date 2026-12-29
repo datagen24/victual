@@ -281,6 +281,11 @@ Setting('OAUTH_DISCOVERY_URL', '');
 // Keycloak account. Without it, only an administrator can link one, by its subject.
 // Never exposed via GET /api/system/config - see SystemApiController::EXPOSED_SETTINGS
 Setting('OAUTH_CLIENT_SECRET', '');
+// Both are needed for apps to register themselves. The first is a file with this pod's
+// service-account token, which Keycloak accepts in place of a password. The second encrypts what
+// Victual has to remember about each app: any random text of at least 32 characters
+Setting('OAUTH_ASSERTION_FILE', '');
+Setting('OAUTH_REGISTRATION_KEY', '');
 
 // How many days a row of the authentication audit is kept. bin/victual-migrate deletes older rows
 // each time it runs, so it needs this setting too, and rows can stay longer than this

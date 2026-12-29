@@ -51,11 +51,10 @@ class AccessTokenGrants extends BaseService
 			throw new InvalidAccessTokenException('The access of this client was revoked');
 		}
 
-		$this->RecordUse((int)$grant['id'], (int)$client['id']);
-
 		$ceiling = OAuthScopes::Known(json_decode($grant['scope_ceiling'], true));
 
 		$acting = new ActingGrant((int)$grant['id'], (int)$userId, $client['client_id'], array_values(array_intersect($ceiling, $token->Scopes)), $ceiling);
+		$this->RecordUse($acting, (int)$client['id']);
 		AuthAuditService::GetInstance()->RecordTokenExchange($token, $acting, $remoteAddress);
 
 		return $acting;
@@ -92,10 +91,15 @@ class AccessTokenGrants extends BaseService
 		return $grant;
 	}
 
-	/** Stamps the use at most once a minute, because every request of an assistant comes through here. */
-	private function RecordUse(int $grantId, int $clientId): void
+	/**
+	 * Stamps the use at most once a minute, because every request of an assistant comes through here,
+	 * and adds the scopes that were not used before.
+	 */
+	private function RecordUse(ActingGrant $grant, int $clientId): void
 	{
-		$this->Run("UPDATE oauth_grants SET last_used_at = now() WHERE id = ? AND last_used_at < now() - interval '1 minute'", [$grantId]);
+		$this->Run("UPDATE oauth_grants g SET last_used_at = now(), used_scopes = ARRAY(SELECT unnest(g.used_scopes) UNION SELECT unnest(s.scopes))
+			FROM (SELECT ARRAY(SELECT json_array_elements_text(?::JSON)) AS scopes) s
+			WHERE g.id = ? AND (g.last_used_at < now() - interval '1 minute' OR NOT g.used_scopes @> s.scopes)", [json_encode($grant->Scopes), $grant->GrantId]);
 		$this->Run('UPDATE oauth_clients SET first_used_at = now() WHERE id = ? AND first_used_at IS NULL', [$clientId]);
 	}
 

@@ -49,6 +49,18 @@ metadata:
 data:
   {{- include "victual.config" . | nindent 2 }}
 {{- include "victual.credentialSecrets" . }}
+{{- if .Values.settings.OAUTH_ISSUER }}
+---
+# The application's identity at Keycloak, whose realm names this account
+# (deploy/keycloak/realm.json). It has no rights in the cluster and needs none.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victual
+  labels:
+    app.kubernetes.io/name: victual
+automountServiceAccountToken: false
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -103,6 +115,9 @@ spec:
         checksum/secrets: {{ include "victual.credentialSecrets" . | sha256sum }}
         {{- end }}
     spec:
+      {{- if .Values.settings.OAUTH_ISSUER }}
+      serviceAccountName: victual
+      {{- end }}
       # Nothing here talks to the Kubernetes API, so the pod gets no ServiceAccount token
       # (issue #861).
       automountServiceAccountToken: false
@@ -129,6 +144,17 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 64Mi
+        {{- if .Values.settings.OAUTH_ISSUER }}
+        # What the application registers apps at Keycloak with (ADR-0055 question 32). Good for
+        # Keycloak alone, because the Kubernetes API is not in its audience.
+        - name: oauth-token
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  audience: {{ .Values.settings.OAUTH_ISSUER | quote }}
+                  expirationSeconds: 600
+        {{- end }}
 
       initContainers:
         # See deploy/podman/victual.yaml for why migration is a startup step and why this
@@ -187,10 +213,23 @@ spec:
                   name: {{ .Values.keycloakSetup.realmSecret }}
                   key: VICTUAL_CLIENT_SECRET
                   optional: true
+            - name: VICTUAL_OAUTH_REGISTRATION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.keycloakSetup.realmSecret }}
+                  key: VICTUAL_REGISTRATION_KEY
+                  optional: true
+            - name: VICTUAL_OAUTH_ASSERTION_FILE
+              value: /var/run/secrets/victual-oauth/token
           {{- end }}
           volumeMounts:
             - name: tmp-app
               mountPath: /tmp
+            {{- if .Values.settings.OAUTH_ISSUER }}
+            - name: oauth-token
+              mountPath: /var/run/secrets/victual-oauth
+              readOnly: true
+            {{- end }}
           securityContext:
             readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false

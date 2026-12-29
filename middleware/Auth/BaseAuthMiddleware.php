@@ -19,7 +19,7 @@ use Slim\Routing\RouteContext;
 /**
  * Base class for all authentication middlewares (the concrete class is selected
  * via the VICTUAL_AUTH_CLASS setting). Handles the common flow: public routes
- * (root/login - root still identifies the caller when it can), authentication-less modes
+ * (root/login/pairing/client registration - root still identifies the caller when it can), authentication-less modes
  * (dev/demo/prerelease, embedded install, DISABLE_AUTH) and, otherwise, delegating to
  * AuthenticateRequest().
  * On success the VICTUAL_AUTHENTICATED / VICTUAL_USER_* constants are defined;
@@ -122,9 +122,9 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			return $handler->handle($request);
 		}
 
-		if ($routeName === 'login' || $routeName === 'labels-pair')
+		if ($routeName === 'login' || $routeName === 'labels-pair' || $routeName === 'oauth-register')
 		{
-			// Login and label pairing are public/unauthenticated
+			// Login, label pairing and client registration are public/unauthenticated
 
 			define('VICTUAL_AUTHENTICATED', false);
 			return $handler->handle($request);

@@ -10,6 +10,7 @@ use Slim\Psr7\Response;
 use Victual\Controllers\Api\BatteriesApiController;
 use Victual\Controllers\Api\CalendarApiController;
 use Victual\Controllers\Api\ChoresApiController;
+use Victual\Controllers\Api\ConnectedAppsApiController;
 use Victual\Controllers\Api\ConsumptionRecipesApiController;
 use Victual\Controllers\Api\ConsumptionRefillsApiController;
 use Victual\Controllers\Api\FilesApiController;
@@ -890,6 +891,12 @@ class ContractTest extends PgsqlSchemaTestCase
 		self::invokeAdmin('POST /api/user/identities/start-link', fn() => $identities->StartLink(
 			self::request('POST', ['current_password' => 'contract'])->withCookieParams([SessionService::SESSION_COOKIE_NAME => SessionService::GetInstance()->CreateSession(9000)]), new Response(), []));
 
+		self::Pdo()->exec("WITH c AS (INSERT INTO oauth_clients (client_id, slot, name, redirect_uris, scopes) VALUES ('contract-client', 'slot-01', 'Contract', '{http://localhost/cb}', '{victual:read}') RETURNING id)
+			INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling, used_scopes) SELECT id, 9000, '{victual:read}', '{victual:read}' FROM c");
+		$apps = new ConnectedAppsApiController(self::$container);
+		$connected = self::invokeAdmin('GET /api/user/connected-apps', fn() => $apps->ListConnectedApps(self::request(), new Response(), []));
+		self::invokeAdmin('POST /api/user/connected-apps/{grantId}/revoke', fn() => $apps->RevokeConnectedApp(self::request('POST'), new Response(), ['grantId' => $connected[0]['id']]));
+
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
 		self::invokeAdmin('GET /api/users/{userId}/roles', fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]));
@@ -1120,6 +1127,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/users/{userId}/permissions' => fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/auth-audit' => fn() => $users->ListAuthAudit(self::request(), new Response(), []),
 			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),
+			$key === 'GET /api/user/connected-apps' => fn() => (new ConnectedAppsApiController(self::$container))->ListConnectedApps(self::request(), new Response(), []),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
 			$key === 'GET /api/roles/{roleId}/permissions' => fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]),
 			$key === 'GET /api/users/{userId}/roles' => fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]),

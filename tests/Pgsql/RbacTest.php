@@ -96,6 +96,8 @@ class RbacTest extends PgsqlSchemaTestCase
 		'UsersApiController' => 'GetUsers/ListPermissions require USERS_READ and ListAuthAudit its child AUTH_AUDIT_VIEW; CurrentUser/CurrentUserCapabilities/GetUserSettings/GetUserSetting are the caller\'s own data (self-scoped)',
 		'IdentitiesController' => 'IdentitiesPage and Callback go through IdentitiesApiController::CheckMayManage',
 		'IdentitiesApiController' => 'ListIdentities requires USERS_EDIT_SELF for the caller\'s own links, and USER_ACCOUNTS_UPDATE and the right to administer the user for another\'s; without OAUTH_ISSUER, as in this phase, everything answers 404, so OAuthTest covers the refusals',
+		'ConnectedAppsController' => 'ConnectedAppsPage lists the caller\'s own connected apps (self-scoped)',
+		'ConnectedAppsApiController' => 'ListConnectedApps is the caller\'s own data (self-scoped)',
 		'RolesApiController' => 'ListRoles/ListPermissions/ListUserRoles all require USERS_READ directly',
 		'LabelsApiController' => 'LocationContext requires STOCK_VIEW and Context requires FieldCatalogue::DomainPermission($kind); Resolve is the public grocycode/label lookup, deliberately reachable pre-authentication (it has to resolve a scanned label before anyone is logged in)',
 		'LabelPrintersApiController' => 'Dispatch requires PERMISSION_ADMIN before routing to any sub-action',

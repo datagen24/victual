@@ -102,7 +102,8 @@ calls Keycloak's registration endpoint, where three controls apply:
   `victual-grant:slot-32` and links them to the sidecar. A client holds one slot, and the
   `victual_client` claim in an exchanged token names it.
 
-Victual's adapter code does not exist yet. When it is built, it must:
+Victual's own adapter is `services/OAuth/KeycloakClients.php` and `ClientRegistrations.php`
+(plan 47 piece 5). `adapter.mjs` is the reference for it. Both:
 
 - store each client's id, slot and registration token. Keycloak returns the token once, and only
   the token can delete the client (case G10);
@@ -110,13 +111,13 @@ Victual's adapter code does not exist yet. When it is built, it must:
 - leave a freed slot unused for the recipe's `slotQuarantineSeconds`, and refuse a registration
   when no slot is free (cases G12, G13).
 
-To allow more registrations, raise `slots` in the recipe and apply. Lowering it is refused while a
+To allow more registrations, raise `slots` in the recipe and in `KeycloakClients.php`, which a test
+compares, and apply. An installation cannot change it by itself. Lowering it is refused while a
 client holds a slot that would go (case G9).
 
 Clients find Victual's endpoint through Keycloak's discovery document. That needs a server option,
-which `realm.json` cannot set: `openid-configuration-override` on the `openid-configuration` and
-`oauth-authorization-server` well-known providers. The
-[acceptance spike](../../.devtools/spikes/oauth-acceptance/README.md) shows it in use.
+which `realm.json` cannot set and which applies to every realm on the server. The manual's
+[configuration page](../../docs/manual/configuration.md#oauth-registration) describes it.
 
 ## Consent screen
 
@@ -229,10 +230,12 @@ and recipe, on the MCP sidecar's Node. The Job is off by default. Turn it on for
    kubectl -n victual create secret generic victual-keycloak-admin \
      --from-literal=KEYCLOAK_ADMIN_CLIENT_ID=... --from-literal=KEYCLOAK_ADMIN_CLIENT_SECRET=...
    kubectl -n victual create secret generic victual-keycloak-realm \
-     --from-literal=VICTUAL_CLIENT_SECRET=... --from-literal=SCIM_CLIENT_SECRET=...
+     --from-literal=VICTUAL_CLIENT_SECRET=... --from-literal=SCIM_CLIENT_SECRET=... \
+     --from-literal=VICTUAL_REGISTRATION_KEY="$(openssl rand -hex 32)"
    ```
 
    The admin Secret may hold `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` instead.
+   `VICTUAL_REGISTRATION_KEY` is for Victual itself, which lets apps register when it is there.
    Add `ENTRA_CLIENT_SECRET` to the realm Secret when `keycloakSetup.entra.tenantId` is set.
 2. Set `keycloakSetup.enabled: true`, with `url`, `redirectUri` (Victual's address and
    `/oauth/callback`) and `kubernetesIssuer`, and `mcpAudience` unless the sidecar's Ingress is on. `values.yaml` documents each field and its

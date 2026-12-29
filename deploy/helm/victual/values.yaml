@@ -143,7 +143,8 @@ keycloakSetup:
   #   adminSecret: KEYCLOAK_ADMIN_CLIENT_ID and KEYCLOAK_ADMIN_CLIENT_SECRET (a client in
   #                adminRealm), or KEYCLOAK_ADMIN_USERNAME and KEYCLOAK_ADMIN_PASSWORD.
   #   realmSecret: VICTUAL_CLIENT_SECRET and SCIM_CLIENT_SECRET; ENTRA_CLIENT_SECRET too
-  #                when entra.tenantId is set.
+  #                when entra.tenantId is set. Victual itself reads VICTUAL_REGISTRATION_KEY
+  #                from it, any 32 or more random characters, which lets apps register.
   adminSecret: victual-keycloak-admin
   realmSecret: victual-keycloak-realm
   # Victual's redirect URI, registered on its Keycloak client: <baseUrl>/oauth/callback.
@@ -172,8 +173,9 @@ keycloakSetup:
 # Every setting in docs/manual/configuration.md, by its name there (no VICTUAL_ prefix).
 # The database, URL, MQTT and InfluxDB settings come from the sections above and are
 # refused here, as are MODE, DB_DRIVER and FILE_STORAGE, which this chart fixes.
-# OAUTH_CLIENT_SECRET is a secret, so it is refused too: with OAUTH_ISSUER set here, the
-# application reads VICTUAL_CLIENT_SECRET from the Secret keycloakSetup.realmSecret names.
+# OAUTH_CLIENT_SECRET and OAUTH_REGISTRATION_KEY are secrets, so they are refused too: with
+# OAUTH_ISSUER set here, the application reads VICTUAL_CLIENT_SECRET and
+# VICTUAL_REGISTRATION_KEY from the Secret keycloakSetup.realmSecret names.
 settings: {}
 
 # --- Passwords and tokens ------------------------------------------------------------------

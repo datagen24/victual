@@ -284,6 +284,10 @@ access tokens need. The API reads them when an OAuth issuer is configured. None 
   and never widen, and when the grant was revoked.
 - `oauth_signing_keys` caches each issuer's key set, with the time of the last fetch attempt.
 
+Migration 0329 (piece 5) adds `oauth_grants.used_scopes`, the scopes of the tokens accepted so far,
+which the "Connected apps" page shows. The ceiling cannot say that, because every client may ask
+for all of them.
+
 Migration 0328 (piece 3) adds `oauth_link_requests`, the account link a browser session has started
 and not finished. A session has at most one, which ends with the session, when it is used, or after
 ten minutes. It holds the hash of `state`, the nonce and the PKCE verifier.

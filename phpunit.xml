@@ -65,6 +65,7 @@
 		</testsuite>
 		<testsuite name="oauth">
 			<file>tests/Pgsql/OAuthTest.php</file>
+			<file>tests/Pgsql/OAuthRegistrationTest.php</file>
 		</testsuite>
 		<testsuite name="bootstrapadmin">
 			<file>tests/Pgsql/BootstrapAdminTest.php</file>
