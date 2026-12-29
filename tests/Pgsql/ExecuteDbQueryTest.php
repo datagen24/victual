@@ -130,4 +130,53 @@ class ExecuteDbQueryTest extends PgsqlSchemaTestCase
 			$this->assertSame([false, false], self::changeTracked());
 		}
 	}
+
+	/** Which transaction each statement ran in tells whether it had one of its own (ADR-0062 decision 2). */
+	public function testAWriteHasATransactionThatNamesTheRequest(): void
+	{
+		self::MigratorPdo()->exec("ALTER TABLE execute_once ALTER note SET DEFAULT current_setting('victual.request_id', true)");
+		$service = DatabaseService::GetInstance();
+		$id = \Victual\Helpers\RequestIdentifier::Current();
+
+		$service->ExecuteDbStatement('INSERT INTO execute_once DEFAULT VALUES');
+		$service->ExecuteDbQuery('INSERT INTO execute_once DEFAULT VALUES RETURNING id');
+		$service->GetDbConnection()->table('execute_once')->insert(['note' => new \LessQL\Literal("current_setting('victual.request_id', true)")]);
+		$service->InTransaction(fn () => $service->ExecuteDbStatement('INSERT INTO execute_once DEFAULT VALUES'));
+
+		self::assertSame([$id, $id, $id, $id], self::MigratorPdo()->query('SELECT note FROM execute_once')->fetchAll(\PDO::FETCH_COLUMN));
+
+		// What authentication keeps about itself has none, and a throw does not leave that switched on
+		self::MigratorPdo()->exec('TRUNCATE execute_once');
+		self::MigratorPdo()->exec("ALTER TABLE execute_once ALTER note SET DEFAULT coalesce(nullif(current_setting('victual.request_id', true), ''), 'none')");
+		$service->RunAsAuthenticationUpkeep(fn () => $service->ExecuteDbStatement('INSERT INTO execute_once DEFAULT VALUES'));
+
+		try
+		{
+			$service->RunAsAuthenticationUpkeep(fn () => throw new \DomainException());
+		}
+		catch (\DomainException)
+		{
+			$service->ExecuteDbStatement('INSERT INTO execute_once DEFAULT VALUES');
+		}
+
+		self::assertSame(['none', $id], self::MigratorPdo()->query('SELECT note FROM execute_once ORDER BY id')->fetchAll(\PDO::FETCH_COLUMN));
+	}
+
+	public function testARefusedRowTakesTheOthersOfItsInsertWithIt(): void
+	{
+		$service = DatabaseService::GetInstance();
+
+		try
+		{
+			$service->GetDbConnection()->table('execute_once')->insert([['note' => 'kept?'], ['note' => new \LessQL\Literal('NULL')]]);
+			self::fail('the second row was accepted');
+		}
+		catch (\PDOException $ex)
+		{
+			self::assertSame('23502', $ex->getCode());
+		}
+
+		self::assertSame(0, (int)self::MigratorPdo()->query('SELECT count(*) FROM execute_once')->fetchColumn());
+		self::assertFalse($service->HasDataChanged());
+	}
 }

@@ -175,9 +175,9 @@ class SessionService extends BaseService
 				// This should not change the database file modification time as this is used
 				// to determine if REALLY something has changed
 				$dbModTime = DatabaseService::GetInstance()->GetDbChangedTime();
-				$sessionRow->update([
+				DatabaseService::GetInstance()->RunAsAuthenticationUpkeep(fn () => $sessionRow->update([
 					'last_used' => Instant::Now()
-				]);
+				]));
 				DatabaseService::GetInstance()->SetDbChangedTime($dbModTime);
 
 				return $sessionRow;

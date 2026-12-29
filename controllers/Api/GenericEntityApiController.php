@@ -373,14 +373,11 @@ class GenericEntityApiController extends BaseApiController
 				// ShowApiError() (public/js/victual.js) shows error_message for every 4xx -
 				// and sending an operator looking for a value problem that does not exist.
 				//
-				// A single failed DELETE statement leaves the row untouched with nothing
-				// beyond it to roll back, which is true today because DeleteObject() runs in
-				// autocommit - it is not wrapped in InRequestTransaction() the way
-				// AddObject()/EditObject() are (#494/#548). If that ever changes, this catch
-				// has to stay outside whatever transaction wraps the delete: a transaction
-				// that saw this method return a normal GenericErrorResponse() rather than a
-				// thrown exception would commit right through the refusal, the same failure
-				// mode audit correction 8 describes for AddObject()/EditObject().
+				// This catch has to stay outside the transaction the delete runs in, which is
+				// $row->delete()'s own or GuardOwnershipChange()'s: a transaction that saw this
+				// method return a normal GenericErrorResponse() rather than a thrown exception
+				// would commit right through the refusal, the same failure mode audit
+				// correction 8 describes for AddObject()/EditObject().
 				if (($ex->errorInfo[0] ?? $ex->getCode()) === '23503')
 				{
 					return $this->GenericErrorResponse($response, self::REFERENCE_REFUSAL_MESSAGE);

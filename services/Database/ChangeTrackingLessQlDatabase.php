@@ -17,10 +17,8 @@ use LessQL\Database;
  * existing product_location_min_stock row references, refused with SQLSTATE 23503 - had
  * therefore already been recorded as a data change by the time
  * GenericEntityApiController::DeleteObject() catches the PDOException and answers 400.
- * That happens in autocommit: DeleteObject() runs $row->delete() with no
- * DatabaseService::InTransaction() around it (see that method's own docblock), so the
- * rollback-restores-the-flags fix above it cannot reach this case - there is no
- * transaction to roll back.
+ * The write guard gives such a write a transaction of its own, and the mark is made after it has
+ * committed.
  *
  * The query callback therefore no longer marks anything itself; it only registers, via
  * SetOnWriteSucceeded(), the mark it would have made. This class fires that registration
@@ -41,16 +39,9 @@ use LessQL\Database;
  * iteration, so firing the last one registered is exactly firing the one true mark for
  * the whole call.
  *
- * One further seam this leaves open, not closed by this class: in autocommit, a multi-row
- * insert() whose later row fails leaves the earlier rows' writes committed (LessQL's own
- * insertPrepared()/insertBatch() execute each row's statement immediately, with no
- * transaction of their own) but never signalled, since the callback registered for the
- * call is cleared, not fired, the moment any row throws. The one caller that passes more
- * than one row today, UsersService::CreateUser() via `$this->DB->user_permissions()->
- * insert($permList)` (services/UsersService.php), always runs inside
- * DatabaseService::InTransaction(), so a mid-batch failure there rolls the whole
- * transaction back - the earlier rows do not stay committed - and this seam cannot be
- * reached. A future autocommit multi-row insert() caller would reopen it.
+ * insert(), update() and delete() run through a write guard when one is installed
+ * (SetWriteGuard()). DatabaseService installs one that opens a transaction when there is none
+ * (ADR-0062 decision 2), so a multi-row insert() whose later row fails keeps none of its rows.
  *
  * select() and query() run through a statement guard when one is installed
  * (SetStatementGuard()). DatabaseService installs one that runs a statement reading the
@@ -67,6 +58,9 @@ class ChangeTrackingLessQlDatabase extends Database
 	/** @var (callable(string, callable): mixed)|null Null runs every statement as it is. */
 	private $statementGuard = null;
 
+	/** @var (callable(callable): mixed)|null Null runs every write as it is. */
+	private $writeGuard = null;
+
 	/**
 	 * Installs $guard(string $sqlText, callable $run) around every select() and query().
 	 * The guard decides from $sqlText whether $run needs anything around it and returns
@@ -75,6 +69,12 @@ class ChangeTrackingLessQlDatabase extends Database
 	public function SetStatementGuard(callable $guard): void
 	{
 		$this->statementGuard = $guard;
+	}
+
+	/** Installs $guard(callable $run) around every insert(), update() and delete(); it returns what $run returns. */
+	public function SetWriteGuard(callable $guard): void
+	{
+		$this->writeGuard = $guard;
 	}
 
 	/**
@@ -100,6 +100,11 @@ class ChangeTrackingLessQlDatabase extends Database
 		return $this->statementGuard === null ? $run() : ($this->statementGuard)($sqlText, $run);
 	}
 
+	private function Write(callable $run)
+	{
+		return $this->writeGuard === null ? $run() : ($this->writeGuard)($run);
+	}
+
 	/** LessQL casts formatted insert values and quotes update values before PDO sees them. */
 	public function format($value)
 	{
@@ -123,7 +128,7 @@ class ChangeTrackingLessQlDatabase extends Database
 	{
 		try
 		{
-			$result = parent::insert($table, $rows, $method);
+			$result = $this->Write(fn() => parent::insert($table, $rows, $method));
 			$this->FireOnWriteSucceeded();
 
 			return $result;
@@ -142,7 +147,7 @@ class ChangeTrackingLessQlDatabase extends Database
 	{
 		try
 		{
-			$result = parent::update($table, $data, $where, $params);
+			$result = $this->Write(fn() => parent::update($table, $data, $where, $params));
 			$this->FireOnWriteSucceeded();
 
 			return $result;
@@ -157,7 +162,7 @@ class ChangeTrackingLessQlDatabase extends Database
 	{
 		try
 		{
-			$result = parent::delete($table, $where, $params);
+			$result = $this->Write(fn() => parent::delete($table, $where, $params));
 			$this->FireOnWriteSucceeded();
 
 			return $result;

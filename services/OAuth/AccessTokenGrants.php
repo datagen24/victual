@@ -23,11 +23,16 @@ class AccessTokenGrants extends BaseService
 	 * The grant the token acts under. The first token of a client and user creates it, with the
 	 * client's registered scopes as its ceiling, because Keycloak holds the consent and a token is
 	 * how Victual learns of it. The first request of each accepted token is written to the
-	 * authentication audit, and a request that cannot be recorded fails.
+	 * authentication audit, and a request that cannot be recorded fails and leaves no grant.
 	 *
 	 * @throws InvalidAccessTokenException When no enabled user, live client or unrevoked grant is behind it
 	 */
 	public function Resolve(AccessToken $token, ?string $remoteAddress): ActingGrant
+	{
+		return DatabaseService::GetInstance()->InTransaction(fn () => $this->ResolveInTransaction($token, $remoteAddress));
+	}
+
+	private function ResolveInTransaction(AccessToken $token, ?string $remoteAddress): ActingGrant
 	{
 		$userId = $this->Value('SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
 

@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Services\ChoresService;
+use Victual\Services\DatabaseService;
 use Victual\Services\WireBooleans;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -50,11 +51,13 @@ class ChoresApiController extends BaseApiController
 
 			if ($choreId === null)
 			{
-				$chores = $this->DB->chores();
-				foreach ($chores as $chore)
+				DatabaseService::GetInstance()->InTransaction(function ()
 				{
-					ChoresService::GetInstance()->CalculateNextExecutionAssignment($chore->id);
-				}
+					foreach ($this->DB->chores() as $chore)
+					{
+						ChoresService::GetInstance()->CalculateNextExecutionAssignment($chore->id);
+					}
+				});
 			}
 			else
 			{

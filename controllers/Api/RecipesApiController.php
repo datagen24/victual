@@ -3,6 +3,7 @@
 namespace Victual\Controllers\Api;
 
 use Victual\Controllers\Users\User;
+use Victual\Services\DatabaseService;
 use Victual\Services\FieldPolicy;
 use Victual\Services\WireBooleans;
 use Victual\Services\RecipesService;
@@ -40,7 +41,7 @@ class RecipesApiController extends BaseApiController
 				$excludedProductIds = $requestBody['excludedProductIds'];
 			}
 
-			RecipesService::GetInstance()->AddNotFulfilledProductsToShoppingList($args['recipeId'], $excludedProductIds);
+			DatabaseService::GetInstance()->InTransaction(fn () => RecipesService::GetInstance()->AddNotFulfilledProductsToShoppingList($args['recipeId'], $excludedProductIds));
 			return $this->EmptyApiResponse($response);
 		});
 	}

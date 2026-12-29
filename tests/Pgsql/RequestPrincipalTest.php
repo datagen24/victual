@@ -153,6 +153,46 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		$this->assertSame($kept, SessionService::GetInstance()->GetHostSessionId(9801, SessionService::ORIGIN_REVERSE_PROXY));
 	}
 
+	/**
+	 * ADR-0062 decision 2: writes that no handler puts in a transaction, and those that make one for
+	 * a whole list. Each is one transaction acting for the caller.
+	 */
+	public function testEveryKindOfWriteIsOneTransactionOfTheCaller(): void
+	{
+		self::MigratorPdo()->exec("INSERT INTO locations (id, name) VALUES (9801, 'write-shelf'), (9802, 'write-box')");
+		self::MigratorPdo()->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9801, 'write-unit', 'write-units')");
+		self::MigratorPdo()->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price, min_stock_amount) SELECT 9800 + n, 'write-' || n, 9801, 9801, 9801, 9801, 9801, n FROM generate_series(1, 2) n");
+		self::MigratorPdo()->exec("INSERT INTO recipes (id, name) VALUES (9801, 'write-recipe')");
+		self::MigratorPdo()->exec('INSERT INTO recipes_pos (recipe_id, product_id, amount, qu_id) VALUES (9801, 9801, 3, 9801), (9801, 9802, 3, 9801)');
+		self::MigratorPdo()->exec("INSERT INTO tasks (id, name) VALUES (9801, 'write-task')");
+		self::MigratorPdo()->exec("INSERT INTO chores (id, name, period_type, assignment_type, assignment_config) VALUES (9801, 'write-chore-1', 'daily', 'in-alphabetical-order', '" . self::ADMIN . "'), (9802, 'write-chore-2', 'daily', 'in-alphabetical-order', '" . self::ADMIN . "')");
+		self::Pdo()->prepare("INSERT INTO sessions (id, user_id, session_key, expires) VALUES (9811, ?, ?, now() + interval '1 day')")->execute([self::ADMIN, SessionService::HashKey('request-logout')]);
+
+		$writes = [
+			['DELETE', '/api/objects/locations/9802', null, "SELECT count(*) = 0 FROM locations WHERE id = 9802"],
+			['POST', '/api/tasks/9801/complete', (object)[], 'SELECT done = 1 FROM tasks WHERE id = 9801'],
+			['POST', '/api/tasks/9801/undo', null, 'SELECT done = 0 FROM tasks WHERE id = 9801'],
+			['PUT', '/api/user/settings/write_probe', ['value' => '1'], "SELECT count(*) = 1 FROM user_settings WHERE key = 'write_probe'"],
+			['DELETE', '/api/user/settings/write_probe', null, "SELECT count(*) = 0 FROM user_settings WHERE key = 'write_probe'"],
+			['POST', '/api/stock/shoppinglist/add-missing-products', null, 'SELECT count(*) = 2 FROM shopping_list'],
+			['POST', '/api/stock/shoppinglist/clear', null, 'SELECT count(*) = 0 FROM shopping_list'],
+			['POST', '/api/recipes/9801/add-not-fulfilled-products-to-shoppinglist', null, 'SELECT count(*) = 2 FROM shopping_list'],
+			['POST', '/api/chores/executions/calculate-next-assignments', null, 'SELECT count(*) = 2 FROM chores WHERE next_execution_assigned_to_user_id = ' . self::ADMIN],
+			['POST', '/logout', null, 'SELECT count(*) = 0 FROM sessions WHERE id = 9811']
+		];
+
+		foreach ($writes as [$method, $path, $body, $done])
+		{
+			$isLogout = $path === '/logout';
+			$response = self::Send($method, $path, ['cookie' => $isLogout ? 'request-logout' : 'request-session', 'headers' => ['Origin' => 'http://localhost']] + ($body === null ? [] : ['body' => $body]));
+
+			$this->assertLessThan(400, $response['status'], $path . ': ' . $response['body']);
+			$this->assertTrue(self::Pdo()->query($done)->fetchColumn(), $path . ' did not write');
+			$this->assertSame([['principal_type' => 'user_session', 'user_id' => self::ADMIN, 'subject_user_id' => null, 'credential_id' => $isLogout ? 9811 : self::SESSION]], self::Principals(), $path);
+			self::MigratorPdo()->exec('DELETE FROM victual_auth.principal_context');
+		}
+	}
+
 	/** Nobody is authenticated while they log in, and a login writes. */
 	public function testARequestNobodyIsAuthenticatedForEstablishesNothing(): void
 	{
