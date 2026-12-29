@@ -333,7 +333,7 @@ class StockMaintenanceCommandPrivilegesTest extends PgsqlSchemaTestCase
 		$env['VICTUAL_DB_USER'] = (string)getenv('PGUSER');
 		$env['VICTUAL_DB_PASSWORD'] = (string)getenv('PGPASSWORD');
 		$env['VICTUAL_DATAPATH'] = (string)getenv('VICTUAL_DATAPATH');
-		$env['PGOPTIONS'] = '-c search_path=' . self::Schema() . ',public';
+		$env['PGOPTIONS'] = getenv('PGOPTIONS') . ' -c search_path=' . self::Schema() . ',public';
 
 		$finished = Subprocess::Completed(Subprocess::run(array_merge([PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-compact-stock'], $extraArgs), $env));
 		$stdout = $finished['stdout'];

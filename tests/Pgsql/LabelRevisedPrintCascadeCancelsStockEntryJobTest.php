@@ -102,7 +102,7 @@ class LabelRevisedPrintCascadeCancelsStockEntryJobTest extends PgsqlSchemaTestCa
 	/** Matches a subprocess by its own `application_name`, not "any" waiter of some lock type. */
 	private static function waitBlocked(string $applicationName, float $timeoutSeconds = 10.0): bool
 	{
-		$check = self::Pdo()->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'");
+		$check = self::Pdo()->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = ? AND wait_event_type = 'Lock'");
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do

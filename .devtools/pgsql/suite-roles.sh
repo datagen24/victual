@@ -58,6 +58,12 @@ suite_roles_provision() {
 		psql -X -q -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v db="$SUITE_EMPTY_DB" -v role_prefix="$SUITE_ROLE_PREFIX" \
 		-f "$VICTUAL_ROOT/deploy/postgres/roles.sql" || return 1
 
+	# For the transaction principal's pgTAP files: a login that exists and has been given nothing. Made
+	# here because two phases use it, and they may run at the same time.
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v second="${SUITE_ROLE_PREFIX}second_login" <<-'SQL' || return 1
+		SELECT format('CREATE ROLE %I LOGIN', :'second') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'second') \gexec
+	SQL
+
 	# What the rest of the run claims to show depends on this, so it is checked and printed rather
 	# than assumed: neither login can do more than a deployment's can.
 	attributes=$(as_admin psql -X -At -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v app="$PGUSER" -v migrate="$SUITE_MIGRATE_USER" <<-'SQL'
@@ -112,15 +118,14 @@ migrated_database() {
 }
 
 # pgTAP's own bookkeeping and the shadowing tests make temporary tables, which a deployment does not
-# let the application do. The second login exists and has been given nothing.
+# let the application do.
 principal_database() {
 	migrated_database "$1"
-	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v db="$1" -v app="$PGUSER" -v second="${SUITE_ROLE_PREFIX}second_login" <<-'SQL' \
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v db="$1" -v app="$PGUSER" <<-'SQL' \
 		&& as_migrate psql -X -q -v ON_ERROR_STOP=1 -d "$1" -v role_prefix="$SUITE_ROLE_PREFIX" -f "$VICTUAL_ROOT/.devtools/pgtap/fixtures/principal.sql" \
 		|| { printf 'could not prepare %s\n' "$1" >&2; exit 1; }
 		CREATE EXTENSION IF NOT EXISTS pgtap;
 		GRANT TEMPORARY ON DATABASE :"db" TO :"app";
-		SELECT format('CREATE ROLE %I LOGIN', :'second') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'second') \gexec
 	SQL
 }
 

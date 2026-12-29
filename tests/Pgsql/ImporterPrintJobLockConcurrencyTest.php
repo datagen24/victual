@@ -167,7 +167,7 @@ class ImporterPrintJobLockConcurrencyTest extends PgsqlSchemaTestCase
 	 */
 	private static function waitForGateWaiter(int $gateClass, int $gateObject, float $timeoutSeconds = 10.0): int
 	{
-		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
+		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do
@@ -198,7 +198,7 @@ class ImporterPrintJobLockConcurrencyTest extends PgsqlSchemaTestCase
 	 */
 	private static function waitForRelationWaiter(string $table, float $timeoutSeconds = 10.0): int
 	{
-		$check = self::Pdo()->prepare("SELECT pid FROM pg_locks WHERE locktype = 'relation' AND NOT granted AND relation = ?::regclass LIMIT 1");
+		$check = self::Pdo()->prepare("SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = 'relation' AND NOT granted AND relation = ?::regclass LIMIT 1");
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do

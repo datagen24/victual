@@ -401,7 +401,7 @@ class LabelJobLifecycleTest extends PgsqlSchemaTestCase
 			$blocked = false;
 			$deadline = microtime(true) + 5;
 			while (microtime(true) < $deadline) {
-				$waiting = (int)$observer->query("SELECT COUNT(*) FROM pg_stat_activity WHERE application_name = 'label_idempotency_child' AND wait_event_type = 'Lock'")->fetchColumn();
+				$waiting = (int)$observer->query("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'label_idempotency_child' AND wait_event_type = 'Lock'")->fetchColumn();
 				if ($waiting > 0) {
 					$blocked = true;
 					break;

@@ -244,6 +244,8 @@
 #   SUITE_MQTT_STANDIN_PORT              port for the stand-in InfluxDB (default 8390)
 #   SUITE_MQTT_BROKER_PORT               port for the recording MQTT stand-in (default 8391)
 #   SUITE_SCRATCH                        where the throwaway databases go
+#   SUITE_JOBS                           how many phases `all` runs at once (default: the
+#                                        number of processors, and at most 4)
 #   SUITE_ALLOW_RESERVED_HOLES           set to 1 to waive a migration number that
 #                                        migrations/RESERVATIONS.md says an unmerged branch
 #                                        owns; never set in CI
@@ -268,6 +270,13 @@ PGPORT="${PGPORT:-5432}"
 PGUSER="${PGUSER:-victual}"
 PGPASSWORD="${PGPASSWORD:-victual}"
 export PGHOST PGPORT PGUSER PGPASSWORD
+
+# JIT compilation is off for every connection the suite opens. The planner overestimates the
+# cost of statements over the larger views and compiles them for longer than they run: on
+# 2026-12-28 one INSERT in the migrations took 2,124 ms with JIT and 58 ms without. JIT changes
+# how a plan is executed, not the plan or its result. A test that sets PGOPTIONS for a child
+# process keeps what is already in it.
+export PGOPTIONS="${PGOPTIONS:+$PGOPTIONS }-c jit=off"
 
 # From here on PGUSER is the application's login, and as_admin and as_migrate are the other two.
 . "$SUITE_DIR/suite-roles.sh"
@@ -306,6 +315,20 @@ export DIFFTEST_SQLITE_RUNTIME=1
 
 WHICH="${1:-all}"
 
+# Every phase there is; `all` runs each of them. The slowest come first, so that a long phase
+# does not start last and leave the other processors idle. A phase that is missing from this
+# list does not run by name either, so it cannot be left out of `all` unnoticed.
+PHASES=(
+	consumption wirecontract stockcoverage pgtap rbac stocklocations labelapi labelservices
+	authstack mqtt bootstrapadmin stockpages dialectpolicy import httpboot managedschema
+	householdpages stockmaintenance mqttcoverage stockconcurrency helperunits contract
+	bookingidempotency usercontext chores demodata recipeoperations credentialsplit
+	genericquery mealplan migrate views triggers rollback filter schema richtext files
+	pricevisibility errors average groupminstock locations productgroups substitutions
+	openmeasure workingcontainer apikeys shopliststores rootentry mcpauth uploadclamp
+	labeltracking serverversion openapisecurity barcodelookup storagefiles openapidocument
+)
+
 say() { printf '%s\n' "$*"; }
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
@@ -315,7 +338,22 @@ command -v php >/dev/null || fail 'php not found on PATH'
 
 mkdir -p "$SUITE_SCRATCH"
 
-suite_roles_provision || fail 'could not create the database roles'
+# `all` starts this script once per phase, with this set. What the phases share - the roles,
+# the migrated template, the coverage directory, the pristine SQLite database - is built by the
+# first process, before any phase starts, and the phases only read or copy it.
+SUITE_CHILD="${SUITE_CHILD:-0}"
+
+if [ "$WHICH" != all ]; then
+	known=0
+	for phase in "${PHASES[@]}"; do
+		if [ "$phase" = "$WHICH" ]; then known=1; fi
+	done
+	[ "$known" = 1 ] || fail "unknown target: $WHICH (expected all, or one of: ${PHASES[*]})"
+fi
+
+if [ "$SUITE_CHILD" = 0 ]; then
+	suite_roles_provision || fail 'could not create the database roles'
+fi
 
 # --- Coverage ---------------------------------------------------------------------
 #
@@ -330,7 +368,7 @@ suite_roles_provision || fail 'could not create the database roles'
 
 COVERAGE_DIR=""
 
-if [ "${SUITE_COVERAGE:-0}" = "1" ]; then
+if [ "${SUITE_COVERAGE:-0}" = "1" ] && [ "$SUITE_CHILD" = 0 ]; then
 	COVERAGE_DIR="${SUITE_COVERAGE_DIR:-$SUITE_SCRATCH/coverage}"
 
 	php -r 'exit(extension_loaded("pcov") || extension_loaded("xdebug") ? 0 : 1);' \
@@ -366,7 +404,9 @@ if [ "${SUITE_COVERAGE:-0}" = "1" ]; then
 fi
 
 # After coverage is on: this is the run's one ordinary migration of an empty database.
-build_migrated_template || fail 'could not migrate the database the others are copied from'
+if [ "$SUITE_CHILD" = 0 ]; then
+	build_migrated_template || fail 'could not migrate the database the others are copied from'
+fi
 
 # --- The pristine SQLite database -------------------------------------------------
 #
@@ -1205,7 +1245,7 @@ run_pgtap_scaling_tests() {
 	say ""
 	say "generating a stock ledger in $dbname ($products products, $days days)"
 	# Every booking commits on its own; nothing here needs it to be durable.
-	PGOPTIONS='-c synchronous_commit=off' VICTUAL_DATAPATH="$datapath" DIFFTEST_DB_NAME="$dbname" \
+	PGOPTIONS="$PGOPTIONS -c synchronous_commit=off" VICTUAL_DATAPATH="$datapath" DIFFTEST_DB_NAME="$dbname" \
 		as_migrate php "$SUITE_DIR/ledger-generator.php" --products="$products" --days="$days" --reconcile \
 		|| fail "could not generate the stock ledger in $dbname"
 	rm -rf "$datapath"
@@ -1984,21 +2024,23 @@ run_chores_assignment_tests() {
 # holding the higher of two in-flight numbers cannot run its own suite at all, which trades
 # one unverifiable claim for another. CI does not set it, and a branch that needs it is
 # saying out loud that it is not yet mergeable.
-say "checking migration numbering"
+if [ "$SUITE_CHILD" = 0 ]; then
+	say "checking migration numbering"
 
-migration_check_args=()
-if [ "${SUITE_ALLOW_RESERVED_HOLES:-0}" = "1" ]; then
-	migration_check_args+=(--allow-reserved-holes)
+	migration_check_args=()
+	if [ "${SUITE_ALLOW_RESERVED_HOLES:-0}" = "1" ]; then
+		migration_check_args+=(--allow-reserved-holes)
+	fi
+
+	php "$SUITE_DIR/check-migrations.php" "${migration_check_args[@]+"${migration_check_args[@]}"}" \
+		|| fail 'migration numbering check failed'
+
+	php "$SUITE_DIR/check-schema-files.php" || fail 'the check of db/pgsql/schema/ failed'
+
+	say ""
+	say "building the pristine SQLite database"
+	build_pristine
 fi
-
-php "$SUITE_DIR/check-migrations.php" "${migration_check_args[@]+"${migration_check_args[@]}"}" \
-	|| fail 'migration numbering check failed'
-
-php "$SUITE_DIR/check-schema-files.php" || fail 'the check of db/pgsql/schema/ failed'
-
-say ""
-say "building the pristine SQLite database"
-build_pristine
 
 # --- stockpages -----------------------------------------------------------------------
 #
@@ -2792,7 +2834,62 @@ run_managedschema_tests() {
 	rm -rf "$datapath"
 }
 
+# --- Every phase ------------------------------------------------------------------------
+#
+# SUITE_JOBS phases at a time, each in a process of its own. A phase creates its own database
+# and data directory, so phases share the server and nothing in it. Two things follow for a
+# new phase: its database name and scratch paths are its own, and a query on pg_locks or
+# pg_stat_activity names current_database(), because both views list the whole server.
+#
+# Each phase's output goes to a file and is printed whole, in the order of PHASES, once every
+# phase has finished. While they run there is one line per finished phase.
+
+run_all_phases() {
+	# At most four unless asked: a PHPUnit phase keeps the connections of the classes it has
+	# finished, and four phases together held 39 of PostgreSQL's default 100 on 2026-12-28.
+	local jobs="${SUITE_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
+	if [ -z "${SUITE_JOBS:-}" ] && [ "$jobs" -gt 4 ]; then
+		jobs=4
+	fi
+	export PHASE_LOGS="$SUITE_SCRATCH/phases"
+	rm -rf "$PHASE_LOGS"
+	mkdir -p "$PHASE_LOGS"
+
+	say ""
+	say "running ${#PHASES[@]} phases, $jobs at a time"
+
+	# xargs returns non-zero when a phase does. The .ok files decide the result, so that a phase
+	# that never ran counts as failed too.
+	printf '%s\n' "${PHASES[@]}" | SUITE_CHILD=1 xargs -P "$jobs" -I '{}' bash -c '
+		SECONDS=0
+		if bash "$0" "$1" > "$PHASE_LOGS/$1.log" 2>&1 < /dev/null; then
+			: > "$PHASE_LOGS/$1.ok"
+			result=passed
+		else
+			result=FAILED
+		fi
+		printf "%s %s in %ds\n" "$1" "$result" "$SECONDS"
+	' "$SUITE_DIR/run-tests.sh" '{}' || true
+
+	local phase failed=()
+	for phase in "${PHASES[@]}"; do
+		say ""
+		say "===== phase: $phase"
+		cat "$PHASE_LOGS/$phase.log" || true
+		if [ ! -e "$PHASE_LOGS/$phase.ok" ]; then
+			failed+=("$phase")
+		fi
+	done
+
+	failures=${#failed[@]}
+	if [ "$failures" -gt 0 ]; then
+		say ""
+		say "failed phases: ${failed[*]}"
+	fi
+}
+
 case "$WHICH" in
+	all) run_all_phases ;;
 	managedschema) run_managedschema_tests ;;
 	rbac) run_rbac_tests ;;
 	pricevisibility) run_price_visibility_tests ;;
@@ -2851,9 +2948,13 @@ case "$WHICH" in
 	genericquery) run_genericquery_tests ;;
 	recipeoperations) run_recipeoperations_tests ;;
 	openapidocument) run_openapidocument_tests ;;
-	all) run_migration_tests; run_view_tests; run_trigger_tests; run_rollback_tests; run_filter_tests; run_schema_tests; run_richtext_tests; run_files_import_tests; run_mqtt_tests; run_import_tests; run_rbac_tests; run_price_visibility_tests; run_chores_assignment_tests; run_error_path_tests; run_average_price_tests; run_group_min_stock_tests; run_nested_locations_tests; run_nested_product_groups_tests; run_product_substitutions_tests; run_open_container_measurement_tests; run_working_container_tests; run_apikey_tests; run_pgtap_tests; run_contract_tests; run_shopliststores_tests; run_credentialsplit_tests; run_managedschema_tests; run_mealplan_tests; run_rootentry_tests; run_mcpauth_tests; run_bootstrapadmin_tests; run_uploadclamp_tests; run_labeltracking_tests; run_serverversion_tests; run_openapisecurity_tests; run_wirecontract_tests; run_bookingidempotency_tests; run_stockpages_tests; run_householdpages_tests; run_labelapi_tests; run_labelservices_tests; run_authstack_tests; run_helperunits_tests; run_barcodelookup_tests; run_storagefiles_tests; run_stockcoverage_tests; run_stockconcurrency_tests; run_stocklocations_tests; run_stockmaintenance_tests; run_consumption_tests; run_demodata_tests; run_dialectpolicy_tests; run_httpboot_tests; run_mqttcoverage_tests; run_genericquery_tests; run_recipeoperations_tests; run_openapidocument_tests; run_usercontext_tests ;;
-	*) fail "unknown target: $WHICH (expected migrate, views, triggers, rollback, filter, schema, richtext, files, mqtt, import, rbac, pricevisibility, chores, errors, average, groupminstock, locations, productgroups, substitutions, openmeasure, workingcontainer, apikeys, pgtap, contract, shopliststores, credentialsplit, managedschema, mealplan, rootentry, mcpauth, bootstrapadmin, uploadclamp, labeltracking, serverversion, openapisecurity, wirecontract, stockpages, householdpages, labelapi, labelservices, authstack, helperunits, barcodelookup, storagefiles, stockcoverage, stockconcurrency, demodata, dialectpolicy, httpboot, mqttcoverage, genericquery, recipeoperations, openapidocument, stocklocations, stockmaintenance, consumption, usercontext or all)" ;;
+	*) fail "phase $WHICH is listed in PHASES and has no function" ;;
 esac
+
+if [ "$SUITE_CHILD" = 1 ]; then
+	[ "$failures" -eq 0 ] || exit 1
+	exit 0
+fi
 
 if [ -n "$COVERAGE_DIR" ]; then
 	say ""
@@ -2882,5 +2983,5 @@ if [ "$failures" -eq 0 ]; then
 	exit 0
 fi
 
-say "SUITE FAILED — $failures case(s) differ"
+say "SUITE FAILED — $failures failure(s)"
 exit 1
