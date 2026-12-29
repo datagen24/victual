@@ -461,7 +461,7 @@ Evidence, 2026-12-29:
 | Gate | Check | Result |
 |---|---|---|
 | F | The core probe against `victual-keycloak:26.8.1-r1` on amd64, with Docker and a read-only root | 123 cases, each with the verdict of the 2026-10-28 run |
-| F | The same on arm64 | The `keycloak` job runs it for a change to the release workflow and for each release |
+| F | The same on arm64, and again on amd64, in CI at `0a7e8281` ([run 52628293247](https://github.com/datagen24/victual/actions/runs/52628293247)) | 123 cases on each, all with the recorded verdicts. The job runs again for a change to the release workflow and for each release |
 | F | The sources and patches that Nix records for the 109 store paths of the eight images, compared with the bundle | All of them are in it. Two patches are inside its copy of nixpkgs |
 | - | The publishing steps of `release.yml`, run twice against a local registry with stand-in images | The second run left Keycloak's image and chart alone |
 | - | The refusals of the licence scripts | `.devtools/ci/test_licences.py` |
