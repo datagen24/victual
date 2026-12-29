@@ -196,6 +196,7 @@
 		</testsuite>
 		<testsuite name="dialectpolicy">
 			<file>tests/Pgsql/DialectPolicyTest.php</file>
+			<file>tests/Pgsql/ExecuteDbQueryTest.php</file>
 			<file>tests/Pgsql/SchemaIsolationFirstTest.php</file>
 			<file>tests/Pgsql/SchemaIsolationSecondTest.php</file>
 			<file>tests/Pgsql/ImporterIntegrityTest.php</file>
