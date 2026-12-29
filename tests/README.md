@@ -39,6 +39,10 @@ Each `<testsuite>` in [phpunit.xml](../phpunit.xml) is also a phase of
 .devtools/pgsql/run-tests.sh        # every phase ("all")
 ```
 
+`all` runs one phase per processor at a time, up to four. Set `SUITE_JOBS` to change that; `SUITE_JOBS=1`
+runs them one after another. The output of each phase is printed after the last one finishes,
+and is in `$SUITE_SCRATCH/phases/` while they run.
+
 `run-tests.sh` also runs phases that are not PHPUnit suites: the SQLite-against-PostgreSQL
 differential checks, `pgtap`, and `check-migrations.php`. Its header comment lists every
 phase and describes what each one checks. [docker-compose.yml](../docker-compose.yml)
@@ -48,7 +52,10 @@ defines the services the suite expects.
 
 1. Put the class in `Pgsql/` and extend `Victual\Tests\Support\PgsqlSchemaTestCase`.
 2. Register the file in an existing `<testsuite>` in `phpunit.xml`. A new suite also needs a
-   matching phase in `run-tests.sh`, including the `all` target.
+   matching phase in `run-tests.sh`: a function, a line in its `case`, and a name in `PHASES`.
+   Phases run at the same time on one server, so give the phase its own database name and
+   scratch directory. Restrict a query on `pg_locks` or `pg_stat_activity` to
+   `current_database()`: both views list every database on the server.
 3. Code that the change adds needs tests that reach it. The coverage floor and ratchet are
    described in [AGENTS.md](../AGENTS.md#ground-rules) and
    [.devtools/coverage/README.md](../.devtools/coverage/README.md).

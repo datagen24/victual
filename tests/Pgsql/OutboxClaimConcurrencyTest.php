@@ -226,7 +226,7 @@ class OutboxClaimConcurrencyTest extends PgsqlSchemaTestCase
 	 */
 	private static function waitForGateWaiter(int $gateObject, float $timeoutSeconds = 10.0): void
 	{
-		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
+		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do

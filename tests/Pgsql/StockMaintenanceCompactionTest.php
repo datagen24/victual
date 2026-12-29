@@ -388,7 +388,7 @@ class StockMaintenanceCompactionTest extends PgsqlSchemaTestCase
 	private static function waitForTestPauseWaiter(int $productId, float $timeoutSeconds = 10.0): int
 	{
 		$waiterCheck = self::$db->prepare(
-			'SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
+			'SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
 		);
 		$deadline = microtime(true) + $timeoutSeconds;
 
@@ -420,7 +420,7 @@ class StockMaintenanceCompactionTest extends PgsqlSchemaTestCase
 	private static function waitForAdvisoryWaiter(int $productId, float $timeoutSeconds = 10.0): int
 	{
 		$waiterCheck = self::$db->prepare(
-			'SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
+			'SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
 		);
 		$deadline = microtime(true) + $timeoutSeconds;
 
@@ -1275,7 +1275,7 @@ class StockMaintenanceCompactionTest extends PgsqlSchemaTestCase
 			$env['VICTUAL_DB_USER'] = (string)getenv('PGUSER');
 			$env['VICTUAL_DB_PASSWORD'] = (string)getenv('PGPASSWORD');
 			$env['VICTUAL_DATAPATH'] = (string)getenv('VICTUAL_DATAPATH');
-			$env['PGOPTIONS'] = '-c search_path=' . self::Schema() . ',public';
+			$env['PGOPTIONS'] = getenv('PGOPTIONS') . ' -c search_path=' . self::Schema() . ',public';
 
 			$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-compact-stock', '--product-id=' . $product, '--quiet'], $env));
 			$stdout = $finished['stdout'];

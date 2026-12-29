@@ -369,6 +369,11 @@ function RunBroker(int $port, string $logFile, string $behaviour): void
 
 				if ($behaviour === 'drop')
 				{
+					// Before anything else is done: the publisher starts on its batch as soon
+					// as it reads the CONNACK, and one that gets the whole batch into the
+					// socket first has nothing to fail on. The log is written after.
+					fclose($connection);
+
 					break;
 				}
 
@@ -408,7 +413,10 @@ function RunBroker(int $port, string $logFile, string $behaviour): void
 		// reader the batch is complete rather than merely current
 		file_put_contents($logFile, "=== end\n", FILE_APPEND);
 
-		fclose($connection);
+		if (is_resource($connection))
+		{
+			fclose($connection);
+		}
 	}
 }
 

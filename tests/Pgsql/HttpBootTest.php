@@ -196,7 +196,7 @@ class HttpBootTest extends PgsqlSchemaTestCase
 			// The application's own connection, pointed at this class's schema. libpq
 			// applies it to every connection the server opens, including the one
 			// DatabaseService makes on the first request.
-			'PGOPTIONS' => '-c search_path=' . self::Schema() . ',public',
+			'PGOPTIONS' => getenv('PGOPTIONS') . ' -c search_path=' . self::Schema() . ',public',
 			'PGHOST' => getenv('PGHOST'),
 			'PGPORT' => getenv('PGPORT'),
 			'PGUSER' => getenv('PGUSER'),

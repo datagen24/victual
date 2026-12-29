@@ -140,7 +140,8 @@ class UserSettingContextPgBouncerTest extends UserSettingContextTest
 			'reserve_pool_size = 0',
 			'max_client_conn = 20',
 			'max_prepared_statements = 200',
-			'ignore_startup_parameters = extra_float_digits',
+			// options: the suite exports PGOPTIONS, which PgBouncer would otherwise refuse.
+			'ignore_startup_parameters = extra_float_digits,options',
 			'',
 		]));
 		chmod(self::$Directory . '/userlist.txt', 0644);
