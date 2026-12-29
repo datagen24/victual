@@ -318,9 +318,9 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 
 		// Stands in for an undo that lands between the checks and the copy: when the event row is written as
 		// linked, the target transaction's booking becomes undone.
-		self::$db->exec('CREATE FUNCTION cea_undo_on_link() RETURNS TRIGGER AS $$ BEGIN
+		self::MigratorPdo()->exec('CREATE FUNCTION cea_undo_on_link() RETURNS TRIGGER AS $$ BEGIN
 			UPDATE stock_log SET undone = 1 WHERE transaction_id = NEW.linked_transaction_id; RETURN NEW; END; $$ LANGUAGE plpgsql');
-		self::$db->exec("CREATE TRIGGER cea_undo_on_link BEFORE UPDATE ON consumption_events FOR EACH ROW WHEN (NEW.state = 'linked') EXECUTE FUNCTION cea_undo_on_link()");
+		self::MigratorPdo()->exec("CREATE TRIGGER cea_undo_on_link BEFORE UPDATE ON consumption_events FOR EACH ROW WHEN (NEW.state = 'linked') EXECUTE FUNCTION cea_undo_on_link()");
 
 		try
 		{
@@ -328,8 +328,8 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('DROP TRIGGER cea_undo_on_link ON consumption_events');
-			self::$db->exec('DROP FUNCTION cea_undo_on_link()');
+			self::MigratorPdo()->exec('DROP TRIGGER cea_undo_on_link ON consumption_events');
+			self::MigratorPdo()->exec('DROP FUNCTION cea_undo_on_link()');
 		}
 
 		$eventId = (int)self::eventRow($id)['id'];
@@ -350,8 +350,8 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 		// Stands in for the loser of a race: a concurrent link took the transaction after the checks, so the
 		// UPDATE hits the unique index. The trigger raises the same SQLSTATE and is the only way to reach it
 		// from one connection.
-		self::$db->exec("CREATE FUNCTION cea_unique_violation() RETURNS TRIGGER AS \$\$ BEGIN RAISE EXCEPTION 'duplicate key' USING ERRCODE = '23505'; END; \$\$ LANGUAGE plpgsql");
-		self::$db->exec("CREATE TRIGGER cea_unique_violation BEFORE UPDATE ON consumption_events FOR EACH ROW WHEN (NEW.state = 'linked') EXECUTE FUNCTION cea_unique_violation()");
+		self::MigratorPdo()->exec("CREATE FUNCTION cea_unique_violation() RETURNS TRIGGER AS \$\$ BEGIN RAISE EXCEPTION 'duplicate key' USING ERRCODE = '23505'; END; \$\$ LANGUAGE plpgsql");
+		self::MigratorPdo()->exec("CREATE TRIGGER cea_unique_violation BEFORE UPDATE ON consumption_events FOR EACH ROW WHEN (NEW.state = 'linked') EXECUTE FUNCTION cea_unique_violation()");
 
 		try
 		{
@@ -359,8 +359,8 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('DROP TRIGGER cea_unique_violation ON consumption_events');
-			self::$db->exec('DROP FUNCTION cea_unique_violation()');
+			self::MigratorPdo()->exec('DROP TRIGGER cea_unique_violation ON consumption_events');
+			self::MigratorPdo()->exec('DROP FUNCTION cea_unique_violation()');
 		}
 
 		$row = self::eventRow($id);

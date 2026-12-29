@@ -193,7 +193,7 @@ class HttpBootTest extends PgsqlSchemaTestCase
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 
 		return array_merge($inherited, [
-			// The application's own connection, pointed at this class's schema. libpq
+			// The application's own connection, pointed at this class's database. libpq
 			// applies it to every connection the server opens, including the one
 			// DatabaseService makes on the first request.
 			'PGOPTIONS' => '-c search_path=' . self::Schema() . ',public',
@@ -826,7 +826,7 @@ class HttpBootTest extends PgsqlSchemaTestCase
 	 */
 	private static function WithTableHidden(string $table, callable $work)
 	{
-		self::$db->exec('ALTER TABLE ' . $table . ' RENAME TO ' . $table . '_httpboot_hidden');
+		self::MigratorPdo()->exec('ALTER TABLE ' . $table . ' RENAME TO ' . $table . '_httpboot_hidden');
 
 		try
 		{
@@ -834,7 +834,7 @@ class HttpBootTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec('ALTER TABLE ' . $table . '_httpboot_hidden RENAME TO ' . $table);
+			self::MigratorPdo()->exec('ALTER TABLE ' . $table . '_httpboot_hidden RENAME TO ' . $table);
 		}
 	}
 }

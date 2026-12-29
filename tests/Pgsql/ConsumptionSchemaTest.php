@@ -20,6 +20,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ConsumptionSchemaTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private const TABLES = ['consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events', 'consumption_event_lines', 'consumption_mappings',
 		'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks'];
 

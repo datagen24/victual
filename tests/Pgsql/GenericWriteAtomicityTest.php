@@ -71,7 +71,7 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 		// Issue #533: BaseService::$Instances is a process-wide singleton cache keyed by
 		// class name. Another test class sharing this testsuite's PHP process may already
 		// have constructed a UsersService/StockService singleton whose own $this->DB (set in
-		// BaseService::__construct()) is bound to that class's own schema connection -
+		// BaseService::__construct()) is bound to that class's own connection -
 		// already dropped by the time this class runs. Resetting the cache forces every
 		// service AddObject()/EditObject() drives here (UsersService::GetUserSetting(),
 		// StockService::AddMissingProductsToShoppingList()) to reconstruct against the
@@ -158,7 +158,7 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 
 	/**
 	 * One request through request-subprocess-helper.php - a fresh PHP process, and so a
-	 * fresh PDO connection to this class's schema, independent of self::$db and of the
+	 * fresh PDO connection to this class's database, independent of self::$db and of the
 	 * connection GenericEntityApiController writes through elsewhere in this file. Mirrors
 	 * ComposedOperationAtomicityTest::requestWithInfluxEnabled() and
 	 * ReferenceRefusalTest::delete(), minus the parts neither needs.
@@ -243,7 +243,7 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 	 * The same refusal as above, proved across a real connection boundary rather than on
 	 * self::$db (review of this PR, cheap finding 5): a POST through a fresh subprocess
 	 * answers 400, and a second, independent subprocess - its own PHP process, its own PDO
-	 * connection to this class's schema - lists no such product. Nothing this test process
+	 * connection to this class's database - lists no such product. Nothing this test process
 	 * did can make that assertion pass by accident; only a real commit (which must not have
 	 * happened) could.
 	 */

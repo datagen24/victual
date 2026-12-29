@@ -131,7 +131,7 @@ class StockEntryFormPriceTest extends PgsqlSchemaTestCase
 		// caches one instance per class for the life of the process
 		// (services/BaseService.php), and StockPagesTest.php - which shares this phase's
 		// PHP process and runs first per phpunit.xml's file order - already constructs and
-		// caches StockService bound to its own schema. A fresh call here would silently
+		// caches StockService bound to its own database. A fresh call here would silently
 		// keep writing against that other class's (by then torn down) schema. These tests
 		// only need rows FieldPolicy/the form read and PUT /api/stock/entry edits, not a
 		// purchase ledger, so the direct insert is also the smaller fixture.

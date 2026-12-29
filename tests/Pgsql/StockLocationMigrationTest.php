@@ -8,6 +8,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 
 class StockLocationMigrationTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	protected function setUp(): void
 	{
 		$db = self::Pdo();

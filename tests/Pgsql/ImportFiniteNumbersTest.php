@@ -20,6 +20,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ImportFiniteNumbersTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 
 	/** @param array<int, array{0: string, 1: string}> $products id => [min_stock_amount literal, calories literal] */

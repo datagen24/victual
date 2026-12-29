@@ -22,6 +22,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ImportChoreConsumeFlagTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 
 	private function source(int $version, array $flags): PDO

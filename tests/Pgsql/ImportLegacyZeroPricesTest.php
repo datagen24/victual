@@ -15,6 +15,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  */
 class ImportLegacyZeroPricesTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private array $files = [];
 	private array $progress = [];
 

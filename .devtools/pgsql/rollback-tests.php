@@ -46,6 +46,7 @@ if (!defined('VICTUAL_USER_ID'))
 
 use Victual\Services\DatabaseService;
 use Victual\Services\StockService;
+use Victual\Tests\Support\SuiteConnection;
 
 const INJECTOR = 'probe_fail_after_first_write';
 
@@ -55,6 +56,17 @@ $engine = $db->GetDialect()->GetName();
 $stock = StockService::GetInstance();
 
 $failures = 0;
+
+/**
+ * The connection the trigger is installed over. On PostgreSQL the services under test run as the
+ * application's login, which may not create one, so it is the migrating role's.
+ */
+function SchemaConnection(PDO $pdo, string $engine): PDO
+{
+	static $migrator = null;
+
+	return $engine === 'sqlite' ? $pdo : $migrator ??= SuiteConnection::AsMigrator(VICTUAL_DB_NAME);
+}
 
 /**
  * Installs the trigger that aborts the second write of an operation.
@@ -68,6 +80,7 @@ $failures = 0;
 function InstallInjector(PDO $pdo, string $engine, string $kind): void
 {
 	RemoveInjector($pdo, $engine);
+	$pdo = SchemaConnection($pdo, $engine);
 
 	$condition = $kind === 'insert'
 		? '(SELECT COUNT(*) FROM stock_log WHERE transaction_id = NEW.transaction_id) >= 1'
@@ -104,6 +117,8 @@ function InstallInjector(PDO $pdo, string $engine, string $kind): void
 
 function RemoveInjector(PDO $pdo, string $engine): void
 {
+	$pdo = SchemaConnection($pdo, $engine);
+
 	if ($engine === 'sqlite')
 	{
 		$pdo->exec('DROP TRIGGER IF EXISTS ' . INJECTOR);

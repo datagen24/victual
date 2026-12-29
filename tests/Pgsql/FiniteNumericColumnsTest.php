@@ -22,6 +22,8 @@ use Victual\Tests\Support\Subprocess;
  */
 class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 {
+	protected const RUNS_AS_MIGRATOR = true;
+
 	private const USER_ID = 9916;
 
 	private static PDO $db;

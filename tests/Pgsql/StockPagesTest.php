@@ -1157,7 +1157,7 @@ class StockPagesTest extends PgsqlSchemaTestCase
 	// --- Phase 5: the feature flag branches, which need their own process ------------------
 
 	/**
-	 * Runs the helper in a fresh process against this class's own schema, which is the only
+	 * Runs the helper in a fresh process against this class's own database, which is the only
 	 * way to reach a different value of a VICTUAL_* constant - they cannot be redefined and
 	 * PHPUnit runs the whole class in one process (harness brief section 4).
 	 *

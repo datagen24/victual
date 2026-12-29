@@ -33,7 +33,7 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 
 	protected function setUp(): void
 	{
-		self::$db->exec('TRUNCATE stock, stock_log, products, locations CASCADE');
+		self::MigratorPdo()->exec('TRUNCATE stock, stock_log, products, locations CASCADE');
 		self::$db->exec("INSERT INTO locations(id, name) VALUES (501, 'Original'), (502, 'Current')");
 		self::$db->exec("INSERT INTO products(id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (501, 'Fixture', 502, 2, 2, 2, 2)");
 	}
