@@ -6,18 +6,18 @@
 CREATE OR REPLACE FUNCTION record_integration_event_core(p_area TEXT, p_type TEXT, p_version INTEGER, p_payload JSONB) RETURNS INTEGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
-	v_registered public.outbox_event_types;
+	v_registered victual_auth.event_types;
 	v_id INTEGER;
 BEGIN
 	IF p_version IS NULL THEN
 		RAISE EXCEPTION 'victual: the integration event % has no version', p_type USING ERRCODE = '22023';
 	END IF;
 
-	SELECT * INTO v_registered FROM public.outbox_event_types WHERE event_type = p_type;
+	SELECT * INTO v_registered FROM victual_auth.event_types WHERE event_type = p_type;
 
 	IF NOT FOUND OR p_version <> ALL (v_registered.versions) THEN
 		RAISE EXCEPTION 'victual: version % of the integration event % is not registered', p_version, p_type USING ERRCODE = '22023',
-			HINT = 'The migration that adds an event adds its row to outbox_event_types.';
+			HINT = 'The migration that adds an event adds its row to victual_auth.event_types.';
 	END IF;
 
 	IF v_registered.area IS DISTINCT FROM p_area THEN

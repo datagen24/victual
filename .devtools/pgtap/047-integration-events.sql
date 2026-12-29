@@ -56,8 +56,8 @@ SELECT throws_ok(format('SELECT fixture_as_stock(%L)', format('SELECT public.rec
 FROM unnest(ARRAY['NULL', '''[1]''', '''"text"''']) AS payload;
 
 -- Temporary tables of the same names, which only an unqualified name would find.
-CREATE TEMP TABLE outbox_event_types (event_type TEXT, area TEXT, versions INTEGER[]);
-INSERT INTO outbox_event_types VALUES ('fixture.shadowed', 'stock', '{1}');
+CREATE TEMP TABLE event_types (event_type TEXT, area TEXT, versions INTEGER[]);
+INSERT INTO event_types VALUES ('fixture.shadowed', 'stock', '{1}');
 SELECT throws_ok($$SELECT fixture_as_stock($s$SELECT public.record_stock_event('fixture.shadowed', 1, '{}')$s$)$$, '22023', NULL,
 	'a temporary table cannot register an event');
 
@@ -79,7 +79,7 @@ FROM areas ORDER BY area;
 SELECT throws_ok(format('SELECT fixture_as_%s(%L)', area, 'SELECT public.record_integration_event_core(''stock'', ''fixture.stock_happened'', 1, ''{}'')'), '42501',
 	'permission denied for function record_integration_event_core', area || ': cannot name an area to the core')
 FROM areas ORDER BY area;
-SELECT ok(NOT has_table_privilege('public.outbox_event_types', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE'), 'application: can neither read nor change the event types');
+SELECT ok(NOT has_table_privilege('victual_auth.event_types', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE'), 'application: can neither read nor change the event types');
 
 SELECT * FROM finish();
 ROLLBACK;

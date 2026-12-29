@@ -22,8 +22,9 @@ $pdo->exec(<<<'SQL'
 
 	-- The events an area's functions may record. One row per type, so a type has one area. It is
 	-- empty until an operation that records an event moves into the database, and the migration that
-	-- moves it adds the row.
-	CREATE TABLE outbox_event_types (
+	-- moves it adds the row. It is not in public, where a restore gives the application what
+	-- deploy/postgres/roles.sql grants by default: leave to write every table.
+	CREATE TABLE victual_auth.event_types (
 		event_type TEXT NOT NULL PRIMARY KEY,
 		area TEXT NOT NULL CHECK (area IN ('auth', 'access', 'stock', 'household', 'catalog', 'labels')),
 		versions INTEGER[] NOT NULL CHECK (cardinality(versions) > 0 AND array_position(versions, NULL) IS NULL AND 0 < ALL (versions))
@@ -33,13 +34,10 @@ $pdo->exec(<<<'SQL'
 $events = $roles->Quoted('events_owner');
 $areas = implode(', ', array_map(fn ($purpose) => $roles->Quoted($purpose), ['auth_owner', 'access_owner', 'stock_owner', 'household_owner', 'catalog_owner', 'labels_owner']));
 
-// The default privileges deploy/postgres/roles.sql sets let the application write every table the
-// migrating role creates.
-$pdo->exec('REVOKE ALL ON outbox_event_types FROM ' . $roles->Quoted('app'));
-
 // An area's functions name record_<area>_event() with its schema.
 $pdo->exec('GRANT USAGE ON SCHEMA public TO ' . $events . ', ' . $areas);
 
-$pdo->exec('GRANT SELECT ON outbox_event_types TO ' . $events);
+$pdo->exec('GRANT USAGE ON SCHEMA victual_auth TO ' . $events);
+$pdo->exec('GRANT SELECT ON victual_auth.event_types TO ' . $events);
 // Not the delivery columns, which belong to the drain. The id is what a function gives its caller.
 $pdo->exec('GRANT INSERT (event_type, event_version, payload), SELECT (id) ON outbox TO ' . $events);

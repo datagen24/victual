@@ -105,7 +105,7 @@ DROP FUNCTION public.fixture_recreated();
 CREATE FUNCTION public.fixture_recreated() RETURNS INTEGER LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS 'SELECT 1';
 
 RESET ROLE;
-INSERT INTO outbox_event_types (event_type, area, versions) VALUES ('fixture.stock_happened', 'stock', '{1,2}'), ('fixture.labels_happened', 'labels', '{1}');
+INSERT INTO victual_auth.event_types (event_type, area, versions) VALUES ('fixture.stock_happened', 'stock', '{1,2}'), ('fixture.labels_happened', 'labels', '{1}');
 SELECT set_config('fixture.prefix', :'role_prefix', true) \g /dev/null
 DO $do$
 DECLARE
