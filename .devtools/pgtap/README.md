@@ -497,6 +497,7 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.auth_audit` constraints and privileges | table, constraints | 0327 | `048-auth-audit.sql` |
 | `guard_auth_audit` | function + trigger | managed files, table 0327 | `048-auth-audit.sql` |
 | `victual_auth.purge_auth_audit` | function | managed file, table 0327 | `048-auth-audit.sql` |
+| `stock_spendings` | function | #1165 | `052-stock-spendings.sql` |
 
 ## Completeness
 
