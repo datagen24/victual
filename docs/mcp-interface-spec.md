@@ -195,6 +195,45 @@ and it is small:
 Scoping and revocation therefore live in exactly one place, the key row — no new
 `PERMISSION_*` constant, per 02-Q3.
 
+### 4.3 OAuth access tokens
+
+> **Added 2026-12-29 ([plan 47](plans/47-oauth-implementation.md) piece 4).** With `OAUTH_ISSUER`
+> set (§8), the sidecar is an OAuth resource server
+> ([ADR-0055](adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)).
+> This replaces §4.1's posture and the identity provider future state of §2 for such a deployment.
+> Without it, everything here is off and §4.1 holds unchanged. Static keys work either way.
+
+- **Telling them apart.** A bearer value that contains a dot is an access token. Victual's keys
+  are letters and digits. A token is accepted or refused as one and is never tried as a key. A
+  request with both a token and a `VICTUAL-API-KEY` header gets `400`.
+- **Metadata.** `GET /.well-known/oauth-protected-resource/mcp`, and the same path without `/mcp`,
+  name the authorization server. They list only the scope `victual:read`, so a first connection is
+  read-only.
+- **Checks.** The token has to be an access token that the issuer signed with RS256 or ES256 for
+  the sidecar's own address. It needs an expiry, and has 60 seconds of clock skew.
+- **Exchange.** The sidecar exchanges the token at the issuer for one Victual's API accepts (RFC
+  8693). It authenticates with its Kubernetes service-account token. It asks only for the scopes
+  the called tool needs. It refuses the answer if that is for another user, grant, audience or
+  client, or has a scope that was not asked for. The user's own token goes to the issuer and
+  nowhere else.
+- **State.** The issuer's signing keys and the exchanged tokens are kept in memory, the tokens
+  under a hash and until they expire. Losing them costs one request, so replicas still do not
+  differ (§2).
+- **Tool list.** For a token, `tools/list` goes by `user_permissions`. It shows the tools the user
+  could reach with more scope, because a client cannot ask for a tool it does not see.
+
+| Answer | When | Challenge |
+|---|---|---|
+| `401` | No credential | Where the metadata is, and the scope `victual:read` |
+| `401` | The token is refused by the sidecar, the issuer or Victual | `invalid_token` |
+| `403` | The called tool needs a scope the token does not have, and the user holds its permission. Nothing was dispatched | `insufficient_scope`, with all the scopes to ask for |
+| `502` | The exchange failed for a reason a new login would not change. The log says which | None |
+| `503` | The issuer cannot be reached | None |
+
+If the user does not hold the permission either, the call goes to Victual and comes back as an
+ordinary `forbidden` tool error (§7). `lookup_barcode` needs only `victual:read`, but its external
+lookup also needs `victual:catalog`, as it needs a key that is not read-only.
+
 ## 5. Tools — v1 (read-only)
 
 Six tools, the plan's table made concrete. Shared conventions first:
@@ -540,6 +579,11 @@ nothing here is complex enough for a config file:
 | `MCP_ENABLED_TOOLS` | comma-separated allowlist; keywords expand in place: `all-read` = the §5 read tools, `stock-write` = the §6 stock and list writes, `catalog-write` = §6.1 (ADR-0052 decision 5); write tools are otherwise enabled by name. The Helm chart sets it from `mcp.enabledTools` | `all-read` |
 | `MCP_REQUEST_TIMEOUT_MS` | per-REST-call timeout | `10000` |
 | `LOG_LEVEL` | `error`/`warn`/`info`/`debug`, to stderr/stdout | `info` |
+| `OAUTH_ISSUER` | The issuer exactly as its tokens name it. Turns §4.3 on | empty: static keys only |
+| `OAUTH_MCP_AUDIENCE` | The sidecar's public address, ending in `/mcp` | required with `OAUTH_ISSUER` |
+| `OAUTH_API_AUDIENCE` | Victual's `OAUTH_API_AUDIENCE`, ending in `/api` | required with `OAUTH_ISSUER` |
+| `OAUTH_ASSERTION_FILE` | The projected service-account token, read again for each exchange | required with `OAUTH_ISSUER` |
+| `OAUTH_DISCOVERY_URL` | Where to read the discovery document, if not at the issuer's address | the issuer's own |
 
 Notably absent, on purpose:
 
@@ -704,7 +748,8 @@ src/
   main.ts            boot: parse env (§8), wire, listen
   config.ts          zod env schema; exit non-zero on invalid (§8)
   server.ts          SDK v2 server + adapter, /mcp + /healthz (§3)
-  auth/resolver.ts   credential→outbound-headers seam (§2, §4) — the IdP swap point
+  auth/resolver.ts   credential→outbound-headers seam (§2, §4)
+  auth/*.ts          access tokens: keys, checks, exchange, metadata, scopes (§4.3)
   victual/client.ts    REST client: base URL, timeout, §7 status→category mapping
   victual/shape.ts     row shaping + unit-name resolution + date sentinels (§5)
   tools/<name>.ts    one per tool: zod input/output schema + handler (§5, later §6)

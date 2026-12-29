@@ -5,7 +5,10 @@ import { VictualApiError, type VictualClient } from "./client.js";
 export interface Capabilities {
   key_type: string;
   read_only: boolean;
+  /** What the credential may use. An access token's scopes narrow it. */
   permissions: string[];
+  /** What the user holds, whatever the credential is. Absent before Victual's OAuth support. */
+  user_permissions?: string[];
 }
 
 /**

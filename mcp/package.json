@@ -2,7 +2,7 @@
   "name": "victual-mcp",
   "version": "0.1.0",
   "private": true,
-  "description": "MCP sidecar for Victual \u2014 see docs/mcp-interface-spec.md",
+  "description": "MCP sidecar for Victual — see docs/mcp-interface-spec.md",
   "type": "module",
   "engines": {
     "node": ">=22.6.0"
@@ -22,6 +22,7 @@
     "@modelcontextprotocol/node": "^2.1.0",
     "@modelcontextprotocol/server": "^2.3.1",
     "hono": "^4.13.28",
+    "jose": "^6.3.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
