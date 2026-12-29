@@ -107,11 +107,25 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 	}
 
 	/** Asserts a 400 whose message is the range refusal, not the generic database rejection. */
-	private static function assertRangeRefusal(array $response, string $what): void
+	private static function assertRangeRefusal(array $response, string $what, ?string $subject = null): void
 	{
 		self::assertSame(400, $response['status'], "$what is refused: " . json_encode($response['body']));
 		self::assertStringStartsWith(self::REFUSAL_PREFIX, $response['body']['error_message'] ?? '', "$what says why");
 		self::assertStringNotContainsString(self::GENERIC_REJECTION, $response['body']['error_message']);
+		if ($subject !== null)
+		{
+			self::assertSame(['error_message' => "This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022"], $response['body']);
+		}
+	}
+
+	public function testAnOutOfRangeDirectFactorIsRefusedBeforeResolvingAChain(): void
+	{
+		$a = self::unit('Direct source');
+		$b = self::unit('Direct target');
+		$before = self::touching([$a, $b]);
+		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 1023]);
+		self::assertRangeRefusal($response, 'a direct factor', 'its own factor');
+		self::assertSame($before, self::touching([$a, $b]));
 	}
 
 	/** Issue #952's case: B→C at 1e10 exists, and A→B at 1e300 would resolve A→C at 1e310. Refused through the API, with nothing written. */
@@ -125,7 +139,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 
 		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 1e300]);
 
-		self::assertRangeRefusal($response, 'a factor whose chain overflows');
+		self::assertRangeRefusal($response, 'a factor whose chain overflows', 'a conversion it is chained with');
 		self::assertSame($before, self::touching([$a, $b, $c]), 'neither the conversion, its inverse nor a cache row was written');
 		self::assertNull(self::refusal($a, $b, 1e290), 'a chain that stays in range, 1e300, is accepted');
 	}
@@ -170,8 +184,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$from = self::$db->query("SELECT name FROM quantity_units WHERE id = $a")->fetchColumn();
 		$to = self::$db->query("SELECT name FROM quantity_units WHERE id = $c")->fetchColumn();
 		$subject = "the conversion from $from to $to" . ($productSpecific ? " for product $product" : '');
-		self::assertSame(400, $response['status']);
-		self::assertSame(['error_message' => "This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022"], $response['body']);
+		self::assertRangeRefusal($response, 'a named chain', $subject);
 		self::assertSame($before, self::touching([$a, $b, $c]));
 	}
 

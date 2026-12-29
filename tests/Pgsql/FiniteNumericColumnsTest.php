@@ -250,7 +250,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		$name = 'finite class ' . uniqid();
 		$create = self::send('POST', '/api/objects/storage_classes', null, sprintf('{"name":"%s","max_temp_c":"Infinity"}', $name));
 		self::assertSame(400, $create['status'], $create['body']);
-		self::assertStringContainsString('The max temp c must be a finite number', $create['body']);
+		self::assertSame(['error_message' => 'The max temp c must be a finite number'], json_decode($create['body'], true, flags: JSON_THROW_ON_ERROR));
 		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM storage_classes WHERE name = " . self::$db->quote($name))->fetchColumn());
 	}
 
