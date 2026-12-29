@@ -573,15 +573,35 @@ class ManagedSchemaPass
 	/** Remembers a pinned object's present definition before it is dropped. */
 	private function Hold(string $key): void
 	{
-		if (!SchemaState::Exists($this->Pdo) || !isset(SchemaState::Pins($this->Pdo)[$key]))
+		$pin = SchemaState::Exists($this->Pdo) ? (SchemaState::Pins($this->Pdo)[$key] ?? null) : null;
+		if ($pin === null)
 		{
 			return;
 		}
 
 		$oid = (int)$this->Catalog[$key][0]['oid'];
-		$this->Held[$key] = str_starts_with($key, 'view:')
-			? 'CREATE VIEW ' . $this->Qualified(substr($key, 5)) . ' AS ' . $this->Pdo->query('SELECT pg_get_viewdef(' . $oid . ')')->fetchColumn()
-			: $this->Pdo->query('SELECT pg_get_triggerdef(' . $oid . ')')->fetchColumn();
+		if (!str_starts_with($key, 'view:'))
+		{
+			$this->Held[$key] = $this->Pdo->query('SELECT pg_get_triggerdef(' . $oid . ')')->fetchColumn();
+			return;
+		}
+
+		// Run clears a stale pin and applies its file. Hashes from different server majors cannot be compared.
+		if ((int)$pin['server_major'] === SchemaState::ServerMajor($this->Pdo) && $this->HashOf($key) !== $pin['catalog_sha256'])
+		{
+			return;
+		}
+
+		// pg_get_viewdef gives only the query. Keep the options in the order the catalog hash uses.
+		$definition = $this->Pdo->prepare(<<<'SQL'
+			SELECT coalesce(' WITH (' || (
+				SELECT string_agg(format('%I = %L', option_name, option_value), ', ' ORDER BY ordinality)
+				FROM pg_options_to_table(c.reloptions) WITH ORDINALITY
+			) || ')', '') || ' AS ' || pg_get_viewdef(c.oid)
+			FROM pg_class c WHERE c.oid = ?
+			SQL);
+		$definition->execute([$oid]);
+		$this->Held[$key] = 'CREATE VIEW ' . $this->Qualified(substr($key, 5)) . $definition->fetchColumn();
 	}
 
 	private function ClearPin(string $key, string $why): void
