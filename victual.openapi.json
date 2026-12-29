@@ -2650,6 +2650,9 @@
 							}
 						}
 					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
 					"404": {
 						"description": "No OAuth issuer is configured",
 						"content": {
@@ -2710,6 +2713,9 @@
 								}
 							}
 						}
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
 					},
 					"404": {
 						"description": "No OAuth issuer is configured, or the user has no such connected app",
