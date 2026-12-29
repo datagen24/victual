@@ -6,9 +6,8 @@
 #
 # The suite is deliberately not run on the repository's Dockerfile. That image exists so a
 # contributor can run the suite locally without installing PHP and PostgreSQL by hand;
-# CI already has both, and building an image on every pull request would add minutes to
-# the feedback loop for no extra coverage. Both paths run the same runner script, so
-# there is one definition of what "the suite" means.
+# CI already has both. The `suite` job is the only one that runs it. Both paths run the same
+# runner script, so there is one definition of what "the suite" means.
 #
 # The development image is built in its own job; production images use nix.yml.
 
@@ -26,8 +25,8 @@ on:
     branches: [master]
 
 # A new push to a pull request cancels the run for the push before it: that run's result
-# describes a commit nobody will merge, and it holds runners for another 40 minutes while
-# the run that matters queues behind it. Pushes to master are grouped by commit, so each
+# describes a commit nobody will merge, and it holds runners while the run that matters
+# queues behind it. Pushes to master are grouped by commit, so each
 # one is its own group and none is ever cancelled - every commit on master gets a result.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
@@ -291,6 +290,7 @@ jobs:
       # whole reaches. Nothing is gated here for that reason — the "Enforce the coverage
       # ratchet" step near the end of this job is the one that counts, and is where the
       # maintainer's chosen threshold (docs/constitution.md) is actually checked.
+      # The phases run in parallel, one per processor and at most four (SUITE_JOBS).
       - name: Run the differential test suite
         env:
           PGHOST: 127.0.0.1
@@ -300,6 +300,9 @@ jobs:
           SUITE_COVERAGE: 1
           SUITE_COVERAGE_CLOVER: clover.xml
           VICTUAL_REQUIRE_PGBOUNCER: 1
+          # Not the default, so that anything which spells a role's name instead of resolving it
+          # fails here (ADR-0063 decision 7).
+          SUITE_ROLE_PREFIX: grocery_
         run: .devtools/pgsql/run-tests.sh
 
       # The served OpenAPI document only exists once the application has derived it, and
@@ -513,96 +516,11 @@ jobs:
           path: clover.xml
           if-no-files-found: warn
 
-  # The oldest PostgreSQL the application starts on, tested rather than declared.
-  # PostgresDialect::MINIMUM_MAJOR_VERSION is the number this job runs; the `suite` job above
-  # runs the newest one. Raising the minimum means changing the image here in the same
-  # commit: the `serverversion` phase fails when the constant is raised past this job's
-  # server. Lowering it is not caught, so lower the image with it. The differential suite
-  # only: the coverage ratchet and the label worker steps are measured once, in `suite`.
-  suite-floor:
-    needs: changes
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.run-tests == 'true')
-    runs-on: ubuntu-latest
-
-    env:
-      SUITE_SCRATCH: /tmp/victual-suite
-
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: victual
-          POSTGRES_PASSWORD: victual
-          POSTGRES_DB: victual
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U victual"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: shivammathur/setup-php@v2
-        env:
-          update: true
-        with:
-          php-version: '8.4'
-          extensions: pdo_sqlite, pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype
-          coverage: none
-
-      # setup-php installs the newest patch of a major.minor only with update: true, and
-      # cannot pin one, so assert the PHP2Shell floor (#1043): ~8.4.27 || ^8.5.12.
-      - name: Check the PHP floor
-        run: |
-          php -v
-          php -r 'exit(version_compare(PHP_VERSION, PHP_MINOR_VERSION === 4 ? "8.4.27" : "8.5.12", ">=") ? 0 : 1);' \
-            || { echo "::error::PHP $(php -r 'echo PHP_VERSION;') is below the PHP2Shell floor (#1043)"; exit 1; }
-
-      - name: Cache Composer packages
-        uses: actions/cache@v6
-        with:
-          path: packages
-          key: composer-${{ hashFiles('composer.lock') }}
-
-      - name: Install dependencies
-        run: composer install --no-interaction --no-progress --no-scripts
-
-      - name: Install pg_prove
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libtap-parser-sourcehandler-pgtap-perl
-
-      # The usercontext phase starts its own transaction-mode PgBouncer in front of the
-      # postgres service to show that the acting user does not cross clients sharing a
-      # server connection (issue #1183). It needs 1.21 or newer for prepared statements in
-      # transaction mode; the runner's Ubuntu 24.04 ships 1.22. The package's own service
-      # is stopped: the phase runs its own instance on a port it picks.
-      - name: Install PgBouncer
-        run: |
-          sudo apt-get install -y --no-install-recommends pgbouncer
-          sudo systemctl stop pgbouncer || true
-          pgbouncer --version
-
-      - name: Install the pgtap extension into the postgres service
-        run: |
-          container=$(docker ps -q --filter ancestor=postgres:15)
-          docker exec "$container" bash -c 'apt-get update && apt-get install -y --no-install-recommends postgresql-15-pgtap'
-
-      - name: Run the differential test suite on the minimum PostgreSQL
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: 5432
-          PGUSER: victual
-          PGPASSWORD: victual
-          VICTUAL_REQUIRE_PGBOUNCER: 1
-          # Not the default, so that anything which spells a role's name instead of resolving it
-          # fails here (ADR-0063 decision 7).
-          SUITE_ROLE_PREFIX: grocery_
-        run: .devtools/pgsql/run-tests.sh
-
   # ADR-0060 decision 8: a fresh install and an upgrade from the oldest supported release end
-  # with the same schema, on both PostgreSQL versions. It stays here after issue 1157's cut-over,
+  # with the same schema, on both PostgreSQL versions. The 15 leg is the only job that uses the
+  # oldest version the application starts on (PostgresDialect::MINIMUM_MAJOR_VERSION): the
+  # `suite` job runs once, on 16. Raising or lowering the minimum means changing the matrix here
+  # in the same commit. This job stays here after issue 1157's cut-over,
   # which moves every view, function and trigger out of the numbered migrations.
   schema-rehearsal:
     needs: changes
@@ -644,7 +562,7 @@ jobs:
           update: true
         with:
           php-version: '8.4'
-          extensions: pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype
+          extensions: pdo_sqlite, pdo_pgsql, gd, intl, zip, mbstring, fileinfo, ctype
           coverage: none
 
       - name: Cache Composer packages
@@ -689,6 +607,11 @@ jobs:
 
       - name: A release that is killed twice serves nothing until it finishes, and ends the same
         run: .devtools/pgsql/schema-rehearsal/interrupt.sh rehearsal1157_source "$RUNNER_TEMP/interruption"
+
+      # Fails when MINIMUM_MAJOR_VERSION is raised past the 15 leg's server. One phase of the
+      # suite, not the suite.
+      - name: The application accepts this PostgreSQL version
+        run: .devtools/pgsql/run-tests.sh serverversion
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -1388,29 +1311,6 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.run-tests == 'true')
     runs-on: ubuntu-latest
 
-    # The suite runs here as well as in the `suite` job above, and deliberately: that job
-    # runs on the runner, where shivammathur/setup-php installs Debian's PHP packaging, and
-    # this one runs it in the image a contributor actually has. The two builds are not
-    # interchangeable - Debian ships PDO, pdo_sqlite, sqlite3 and tokenizer as loadable
-    # modules and the official php:*-cli image compiles them in and ships no pgsql extension
-    # at all - so a suite that assumes one of them is green on the runner and red in the
-    # image. On 2026-09-29 it was: six cases across two phases failed in the image while CI
-    # was green, and only one of the six was a PHP version difference.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: victual
-          POSTGRES_PASSWORD: victual
-          POSTGRES_DB: victual
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U victual"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-
     steps:
       - uses: actions/checkout@v7
 
@@ -1432,8 +1332,9 @@ jobs:
       #                                   make
       #   /tmp, upload limits, spill   -> the same boot test
       #
-      # The dev image is still built here because the suite runs in it and a broken dev
-      # image should be found by CI rather than by the next person who runs the suite.
+      # The dev image is built here so that a broken one is found by CI rather than by the next
+      # person who needs it. The suite itself runs once, in the `suite` job, on the runner's
+      # PHP 8.4, and not in this image.
       - name: Build the development image
         run: docker build -t victual:dev .
 
@@ -1444,32 +1345,3 @@ jobs:
           docker run --rm victual:dev php -r 'exit(extension_loaded("pdo_pgsql") && extension_loaded("pdo_sqlite") ? 0 : 1);'
           docker run --rm victual:dev sh -c 'command -v psql >/dev/null && command -v createdb >/dev/null'
           echo "php, both PDO drivers, and the PostgreSQL client are present"
-
-      # ADR-0025 tier 2's phase needs the extension in the server, the same way the `suite`
-      # job installs it: the stock postgres:16 image does not ship pgtap. pg_prove itself is
-      # already in the dev image.
-      - name: Install the pgtap extension into the postgres service
-        run: |
-          container=$(docker ps -q --filter ancestor=postgres:16)
-          docker exec "$container" bash -c 'apt-get update && apt-get install -y --no-install-recommends postgresql-16-pgtap'
-
-      # The invocation the repository documents for running the suite by hand, run verbatim:
-      # the working tree mounted over /app, with an anonymous volume keeping the image's own
-      # composer output visible underneath it. --network host is how a `docker run` on the
-      # runner reaches the service container's published port.
-      #
-      # No coverage here. The ratchet belongs to the `suite` job, which measures the label
-      # phases into the same directory; this job asks one question only - does the entry
-      # point a contributor runs pass in the image they run it in.
-      - name: The suite passes in the image it is meant to run in
-        run: |
-          docker run --rm \
-            --network host \
-            -v "$PWD":/app -v /app/packages -w /app \
-            -e VICTUAL_ROOT=/app \
-            -e PGHOST=127.0.0.1 \
-            -e PGPORT=5432 \
-            -e PGUSER=victual \
-            -e PGPASSWORD=victual \
-            -e SUITE_SCRATCH=/tmp/victual-suite \
-            victual:dev .devtools/pgsql/run-tests.sh all

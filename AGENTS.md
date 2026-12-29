@@ -201,8 +201,9 @@ connective makes the order ambiguous. Those get full prose.
   ADR-0008's retirement work lands, not merely until the record was accepted):
   [.agents/skills/run-app/SKILL.md](.agents/skills/run-app/SKILL.md).
 - PostgreSQL work: baseline DDL in `db/pgsql/baseline/`, differential test phases in
-  `.devtools/pgsql/` (see its README), CI runs the suite on `postgres:16`, and on `postgres:15`, the minimum the application enforces
-  (`PostgresDialect::MINIMUM_MAJOR_VERSION`).
+  `.devtools/pgsql/` (see its README), CI runs the suite once, on `postgres:16`. The `schema-rehearsal` job
+  covers installation and upgrade on `postgres:15`, the minimum the application enforces
+  (`PostgresDialect::MINIMUM_MAJOR_VERSION`); no job runs the suite there.
 - Views, functions and triggers have one file each under `db/pgsql/schema/`, applied after the
   numbered migrations ([ADR-0060](docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)).
   Edit the file; do not write a migration for it. A migration changes tables and data, and names

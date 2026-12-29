@@ -92,7 +92,10 @@ const ENGINE_EXCLUSIVE_TABLES = ['files', 'roles', 'role_permissions', 'user_rol
  // ADR-0042, migration 0307. Same freeze: the refill history of a private recipe is PostgreSQL-only
  // application data checked by pgTAP 033 and PHPUnit.
  'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates',
- 'consumption_refill_orders', 'consumption_refill_acks'];
+ 'consumption_refill_orders', 'consumption_refill_acks',
+ // Plan 47, migration 0325. Same freeze: OAuth links, clients, grants and signing keys are
+ // PostgreSQL-only application data checked by pgTAP 044 and PHPUnit.
+ 'user_identities', 'oauth_clients', 'oauth_grants', 'oauth_signing_keys'];
 
 $sqlitePath = getenv('MIGRATEDIFF_SQLITE_PATH');
 $pgsqlDsn = getenv('MIGRATEDIFF_PGSQL_DSN');

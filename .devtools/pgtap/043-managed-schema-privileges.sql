@@ -2,7 +2,7 @@
 -- decisions 5 to 7): who owns, may execute and may read what the migration runner put in place.
 --
 -- run-tests.sh migrates this database as the migrating role that deploy/postgres/roles.sql made, and
--- passes the application login's name in app_login. The suite-floor job uses names that are not the
+-- passes the application login's name in app_login. The CI suite job uses names that are not the
 -- defaults. The others come from victual_auth.role_binding, as they do in a deployment. What the
 -- runner does to these privileges when it replaces an object, or drops and creates it again, is
 -- tests/Pgsql/ManagedSchemaPassTest.php, which can run the runner.

@@ -149,7 +149,7 @@ class LabelReprintNeverDeadlocksWithRetirementTest extends PgsqlSchemaTestCase
 	/** Matches a subprocess by its own `application_name`, not "any" waiter of some lock type. */
 	private static function waitBlocked(string $applicationName, float $timeoutSeconds = 10.0): bool
 	{
-		$check = self::Pdo()->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'");
+		$check = self::Pdo()->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = ? AND wait_event_type = 'Lock'");
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do
@@ -217,7 +217,7 @@ class LabelReprintNeverDeadlocksWithRetirementTest extends PgsqlSchemaTestCase
 		try
 		{
 			$reprintBlocked = false;
-			$check = $db->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = 'label-reprint-hold-helper' AND wait_event_type = 'Lock'");
+			$check = $db->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'label-reprint-hold-helper' AND wait_event_type = 'Lock'");
 			$deadline = microtime(true) + 10;
 			do
 			{

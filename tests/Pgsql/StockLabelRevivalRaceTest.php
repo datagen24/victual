@@ -105,7 +105,7 @@ class StockLabelRevivalRaceTest extends PgsqlSchemaTestCase
 	private static function waitBlocked(string $applicationName, float $timeoutSeconds = 10.0): void
 	{
 		// The importer is another role's session, whose state only a superuser is shown.
-		$check = SuiteConnection::AsAdmin()->prepare("SELECT 1 FROM pg_stat_activity WHERE application_name = ? AND wait_event_type = 'Lock'");
+		$check = SuiteConnection::AsAdmin()->prepare("SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND application_name = ? AND wait_event_type = 'Lock'");
 		$deadline = microtime(true) + $timeoutSeconds;
 		do
 		{
@@ -180,7 +180,7 @@ class StockLabelRevivalRaceTest extends PgsqlSchemaTestCase
 			$issue = self::start('issue-stock-label-subprocess-helper.php', [(string)$row, (string)self::$db->query('SELECT label_current_import_epoch()')->fetchColumn()]);
 			// The issuance helper sets no application_name: wait until two backends queue on the import lock.
 			$deadline = microtime(true) + 10;
-			while ((int)self::$db->query("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND objid = " . LabelIdentityService::IMPORT_LOCK)->fetchColumn() < 2 && microtime(true) < $deadline)
+			while ((int)self::$db->query("SELECT count(*) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = 'advisory' AND NOT granted AND objid = " . LabelIdentityService::IMPORT_LOCK)->fetchColumn() < 2 && microtime(true) < $deadline)
 			{
 				usleep(20000);
 			}

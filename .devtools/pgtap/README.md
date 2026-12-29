@@ -87,7 +87,7 @@ The [transaction principal tests](045-principal-context.sql) and the
 decision 12). The first covers what a transaction may do once it acts for a session, a key or nobody, and
 the second what the application's login and an unrelated one may call or read.
 
-The [integration event tests](047-integration-events.sql) cover migration 0325 (issue #1179, ADR-0063
+The [integration event tests](047-integration-events.sql) cover migration 0326 (issue #1179, ADR-0063
 decisions 6 and 12): each area's function records that area's events and no other's, and nobody but
 the events owner writes an event any other way.
 
@@ -461,13 +461,14 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.holds` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql`, `scaling/004-principal.sql` |
 | `victual_auth.require_write` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.sweep` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
-| `record_integration_event_core` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_auth_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_access_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_stock_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_household_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_catalog_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
-| `record_labels_event` | function | managed file, tables 0325 | `047-integration-events.sql` |
+| `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0325 | `044-oauth-tables.sql` |
+| `record_integration_event_core` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_auth_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_access_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_stock_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_household_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_catalog_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
+| `record_labels_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
 
 ## Completeness
 

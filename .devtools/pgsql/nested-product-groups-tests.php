@@ -398,7 +398,7 @@ for ($attempt = 0; $attempt < 200; $attempt++)
 {
 	usleep(50000);
 
-	if ((int)$pdo->query("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 278 AND objid = 1 AND granted")->fetchColumn() > 0)
+	if ((int)$pdo->query("SELECT COUNT(*) FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = 'advisory' AND classid = 278 AND objid = 1 AND granted")->fetchColumn() > 0)
 	{
 		$childHoldsTheLock = true;
 

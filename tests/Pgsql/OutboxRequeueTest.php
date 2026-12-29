@@ -168,7 +168,7 @@ class OutboxRequeueTest extends PgsqlSchemaTestCase
 			'VICTUAL_DB_USER' => (string)getenv('PGUSER'),
 			'VICTUAL_DB_PASSWORD' => (string)getenv('PGPASSWORD'),
 			'VICTUAL_DATAPATH' => (string)getenv('VICTUAL_DATAPATH'),
-			'PGOPTIONS' => '-c search_path=' . self::Schema() . ',public',
+			'PGOPTIONS' => getenv('PGOPTIONS') . ' -c search_path=' . self::Schema() . ',public',
 			'VICTUAL_INFLUXDB_ENABLED' => 'true',
 			'VICTUAL_INFLUXDB_URL' => 'http://127.0.0.1:' . self::$standinPort,
 			'VICTUAL_INFLUXDB_TOKEN' => 'outbox-requeue-test-token',

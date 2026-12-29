@@ -159,7 +159,7 @@ class LabelRetirementRacesReprintTest extends PgsqlSchemaTestCase
 	/** The same bounded pg_locks poll LabelRetirementCancelsClaimedJobRaceTest::waitForGateWaiter() uses, scoped to this class's own coordination gate. */
 	private static function waitForGateWaiter(int $gateClass, int $gateObject, float $timeoutSeconds = 10.0): void
 	{
-		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
+		$check = self::Pdo()->prepare('SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1');
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do
@@ -192,7 +192,7 @@ class LabelRetirementRacesReprintTest extends PgsqlSchemaTestCase
 	 */
 	private static function waitForRowLockWaiter(float $timeoutSeconds = 10.0): void
 	{
-		$check = self::Pdo()->prepare("SELECT pid FROM pg_stat_activity WHERE application_name = 'label-retirement-delete-helper' AND wait_event_type = 'Lock' LIMIT 1");
+		$check = self::Pdo()->prepare("SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'label-retirement-delete-helper' AND wait_event_type = 'Lock' LIMIT 1");
 		$deadline = microtime(true) + $timeoutSeconds;
 
 		do

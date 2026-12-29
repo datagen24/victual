@@ -1,6 +1,6 @@
 -- @runs-as: application
 --
--- migrations/0325.pgsql.php, record_integration_event_core() and record_<area>_event() (issue #1179,
+-- migrations/0326.pgsql.php, record_integration_event_core() and record_<area>_event() (issue #1179,
 -- ADR-0063 decisions 6 and 12): an area records its own events, and nobody records another's.
 --
 -- No operation records an event through these yet. fixture_as_<area>() runs SQL as that area's owner,

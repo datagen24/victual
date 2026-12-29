@@ -162,7 +162,7 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 	private static function waitForAdvisoryWaiter(int $productId, float $timeoutSeconds = 10.0): int
 	{
 		$waiterCheck = self::$db->prepare(
-			'SELECT pid FROM pg_locks WHERE locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
+			'SELECT pid FROM pg_locks WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND locktype = \'advisory\' AND NOT granted AND classid = ? AND objid = ? LIMIT 1'
 		);
 		$deadline = microtime(true) + $timeoutSeconds;
 
