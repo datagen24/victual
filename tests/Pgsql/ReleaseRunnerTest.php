@@ -319,7 +319,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			}
 		}
 
-		$this->expectExceptionMessage('permission denied for schema victual_auth');
+		$this->expectExceptionMessage('permission denied for table role_binding');
 		$app->query('SELECT * FROM victual_auth.role_binding');
 	}
 

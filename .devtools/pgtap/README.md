@@ -81,6 +81,20 @@ The [managed schema privilege tests](043-managed-schema-privileges.sql) cover mi
 record of the migration runner, and what a function created from now on gets. Their database is
 migrated by the role `deploy/postgres/roles.sql` makes, under names that are not the defaults.
 
+The [transaction principal tests](045-principal-context.sql) and the
+[principal privilege tests](046-principal-privileges.sql) cover migration 0324 (issue #1179,
+[ADR-0063](../../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)
+decision 12). The first covers what a transaction may do once it acts for a session, a key or nobody, and
+the second what the application's login and an unrelated one may call or read.
+
+Both carry the line
+`-- @runs-as: application`. `run-tests.sh` runs such a file as the application's own login, against a
+database that [`fixtures/principal.sql`](fixtures/principal.sql) has filled and committed, because a
+superuser passes every check they make. The `usercontext` phase runs them again through a
+transaction-mode PgBouncer. Their fixtures stand in for writers, tokens and service credentials that
+do not exist yet, and say so. What needs a second connection or the host's own rules is PHP, in
+`tests/Pgsql/PrincipalTest.php` and `tests/Pgsql/PrincipalPgBouncerTest.php`.
+
 The [barcode canonicalisation tests](041-barcode-canonicalize.sql) cover migration 0319 (issue #1104),
 [ADR-0031](../../docs/adr/0031-barcode-identity-is-canonical-and-reserved.md) acceptance prerequisite 1. Nothing
 calls the function yet. They check every GTIN width, hinted UPC-E for each row of plan 34's expansion table,
@@ -254,6 +268,9 @@ its plan, a function by the tuples it reads (see the next section).
 Views the paths read that are not on the list read no growth table: `products_resolved`,
 `uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
 permission views every request reads.
+
+`victual_auth.holds` reads no growth table either, but a page can call it thirty times, so
+`scaling/004-principal.sql` bounds it against the number of users and grants.
 
 ### How a bound is measured
 
@@ -430,6 +447,16 @@ that is new or changed since 0322 names the issue instead.
 | `permission_snapshot_record` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_differences` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_assert` | function | 0320 | `042-permission-catalog.sql` |
+| `victual_auth.record` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.establish_session` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.establish_api_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.establish_special_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.current_principal` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.user_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.effective_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.holds` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql`, `scaling/004-principal.sql` |
+| `victual_auth.require_write` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.sweep` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 
 ## Completeness
 

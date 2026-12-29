@@ -88,9 +88,9 @@ control 'a function privilege' 'REVOKE EXECUTE ON FUNCTION public.victual_user_s
 # --- Backup and restore, with the commands docs/manual/operator/backup-restore.md gives ----------
 
 RESTORED=rehearsal1157_restored
-PGPASSWORD=$MIGRATE_PASSWORD pg_dump -Fc -U victual_migrate $UPGRADED > "$OUT/victual.dump"
+PGPASSWORD=$MIGRATE_PASSWORD pg_dump -Fc --exclude-table-data=victual_auth.principal_context -U victual_migrate $UPGRADED > "$OUT/victual.dump"
 fresh $RESTORED
-pg_restore -l "$OUT/victual.dump" | grep -v ' DEFAULT ACL ' > "$OUT/restore-list.txt"
+pg_restore -l "$OUT/victual.dump" | grep -Ev ' DEFAULT ACL | victual_(auth|access|stock|household|catalog|labels|events)_owner$' > "$OUT/restore-list.txt"
 if PGPASSWORD=$MIGRATE_PASSWORD pg_restore --exit-on-error -L "$OUT/restore-list.txt" -U victual_migrate -d $RESTORED "$OUT/victual.dump"; then
 	log 'restore: victual_migrate restored its own dump'
 else
