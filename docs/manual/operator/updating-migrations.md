@@ -183,7 +183,7 @@ ALTER ROLE victual_migrate SET jit = off;
 ```
 
 Without this, PostgreSQL's just-in-time compilation makes the stock overview and stock entries
-pages several times slower. The setting
+pages several times slower ([measurements](../../../deploy/README.md#database-roles)). The setting
 applies to connections opened afterwards. No migration makes this change, because the migrating
 role may not alter the application's role. Behind a pooler, reconnect its server connections, for
 example with PgBouncer's `RECONNECT`.
