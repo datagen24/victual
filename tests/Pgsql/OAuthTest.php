@@ -1,0 +1,808 @@
+<?php
+
+namespace Victual\Tests\Pgsql;
+
+use Firebase\JWT\JWT;
+use PDO;
+use Victual\Controllers\Users\User;
+use Victual\Services\ApiKeyService;
+use Victual\Services\OAuth\OAuthScopes;
+use Victual\Services\OAuth\SigningKeyFetcher;
+use Victual\Services\SessionService;
+use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\RouteInventory;
+use Victual\Tests\Support\Subprocess;
+
+/**
+ * OAuth access tokens on /api (plan 47 piece 2, ADR-0055 decisions 3, 5 and 6, ADR-0067 decision
+ * 9), through the whole middleware stack in production mode against a stand-in issuer
+ * (oauth-issuer-helper.php). The real Keycloak is gate A's harness.
+ *
+ * Every request is its own process, as in McpAuthTest, and so is every configuration.
+ */
+class OAuthTest extends PgsqlSchemaTestCase
+{
+	private const ISSUER = 'https://id.example.test/realms/victual';
+	private const AUDIENCE = 'https://victual.example.test/api';
+	private const RESOURCE_METADATA = 'https://victual.example.test/.well-known/oauth-protected-resource/api';
+	private const DISCOVERY_PATH = '/realms/victual/.well-known/openid-configuration';
+	private const JWKS_PATH = '/realms/victual/certs';
+	private const USER = 9600;
+	private const ALL_SCOPES = ['victual:read', 'victual:shopping', 'victual:stock', 'victual:catalog'];
+
+	private static PDO $db;
+	/** @var resource|null */
+	private static $issuerProcess = null;
+	private static string $issuerUrl;
+	private static string $directory;
+	private static string $apiKey;
+
+	/** @var array<string, array{private: string, jwk: array<string, string>}> */
+	private static array $keys = [];
+
+	public static function setUpBeforeClass(): void
+	{
+		self::$directory = sys_get_temp_dir() . '/victual-oauth-' . bin2hex(random_bytes(6));
+		mkdir(self::$directory);
+		self::startIssuer();
+
+		// Before Boot() reads the configuration, so that the services can also be called here
+		foreach (self::configuration() as $name => $value)
+		{
+			putenv($name . '=' . $value);
+		}
+
+		parent::setUpBeforeClass();
+		self::assertSame(self::ISSUER, VICTUAL_OAUTH_ISSUER, 'this class needs a process of its own');
+
+		self::$db = self::Pdo();
+		self::$keys = ['rsa' => self::rsaKey('rsa'), 'other' => self::rsaKey('other'), 'ec' => self::ecKey('ec')];
+
+		self::$db->exec("INSERT INTO users (id, username, password) VALUES (" . self::USER . ", 'token-user', 'fixture'), (9601, 'token-other', 'fixture')");
+		self::$apiKey = bin2hex(random_bytes(25));
+		self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, 'hint', ?, now() + interval '1 day', 'default')")
+			->execute([ApiKeyService::HashKey(self::$apiKey), self::USER]);
+		self::$db->prepare("INSERT INTO sessions (session_key, user_id, expires) VALUES (?, ?, now() + interval '1 day')")
+			->execute([SessionService::HashKey('oauth-session'), self::USER]);
+	}
+
+	public static function tearDownAfterClass(): void
+	{
+		if (self::$issuerProcess !== null)
+		{
+			proc_terminate(self::$issuerProcess);
+			proc_close(self::$issuerProcess);
+			self::$issuerProcess = null;
+		}
+
+		array_map(unlink(...), glob(self::$directory . '/*'));
+		rmdir(self::$directory);
+		parent::tearDownAfterClass();
+	}
+
+	protected function setUp(): void
+	{
+		self::$db->exec('DELETE FROM oauth_grants');
+		self::$db->exec('DELETE FROM oauth_clients');
+		self::$db->exec('DELETE FROM user_identities');
+		self::$db->exec('DELETE FROM oauth_signing_keys');
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id IN (' . self::USER . ', 9601)');
+		self::$db->exec('UPDATE users SET disabled_at = NULL, must_change_password = 0 WHERE id = ' . self::USER);
+
+		self::grant('STOCK', 'SHOPPINGLIST', 'MASTER_DATA_EDIT', 'RECIPES_VIEW', 'CALENDAR_VIEW', 'USERS_READ');
+		self::link('subject-1', self::USER);
+		self::client('slot-01', self::ALL_SCOPES);
+		self::issue(['rsa', 'ec']);
+	}
+
+	// ------------------------------------------------------------------ fixtures
+
+	/** @return array<string, string> */
+	private static function configuration(): array
+	{
+		return [
+			'VICTUAL_OAUTH_ISSUER' => self::ISSUER,
+			'VICTUAL_OAUTH_API_AUDIENCE' => self::AUDIENCE,
+			'VICTUAL_OAUTH_DISCOVERY_URL' => self::$issuerUrl . self::DISCOVERY_PATH
+		];
+	}
+
+	private static function startIssuer(): void
+	{
+		file_put_contents(self::$directory . '/state.json', '{}');
+		file_put_contents(self::$directory . '/log', '');
+
+		$socket = stream_socket_server('tcp://127.0.0.1:0');
+		$address = stream_socket_get_name($socket, false);
+		fclose($socket);
+
+		self::$issuerProcess = proc_open([PHP_BINARY, '-S', $address, __DIR__ . '/oauth-issuer-helper.php'],
+			[['file', '/dev/null', 'r'], ['file', self::$directory . '/server.log', 'a'], ['file', self::$directory . '/server.log', 'a']], $pipes, null, [
+				'OAUTH_TEST_STATE' => self::$directory . '/state.json',
+				'OAUTH_TEST_LOG' => self::$directory . '/log',
+				'PHP_CLI_SERVER_WORKERS' => '4',
+				'PATH' => getenv('PATH')
+			]);
+
+		for ($i = 0; $i < 100; $i++)
+		{
+			$connection = @stream_socket_client('tcp://' . $address, timeout: 1);
+			if ($connection !== false)
+			{
+				fclose($connection);
+				self::$issuerUrl = 'http://' . $address;
+
+				return;
+			}
+			usleep(50000);
+		}
+
+		self::fail('the stand-in issuer did not start: ' . file_get_contents(self::$directory . '/server.log'));
+	}
+
+	/** Makes the issuer publish the named keys, with parts of its answers replaced. */
+	private static function issue(array $keyNames, array $discovery = [], array $jwks = [], array $discoveryAnswer = []): void
+	{
+		$keys = array_map(fn (string $name) => self::$keys[$name]['jwk'], $keyNames);
+		self::serve([
+			self::DISCOVERY_PATH => ['body' => $discovery + ['issuer' => self::ISSUER, 'jwks_uri' => self::$issuerUrl . self::JWKS_PATH]] + $discoveryAnswer,
+			self::JWKS_PATH => $jwks + ['body' => ['keys' => $keys]]
+		]);
+	}
+
+	private static function serve(array $state): void
+	{
+		// Renamed into place, so that a request never reads half of it
+		file_put_contents(self::$directory . '/state.new', json_encode($state));
+		rename(self::$directory . '/state.new', self::$directory . '/state.json');
+		file_put_contents(self::$directory . '/log', '');
+	}
+
+	private static function keyFetches(): int
+	{
+		return substr_count(file_get_contents(self::$directory . '/log'), self::DISCOVERY_PATH . "\n");
+	}
+
+	private static function rsaKey(string $id): array
+	{
+		$key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_RSA, 'private_key_bits' => 2048]);
+		openssl_pkey_export($key, $private);
+		$details = openssl_pkey_get_details($key);
+
+		return ['private' => $private, 'pem' => $details['key'], 'jwk' => ['kid' => $id, 'kty' => 'RSA', 'alg' => 'RS256', 'use' => 'sig',
+			'n' => JWT::urlsafeB64Encode($details['rsa']['n']), 'e' => JWT::urlsafeB64Encode($details['rsa']['e'])]];
+	}
+
+	private static function ecKey(string $id): array
+	{
+		$key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
+		openssl_pkey_export($key, $private);
+		$details = openssl_pkey_get_details($key);
+
+		return ['private' => $private, 'jwk' => ['kid' => $id, 'kty' => 'EC', 'crv' => 'P-256',
+			'x' => JWT::urlsafeB64Encode(str_pad($details['ec']['x'], 32, "\0", STR_PAD_LEFT)), 'y' => JWT::urlsafeB64Encode(str_pad($details['ec']['y'], 32, "\0", STR_PAD_LEFT))]];
+	}
+
+	/** A token as Keycloak's exchange issues one. A null claim is left out. */
+	private static function token(array $scopes = ['victual:read'], array $claims = [], string $key = 'rsa', array $header = []): string
+	{
+		$claims = array_filter($claims + [
+			'iss' => self::ISSUER, 'aud' => self::AUDIENCE, 'sub' => 'subject-1', 'typ' => 'Bearer', 'azp' => 'victual-mcp',
+			'victual_client' => 'slot-01', 'scope' => implode(' ', ['profile', ...$scopes, 'victual-grant:slot-01']),
+			'iat' => time(), 'exp' => time() + 300, 'jti' => bin2hex(random_bytes(8))
+		], fn ($value) => $value !== null);
+
+		return JWT::encode($claims, self::$keys[$key]['private'], $key === 'ec' ? 'ES256' : 'RS256', $key, $header);
+	}
+
+	/** A token whose header and signature are made here, for what the library refuses to encode. */
+	private static function forged(array $header, callable $sign): string
+	{
+		[, $payload] = explode('.', self::token());
+		$input = JWT::urlsafeB64Encode(json_encode($header)) . '.' . $payload;
+
+		return $input . '.' . JWT::urlsafeB64Encode($sign($input));
+	}
+
+	private static function link(string $subject, int $userId, string $issuer = self::ISSUER): void
+	{
+		self::$db->prepare('INSERT INTO user_identities (issuer, subject, user_id) VALUES (?, ?, ?)')->execute([$issuer, $subject, $userId]);
+	}
+
+	private static function client(string $slot, array $scopes): void
+	{
+		self::$db->prepare("INSERT INTO oauth_clients (client_id, slot, name, redirect_uris, scopes) VALUES (?, ?, 'Test', ARRAY['http://127.0.0.1/cb'], ?)")
+			->execute(['client-' . bin2hex(random_bytes(4)), $slot, '{' . implode(',', array_map(fn ($s) => '"' . $s . '"', $scopes)) . '}']);
+	}
+
+	private static function grant(string ...$permissions): void
+	{
+		$statement = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT ?, id FROM permission_hierarchy WHERE name = ?');
+		foreach ($permissions as $permission)
+		{
+			$statement->execute([self::USER, $permission]);
+		}
+	}
+
+	private static function start(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = []): Subprocess
+	{
+		$spec = array_filter(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body, 'cookie' => $cookie], fn ($v) => $v !== null);
+		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
+
+		return Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], array_filter($env + self::configuration() + [
+			'RBAC_TEST_SCHEMA' => self::Schema(),
+			'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'),
+			'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
+			'PGHOST' => getenv('PGHOST'),
+			'PGPORT' => getenv('PGPORT'),
+			'PGUSER' => getenv('PGUSER'),
+			'PGPASSWORD' => getenv('PGPASSWORD'),
+			'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
+		] + $inherited, fn ($value) => $value !== null));
+	}
+
+	/** @return array{status: int, body: string, json: mixed, challenge: string, headers: array<string, string[]>} */
+	private static function finish(Subprocess $process): array
+	{
+		$finished = Subprocess::Completed($process->finish(60));
+		$result = json_decode($finished['stdout'], true);
+		self::assertIsArray($result, 'the request helper printed no JSON: ' . $finished['stdout'] . $finished['stderr']);
+
+		return $result + ['json' => json_decode($result['body'], true), 'challenge' => $result['headers']['WWW-Authenticate'][0] ?? '', 'errors' => $finished['stderr']];
+	}
+
+	private static function send(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = []): array
+	{
+		return self::finish(self::start($method, $path, $headers, $body, $cookie, $env));
+	}
+
+	private static function withToken(string $token, string $method = 'GET', string $path = '/api/stock', ?array $body = null): array
+	{
+		return self::send($method, $path, ['Authorization' => 'Bearer ' . $token], $body);
+	}
+
+	private static function assertInvalid(string $token, string $reason, string $message = ''): void
+	{
+		$response = self::withToken($token);
+		self::assertSame(401, $response['status'], $message . $response['body']);
+		self::assertStringContainsString('error="invalid_token"', $response['challenge'], $message);
+		self::assertStringContainsString($reason, $response['json']['error_message'], $message);
+	}
+
+	private static function Number(string $sql): int
+	{
+		return (int)self::$db->query($sql)->fetchColumn();
+	}
+
+	// ------------------------------------------------------------------ the credential
+
+	/** An RS256 and an ES256 token are accepted, and the first use creates the grant with the client's scopes as its ceiling. */
+	public function testAnAcceptedTokenActsAsItsUserAndCreatesItsGrant(): void
+	{
+		$changed = self::send('GET', '/api/system/db-changed-time', ['VICTUAL-API-KEY' => self::$apiKey])['json'];
+		$response = self::withToken(self::token(), path: '/api/user');
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertSame(self::USER, $response['json'][0]['id']);
+
+		$grant = self::$db->query('SELECT g.user_id, array_to_json(g.scope_ceiling) AS ceiling, c.first_used_at FROM oauth_grants g JOIN oauth_clients c ON c.id = g.oauth_client_id')->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(1, $grant);
+		self::assertSame(self::USER, $grant[0]['user_id']);
+		self::assertSame(self::ALL_SCOPES, json_decode($grant[0]['ceiling'], true));
+		self::assertNotNull($grant[0]['first_used_at']);
+
+		self::assertSame(200, self::withToken(self::token(key: 'ec'))['status']);
+		self::assertSame(1, self::Number('SELECT count(*) FROM oauth_grants'));
+		self::assertSame($changed, self::send('GET', '/api/system/db-changed-time', ['VICTUAL-API-KEY' => self::$apiKey])['json'], 'using a token changes no household data');
+	}
+
+	/** Last use is written at most once a minute. */
+	public function testTheLastUseIsStampedOnceAMinute(): void
+	{
+		self::withToken(self::token());
+		$stamp = fn () => self::$db->query('SELECT last_used_at::text FROM oauth_grants')->fetchColumn();
+		$first = $stamp();
+		self::withToken(self::token());
+		self::assertSame($first, $stamp());
+
+		self::$db->exec("UPDATE oauth_grants SET last_used_at = now() - interval '2 minutes'");
+		self::withToken(self::token());
+		self::assertSame(1, self::Number("SELECT count(*) FROM oauth_grants WHERE last_used_at > now() - interval '1 minute'"));
+	}
+
+	/** A request without a credential gets a challenge that leads to the metadata and asks for the read scope only. */
+	public function testNoCredentialIsChallenged(): void
+	{
+		$response = self::send('GET', '/api/stock');
+		self::assertSame(401, $response['status']);
+		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read"', $response['challenge']);
+	}
+
+	/** A bad token is refused although the request also carries a valid session. */
+	public function testABadTokenNeverFallsBackToTheSession(): void
+	{
+		self::assertSame(200, self::send('GET', '/api/stock', cookie: 'oauth-session')['status']);
+		foreach (['Bearer nonsense', 'Bearer', 'bearer a.b.c', 'Bearer ' . self::token(claims: ['exp' => time() - 600])] as $header)
+		{
+			$response = self::send('GET', '/api/stock', ['Authorization' => $header], cookie: 'oauth-session');
+			self::assertSame(401, $response['status'], $header);
+			self::assertStringContainsString('error="invalid_token"', $response['challenge'], $header);
+		}
+	}
+
+	/** A token and a key together are refused, on the label worker routes too. */
+	public function testATokenAndAKeyTogetherAreRefused(): void
+	{
+		$headers = ['Authorization' => 'Bearer ' . self::token(), 'VICTUAL-API-KEY' => self::$apiKey];
+		foreach ([['GET', '/api/stock'], ['POST', '/api/labels/jobs/claim']] as [$method, $path])
+		{
+			$response = self::send($method, $path, $headers);
+			self::assertSame(400, $response['status'], $path);
+			self::assertStringContainsString('error="invalid_request"', $response['challenge']);
+		}
+
+		self::assertSame(401, self::withToken(self::token(self::ALL_SCOPES), 'POST', '/api/labels/jobs/claim')['status'], 'a worker route takes no token');
+	}
+
+	/** Another Authorization scheme is left alone, and a token opens no rendered page. */
+	public function testOnlyABearerTokenOnTheApiIsRead(): void
+	{
+		self::assertSame(200, self::send('GET', '/api/stock', ['Authorization' => 'Basic dXNlcjpwYXNz', 'VICTUAL-API-KEY' => self::$apiKey])['status']);
+		self::assertSame(302, self::withToken(self::token(), path: '/stockoverview')['status']);
+	}
+
+	// ------------------------------------------------------------------ the token's claims
+
+	public function testATokenWithAWrongClaimIsRefused(): void
+	{
+		$cases = [
+			['another issuer', ['iss' => 'https://evil.example.test/realms/victual']],
+			['another issuer', ['iss' => self::ISSUER . '/']],
+			['another issuer', ['iss' => null]],
+			['another audience', ['aud' => 'https://victual.example.test/mcp']],
+			['another audience', ['aud' => null]],
+			['another audience', ['aud' => self::AUDIENCE . '/']],
+			['has expired', ['exp' => time() - 90]],
+			['has no expiry', ['exp' => null]],
+			['has no expiry', ['exp' => (string)(time() + 300)]],
+			['not valid yet', ['nbf' => time() + 90]],
+			['not an access token', ['typ' => 'ID']],
+			['not an access token', ['typ' => null]],
+			['may not call this API', ['azp' => 'some-client']],
+			['may not call this API', ['azp' => null]],
+			['does not name its user', ['sub' => null]],
+			['does not name its user', ['victual_client' => null]],
+			['does not name its user', ['victual_client' => ['slot-01']]],
+			['does not name its user', ['scope' => ['victual:read']]],
+			['not linked', ['sub' => 'subject-2']],
+			['not registered', ['victual_client' => 'slot-02']]
+		];
+
+		foreach ($cases as [$reason, $claims])
+		{
+			self::assertInvalid(self::token(claims: $claims), $reason, json_encode($claims) . ' ');
+		}
+
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_grants'), 'a refused token leaves no grant');
+	}
+
+	/** The clock may differ by a minute, an audience list and an RFC 9068 header are accepted. */
+	public function testTheToleratedVariantsAreAccepted(): void
+	{
+		self::assertSame(200, self::withToken(self::token(claims: ['exp' => time() - 30]))['status']);
+		self::assertSame(200, self::withToken(self::token(claims: ['nbf' => time() + 30]))['status']);
+		self::assertSame(200, self::withToken(self::token(claims: ['aud' => ['account', self::AUDIENCE]]))['status']);
+		self::assertSame(200, self::withToken(self::token(claims: ['typ' => null], header: ['typ' => 'at+jwt']))['status']);
+	}
+
+	/** The algorithm comes from the issuer's key and never from the token. */
+	public function testAForgedSignatureIsRefused(): void
+	{
+		$rsa = self::$keys['rsa'];
+		$signRsa = function (string $input) use ($rsa)
+		{
+			openssl_sign($input, $signature, $rsa['private'], OPENSSL_ALGO_SHA256);
+			return $signature;
+		};
+		self::assertSame(200, self::withToken(self::forged(['alg' => 'RS256', 'kid' => 'rsa', 'typ' => 'JWT'], $signRsa))['status'], 'the control');
+
+		$notAccepted = 'accepted algorithm';
+		self::assertInvalid(self::forged(['alg' => 'none', 'kid' => 'rsa'], fn () => ''), $notAccepted);
+		self::assertInvalid(self::forged(['kid' => 'rsa'], $signRsa), $notAccepted);
+		self::assertInvalid(self::forged(['alg' => 'RS256'], $signRsa), $notAccepted);
+		foreach ([$rsa['pem'], $rsa['jwk']['n']] as $secret)
+		{
+			self::assertInvalid(self::forged(['alg' => 'HS256', 'kid' => 'rsa'], fn (string $input) => hash_hmac('sha256', $input, $secret, true)), $notAccepted);
+		}
+		self::assertInvalid(self::forged(['alg' => 'RS256', 'kid' => 'rsa', 'crit' => ['b64']], $signRsa), 'unsupported extension');
+		self::assertInvalid(self::forged(['alg' => 'ES256', 'kid' => 'rsa'], $signRsa), 'could not be verified');
+		self::assertInvalid(self::forged(['alg' => 'RS256', 'kid' => 'ec'], $signRsa), 'could not be verified');
+		self::assertInvalid(self::forged(['alg' => 'RS256', 'kid' => 'rsa', 'jwk' => self::$keys['other']['jwk']], function (string $input)
+		{
+			openssl_sign($input, $signature, self::$keys['other']['private'], OPENSSL_ALGO_SHA256);
+			return $signature;
+		}), 'could not be verified', 'a key inside the token is ignored ');
+		self::assertInvalid(self::token() . 'A', '', 'a changed signature ');
+		self::assertInvalid(str_repeat('a', 17000) . '.b.c', 'malformed');
+	}
+
+	// ------------------------------------------------------------------ user, client and grant
+
+	/** Each of the four things behind a token takes effect on the next request. */
+	public function testWhatIsBehindTheTokenIsReadOnEveryRequest(): void
+	{
+		$token = self::token();
+		self::assertSame(200, self::withToken($token)['status']);
+
+		self::$db->exec('UPDATE users SET disabled_at = now() WHERE id = ' . self::USER);
+		self::assertInvalid($token, 'not linked');
+		self::$db->exec('UPDATE users SET disabled_at = NULL WHERE id = ' . self::USER);
+
+		self::$db->exec('UPDATE oauth_grants SET revoked_at = now()');
+		self::assertInvalid($token, 'was revoked');
+		self::$db->exec('UPDATE oauth_grants SET revoked_at = NULL');
+
+		self::$db->exec("UPDATE user_identities SET issuer = 'https://old.example.test'");
+		self::assertInvalid($token, 'not linked', 'a link to another issuer is not a link to this one ');
+		self::$db->exec("UPDATE user_identities SET issuer = '" . self::ISSUER . "'");
+
+		self::$db->exec('UPDATE oauth_clients SET freed_at = now()');
+		self::assertInvalid($token, 'not registered');
+
+		self::client('slot-01', ['victual:read']);
+		self::assertSame(200, self::withToken($token)['status']);
+		self::assertSame(2, self::Number('SELECT count(*) FROM oauth_grants'), 'the next client in the slot has a grant of its own');
+	}
+
+	/** ADR-0067 decision 5: a forced password change blocks a key and not a token. */
+	public function testAForcedPasswordChangeDoesNotBlockAToken(): void
+	{
+		self::$db->exec('UPDATE users SET must_change_password = 1 WHERE id = ' . self::USER);
+		self::assertSame(403, self::send('GET', '/api/stock', ['VICTUAL-API-KEY' => self::$apiKey])['status']);
+		self::assertSame(200, self::withToken(self::token())['status']);
+	}
+
+	// ------------------------------------------------------------------ scopes
+
+	/** The read scope reads and does not write, and the refusal names the scopes to ask for. */
+	public function testAMissingScopeAsksForAStepUp(): void
+	{
+		$list = fn (array $scopes) => self::withToken(self::token($scopes), 'POST', '/api/objects/shopping_lists', ['name' => 'By token']);
+
+		$refused = $list(['victual:read']);
+		self::assertSame(403, $refused['status']);
+		self::assertStringContainsString('error="insufficient_scope"', $refused['challenge']);
+		self::assertStringContainsString('scope="victual:read victual:shopping"', $refused['challenge']);
+		self::assertStringContainsString('resource_metadata="' . self::RESOURCE_METADATA . '"', $refused['challenge']);
+		self::assertSame(0, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'By token'"));
+
+		self::assertSame(200, $list(['victual:read', 'victual:shopping'])['status']);
+		self::assertSame(1, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'By token'"));
+
+		$noRead = self::withToken(self::token(['victual:shopping']));
+		self::assertSame(403, $noRead['status']);
+		self::assertStringContainsString('scope="victual:read victual:shopping"', $noRead['challenge']);
+
+		$stock = self::withToken(self::token(['victual:stock']), 'POST', '/api/stock/products/1/consume', ['amount' => 1]);
+		self::assertStringContainsString('scope="victual:read victual:stock"', $stock['challenge'], 'a booking also needs the read scope');
+	}
+
+	/** No step-up is asked for when it could not help: the user lacks the permission, or the grant excludes the scope. */
+	public function testAStepUpThatCouldNotHelpIsNotAskedFor(): void
+	{
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('STOCK_VIEW');
+		$missing = self::withToken(self::token(), 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
+		self::assertSame([403, ''], [$missing['status'], $missing['challenge']]);
+		self::assertStringContainsString('Permission missing: SHOPPINGLIST_ITEMS_ADD', $missing['body']);
+
+		$held = self::withToken(self::token(self::ALL_SCOPES), 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
+		self::assertSame([403, ''], [$held['status'], $held['challenge']], 'a scope adds nothing to the user');
+
+		self::grant('SHOPPINGLIST');
+		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read']");
+		foreach ([self::token(), self::token(self::ALL_SCOPES)] as $token)
+		{
+			$capped = self::withToken($token, 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
+			self::assertSame([403, ''], [$capped['status'], $capped['challenge']]);
+			self::assertStringContainsString('granted to this client', $capped['body']);
+		}
+	}
+
+	/** Operations that check no permission, or only a view permission, are closed to a token with every scope. */
+	public function testAnOperationNoScopeCoversIsRefused(): void
+	{
+		self::grant('ADMIN');
+		$token = self::token(self::ALL_SCOPES);
+		$keyId = self::Number("SELECT id FROM api_keys WHERE key_hint = 'hint'");
+
+		foreach ([
+			['DELETE', "/api/objects/api_keys/$keyId", null],
+			['GET', '/api/objects/api_keys/' . $keyId, null],
+			['PUT', '/api/user/settings/oauth_test', ['value' => 'x']],
+			['GET', '/api/calendar/ical/sharing-link', null],
+			['POST', '/api/consumption/recipes/1/shares', ['user_id' => 9601]],
+			['POST', '/api/users', ['username' => 'planted', 'password' => 'planted-password']],
+			['DELETE', '/api/objects/products/1', null]
+		] as [$method, $path, $body])
+		{
+			$response = self::withToken($token, $method, $path, $body);
+			self::assertSame([403, ''], [$response['status'], $response['challenge']], "$method $path " . $response['body']);
+			self::assertStringContainsString('not available to an access token', $response['body']);
+		}
+
+		self::assertSame(1, self::Number("SELECT count(*) FROM api_keys WHERE key_hint = 'hint'"));
+		self::assertSame(0, self::Number("SELECT count(*) FROM api_keys WHERE key_type = 'special-purpose-calendar-ical'"));
+		self::assertSame(403, self::withToken($token, path: '/api/users')['status'], 'no scope reads the users, though this one may');
+	}
+
+	/** Capabilities tell a token what it may do and what more scope would reach, and need no scope. */
+	public function testCapabilitiesShowTheLimitAndWhatTheUserHolds(): void
+	{
+		$capabilities = fn (array $scopes) => self::withToken(self::token($scopes), path: '/api/user/capabilities')['json'];
+
+		$read = $capabilities(['victual:read']);
+		self::assertNull($read['key_type']);
+		self::assertTrue($read['read_only']);
+		self::assertContains('STOCK_VIEW', $read['permissions']);
+		self::assertNotContains('STOCK_CONSUME', $read['permissions']);
+		self::assertNotContains('USERS_READ', $read['permissions']);
+		self::assertContains('STOCK_CONSUME', $read['user_permissions']);
+		self::assertContains('USERS_READ', $read['user_permissions']);
+		self::assertSame([], array_diff($read['permissions'], $read['user_permissions']));
+
+		$write = $capabilities(['victual:read', 'victual:stock']);
+		self::assertFalse($write['read_only']);
+		self::assertContains('STOCK_CONSUME', $write['permissions']);
+
+		self::assertSame([], $capabilities([])['permissions']);
+
+		$key = self::send('GET', '/api/user/capabilities', ['VICTUAL-API-KEY' => self::$apiKey])['json'];
+		self::assertSame($key['user_permissions'], $key['permissions'], 'nothing limits a key');
+	}
+
+	/** Every permission a bundle names exists, and none reaches users, roles, keys, labels administration or ADMIN. */
+	public function testTheScopeTableMatchesThePermissionHierarchy(): void
+	{
+		foreach (OAuthScopes::PERMISSIONS as $scope => $permissions)
+		{
+			$ids = self::$db->query("SELECT id FROM permission_hierarchy WHERE name IN ('" . implode("','", $permissions) . "')")->fetchAll(PDO::FETCH_COLUMN);
+			self::assertCount(count($permissions), $ids, "$scope names only permissions that exist");
+
+			foreach (User::PermissionNamesGrantedBy($ids) as $name)
+			{
+				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|PERMISSIONS_READ|API_KEYS_.*|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
+			}
+		}
+
+		self::assertSame(['victual:read', 'victual:stock'], OAuthScopes::Known(['openid', 'victual:stock', 'victual-grant:slot-01', 'victual:read', 'victual:other']));
+		self::assertTrue(OAuthScopes::AreReadOnly([]));
+	}
+
+	/**
+	 * The operations a token may use to change something are routes that exist, each needs a write
+	 * scope, and the scopes confer the permissions the table says the operation checks.
+	 */
+	public function testTheOperationTableMatchesTheRoutes(): void
+	{
+		$registered = array_map(fn ($operation) => $operation->Key(), RouteInventory::Api());
+		$entries = OAuthScopes::OPERATIONS;
+		self::assertSame([], array_diff(array_keys($entries), $registered), 'the table names only routes that exist');
+		self::assertSame([], array_diff(array_map(fn ($path) => 'GET ' . $path, [...OAuthScopes::READS_WITHOUT_SCOPE, ...OAuthScopes::READS_REFUSED]), $registered));
+
+		$entities = json_decode(file_get_contents(VICTUAL_ROOT_PATH . '/victual.openapi.json'), true)['components']['schemas']['ExposedEntity']['enum'];
+		foreach (OAuthScopes::OBJECT_WRITES as $entity => $methods)
+		{
+			self::assertContains($entity, $entities);
+			foreach ($methods as $method => $requirements)
+			{
+				$entries["$method $entity"] = $requirements;
+			}
+		}
+
+		foreach ($entries as $operation => [$scopes, $permissions])
+		{
+			self::assertFalse(OAuthScopes::AreReadOnly($scopes), "$operation needs a write scope");
+			$ids = self::$db->query("SELECT id FROM permission_hierarchy WHERE name IN ('" . implode("','", OAuthScopes::PermissionsOf($scopes)) . "')")->fetchAll(PDO::FETCH_COLUMN);
+			self::assertSame([], array_diff($permissions, User::PermissionNamesGrantedBy($ids)), "$operation is covered by its scopes");
+		}
+
+		foreach (RouteInventory::Api() as $operation)
+		{
+			$requirements = OAuthScopes::Requirements($operation->Method, $operation->Path, null);
+			if ($operation->Method !== 'GET' && !isset(OAuthScopes::OPERATIONS[$operation->Key()]))
+			{
+				self::assertNull($requirements, $operation->Key() . ' is closed to tokens until the table lists it');
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ signing keys
+
+	/** An unknown key causes at most one fetch a minute, and a rotated key is picked up after it. */
+	public function testAnUnknownKeyIsFetchedAtMostOnceAMinute(): void
+	{
+		self::assertSame(200, self::withToken(self::token())['status']);
+		self::assertSame(1, self::keyFetches());
+
+		self::issue(['rsa', 'other']);
+		for ($i = 0; $i < 3; $i++)
+		{
+			self::assertInvalid(self::token(key: 'other'), 'unknown key');
+		}
+		self::assertSame(0, self::keyFetches(), 'the first fetch was less than a minute ago');
+
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '61 seconds'");
+		self::assertSame(200, self::withToken(self::token(key: 'other'))['status']);
+		self::assertSame(1, self::keyFetches());
+
+		self::$db->exec('DELETE FROM oauth_signing_keys');
+		self::assertInvalid(self::token(claims: ['iss' => 'https://evil.example.test']), 'another issuer');
+		self::assertSame(1, self::keyFetches(), 'a token of another issuer causes no fetch');
+	}
+
+	/** Requests that arrive together share one fetch, and none of them is refused. */
+	public function testConcurrentRequestsShareOneFetch(): void
+	{
+		self::issue(['rsa'], discoveryAnswer: ['delay_ms' => 1500]);
+		$requests = array_map(fn () => self::start('GET', '/api/stock', ['Authorization' => 'Bearer ' . self::token()]), range(1, 4));
+		self::assertSame([200, 200, 200, 200], array_map(fn ($request) => self::finish($request)['status'], $requests));
+		self::assertSame(1, self::keyFetches());
+		self::assertSame(1, self::Number('SELECT count(*) FROM oauth_grants'));
+	}
+
+	/** While the issuer is down a cached key keeps working. With no key at all the answer is 503 and not 401. */
+	public function testAnUnreachableIssuer(): void
+	{
+		self::serve([]);
+		$response = self::withToken(self::token());
+		self::assertSame(503, $response['status'], $response['body']);
+		self::assertSame(['60'], $response['headers']['Retry-After']);
+		self::assertStringContainsString('could not be read', $response['errors'], 'the reason is logged');
+		self::assertStringNotContainsString('HTTP 404', $response['body'], 'and not told to the caller');
+		self::assertSame(503, self::withToken(self::token())['status']);
+		self::assertSame(1, self::keyFetches(), 'a failed fetch counts as well');
+
+		self::issue(['rsa']);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '2 minutes'");
+		self::assertSame(200, self::withToken(self::token())['status']);
+
+		self::serve([]);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '1 day', fetched_at = now() - interval '1 day'");
+		self::assertSame(200, self::withToken(self::token())['status']);
+		self::assertSame(1, self::keyFetches());
+	}
+
+	/** A key the issuer withdrew stops working once the cached set is an hour old. */
+	public function testAWithdrawnKeyStopsWorking(): void
+	{
+		self::assertSame(200, self::withToken(self::token())['status']);
+		self::issue(['ec']);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '59 minutes', fetched_at = now() - interval '59 minutes'");
+		self::assertSame(200, self::withToken(self::token())['status']);
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '61 minutes', fetched_at = now() - interval '61 minutes'");
+		self::assertInvalid(self::token(), 'unknown key');
+	}
+
+	/** A renewal does not wait for another request's: the known key is used meanwhile. */
+	public function testARenewalDoesNotWaitForALockedRow(): void
+	{
+		self::withToken(self::token());
+		self::$db->exec("UPDATE oauth_signing_keys SET attempted_at = now() - interval '1 day', fetched_at = now() - interval '1 day'");
+		$locker = self::MigratorPdo();
+		$locker->beginTransaction();
+		$locker->query('SELECT * FROM oauth_signing_keys FOR UPDATE')->fetchAll();
+		try
+		{
+			$started = microtime(true);
+			self::assertSame(200, self::withToken(self::token())['status']);
+			self::assertLessThan(8, microtime(true) - $started);
+
+			// One that needs a new key waits, and gives up in the end
+			self::assertInvalid(self::token(key: 'other'), 'unknown key');
+		}
+		finally
+		{
+			$locker->rollBack();
+		}
+	}
+
+	/** What the fetcher refuses, and what it keeps of a key set. */
+	public function testTheFetcherAcceptsOnlyTheIssuersOwnSigningKeys(): void
+	{
+		$rsa = self::$keys['rsa']['jwk'];
+		$ec = self::$keys['ec']['jwk'];
+		self::issue([], jwks: ['body' => ['keys' => [
+			$rsa + ['x5c' => ['certificate']], $ec,
+			['kid' => 'enc', 'use' => 'enc'] + $rsa, ['kid' => 'ps', 'alg' => 'PS256'] + $rsa, ['kid' => 'curve', 'crv' => 'P-384'] + $ec,
+			['kid' => 'secret', 'kty' => 'oct', 'k' => 'c2VjcmV0', 'alg' => 'HS256'], ['kid' => ''] + $rsa, ['kid' => 'no-modulus', 'kty' => 'RSA', 'e' => 'AQAB'], 'text'
+		]]]);
+		$kept = (new SigningKeyFetcher())->Fetch()['keys'];
+		self::assertSame(['rsa', 'ec'], array_column($kept, 'kid'));
+		self::assertSame(['RS256', 'ES256'], array_column($kept, 'alg'));
+		self::assertArrayNotHasKey('x5c', $kept[0]);
+
+		$redirect = ['status' => 302, 'headers' => ['Location' => self::$issuerUrl . self::JWKS_PATH]];
+		foreach ([
+			'another issuer' => fn () => self::issue(['rsa'], ['issuer' => 'https://evil.example.test']),
+			'no jwks_uri' => fn () => self::issue(['rsa'], ['jwks_uri' => 'file:///etc/passwd']),
+			'no RS256 or ES256' => fn () => self::issue([]),
+			'HTTP 302' => fn () => self::issue(['rsa'], jwks: $redirect),
+			'HTTP 500' => fn () => self::issue(['rsa'], jwks: ['status' => 500]),
+			'JSON object' => fn () => self::issue(['rsa'], jwks: ['body' => 'text']),
+			'262144 bytes' => fn () => self::issue(['rsa'], jwks: ['size' => 300000, 'body' => ['keys' => [$rsa]]])
+		] as $reason => $arrange)
+		{
+			$arrange();
+			try
+			{
+				(new SigningKeyFetcher())->Fetch();
+				self::fail("the fetcher accepted: $reason");
+			}
+			catch (\PHPUnit\Framework\Exception $ex)
+			{
+				throw $ex;
+			}
+			catch (\Exception $ex)
+			{
+				self::assertStringContainsString($reason, $ex->getMessage() . ' ' . $ex->getPrevious()?->getMessage());
+			}
+		}
+	}
+
+	// ------------------------------------------------------------------ metadata, CORS and Classic mode
+
+	/** The metadata is public, names the issuer, and lists the read scope only. */
+	public function testTheMetadataIsServedAtBothPaths(): void
+	{
+		foreach (['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/api'] as $path)
+		{
+			$response = self::send('GET', $path);
+			self::assertSame(200, $response['status']);
+			self::assertSame(['application/json'], $response['headers']['Content-Type']);
+			self::assertSame([
+				'resource' => self::AUDIENCE,
+				'authorization_servers' => [self::ISSUER],
+				'scopes_supported' => ['victual:read'],
+				'bearer_methods_supported' => ['header'],
+				'resource_name' => 'Victual API'
+			], $response['json']);
+		}
+
+		self::assertSame(404, self::send('GET', '/.well-known/oauth-protected-resource/mcp')['status']);
+	}
+
+	/** An allowed origin may send a token, read the challenge and read the metadata; another gets no headers. */
+	public function testAnAllowedOriginMayUseTokens(): void
+	{
+		$env = ['VICTUAL_CORS_ALLOWED_ORIGINS' => 'https://app.example.test'];
+		$origin = ['Origin' => 'https://app.example.test'];
+
+		$preflight = self::send('OPTIONS', '/api/stock', $origin, env: $env);
+		self::assertSame(204, $preflight['status']);
+		self::assertStringContainsString('Authorization', $preflight['headers']['Access-Control-Allow-Headers'][0]);
+		self::assertStringContainsString('WWW-Authenticate', $preflight['headers']['Access-Control-Expose-Headers'][0]);
+		self::assertSame(204, self::send('OPTIONS', '/.well-known/oauth-protected-resource/api', $origin, env: $env)['status']);
+
+		self::assertSame(['https://app.example.test'], self::send('GET', '/.well-known/oauth-protected-resource/api', $origin, env: $env)['headers']['Access-Control-Allow-Origin']);
+		self::assertArrayNotHasKey('Access-Control-Allow-Origin', self::send('GET', '/.well-known/oauth-protected-resource/api', ['Origin' => 'https://evil.example.test'], env: $env)['headers']);
+	}
+
+	/** Without an issuer nothing changes: no metadata, no challenge, and a bearer token is not read. */
+	public function testClassicModeIsUnchanged(): void
+	{
+		// The empty string cannot travel in the environment, so the variables are left out
+		$classic = ['VICTUAL_OAUTH_ISSUER' => null, 'VICTUAL_OAUTH_API_AUDIENCE' => null, 'VICTUAL_OAUTH_DISCOVERY_URL' => null, 'VICTUAL_CORS_ALLOWED_ORIGINS' => 'https://app.example.test'];
+		$bearer = ['Authorization' => 'Bearer ' . self::token()];
+
+		self::assertSame(404, self::send('GET', '/.well-known/oauth-protected-resource', env: $classic)['status']);
+		self::assertSame(404, self::send('GET', '/.well-known/oauth-protected-resource/api', env: $classic)['status']);
+
+		$refused = self::send('GET', '/api/stock', $bearer, env: $classic);
+		self::assertSame([401, '', '{"error_message":"Unauthorized"}'], [$refused['status'], $refused['challenge'], $refused['body']]);
+		self::assertSame(200, self::send('GET', '/api/stock', $bearer + ['VICTUAL-API-KEY' => self::$apiKey], env: $classic)['status']);
+
+		$preflight = self::send('OPTIONS', '/api/stock', ['Origin' => 'https://app.example.test'], env: $classic);
+		self::assertStringNotContainsString('Authorization', $preflight['headers']['Access-Control-Allow-Headers'][0]);
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_signing_keys'));
+	}
+}

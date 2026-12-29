@@ -273,7 +273,7 @@ child. `permission_tree` expands it and `user_permissions_resolved` unions direc
 with grants inherited through roles, which is the view every authorisation check reads.
 
 Migration 0325 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
-access tokens need. No code uses them yet, and none is an exposed entity.
+access tokens need. The API reads them when an OAuth issuer is configured. None is an exposed entity.
 
 - `user_identities` maps an identity provider's `(issuer, subject)` to a user. It is the only way
   a token becomes a user.

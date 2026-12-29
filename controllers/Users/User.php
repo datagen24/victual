@@ -511,17 +511,25 @@ class User
 	 */
 	public static function ResolvedPermissionNames(int $userId): array
 	{
-		$user = new self();
+		$names = self::HeldPermissionNames($userId);
+
+		return self::IsActingUser($userId) ? array_values(array_filter($names, self::CeilingAllows(...))) : $names;
+	}
+
+	/**
+	 * The resolved permission names the given user holds, whatever the acting credential may use
+	 * of them. This is for telling a caller what more scope could reach, and never for deciding
+	 * whether a request may proceed.
+	 *
+	 * @return string[]
+	 */
+	public static function HeldPermissionNames(int $userId): array
+	{
 		$names = [];
 
-		foreach ($user->DB->user_permissions_resolved()->where('user_id', $userId) as $row)
+		foreach ((new self())->DB->user_permissions_resolved()->where('user_id', $userId) as $row)
 		{
 			$names[] = $row->permission_name;
-		}
-
-		if (self::IsActingUser($userId))
-		{
-			$names = array_filter($names, self::CeilingAllows(...));
 		}
 
 		return array_values(array_unique($names));

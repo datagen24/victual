@@ -36,7 +36,10 @@
   # 2.0.15 -> 2.0.16 and nesbot/carbon 3.15.2 -> 3.17.0 bumps together. The "got:" value of
   # a local build of this derivation, which reproduces the previous value on the previous
   # lockfile.
-  composerVendor = "sha256-Esfs3StlmE6WmLt1c++58072eL59VywaySF2lHkA41Q=";
+  #
+  # Moved 2026-12-29 for firebase/php-jwt 7.3.1, added for OAuth access tokens (plan 47). The
+  # "got:" value of a local build of this derivation.
+  composerVendor = "sha256-8/8eMPAcTLUJ4CMkADS0eTkJ3EOudrmRG6em+abZWyg=";
 
   # Hash of the yarn offline mirror built from yarn.lock.
   #

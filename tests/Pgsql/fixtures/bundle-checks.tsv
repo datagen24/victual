@@ -11,6 +11,10 @@
 # "(file)" for top-level code. The count is how many times that symbol names that bundle.
 #
 # Generated 2026-12-01 from the scan itself, against master at 8ea33ae plus piece 2.
+#
+# services/OAuth/OAuthScopes.php (plan 47 piece 2) makes no check of its own. It is the ceiling an
+# access token's scopes put on a user and a mirror of what each controller checks today, so it
+# names the same bundles. Its lines go when the controllers' checks move to leaves.
 controllers/Api/BatteriesApiController.php	BatteriesApiController::BatteryDetails	BATTERIES_VIEW	1
 controllers/Api/BatteriesApiController.php	BatteriesApiController::Current	BATTERIES_VIEW	1
 controllers/Api/BatteriesApiController.php	BatteriesApiController::TrackChargeCycle	BATTERIES_VIEW	1
@@ -331,6 +335,29 @@ services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	BATTERIES_VI
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	CHORES_VIEW	1
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	RECIPES_VIEW	1
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	STOCK_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::CATALOG_ADD	MASTER_DATA_ADD	1
+services/OAuth/OAuthScopes.php	OAuthScopes::CATALOG_EDIT	MASTER_DATA_EDIT	1
+services/OAuth/OAuthScopes.php	OAuthScopes::CONSUME	STOCK_CONSUME	1
+services/OAuth/OAuthScopes.php	OAuthScopes::CORRECT	STOCK_EDIT	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LIST_ADD	SHOPPINGLIST_ITEMS_ADD	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LIST_ADD_FROM_STOCK	SHOPPINGLIST_ITEMS_ADD	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LIST_REMOVE	SHOPPINGLIST_ITEMS_DELETE	1
+services/OAuth/OAuthScopes.php	OAuthScopes::OPERATIONS	STOCK_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	BATTERIES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	CHORES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	EQUIPMENT_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	MASTER_DATA_EDIT	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	MEALPLAN_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	RECIPES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	SHOPPINGLIST_ITEMS_ADD	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	SHOPPINGLIST_ITEMS_DELETE	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	SHOPPINGLIST_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_CONSUME	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_EDIT	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_PURCHASE	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	TASKS_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::PURCHASE	STOCK_PURCHASE	1
 services/RecipesService.php	RecipesService::ConsumeRecipe	STOCK_PURCHASE	3
 services/RolesService.php	RolesService::SetPermissions	USERS_EDIT	1
 services/RolesService.php	RolesService::SetUserRoles	USERS_EDIT	1

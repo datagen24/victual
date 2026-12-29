@@ -54,6 +54,7 @@ use Victual\Helpers\UrlManager;
 use Victual\Middleware\CorsMiddleware;
 use Victual\Middleware\JsonMiddleware;
 use Victual\Middleware\LocaleMiddleware;
+use Victual\Middleware\ResourceMetadataMiddleware;
 use Victual\Middleware\SchemaVersionMiddleware;
 use Victual\Services\DatabaseService;
 
@@ -91,6 +92,7 @@ $app->add(new SchemaVersionMiddleware($container, $app->getResponseFactory()));
 $errorMiddleware = $app->addErrorMiddleware(false, false, false);
 $errorMiddleware->setDefaultErrorHandler(new ExceptionController($container, $app->getResponseFactory(), new StderrLogger()));
 $app->add(new JsonMiddleware($container, $app->getResponseFactory()));
+$app->add(new ResourceMetadataMiddleware($container, $app->getResponseFactory()));
 $app->add(new CorsMiddleware($container, $app->getResponseFactory()));
 
 $request = (new ServerRequestFactory())->createServerRequest($spec['method'], 'http://localhost' . $spec['path']);

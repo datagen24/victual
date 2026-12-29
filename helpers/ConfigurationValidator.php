@@ -15,7 +15,7 @@ class EInvalidConfig extends \Exception
 /**
  * Validates the VICTUAL_* configuration constants (mode, database driver, file storage,
  * locale, currency, installation country, entry page, week start days, auto night mode
- * range, and the MQTT and InfluxDB outbound targets) on application startup, in that order.
+ * range, the CORS origins, the OAuth issuer, and the MQTT and InfluxDB outbound targets) on application startup, in that order.
  */
 class ConfigurationValidator
 {
@@ -39,6 +39,7 @@ class ConfigurationValidator
 		self::checkMealplanFirstDayOfWeek();
 		self::checkAutoNightModeRange();
 		self::checkCorsAllowedOrigins();
+		self::checkOAuthSettings();
 		self::checkMqttSettings();
 		self::checkInfluxDbSettings();
 	}
@@ -319,6 +320,51 @@ class ConfigurationValidator
 				throw new EInvalidConfig('Invalid CORS_ALLOWED_ORIGINS entry "' . $origin . '" - each entry has to be a bare origin such as "https://home.example.com", with no path and no trailing slash');
 			}
 		}
+	}
+
+	/**
+	 * OAuth is off while OAUTH_ISSUER is empty. Once it is set, a wrong value would show only as
+	 * every token being refused, or would let keys be read over a connection anyone can change,
+	 * so all three settings are checked.
+	 *
+	 * The audience has to end in /api because the metadata's address is derived from its path,
+	 * and because it has to be the address the realm recipe puts in the token.
+	 */
+	private function checkOAuthSettings()
+	{
+		if (VICTUAL_OAUTH_ISSUER === '')
+		{
+			if (VICTUAL_OAUTH_API_AUDIENCE !== '' || VICTUAL_OAUTH_DISCOVERY_URL !== '')
+			{
+				throw new EInvalidConfig('OAUTH_API_AUDIENCE and OAUTH_DISCOVERY_URL have no effect without OAUTH_ISSUER');
+			}
+
+			return;
+		}
+
+		if (!self::isPublicUrl(VICTUAL_OAUTH_ISSUER))
+		{
+			throw new EInvalidConfig('Invalid OAUTH_ISSUER "' . VICTUAL_OAUTH_ISSUER . '" - it has to be an https address such as "https://id.example.com/realms/victual", without a query (http only for localhost)');
+		}
+
+		if (!self::isPublicUrl(VICTUAL_OAUTH_API_AUDIENCE) || !str_ends_with((string)parse_url(VICTUAL_OAUTH_API_AUDIENCE, PHP_URL_PATH), '/api'))
+		{
+			throw new EInvalidConfig('Invalid OAUTH_API_AUDIENCE "' . VICTUAL_OAUTH_API_AUDIENCE . '" - it has to be the public https address of the API and end in /api, such as "https://victual.example.com/api" (http only for localhost)');
+		}
+
+		if (VICTUAL_OAUTH_DISCOVERY_URL !== '' && !preg_match(self::URL_PATTERN, VICTUAL_OAUTH_DISCOVERY_URL))
+		{
+			throw new EInvalidConfig('Invalid OAUTH_DISCOVERY_URL "' . VICTUAL_OAUTH_DISCOVERY_URL . '" - it has to be the http or https address of a discovery document');
+		}
+	}
+
+	/** An absolute http or https address without credentials, a query or a fragment, in characters a header can quote. */
+	private const URL_PATTERN = '#^(https?)://(\[[0-9a-f:]+\]|[a-z0-9.\-]+)(:[0-9]{1,5})?(/[a-z0-9._~%/\-]*)?$#iD';
+
+	private static function isPublicUrl(string $url): bool
+	{
+		return preg_match(self::URL_PATTERN, $url, $parts) === 1
+			&& (strtolower($parts[1]) === 'https' || in_array(strtolower($parts[2]), ['localhost', '127.0.0.1', '[::1]'], true));
 	}
 
 	/**

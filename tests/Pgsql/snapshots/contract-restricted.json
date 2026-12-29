@@ -2172,7 +2172,10 @@
             "permissions": [
                 "string"
             ],
-            "read_only": "boolean"
+            "read_only": "boolean",
+            "user_permissions": [
+                "string"
+            ]
         }
     },
     "GET /api/user/settings": {

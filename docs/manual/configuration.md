@@ -139,6 +139,22 @@ expiry and rotation story and are unaffected.
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Comma-separated browser origins allowed to call the API cross-origin, e.g. `https://home.example.com, https://tablet.example.com`. Empty (the default) sends no CORS headers at all. Each entry must be a bare origin — scheme, host, optional port, no path and no trailing slash; `https://home.example.com/` never matches anything and silently behaves as if unset. |
 
+## OAuth access tokens {: #oauth-access-tokens }
+
+These settings let the API accept access tokens from a Keycloak set up from
+[`deploy/keycloak`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md).
+The feature is not finished: there is no page yet to link an account or register a client, so
+leave `OAUTH_ISSUER` empty.
+
+| Setting | Default | Notes |
+|---|---|---|
+| `OAUTH_ISSUER` | *(empty)* | The issuer exactly as its tokens name it, e.g. `https://id.example.com/realms/victual`. Empty (the default) turns access tokens off. Must be https, except on localhost. |
+| `OAUTH_API_AUDIENCE` | *(empty)* | The public address of this installation's API, e.g. `https://victual.example.com/api`. A token issued for another address is refused. Required with `OAUTH_ISSUER`, and must be https (except on localhost) and end in `/api`. |
+| `OAUTH_DISCOVERY_URL` | *(empty)* | Where to read the issuer's discovery document if Victual cannot reach the public address, e.g. `http://keycloak:8080/realms/victual/.well-known/openid-configuration`. Use http only on a network you trust: whoever can change the answer can sign tokens for any linked user. |
+
+If Victual is served below a path, route `/.well-known/oauth-protected-resource` on the same host
+to it as well. Clients look for the metadata there and not below the path.
+
 ## Thermal printer {: #thermal-printer }
 
 Receipt printers speaking the ESC/POS protocol (see

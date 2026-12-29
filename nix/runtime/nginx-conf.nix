@@ -127,6 +127,13 @@ writeText "victual-nginx.conf" ''
         ${frontController}
       }
 
+      # The API's OAuth metadata (RFC 9728), at the root and below it for the API's path.
+      # `^~` so that the dotfile regex below is not tried. The application answers it, with a
+      # 404 while no issuer is configured.
+      location ^~ /.well-known/oauth-protected-resource {
+        ${frontController}
+      }
+
       # Dotfiles are not assets. Named ahead of the asset locations below for the same
       # first-match reason as `.mjs`: a regex location placed earlier would win for
       # /packages/<pkg>/.<dotfile> and serve it, because nix/webroot.nix copies dotfiles.
