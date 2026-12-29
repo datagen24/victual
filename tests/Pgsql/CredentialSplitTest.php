@@ -94,6 +94,25 @@ class CredentialSplitTest extends TestCase
 	}
 
 	/**
+	 * roles.sql turns JIT compilation off for both logins, as a setting of the role that a connection reset keeps.
+	 */
+	#[Depends('testTheMigrateRoleCanMigrateAnEmptyDatabaseAndTheAppRoleCannot')]
+	public function testBothLoginsConnectWithJitCompilationOff(): void
+	{
+		foreach (['app', 'migrate'] as $purpose)
+		{
+			$pdo = self::$database->AsRole($purpose);
+			$settings = $pdo->query('SELECT unnest(rolconfig) FROM pg_roles WHERE rolname = current_user')->fetchAll(PDO::FETCH_COLUMN);
+			$this->assertSame(['jit=off'], $settings, "the settings of the {$purpose} role");
+		}
+
+		// The suite turns JIT off through PGOPTIONS, which would hide what the role does.
+		$report = $this->probeAsAppRole(['PGOPTIONS' => '']);
+		$this->assertNull($report['connect_error'], 'the app role could not connect: ' . ($report['connect_error'] ?? ''));
+		$this->assertSame(['off from user', 'off from user'], $report['jit'], 'jit on the application\'s connection, before and after DISCARD ALL');
+	}
+
+	/**
 	 * Every table in the public schema is owned by the migrate role, and the app role's probe left no structure or rows behind.
 	 */
 	#[Depends('testTheAppRoleConnectsAndWritesRowsButCannotChangeStructure')]
@@ -117,10 +136,12 @@ class CredentialSplitTest extends TestCase
 
 	/**
 	 * Runs credential-split-helper.php as the app role and returns its decoded JSON report of connection and statement attempts.
+	 *
+	 * @param array<string, string> $environment Variables to set for the process
 	 */
-	private function probeAsAppRole(): array
+	private function probeAsAppRole(array $environment = []): array
 	{
-		[$exit, $output] = self::$database->Run([__DIR__ . '/credential-split-helper.php'], 'app');
+		[$exit, $output] = self::$database->Run([__DIR__ . '/credential-split-helper.php'], 'app', $environment);
 		$this->assertSame(0, $exit, "the probe process failed:\n" . $output);
 
 		$decoded = json_decode($output, true);

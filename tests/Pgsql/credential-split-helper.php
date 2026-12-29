@@ -18,12 +18,19 @@ require_once VICTUAL_ROOT_PATH . '/config-dist.php';
 
 use Victual\Services\DatabaseService;
 
-$report = ['connected_as' => null, 'connect_error' => null, 'attempts' => []];
+$report = ['connected_as' => null, 'connect_error' => null, 'jit' => [], 'attempts' => []];
 
 try
 {
 	$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
 	$report['connected_as'] = $pdo->query('SELECT current_user')->fetchColumn();
+
+	// Where the setting comes from as well as its value: "user" is ALTER ROLE ... SET, "session" is
+	// a SET. DISCARD ALL is what a pooler sends before it hands a server connection to the next client.
+	$jit = "SELECT setting || ' from ' || source FROM pg_settings WHERE name = 'jit'";
+	$report['jit'][] = $pdo->query($jit)->fetchColumn();
+	$pdo->exec('DISCARD ALL');
+	$report['jit'][] = $pdo->query($jit)->fetchColumn();
 }
 catch (Throwable $ex)
 {

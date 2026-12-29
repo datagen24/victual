@@ -107,6 +107,7 @@
 ### General
 
 - Upgrading an installation from before database migration 0292 is much faster. That migration recomputed every product's average price, which took over an hour on a few years of purchases; a later migration already rebuilds the same prices, so 0292 no longer does. Installations already past 0292 are unaffected
+- The stock overview and stock entries pages load several times faster once `deploy/postgres/roles.sql` has been run again: it now turns PostgreSQL's JIT compilation off for the two database logins. PostgreSQL spent most of those requests compiling queries that run in milliseconds. See the operator manual, "Updating and migrations"
 - Queries behind the stock, recipe and report pages and `GET /api/stock` are sent to the database once. Each of them used to run twice per request
 - Fixed accent insensitive searching using the general table search field was broken
 - Fixed that it wasn't possible to log in using passwords containing special escape sequences (e.g. `<<`)
