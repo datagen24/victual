@@ -1,4 +1,4 @@
--- @alters none
+-- @alters user_identities, oauth_clients, oauth_grants, oauth_signing_keys
 --
 -- Plan 47 piece 1 (ADR-0055 decisions 4 and 6, ADR-0067 decisions 2 and 9): the four tables OAuth
 -- access tokens need. Nothing reads or writes them yet, and none is an exposed entity.
