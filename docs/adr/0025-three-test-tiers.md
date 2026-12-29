@@ -92,6 +92,10 @@ against the tree and decides.
    needs a service asks for the real one. Coverage keeps its instrument: PHPUnit's processes
    load `.devtools/coverage/prepend.php` through the same `PHP_INI_SCAN_DIR` mechanism, so
    the number the floor is measured against is one number, from one run.
+   *(The isolation unit is superseded by
+   [ADR-0069](0069-each-test-class-has-its-own-database.md), accepted 2026-12-29: each class
+   gets a database copied from a migrated template, instead of a schema. The rest of this item
+   stands.)*
 
 3. **The bespoke phases migrate into tier 1 one at a time; `run-tests.sh` stays the
    entry point.** Each of the 24 scripts becomes a PHPUnit test class with the same
