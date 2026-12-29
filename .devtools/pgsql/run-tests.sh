@@ -315,20 +315,22 @@ export DIFFTEST_SQLITE_RUNTIME=1
 
 WHICH="${1:-all}"
 
-# Every phase there is; `all` runs each of them. The slowest come first, so that a long phase
-# does not start last and leave the other processors idle. A phase that is missing from this
+# Every phase there is; `all` runs each of them, and CI starts their jobs, in this order. The
+# slowest come first, by how long their CI jobs take, so that a long phase does not start last
+# and leave the other processors idle. rendereragreement is long only in CI, which compiles the
+# renderer for it. A phase that is missing from this
 # list does not run by name either, so it cannot be left out of `all` unnoticed.
 PHASES=(
-	consumption wirecontract stockcoverage pgtap rbac stocklocations labelapi labelservices
-	authstack mqtt bootstrapadmin stockpages dialectpolicy import httpboot managedschema
-	householdpages stockmaintenance mqttcoverage stockconcurrency helperunits contract
-	bookingidempotency usercontext chores demodata recipeoperations credentialsplit
-	genericquery mealplan migrate views triggers rollback filter schema richtext files
-	pricevisibility errors average groupminstock locations productgroups substitutions
-	openmeasure workingcontainer apikeys shopliststores rootentry mcpauth oauth uploadclamp
-	labeltracking serverversion openapisecurity barcodelookup storagefiles openapidocument
-	canonicaljson pathparameters labelidentity labelartifacts labelprintjobs labelkinds
-	labelworkerapi labelregistry rendereragreement
+	wirecontract consumption stockcoverage pgtap labelapi authstack rbac stocklocations
+	rendereragreement labelservices managedschema bootstrapadmin oauth usercontext
+	stockpages httpboot householdpages mqtt dialectpolicy contract bookingidempotency
+	mqttcoverage helperunits stockmaintenance storagefiles import stockconcurrency chores
+	demodata recipeoperations credentialsplit genericquery mealplan migrate views triggers
+	rollback filter schema richtext files pricevisibility errors average groupminstock
+	locations productgroups substitutions openmeasure workingcontainer apikeys
+	shopliststores rootentry mcpauth uploadclamp labeltracking serverversion openapisecurity
+	barcodelookup openapidocument canonicaljson pathparameters labelidentity labelartifacts
+	labelprintjobs labelkinds labelworkerapi labelregistry
 )
 
 say() { printf '%s\n' "$*"; }
