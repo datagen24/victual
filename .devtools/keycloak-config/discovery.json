@@ -1,4 +1,4 @@
 {
   "registration_endpoint": "http://localhost:8080/oauth/register",
-  "scopes_supported": ["openid", "victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+  "scopes_supported": ["openid", "victual:read.base", "victual:read.medications", "victual:read.all", "victual:shopping", "victual:stock", "victual:catalog"]
 }

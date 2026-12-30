@@ -60,7 +60,7 @@ Each item names its source clause and the harness cases that test it. Case resul
 |---|---|---|---|
 | Access tokens 300 s, SSO idle 1800 s, SSO maximum 28800 s, refresh rotation with reuse revocation | ADR-0055 d6, ADR-0058 d6 | N8 | U3 (36000 replaced on upgrade), D1 (3600 repaired) |
 | No `offline_access`: removed from every client, the realm's default scopes and the default roles; offline session maximum also 28800 s | ADR-0058 d6, open question 3 | — | N2a to N2d, U4, F10 |
-| Four bundle scopes `victual:read`, `victual:shopping`, `victual:stock`, `victual:catalog` | ADR-0055 d5 | N6a | N6b |
+| Bundle scopes `victual:read.base`, `victual:read.medications`, `victual:read.all`, `victual:shopping`, `victual:stock`, `victual:catalog` | ADR-0055 d5, ADR-0070 | N6a | N6b |
 | `victual-mcp-audience`, `victual-api-audience` client scopes | ADR-0055 d3, d7 | N6a, N6e, N10a | N6b to N6d |
 | `victual-groups`: Keycloak group membership as `groups` in access, ID and introspection tokens | ADR-0058 d4 | N9 | D1 (deleted mapper repaired) |
 | `victual`: confidential, authorization code with S256 PKCE only, no back-channel logout URL | ADR-0058 d2, open question 4 | N3b, N9 | N3e, N5a, N5b, D1 |
@@ -80,7 +80,7 @@ Each item names its source clause and the harness cases that test it. Case resul
 | Flow `victual-direct-grant`: password grant for `victual-local-login` accounts only | ADR-0058 d7 | N3d | N3c |
 | Lockout values and password policy | ADR-0067 d7 | N3a, W8 | W8, W9, D1 |
 | Entra ID identity provider, template only | ADR-0058 d1, open questions 1 and 2 | F11 | F11 (pruned when unset) |
-| Adapter recipe version 4: 32 grant-scope slots | ADR-0055 d8, q18, q32 | U4, G1, G8, G10, G12 | F10, G5, G7, G9, G13 |
+| Adapter recipe version 5: 32 grant-scope slots | ADR-0055 d8, q18, q32 | U4, G1, G8, G10, G12 | F10, G5, G7, G9, G13 |
 
 `victual-session-poller` is configured and reconciled but has no case. Nothing in the harness
 calls the admin API with its token, because the poller does not exist as a workload.
@@ -500,6 +500,20 @@ that has a password. An identity provider added by hand does not limit it.
 
 A Keycloak session that a password opened before an upstream was configured keeps working after
 the switch (W3, an observation). It ends at the 8-hour session maximum at the latest.
+
+### Configuration version 6: the split read scope, 2026-12-30
+
+Version 6 implements [ADR-0070](../adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md). `victual:read.base`,
+`victual:read.medications` and `victual:read.all` replace `victual:read`, each with its own consent
+text. Adapter recipe 5 gives them to every registered client, and the discovery document lists them.
+
+- The first run of U1 failed. The check pass that precedes every run refused the new scopes on
+  `victual-mcp`, because the apply pass had not created them yet. An existing realm could
+  therefore not be upgraded. The reconciler now accepts a missing scope in a check when the
+  configuration declares it.
+- Applying version 6 deletes `victual:read` and with it the consent given to it. A client that asked
+  for it has to ask again. No release has offered OAuth, so no installation is affected.
+- N11g and N11h show the two new consent texts on a step-up. The harness has 91 cases, and none fails.
 
 Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
 26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven

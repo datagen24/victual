@@ -57,7 +57,7 @@ export async function startIssuer() {
     const now = Math.floor(Date.now() / 1000);
     const payload = {
       iss: issuer, sub: "alice", aud: [MCP_AUDIENCE, "victual-mcp"], azp: "assistant", typ: "Bearer",
-      victual_client: GRANT, scope: `openid victual:read victual-grant:${GRANT}`, iat: now, exp: now + 300, ...claims,
+      victual_client: GRANT, scope: `openid victual:read.base victual-grant:${GRANT}`, iat: now, exp: now + 300, ...claims,
     };
     return new SignJWT(JSON.parse(JSON.stringify(payload))).setProtectedHeader({ alg: "RS256", kid: "rsa-1", ...header }).sign(key);
   }

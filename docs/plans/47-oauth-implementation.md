@@ -7,7 +7,7 @@ This plan orders the work, ties each piece to the record's gates A to H, and lis
 source and the accepted records do not yet settle.
 
 Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 8
-are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
+are built; the realm versions are configuration versions 5 and 6 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -551,6 +551,27 @@ The images' ids:
 Three things differ from an installation. The machine has no IPv6, so the web image's nginx ran
 without its IPv6 listener. The containers shared the host's network. Keycloak ran from its own
 distribution, not from `victual-keycloak`, which gate F tests.
+
+### The split read scope
+
+[ADR-0070](../adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md) replaced `victual:read`
+with `victual:read.base`, `victual:read.medications` and `victual:read.all`. Where the pieces above
+say `victual:read`, read `victual:read.base`. The realm change is
+[configuration version 6](43-keycloak-realm-configuration.md#configuration-version-6-the-split-read-scope-2026-12-30).
+
+The medication routes check `STOCK_VIEW`, as stock does, so Victual selects the scope by path. A test
+goes through every `GET` route and fails when one that names consumption, refills or medication is
+left to `victual:read.base`.
+
+Evidence, 2026-12-30, with images Nix built from this change on amd64:
+
+| Gate | Check | Result |
+|---|---|---|
+| A, C, D | `sidecar.mjs` against the images, with a new case for the three scopes | 33 of 33 cases pass |
+| B | `signin.mjs` against the images | 17 of 17 cases pass |
+| D | Claude Code 2.1.358 registers, reads with `victual:read.base`, steps up and writes | Passes |
+| - | The realm harness, `test.mjs` | 91 cases, none fails |
+| E | `cluster.mjs`, where only the scope names changed | Not run again |
 
 ## Verification
 

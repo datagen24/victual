@@ -1,10 +1,10 @@
 {
   "meta": {
-    "started": "2026-12-28T19:22:56.585Z",
-    "finished": "2026-12-28T19:25:39.804Z",
+    "started": "2026-12-30T14:57:43.207Z",
+    "finished": "2026-12-30T15:00:29.097Z",
     "keycloak": "26.8.1",
     "node": "v22.24.0",
-    "base": "01384991"
+    "base": "868ca325"
   },
   "results": [
     {
@@ -23,14 +23,14 @@
     },
     {
       "id": "U1",
-      "clause": "ADR-0055 q18: upgrade version 1 to version 5",
+      "clause": "ADR-0055 q18: upgrade version 1 to version 6",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 112 changes in 2904 ms, including the read-back pass; unapplied []",
+      "observed": "exit 0; 123 changes in 4460 ms, including the read-back pass; unapplied []",
       "verdict": "pass"
     },
     {
       "id": "U2",
-      "clause": "plan 43: version 5 holds after the upgrade",
+      "clause": "plan 43: version 6 holds after the upgrade",
       "expected": "--check exit 0, no changes",
       "observed": "exit 0; 0 changes",
       "verdict": "pass"
@@ -38,15 +38,15 @@
     {
       "id": "U3",
       "clause": "ADR-0055 q18: an upgrade removes what the new version dropped and changes what it changed",
-      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant, which has the local-only gate; no gate in the browser flow, because no upstream is configured; a password policy; realm records version 5",
-      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":false,\"grantGate\":true,\"policy\":\"length(15) and notUsername(undefined) and notEmail(undefined)\",\"version\":\"5\"}",
+      "expected": "legacy client and victual:write gone; SSO max 28800; direct grant bound to victual-direct-grant, which has the local-only gate; no gate in the browser flow, because no upstream is configured; a password policy; realm records version 6",
+      "observed": "{\"legacyClient\":false,\"writeScope\":false,\"ssoMax\":28800,\"directGrant\":\"victual-direct-grant\",\"gate\":false,\"grantGate\":true,\"policy\":\"length(15) and notUsername(undefined) and notEmail(undefined)\",\"version\":\"6\"}",
       "verdict": "pass"
     },
     {
       "id": "U4",
       "clause": "ADR-0055 q18, q32; ADR-0058 d6: a client registered under recipe 2 is upgraded",
-      "expected": "client stamped recipe 4 and holding a slot; its own grant scope deleted; offline_access no longer optional",
-      "observed": "client recipe 4; slot slot-01; own grant scope deleted; optional victual:read,victual:catalog,victual:shopping,victual:stock",
+      "expected": "client stamped recipe 5 and holding a slot; its own grant scope deleted; offline_access no longer optional",
+      "observed": "client recipe 5; slot slot-01; own grant scope deleted; optional victual:read.base,victual:read.medications,victual:catalog,victual:read.all,victual:shopping,victual:stock",
       "verdict": "pass"
     },
     {
@@ -67,14 +67,14 @@
       "id": "U7",
       "clause": "ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen",
       "expected": "version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it",
-      "observed": "version 1: [\"User profile\",\"Email address\"]; version 5: [\"View the household data you can see in Victual, without changing it\"]",
+      "observed": "version 1: [\"User profile\",\"Email address\"]; version 6: [\"View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records\"]",
       "verdict": "pass"
     },
     {
       "id": "M1",
       "clause": "plan 43: a second apply changes nothing",
       "expected": "exit 0, zero changes, Keycloak's partial export unchanged",
-      "observed": "exit 0; 0 changes; export 354cd64d5fdac98a -> 354cd64d5fdac98a",
+      "observed": "exit 0; 0 changes; export 2229295d39c87860 -> 2229295d39c87860",
       "verdict": "pass"
     },
     {
@@ -242,7 +242,7 @@
       "id": "N6a",
       "clause": "ADR-0055 d7, ADR-0057 q6: the sidecar exchanges with its service-account token",
       "expected": "200; aud is /api; same sub",
-      "observed": "200; subject aud [\"victual-mcp\",\"http://localhost:3000/mcp\"]; exchanged aud \"http://localhost:8080/api\"; azp victual-mcp; same sub true",
+      "observed": "200; subject aud [\"http://localhost:3000/mcp\",\"victual-mcp\"]; exchanged aud \"http://localhost:8080/api\"; azp victual-mcp; same sub true",
       "verdict": "pass"
     },
     {
@@ -270,49 +270,63 @@
       "id": "N6e",
       "clause": "ADR-0055 d3: the MCP client's token carries the MCP audience",
       "expected": "aud includes the MCP resource URI",
-      "observed": "[\"victual-mcp\",\"http://localhost:3000/mcp\"]",
+      "observed": "[\"http://localhost:3000/mcp\",\"victual-mcp\"]",
       "verdict": "pass"
     },
     {
       "id": "N11a",
       "clause": "ADR-0055 d5, q31: the first consent names the read bundle",
-      "expected": "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read only",
-      "observed": "screen [\"User profile\",\"View the household data you can see in Victual, without changing it\",\"Email address\"]; token bundles victual:read",
+      "expected": "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read.base only",
+      "observed": "screen [\"User profile\",\"Email address\",\"View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records\"]; token bundles victual:read.base",
       "verdict": "pass"
     },
     {
       "id": "N11b",
       "clause": "ADR-0055 d5: a repeat request for a consented bundle shows no screen",
       "expected": "code issued with no login and no screen",
-      "observed": "screen null; token bundles victual:read",
+      "observed": "screen null; token bundles victual:read.base",
       "verdict": "pass"
     },
     {
       "id": "N11c",
       "clause": "ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing",
-      "expected": "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read",
-      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; access_denied; recorded victual:read",
+      "expected": "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read.base",
+      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; access_denied; recorded victual:read.base",
       "verdict": "pass"
     },
     {
       "id": "N11d",
       "clause": "ADR-0055 d5, q31: a step-up to victual:stock in an existing session asks first",
       "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
-      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; token bundles victual:read,victual:stock",
+      "observed": "screen [\"Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates\"]; token bundles victual:read.base,victual:stock",
       "verdict": "pass"
     },
     {
       "id": "N11e",
       "clause": "ADR-0055 d5, q31: a step-up to victual:shopping in an existing session asks first",
       "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
-      "observed": "screen [\"Add, change and remove shopping list items\"]; token bundles victual:read,victual:shopping,victual:stock",
+      "observed": "screen [\"Add, change and remove shopping list items\"]; token bundles victual:read.base,victual:shopping,victual:stock",
       "verdict": "pass"
     },
     {
       "id": "N11f",
       "clause": "ADR-0055 d5, q31: a step-up to victual:catalog in an existing session asks first",
       "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
-      "observed": "screen [\"Create and edit master data, such as products and locations\"]; token bundles victual:catalog,victual:read,victual:shopping,victual:stock",
+      "observed": "screen [\"Create and edit master data, such as products and locations\"]; token bundles victual:catalog,victual:read.base,victual:shopping,victual:stock",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11g",
+      "clause": "ADR-0055 d5, q31: a step-up to victual:read.medications in an existing session asks first",
+      "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
+      "observed": "screen [\"View the medication records you can see in Victual, such as presets and refill dates\"]; token bundles victual:catalog,victual:read.base,victual:read.medications,victual:shopping,victual:stock",
+      "verdict": "pass"
+    },
+    {
+      "id": "N11h",
+      "clause": "ADR-0055 d5, q31: a step-up to victual:read.all in an existing session asks first",
+      "expected": "no login; the screen lists that bundle's text only; after Yes the token holds it",
+      "observed": "screen [\"View all the household data you can see in Victual, including your medication records\"]; token bundles victual:catalog,victual:read.all,victual:read.base,victual:read.medications,victual:shopping,victual:stock",
       "verdict": "pass"
     },
     {
@@ -354,7 +368,7 @@
       "id": "G1",
       "clause": "ADR-0055 q32: the pinned recipe registers a client with the create-client credential",
       "expected": "registration token returned; consent, PKCE, public; stamped with recipe and slot",
-      "observed": "slot slot-02; token returned; consent true; pkce S256; public true; recipe 4",
+      "observed": "slot slot-02; token returned; consent true; pkce S256; public true; recipe 5",
       "verdict": "pass"
     },
     {
@@ -403,14 +417,14 @@
       "id": "G8",
       "clause": "ADR-0055 q18: an existing registration is brought to a later recipe version",
       "expected": "exit 0; client at the new version without victual:catalog; its session still refreshes",
-      "observed": "exit 0; recipe 5; optional victual:read,victual:shopping,victual:stock; refresh 200",
+      "observed": "exit 0; recipe 6; optional victual:read.base,victual:shopping,victual:stock; refresh 200",
       "verdict": "pass"
     },
     {
       "id": "G9",
       "clause": "ADR-0055 q32: shrinking the pool below a slot in use is refused",
       "expected": "exit 4 naming slot-02",
-      "observed": "exit 4; refused: adapter recipe 4 has 1 slots, but registered clients hold slot-02",
+      "observed": "exit 4; refused: adapter recipe 5 has 1 slots, but registered clients hold slot-02",
       "verdict": "pass"
     },
     {

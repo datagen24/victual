@@ -155,13 +155,13 @@ try {
   const { registration_endpoint: REGISTER } = await (await fetch(`${L.ISSUER}/.well-known/oauth-authorization-server`)).json();
   const registered = await fetch(REGISTER, {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: `Cluster ${RUN}`, redirect_uris: [L.REDIRECT], token_endpoint_auth_method: "none", scope: "victual:read" }),
+    body: JSON.stringify({ client_name: `Cluster ${RUN}`, redirect_uris: [L.REDIRECT], token_endpoint_auth_method: "none", scope: "victual:read.base" }),
   });
   const { client_id: CLIENT } = await registered.json();
   await kase("a client registers through Victual, which uses its Kubernetes token at Keycloak", async () =>
     [REGISTER === `${VICTUAL}/oauth/register` && registered.status === 201, `${REGISTER} ${registered.status}`]);
 
-  const params = { scope: "openid victual:read", resource: SIDECAR };
+  const params = { scope: "openid victual:read.base", resource: SIDECAR };
   /** Signs in from the start, and consents when asked. */
   const code = async () => {
     const page = await L.browserLogin({ clientId: CLIENT, params, steps: [{ username, password }] });
@@ -245,7 +245,7 @@ try {
       grant_type: L.TX, client_id: "victual-mcp", ...L.assertion(kubectl("create", "token", "victual-mcp", `--audience=${L.ISSUER}`, "--duration=600s")),
       subject_token: user.access_token, subject_token_type: L.AT, requested_token_type: L.AT, audience: L.ENV.VICTUAL_API_AUDIENCE,
       // The sidecar passes the client's grant scope on, which tells Victual which app is calling
-      scope: ["victual:read", ...user.scope.split(" ").filter((name) => name.startsWith("victual-grant:"))].join(" "),
+      scope: ["victual:read.base", ...user.scope.split(" ").filter((name) => name.startsWith("victual-grant:"))].join(" "),
     }));
     const api = await fetch(`${L.ENV.VICTUAL_API_AUDIENCE}/user`, { headers: { authorization: `Bearer ${exchanged.body.access_token}` } });
     const sidecar = await tool(user.access_token);

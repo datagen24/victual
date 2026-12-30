@@ -98,7 +98,7 @@ test("the protected-resource metadata is served at the RFC 9728 path and at the 
     assert.deepEqual(await response.json(), {
       resource: MCP_AUDIENCE,
       authorization_servers: [idp.issuer],
-      scopes_supported: ["victual:read"],
+      scopes_supported: ["victual:read.base"],
       bearer_methods_supported: ["header"],
       resource_name: "Victual MCP",
     });
@@ -129,7 +129,7 @@ test("a request without a credential is told where to log in and to ask only for
   assert.equal(response.status, 401);
   assert.equal(
     response.headers.get("www-authenticate"),
-    'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp", scope="victual:read"',
+    'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp", scope="victual:read.base"',
   );
 });
 
@@ -147,7 +147,7 @@ test("a token is exchanged for one Victual accepts, and never reaches Victual or
     subject_token_type: "urn:ietf:params:oauth:token-type:access_token",
     requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
     audience: API_AUDIENCE,
-    scope: `victual:read victual-grant:${GRANT}`,
+    scope: `victual:read.base victual-grant:${GRANT}`,
   });
 
   assert.ok(victual.state.requests.length > 0);
@@ -179,13 +179,34 @@ test("an exchanged token is reused until it expires, and parallel requests share
 });
 
 test("a call is exchanged for the scopes it needs, not for all the token has", async () => {
-  const token = await idp.mint({ scope: `victual:read victual:shopping victual:stock victual-grant:${GRANT}` });
+  const token = await idp.mint({ scope: `victual:read.base victual:shopping victual:stock victual-grant:${GRANT}` });
   await overview(token);
   await call("consume_product", { product_id: 1, amount: 1 }, token);
   assert.deepEqual(
     idp.state.exchanges.map(({ scope }) => scope),
-    [`victual:read victual-grant:${GRANT}`, `victual:read victual:stock victual-grant:${GRANT}`],
+    [`victual:read.base victual-grant:${GRANT}`, `victual:read.base victual:stock victual-grant:${GRANT}`],
   );
+});
+
+test("a token for all reads is exchanged by the name it has, and asks for no narrower read scope", async () => {
+  const token = await idp.mint({ scope: `victual:read.all victual-grant:${GRANT}` });
+  await list(token);
+  assert.equal((await result(await overview(token))).isError, undefined);
+  assert.deepEqual(new Set(idp.state.exchanges.map(({ scope }) => scope)), new Set([`victual:read.all victual-grant:${GRANT}`]));
+
+  const response = await call("consume_product", { product_id: 1, amount: 1 }, token);
+  assert.match(response.headers.get("www-authenticate"), /scope="victual:read\.all victual:stock"$/);
+});
+
+test("the medications scope alone runs no tool, and is kept when more is asked for", async () => {
+  const response = await overview(await idp.mint({ scope: `victual:read.medications victual-grant:${GRANT}` }));
+  assert.equal(response.status, 403);
+  assert.match(response.headers.get("www-authenticate"), /scope="victual:read\.base victual:read\.medications"$/);
+});
+
+test("the narrow read scope is preferred when a token has both", async () => {
+  await overview(await idp.mint({ scope: `victual:read.base victual:read.all victual:read.medications victual-grant:${GRANT}` }));
+  assert.deepEqual(idp.state.exchanges.map(({ scope }) => scope), [`victual:read.base victual-grant:${GRANT}`]);
 });
 
 test("a handshake needs no exchange", async () => {
@@ -209,7 +230,7 @@ test("a call that needs more scope is a 403 naming the scopes, before anything i
   assert.equal(
     response.headers.get("www-authenticate"),
     'Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", ' +
-      'error_description="the access token does not have the scope this tool needs", scope="victual:read victual:stock"',
+      'error_description="the access token does not have the scope this tool needs", scope="victual:read.base victual:stock"',
   );
   assert.deepEqual(victual.state.requests.map(({ path }) => path), ["/api/user/capabilities"]);
 });
@@ -218,7 +239,7 @@ test("a batch is refused as a whole when one of its calls needs more scope", asy
   const message = (id, name) => ({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } });
   const response = await rpc([message(1, "stock_overview"), message(2, "add_to_shopping_list")], bearer(await idp.mint()));
   assert.equal(response.status, 403);
-  assert.match(response.headers.get("www-authenticate"), /scope="victual:read victual:shopping"$/);
+  assert.match(response.headers.get("www-authenticate"), /scope="victual:read.base victual:shopping"$/);
   assert.deepEqual(victual.state.requests.map(({ path }) => path), ["/api/user/capabilities"]);
 });
 
@@ -293,8 +314,8 @@ test("a static key still works beside the tokens and causes no request to the is
 // ADR-0055 gate C: the sidecar's own check of what the exchange returned
 test("an exchanged token that is not what was asked for is never used", async () => {
   const cases = {
-    "a wider one": [{ scope: `victual:read victual:stock victual-grant:${GRANT}` }, /not requested: victual:stock/],
-    "one with another grant's scope": [{ scope: "victual:read victual-grant:slot-08" }, /not requested/],
+    "a wider one": [{ scope: `victual:read.base victual:stock victual-grant:${GRANT}` }, /not requested: victual:stock/],
+    "one with another grant's scope": [{ scope: "victual:read.base victual-grant:slot-08" }, /not requested/],
     "another user's": [{ sub: "bob" }, /another user/],
     "another grant's": [{ victual_client: "slot-08" }, /another grant/],
     "one for another audience": [{ aud: MCP_AUDIENCE }, /another audience/],
@@ -306,7 +327,7 @@ test("an exchanged token that is not what was asked for is never used", async ()
     await check(name, async () => {
       idp.state.claims = claims;
       // The token itself holds the wider scope: what counts is what was requested
-      const token = await idp.mint({ jti: name, scope: `victual:read victual:stock victual-grant:${GRANT}` });
+      const token = await idp.mint({ jti: name, scope: `victual:read.base victual:stock victual-grant:${GRANT}` });
       const response = await overview(token);
       assert.equal(response.headers.get("www-authenticate"), null);
       await refused(response, 502, /could not be exchanged/);
@@ -410,9 +431,11 @@ test("an account Victual does not accept is a 401 that says so", async () => {
 test("every permission a tool names has the scope that Victual says confers it", async () => {
   const php = await readFile(new URL("../../../services/OAuth/OAuthScopes.php", import.meta.url), "utf8");
   const table = php.slice(php.indexOf("const PERMISSIONS = ["), php.indexOf("private const LIST_ADD"));
+  const nameOf = Object.fromEntries([...php.matchAll(/const (\w+) = '(victual:[^']+)'/g)].map(([, constant, name]) => [constant, name]));
+  const reads = /const READS = \[[^\]]*\]/.exec(php)[0];
   const confers = Object.fromEntries(
-    [...table.matchAll(/self::(\w+) => \[([^\]]*)\]/g)].map(([, scope, names]) => [
-      `victual:${scope.toLowerCase()}`,
+    [...table.replaceAll("self::READS", reads.slice(reads.indexOf("["))).matchAll(/self::(\w+) => \[([^\]]*)\]/g)].map(([, scope, names]) => [
+      nameOf[scope],
       [...names.matchAll(/PERMISSION_(\w+)/g)].map(([, name]) => name),
     ]),
   );

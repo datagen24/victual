@@ -1,15 +1,37 @@
 import { ALL_TOOLS } from "../tools/index.js";
 
 /**
- * The four bundle scopes (ADR-0055 decision 5). services/OAuth/OAuthScopes.php says what each
+ * The bundle scopes (ADR-0055 decision 5, ADR-0070). services/OAuth/OAuthScopes.php says what each
  * one allows on the REST API, and Victual enforces it on the exchanged token. This file only
  * says which of them a tool needs, so that a missing one is answered before the call starts.
  */
-export const READ_SCOPE = "victual:read";
+export const READ_SCOPE = "victual:read.base";
+export const READ_MEDICATIONS_SCOPE = "victual:read.medications";
+export const READ_ALL_SCOPE = "victual:read.all";
 export const SHOPPING_SCOPE = "victual:shopping";
 export const STOCK_SCOPE = "victual:stock";
 export const CATALOG_SCOPE = "victual:catalog";
-export const SCOPES = [READ_SCOPE, SHOPPING_SCOPE, STOCK_SCOPE, CATALOG_SCOPE] as const;
+export const SCOPES = [
+  READ_SCOPE,
+  READ_MEDICATIONS_SCOPE,
+  READ_ALL_SCOPE,
+  SHOPPING_SCOPE,
+  STOCK_SCOPE,
+  CATALOG_SCOPE,
+] as const;
+
+const INCLUDED_IN: Readonly<Record<string, string>> = {
+  [READ_SCOPE]: READ_ALL_SCOPE,
+  [READ_MEDICATIONS_SCOPE]: READ_ALL_SCOPE,
+};
+
+/**
+ * The held scope that gives `needed`: that scope, or else the one that includes it. The issuer
+ * compares names only, so an exchange has to ask for a scope by the name the token has.
+ */
+export function heldFor(held: readonly string[], needed: string): string | undefined {
+  return [needed, INCLUDED_IN[needed]].find((scope) => scope !== undefined && held.includes(scope));
+}
 
 /** The scope that confers a tool's permission, for every permission a tool here names. */
 export const SCOPE_OF_PERMISSION: Readonly<Record<string, string>> = {

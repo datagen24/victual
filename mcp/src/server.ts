@@ -27,7 +27,7 @@ import { probeCapabilities, type Capabilities } from "./victual/capabilities.js"
 import { AuthRefusal, invalidToken } from "./auth/errors.js";
 import { isMetadataPath, refusalResponse, resourceMetadata } from "./auth/metadata.js";
 import { createResolver, UnauthenticatedError, type Caller, type ResolvedCredential } from "./auth/resolver.js";
-import { permissionsOf, READ_SCOPE, SCOPES, scopesOf } from "./auth/scopes.js";
+import { heldFor, permissionsOf, READ_SCOPE, SCOPES, scopesOf } from "./auth/scopes.js";
 import { createLogger, type Logger } from "./log.js";
 
 export const SERVER_NAME = "victual-mcp";
@@ -268,8 +268,13 @@ export function buildServer(config: Config) {
   async function credentialOf(caller: Caller, called: readonly AnyTool[]): Promise<ResolvedCredential> {
     // Nothing but a tool calls Victual from here on, so a handshake pays for no exchange.
     if (caller.scopes && called.length === 0) return { headers: {} };
-    const needed = called.flatMap(scopesOf);
-    return caller.credentialFor((caller.scopes ?? []).filter((scope) => needed.includes(scope)));
+    return credentialWith(caller, called.flatMap(scopesOf));
+  }
+
+  function credentialWith(caller: Caller, needed: readonly string[]): Promise<ResolvedCredential> {
+    const held = caller.scopes ?? [];
+    const asked = needed.map((scope) => heldFor(held, scope));
+    return caller.credentialFor(held.filter((scope) => asked.includes(scope)));
   }
 
   /**
@@ -279,11 +284,11 @@ export function buildServer(config: Config) {
    */
   async function requireScopes(caller: Caller, called: readonly AnyTool[]): Promise<void> {
     const held = caller.scopes ?? [];
-    const short = called.filter((tool) => scopesOf(tool).some((scope) => !held.includes(scope)));
+    const short = called.filter((tool) => scopesOf(tool).some((scope) => !heldFor(held, scope)));
     if (short.length === 0) return;
 
     const permitted = await visibleTools(caller);
-    const wanted = short.filter((tool) => permitted.includes(tool)).flatMap(scopesOf);
+    const wanted = short.filter((tool) => permitted.includes(tool)).flatMap(scopesOf).filter((scope) => !heldFor(held, scope));
     if (wanted.length === 0) return;
 
     // A client asks for exactly the scopes it is told, so the ones it has are named again.
@@ -315,7 +320,7 @@ export function buildServer(config: Config) {
   async function capabilitiesOf(caller: Caller): Promise<Capabilities | null> {
     // The endpoint needs no scope. The read scope is asked for so that the reads that usually
     // follow use the same exchanged token.
-    const credential = await caller.credentialFor((caller.scopes ?? []).filter((scope) => scope === READ_SCOPE));
+    const credential = await credentialWith(caller, [READ_SCOPE]);
     try {
       return await probeCapabilities(client, credential);
     } catch (error) {

@@ -183,7 +183,7 @@ with a file such as this one:
 ```json
 {
   "registration_endpoint": "https://victual.example.com/oauth/register",
-  "scopes_supported": ["openid", "victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+  "scopes_supported": ["openid", "victual:read.base", "victual:read.medications", "victual:read.all", "victual:shopping", "victual:stock", "victual:catalog"]
 }
 ```
 

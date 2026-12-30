@@ -33,22 +33,22 @@ SELECT throws_ok($$INSERT INTO user_identities (issuer, subject, user_id) VALUES
 SELECT throws_ok($$INSERT INTO user_identities (issuer, subject, user_id) VALUES ('https://k44/a', 'sub-3', 94499)$$, '23503', NULL, 'a link needs a user that exists');
 
 -- Clients and slots
-SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94400, 'k44-1', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read}')$$, 'a client is stored before it has a registration token');
-SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-2', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read}')$$, '23505', NULL, 'a slot holds one live client');
-SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-1', 'slot-02', '{http://127.0.0.1/cb}', '{victual:read}')$$, '23505', NULL, 'a client id is used once');
-SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'one', '{http://127.0.0.1/cb}', '{victual:read}')$$, '23514', NULL, 'a slot has the name the realm recipe gives it');
-SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'slot-03', '{}', '{victual:read}')$$, '23514', NULL, 'a client needs a redirect URI');
-SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'slot-03', '{http://127.0.0.1/cb}', ARRAY['victual:read', NULL])$$, '23514', NULL, 'a scope list holds no NULL');
+SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94400, 'k44-1', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read.base}')$$, 'a client is stored before it has a registration token');
+SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-2', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read.base}')$$, '23505', NULL, 'a slot holds one live client');
+SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-1', 'slot-02', '{http://127.0.0.1/cb}', '{victual:read.base}')$$, '23505', NULL, 'a client id is used once');
+SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'one', '{http://127.0.0.1/cb}', '{victual:read.base}')$$, '23514', NULL, 'a slot has the name the realm recipe gives it');
+SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'slot-03', '{}', '{victual:read.base}')$$, '23514', NULL, 'a client needs a redirect URI');
+SELECT throws_ok($$INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES ('k44-3', 'slot-03', '{http://127.0.0.1/cb}', ARRAY['victual:read.base', NULL])$$, '23514', NULL, 'a scope list holds no NULL');
 UPDATE oauth_clients SET registration_token = 'ciphertext' WHERE id = 94400;
 SELECT throws_ok($$UPDATE oauth_clients SET freed_at = now() WHERE id = 94400$$, '23514', NULL, 'a freed client keeps no registration token');
 SELECT lives_ok($$UPDATE oauth_clients SET freed_at = now(), registration_token = NULL WHERE id = 94400$$, 'a client is freed with its token removed');
-SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94401, 'k44-4', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read}')$$, 'a freed row does not stop a new client taking its slot');
+SELECT lives_ok($$INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes) VALUES (94401, 'k44-4', 'slot-01', '{http://127.0.0.1/cb}', '{victual:read.base}')$$, 'a freed row does not stop a new client taking its slot');
 
 -- Grants
-SELECT lives_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:read}'), (94401, 94401, '{}')$$, 'two users can each hold a grant for one client');
+SELECT lives_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:read.base}'), (94401, 94401, '{}')$$, 'two users can each hold a grant for one client');
 SELECT throws_ok($$INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) VALUES (94401, 94400, '{victual:stock}')$$, '23505', NULL, 'a client and user have one grant');
 SELECT is((SELECT count(*) FROM oauth_grants WHERE oauth_client_id = 94401 AND used_scopes = '{}'), 2::BIGINT, 'a new grant has used no scope');
-SELECT throws_ok($$UPDATE oauth_grants SET used_scopes = ARRAY['victual:read', NULL]$$, '23514', NULL, 'a list of used scopes holds no NULL');
+SELECT throws_ok($$UPDATE oauth_grants SET used_scopes = ARRAY['victual:read.base', NULL]$$, '23514', NULL, 'a list of used scopes holds no NULL');
 SELECT throws_ok($$DELETE FROM oauth_clients WHERE id = 94401$$, '23503', NULL, 'a client with a grant cannot be deleted');
 
 -- Signing keys

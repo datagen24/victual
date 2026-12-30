@@ -15,14 +15,14 @@ namespace Victual\Services\OAuth;
  */
 class KeycloakClients
 {
-	public const RECIPE_VERSION = 4;
+	public const RECIPE_VERSION = 5;
 	public const SLOTS = 32;
 	/** How long a freed slot stays unused: the life of a token that still names it, and the clock skew. */
 	public const SLOT_QUARANTINE_SECONDS = 360;
 	public const GRANT_SCOPE_PREFIX = 'victual-grant:';
 	public const DESCRIPTION = 'MCP client registered by Victual';
 	public const DEFAULT_SCOPES = ['basic', 'acr', 'profile', 'email', 'victual-mcp-audience', 'victual-groups'];
-	public const OPTIONAL_SCOPES = [OAuthScopes::READ, OAuthScopes::SHOPPING, OAuthScopes::STOCK, OAuthScopes::CATALOG];
+	public const OPTIONAL_SCOPES = [OAuthScopes::READ_BASE, OAuthScopes::READ_MEDICATIONS, OAuthScopes::READ_ALL, OAuthScopes::SHOPPING, OAuthScopes::STOCK, OAuthScopes::CATALOG];
 
 	private const ADAPTER_CLIENT_ID = 'victual-registration-adapter';
 	private const DISCOVERY_SUFFIX = '/.well-known/openid-configuration';

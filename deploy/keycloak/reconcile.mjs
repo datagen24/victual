@@ -278,7 +278,8 @@ async function stepClients(ctx) {
       if (!list) continue;
       const cur = (await kc.call("GET", `/clients/${have.id}/${kind}-client-scopes`)).map((s) => s.name).filter((n) => !adapterScopes.has(n));
       for (const n of list.filter((x) => !cur.includes(x))) {
-        if (!scopeIds[n]) throw new Refusal(`client ${want.clientId}: ${kind} scope ${n} does not exist`);
+        // A check runs before the apply pass, which creates the scopes that this configuration adds
+        if (!scopeIds[n] && !(ctx.check && (cfg.clientScopes ?? []).some((x) => x.name === n))) throw new Refusal(`client ${want.clientId}: ${kind} scope ${n} does not exist`);
         await ctx.act(`client ${want.clientId}: add ${kind} scope ${n}`, () => kc.call("PUT", `/clients/${have.id}/${kind}-client-scopes/${scopeIds[n]}`));
       }
       for (const n of cur.filter((x) => !list.includes(x))) await ctx.act(`client ${want.clientId}: remove ${kind} scope ${n}`, () => kc.call("DELETE", `/clients/${have.id}/${kind}-client-scopes/${scopeIds[n]}`));

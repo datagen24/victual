@@ -27,7 +27,7 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 	/** What Claude Code sends. */
 	private const REQUEST = [
 		'client_name' => 'Claude Code (victual)', 'redirect_uris' => ['http://localhost:49152/callback'], 'grant_types' => ['authorization_code', 'refresh_token'],
-		'response_types' => ['code'], 'token_endpoint_auth_method' => 'none', 'scope' => 'victual:read'
+		'response_types' => ['code'], 'token_endpoint_auth_method' => 'none', 'scope' => 'victual:read.base'
 	];
 
 	protected function setUp(): void
@@ -89,7 +89,7 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 	{
 		self::$db->exec("UPDATE oauth_clients SET first_used_at = now() WHERE id = $clientId");
 
-		return self::Number("INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling, used_scopes) VALUES ($clientId, $userId, '{victual:read}', '{victual:read}') RETURNING id");
+		return self::Number("INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling, used_scopes) VALUES ($clientId, $userId, '{victual:read.base}', '{victual:read.base}') RETURNING id");
 	}
 
 	/** @return string[] */
@@ -177,7 +177,7 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 
 		foreach ([
 			['token_endpoint_auth_method' => 'client_secret_basic'], ['grant_types' => ['client_credentials']], ['grant_types' => ['refresh_token']], ['grant_types' => 'authorization_code'],
-			['response_types' => ['token']], ['scope' => 'victual:read victual:admin'], ['scope' => 'offline_access'], ['scope' => 'victual:read victual-grant:slot-02'], ['scope' => ['victual:read']], ['client_name' => ['x']]
+			['response_types' => ['token']], ['scope' => 'victual:read.base victual:admin'], ['scope' => 'offline_access'], ['scope' => 'victual:read.base victual-grant:slot-02'], ['scope' => ['victual:read.base']], ['client_name' => ['x']]
 		] as $change)
 		{
 			self::assertRefused(self::register($change), 400, 'invalid_client_metadata', json_encode($change));
@@ -401,20 +401,20 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 
 		$first = self::token();
 		self::assertSame(200, self::withToken($first)['status']);
-		self::assertSame(['victual:read'], self::apps()[0]['used_scopes']);
-		self::assertSame(200, self::withToken(self::token(['victual:read', 'victual:shopping']))['status']);
+		self::assertSame(['victual:read.base'], self::apps()[0]['used_scopes']);
+		self::assertSame(200, self::withToken(self::token(['victual:read.base', 'victual:shopping']))['status']);
 		self::assertSame(200, self::withToken(self::token(claims: ['sub' => 'subject-2']), path: '/api/user')['status']);
 
 		[$app] = self::apps();
 		self::assertSame(['shared', '<b>Claude</b>', ['http://localhost/cb']], [$app['client_id'], $app['name'], $app['redirect_uris']]);
-		self::assertSame(['victual:read', 'victual:shopping'], $app['used_scopes']);
+		self::assertSame(['victual:read.base', 'victual:shopping'], $app['used_scopes']);
 
 		$page = self::send('GET', '/connectedapps', cookie: 'oauth-session');
 		self::assertSame(200, $page['status'], $page['errors']);
 		self::assertStringContainsString('&lt;b&gt;Claude&lt;/b&gt;', $page['body']);
 		self::assertStringNotContainsString('<b>Claude</b>', $page['body']);
 		self::assertStringContainsString('data-grant-id="' . $app['id'] . '"', $page['body']);
-		self::assertStringContainsString('View, Change shopping lists', $page['body']);
+		self::assertStringContainsString('View household data, Change shopping lists', $page['body']);
 
 		// Another user's grant is not there to be revoked
 		self::assertSame(404, self::send('POST', self::APPS . "/{$app['id']}/revoke", cookie: 'other-session')['status']);

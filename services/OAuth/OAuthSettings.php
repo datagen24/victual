@@ -16,7 +16,7 @@ class OAuthSettings
 	public const METADATA_PATH = '/.well-known/oauth-protected-resource';
 
 	/** The one scope the metadata and a 401 advertise, so that a first connection is read-only (ADR-0055 decision 5). */
-	private const ADVERTISED_SCOPE = OAuthScopes::READ;
+	private const ADVERTISED_SCOPE = OAuthScopes::READ_BASE;
 
 	/** The realm client Victual signs people in as (ADR-0067 decision 1). The recipe in deploy/keycloak names it. */
 	public const CLIENT_ID = 'victual';

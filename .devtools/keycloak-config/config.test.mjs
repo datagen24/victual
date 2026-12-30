@@ -133,10 +133,10 @@ test("a slot is offered once, stays quarantined after release, and an exhausted 
   assert.equal(pickSlot(recipe, held, 11_000), "slot-01");
 });
 
-test("the consent screen shows the four bundles, each with a text, and no other scope", () => {
+test("the consent screen shows the bundles, each with a text, and no other scope", () => {
   const { config } = loadConfig(REALM, exampleVars());
   const shown = config.clientScopes.filter((s) => s.displayOnConsentScreen);
-  assert.deepEqual(shown.map((s) => s.name).sort(), ["victual:catalog", "victual:read", "victual:shopping", "victual:stock"]);
+  assert.deepEqual(shown.map((s) => s.name).sort(), ["victual:catalog", "victual:read.all", "victual:read.base", "victual:read.medications", "victual:shopping", "victual:stock"]);
   assert.equal(new Set(shown.map((s) => s.consentScreenText)).size, shown.length);
 });
 

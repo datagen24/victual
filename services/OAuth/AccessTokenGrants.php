@@ -58,7 +58,7 @@ class AccessTokenGrants extends BaseService
 
 		$ceiling = OAuthScopes::Known(json_decode($grant['scope_ceiling'], true));
 
-		$acting = new ActingGrant((int)$grant['id'], (int)$userId, $client['client_id'], array_values(array_intersect($ceiling, $token->Scopes)), $ceiling);
+		$acting = new ActingGrant((int)$grant['id'], (int)$userId, $client['client_id'], OAuthScopes::Within($token->Scopes, $ceiling), $ceiling);
 		$this->RecordUse($acting, (int)$client['id']);
 		AuthAuditService::GetInstance()->RecordTokenExchange($token, $acting, $remoteAddress);
 
