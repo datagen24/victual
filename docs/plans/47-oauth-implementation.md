@@ -571,7 +571,14 @@ Evidence, 2026-12-30, with images Nix built from this change on amd64:
 | B | `signin.mjs` against the images | 17 of 17 cases pass |
 | D | Claude Code 2.1.358 registers, reads with `victual:read.base`, steps up and writes | Passes |
 | - | The realm harness, `test.mjs` | 91 cases, none fails |
-| E | `cluster.mjs`, where only the scope names changed | Not run again |
+| E | `deploy/kind/up.sh all-in-one`, then `cluster.mjs`: two replicas on kind, with images Nix built from `ae6ba1a8` | 15 of 15 cases pass |
+
+Gate E ran Keycloak from `victual-keycloak:26.8.1-r1`, the image a release publishes; its first run
+used the image of the spike. The realm came from `victual-keycloak-setup` at configuration version
+6. The image ids on the node: app `3dcf92092e460`, web `6d8807dbad766`, migrate `6a75a76e96e5d`, mcp
+`b8e750cc8f3ac`, keycloak-setup `4c2e332cab51b`, keycloak `cb75bce75bd08`. As before, nginx ran
+without its IPv6 listener, both pods shared one node, and a lost node was imitated by cutting a
+pod's network.
 
 ## Verification
 
