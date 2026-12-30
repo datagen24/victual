@@ -1,3 +1,4 @@
+-- @depends: product_qu_factor_raw
 -- Looks up a product's resolved conversion without choosing a fallback for the caller.
 CREATE OR REPLACE FUNCTION product_qu_factor(p_product_id INTEGER, p_from_qu_id INTEGER, p_to_qu_id INTEGER)
 RETURNS DOUBLE PRECISION
@@ -6,11 +7,7 @@ DECLARE
 	cached_factor TEXT;
 BEGIN
 	SELECT factor INTO cached_factor
-	FROM public.cache__quantity_unit_conversions_resolved
-	WHERE product_id = p_product_id
-		AND from_qu_id = p_from_qu_id
-		AND to_qu_id = p_to_qu_id
-	LIMIT 1;
+	FROM public.product_qu_factor_raw(p_product_id, p_from_qu_id, p_to_qu_id);
 
 	-- The SQLite importer copies the cache's TEXT values. Accept the decimal forms the
 	-- PHP callers accepted, including scientific notation and surrounding whitespace.

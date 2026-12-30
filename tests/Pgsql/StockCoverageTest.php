@@ -998,6 +998,35 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		);
 	}
 
+	#[Depends('testOpenWithAGrossMeasurementStoresNetContentsAndWhenTheyWereMeasured')]
+	public function testMeasurementConvertibilityChecksWhetherTheCacheRowExists(): void
+	{
+		$entry = self::$db->prepare('SELECT id FROM stock WHERE stock_id = ?');
+		$entry->execute([self::$ids['jar_full_entry']]);
+		$entryId = (int)$entry->fetchColumn();
+		$measure = fn() => self::$stock->MeasureStockEntry(
+			self::request('POST', ['amount' => 700, 'qu_id' => 2, 'gross' => true]),
+			new Response(),
+			['entryId' => $entryId]
+		);
+
+		$response = $this->expectRefusalWithUntouchedLedger($measure, 400, 'A missing conversion is refused before checking the tare');
+		self::assertSame('This measurement unit cannot be converted to the product\'s stock unit', $response['error_message']);
+
+		$cacheRow = self::insertRow('cache__quantity_unit_conversions_resolved', [
+			'product_id' => self::$ids['jar'], 'from_qu_id' => 2, 'to_qu_id' => self::$ids['kilogram'], 'factor' => null
+		]);
+		try
+		{
+			$response = $this->expectRefusalWithUntouchedLedger($measure, 400, 'A stored NULL passes the conversion existence check');
+			self::assertSame('A gross measurement requires a tare weight', $response['error_message']);
+		}
+		finally
+		{
+			self::$db->prepare('DELETE FROM cache__quantity_unit_conversions_resolved WHERE id = ?')->execute([$cacheRow]);
+		}
+	}
+
 	// ------------------------------------------------------------------------------
 	// Transfers: POST /api/stock/products/{productId}/transfer
 	// ------------------------------------------------------------------------------
@@ -2996,6 +3025,49 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	#[Depends('testCreatesFixtures')]
+	public function testPrintableShoppingListUsesTheStoredPointConversion(): void
+	{
+		$list = self::insertRow('shopping_lists', ['name' => 'Coverage Imported Factors']);
+		$product = self::insertProduct('Coverage Imported Product');
+		$unit = self::insertRow('quantity_units', ['name' => 'Packet', 'name_plural' => 'Packets']);
+		$listRow = self::insertRow('shopping_list', ['product_id' => $product, 'amount' => 5, 'qu_id' => $unit, 'shopping_list_id' => $list]);
+		$cacheKey = ['product_id' => $product, 'from_qu_id' => 2, 'to_qu_id' => $unit];
+
+		try
+		{
+			$stock = StockService::GetInstance();
+			self::assertSame(['5 Packets  Coverage Imported Product'], $stock->GetShoppinglistInPrintableStrings($list));
+
+			$cacheRow = self::insertRow('cache__quantity_unit_conversions_resolved', $cacheKey + ['factor' => null]);
+			$updateFactor = self::$db->prepare('UPDATE cache__quantity_unit_conversions_resolved SET factor = ? WHERE id = ?');
+			self::assertSame(['0 Packet  Coverage Imported Product'], $stock->GetShoppinglistInPrintableStrings($list), 'A stored NULL is multiplied as zero');
+			$updateFactor->execute(['0', $cacheRow]);
+			self::assertSame(['0 Packet  Coverage Imported Product'], $stock->GetShoppinglistInPrintableStrings($list));
+			$updateFactor->execute([' 5e-1 ', $cacheRow]);
+			self::assertSame(['3 Packets  Coverage Imported Product'], $stock->GetShoppinglistInPrintableStrings($list), 'The converted 2.5 rounds to 3');
+
+			$duplicate = self::insertRow('cache__quantity_unit_conversions_resolved', $cacheKey + ['factor' => '2']);
+			$legacyRow = DatabaseService::GetInstance()->GetDbConnection()->cache__quantity_unit_conversions_resolved()
+				->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $product, 2, $unit)->fetch();
+			$printedAmount = $legacyRow->factor === '2' ? '10' : '3';
+			self::assertSame([$printedAmount . ' Packets  Coverage Imported Product'], $stock->GetShoppinglistInPrintableStrings($list), 'A duplicate uses the same unordered point lookup');
+
+			self::$db->prepare('DELETE FROM cache__quantity_unit_conversions_resolved WHERE id = ?')->execute([$duplicate]);
+			$updateFactor->execute(['unknown', $cacheRow]);
+			$this->expectException(\TypeError::class);
+			$this->expectExceptionMessage('Unsupported operand types');
+			$stock->GetShoppinglistInPrintableStrings($list);
+		}
+		finally
+		{
+			self::$db->prepare('DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?')
+				->execute(array_values($cacheKey));
+			self::$db->prepare('DELETE FROM shopping_list WHERE id = ?')->execute([$listRow]);
+			self::$db->prepare('DELETE FROM shopping_lists WHERE id = ?')->execute([$list]);
+		}
+	}
+
 	// ------------------------------------------------------------------------------
 	// Opening: derived due dates, moving on open, sub product substitution
 	// ------------------------------------------------------------------------------
@@ -3677,6 +3749,33 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 
 		self::assertSame(0.0, self::stockAmount($child), 'The sub product entry was taken whole');
 		self::assertSame(2.0, self::stockAmount($parent), 'and the parent own stock was left alone, so no second helping was taken');
+	}
+
+	#[Depends('testCreatesFixtures')]
+	public function testConsumeRestoresParentUnitsAfterSkippingAMeasuredChild(): void
+	{
+		[$parent, $child] = self::makeSubstitutablePair('Coverage Measured Child Bundle', 1);
+		$stock = StockService::GetInstance();
+		$entry = $stock->GetProductStockEntries($child)->fetch();
+		$stock->OpenProduct($child, 1.0, $entry->stock_id, measurement: ['amount' => 0.75, 'qu_id' => 3]);
+
+		$candidates = $stock->GetProductStockEntries($parent, false, true)->fetchAll();
+		self::assertSame([$child, $parent], array_map(fn($entry) => (int)$entry->product_id, $candidates));
+		self::assertSame(0.75, (float)$candidates[0]->opened_amount);
+
+		$childRow = self::$db->prepare('SELECT * FROM stock WHERE product_id = ?');
+		$childRow->execute([$child]);
+		$before = $childRow->fetchAll(PDO::FETCH_ASSOC);
+
+		// A quarter of a parent unit would split the measured child by half of its unit.
+		$transaction = $stock->ConsumeProduct($parent, 0.25, false, StockService::TRANSACTION_TYPE_CONSUME, allowSubproductSubstitution: true);
+
+		$childRow->execute([$child]);
+		self::assertSame($before, $childRow->fetchAll(PDO::FETCH_ASSOC));
+		self::assertSame(1.75, self::stockAmount($parent));
+		$booking = self::$db->prepare('SELECT product_id, amount FROM stock_log WHERE transaction_id = ?');
+		$booking->execute([$transaction]);
+		self::assertSame([[$parent, -0.25]], $booking->fetchAll(PDO::FETCH_NUM));
 	}
 
 	// ------------------------------------------------------------------------------

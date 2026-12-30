@@ -1,7 +1,7 @@
--- A point lookup reads one conversion even when unrelated conversion rows double.
+-- Measure one hit and one miss together so a sequential scan cannot hide behind LIMIT 1.
 BEGIN;
 
-SELECT plan(3);
+SELECT plan(4);
 
 \ir ../lib/scaling.sql
 
@@ -20,7 +20,12 @@ CREATE FUNCTION pg_temp.grow_conversion_cache() RETURNS VOID LANGUAGE sql AS $$
 	ANALYZE cache__quantity_unit_conversions_resolved;
 $$;
 
-SELECT pg_temp.scales_linearly('product_qu_factor', 'SELECT product_qu_factor(-1, 1000000, 1000001)',
+SELECT pg_temp.scales_linearly('product_qu_factor',
+	'SELECT product_qu_factor(-1, 1000000, 1000001) UNION ALL SELECT product_qu_factor(-10001, 1000000, 1000001)',
+	grow => 'SELECT pg_temp.grow_conversion_cache()', measure => 'reads',
+	size_query => 'SELECT COUNT(*) FROM cache__quantity_unit_conversions_resolved', max_exponent => 0.5);
+SELECT pg_temp.scales_linearly('product_qu_factor_raw',
+	'SELECT factor FROM product_qu_factor_raw(-1, 1000000, 1000001) UNION ALL SELECT factor FROM product_qu_factor_raw(-10001, 1000000, 1000001)',
 	grow => 'SELECT pg_temp.grow_conversion_cache()', measure => 'reads',
 	size_query => 'SELECT COUNT(*) FROM cache__quantity_unit_conversions_resolved', max_exponent => 0.5);
 SELECT pg_temp.exceeds_bound('Negative control: scan every conversion', 'SELECT COUNT(factor) FROM cache__quantity_unit_conversions_resolved',

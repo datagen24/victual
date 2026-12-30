@@ -5,6 +5,7 @@ namespace Victual\Services;
 use Victual\Services\Time\Instant;
 
 use Victual\Helpers\Grocycode;
+use Victual\Services\Database\ProductQuFactor;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Labels\LabelIdentityService;
 use Victual\Services\Labels\StockLabelRevivalService;
@@ -655,7 +656,7 @@ class StockService extends BaseService
 	 * GetProductStockEntriesForLocation()), which - with substitution allowed - already excludes
 	 * a sub product with no such resolvable conversion from the candidate set entirely
 	 * (maintainer decision D4, issue #553): it is never handed to this method or to the loop, so
-	 * neither ever falls back to counting it unconverted (1:1). The `$conversion != null` check
+	 * neither ever falls back to counting it unconverted (1:1). The missing-factor check
 	 * below is therefore never false for a real candidate; it stays as a defensive fallback
 	 * (matching the loop's own) rather than a live branch.
 	 *
@@ -672,8 +673,8 @@ class StockService extends BaseService
 			if ($stockEntry->product_id != $productId)
 			{
 				$subProduct = $this->DB->products($stockEntry->product_id);
-				$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $productQuIdStock, $subProduct->qu_id_stock)->fetch();
-				$sum += $conversion != null ? ($stockEntry->amount / $conversion->factor) : $stockEntry->amount;
+				$factor = ProductQuFactor::ReadRaw($stockEntry->product_id, $productQuIdStock, $subProduct->qu_id_stock);
+				$sum += $factor !== false ? ($stockEntry->amount / $factor) : $stockEntry->amount;
 			}
 			else
 			{
@@ -864,10 +865,10 @@ class StockService extends BaseService
 					{
 						// A sub product will be used -> use QU conversions
 						$subProduct = $this->DB->products($stockEntry->product_id);
-						$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $productDetails->product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
-						if ($conversion != null)
+						$factor = ProductQuFactor::ReadRaw($stockEntry->product_id, $productDetails->product->qu_id_stock, $subProduct->qu_id_stock);
+						if ($factor !== false)
 						{
-							$amount = $amount * $conversion->factor;
+							$amount = $amount * $factor;
 						}
 					}
 
@@ -889,9 +890,9 @@ class StockService extends BaseService
 					// $productId-unit remainder rather than this entry's converted one.
 					if (!$takeWholeEntry && $stockEntry->opened_amount !== null)
 					{
-						if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $conversion != null)
+						if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $factor !== false)
 						{
-							$amount = $amount / $conversion->factor;
+							$amount = $amount / $factor;
 						}
 
 						continue;
@@ -956,11 +957,11 @@ class StockService extends BaseService
 
 						$amount = self::CompareAmounts($amount, $stockEntry->amount) == 0 ? 0.0 : $amount - $stockEntry->amount;
 
-						if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $conversion != null)
+						if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $factor !== false)
 						{
 							// A sub product with QU conversions was used
 							// => Convert the rest amount back to be based on the original (parent) product for the next round
-							$amount = $amount / $conversion->factor;
+							$amount = $amount / $factor;
 						}
 					}
 					else
@@ -2586,10 +2587,10 @@ class StockService extends BaseService
 				{
 					// A sub product will be used -> use QU conversions
 					$subProduct = $this->DB->products($stockEntry->product_id);
-					$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
-					if ($conversion != null)
+					$factor = ProductQuFactor::ReadRaw($stockEntry->product_id, $product->qu_id_stock, $subProduct->qu_id_stock);
+					if ($factor !== false)
 					{
-						$amount = $amount * $conversion->factor;
+						$amount = $amount * $factor;
 					}
 				}
 
@@ -2656,14 +2657,14 @@ class StockService extends BaseService
 
 					$amount = self::CompareAmounts($amount, $stockEntry->amount) == 0 ? 0.0 : $amount - $stockEntry->amount;
 
-					if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $conversion != null)
+					if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $factor !== false)
 					{
 						// A sub product with QU conversions was used
 						// => Convert the rest amount back to be based on the original (parent)
 						// product for the next round - without this, a second substitution
 						// candidate has the factor applied on top of an amount already in the
 						// first candidate's unit, over-opening it (issue #487, H4).
-						$amount = $amount / $conversion->factor;
+						$amount = $amount / $factor;
 					}
 				}
 				else
@@ -2835,15 +2836,8 @@ class StockService extends BaseService
 			if ($isValidProduct)
 			{
 				$product = $this->DB->products()->where('id = :1', $row->product_id)->fetch();
-				$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $product->id, $product->qu_id_stock, $row->qu_id)->fetch();
-
-				$factor = 1.0;
-				if ($conversion != null)
-				{
-					$factor = $conversion->factor;
-				}
-
-				$amount = round($row->amount * $factor);
+				$factor = ProductQuFactor::ReadRaw($product->id, $product->qu_id_stock, $row->qu_id);
+				$amount = round($row->amount * ($factor === false ? 1.0 : $factor));
 				$note = '';
 
 				if (VICTUAL_TPRINTER_PRINT_NOTES)
@@ -3390,15 +3384,13 @@ class StockService extends BaseService
 			$productDetails = (object)$this->GetProductDetails($productId);
 			$stockQuId = $productDetails->product->qu_id_stock;
 
-			$conversion = $this->DB->cache__quantity_unit_conversions_resolved()
-				->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $productId, $location->tare_qu_id, $stockQuId)
-				->fetch();
-			if ($conversion === null)
+			$factor = ProductQuFactor::ReadRaw($productId, $location->tare_qu_id, $stockQuId);
+			if ($factor === false)
 			{
 				throw new \Exception('The location\'s tare unit cannot be converted to this product\'s stock unit');
 			}
 
-			$newAmount = $netInTareUnit * $conversion->factor;
+			$newAmount = $netInTareUnit * $factor;
 
 			// ADR-0033 decision 5: the location's TOTAL, not one merged row. Backstock-fed
 			// refills (TransferProduct()) and a real due date or a live label (which, since
@@ -4969,9 +4961,9 @@ class StockService extends BaseService
 
 			$productToKeep = $this->DB->products($productIdToKeep);
 			$productToRemove = $this->DB->products($productIdToRemove);
-			$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $productToRemove->id, $productToRemove->qu_id_stock, $productToKeep->qu_id_stock)->fetch();
+			$factor = ProductQuFactor::ReadRaw($productToRemove->id, $productToRemove->qu_id_stock, $productToKeep->qu_id_stock);
 
-			if ($conversion == null && $productToRemove->qu_id_stock != $productToKeep->qu_id_stock)
+			if ($factor === false && $productToRemove->qu_id_stock != $productToKeep->qu_id_stock)
 			{
 				// Falling back to a factor of 1 here (as this method used to) would silently
 				// misread every moved amount and price as already being in the kept product's
@@ -4981,10 +4973,9 @@ class StockService extends BaseService
 				throw new \Exception('Cannot merge: no quantity unit conversion exists from $productIdToRemove\'s stock unit to $productIdToKeep\'s stock unit');
 			}
 
-			$factor = 1.0;
-			if ($conversion != null)
+			if ($factor === false)
 			{
-				$factor = $conversion->factor;
+				$factor = 1.0;
 			}
 
 			if ($factor <= 0)
@@ -5258,7 +5249,7 @@ class StockService extends BaseService
 					// on both sides, so it is unaffected exactly when the parent's stock unit is the same
 					// unit relationship after the merge. That is the identical unit, or two units whose
 					// GOVERNING conversion is 1 both before and after: before, the removed product's
-					// resolved stock-unit pair ($conversion: its own row over a global one, in the
+					// resolved stock-unit pair ($factor: its own row over a global one, in the
 					// removed -> kept direction); after, the kept product's resolved pair in the
 					// proposed merged state ($keptAfter: which rows survive the dedupe, the kept
 					// product's own row over a global one). A 1 on a row that does not govern - shadowed
@@ -5727,8 +5718,7 @@ class StockService extends BaseService
 
 		if ($quId != $product->qu_id_stock)
 		{
-			$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $productId, $quId, $product->qu_id_stock)->fetch();
-			if ($conversion === null)
+			if (ProductQuFactor::ReadRaw($productId, $quId, $product->qu_id_stock) === false)
 			{
 				throw new \Exception('This measurement unit cannot be converted to the product\'s stock unit');
 			}
