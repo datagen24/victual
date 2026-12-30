@@ -241,6 +241,64 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->AssertReported('pin cleared: view:tasks_current - this release changed its file');
 	}
 
+	public function testAPinnedViewKeepsItsOptionsWhenAMigrationRecreatesIt(): void
+	{
+		$this->Pdo->exec('ALTER VIEW tasks_current SET (security_invoker = true, security_barrier = true, check_option = local)');
+		$options = "SELECT unnest(reloptions) FROM pg_class WHERE oid = 'tasks_current'::regclass";
+		$expected = ['security_invoker=true', 'security_barrier=true', 'check_option=local'];
+		$this->assertSame($expected, $this->Column($options));
+		[$exit, $output] = $this->Database->Migrate('--pin', 'view:tasks_current', '--reason', 'keep view options');
+		$this->assertSame(0, $exit, $output);
+
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$this->assertTrue($this->Release());
+		$this->AssertReported('pinned, put back as it was: view:tasks_current');
+		$this->assertSame($expected, $this->Column($options));
+	}
+
+	public function testAPinnedTriggerKeepsItsBehaviorWhenAMigrationRecreatesItsView(): void
+	{
+		$this->Write('functions/probe_stock_note.sql', <<<'SQL'
+			CREATE OR REPLACE FUNCTION probe_stock_note() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				NEW.note := 'pinned ' || NEW.note;
+				RETURN NEW;
+			END $$;
+			SQL);
+		$this->Pass();
+		$this->Pdo->exec('CREATE OR REPLACE TRIGGER stock_next_use_ins INSTEAD OF INSERT ON stock_next_use FOR EACH ROW EXECUTE FUNCTION probe_stock_note()');
+		$trigger = 'trigger:stock_next_use/stock_next_use_ins';
+		[$exit, $output] = $this->Database->Migrate('--pin', $trigger, '--reason', 'keep insert behavior');
+		$this->assertSame(0, $exit, $output);
+		$insert = "INSERT INTO stock_next_use (note) VALUES ('note') RETURNING note";
+		$this->assertSame('pinned note', $this->Scalar($insert));
+		$viewOid = "SELECT 'stock_next_use'::regclass::oid::text";
+		$before = $this->Scalar($viewOid);
+
+		$this->Migration($this->Last + 1, "-- @alters stock\nALTER TABLE stock ADD COLUMN probe INTEGER;");
+		$this->assertTrue($this->Release());
+		$this->assertNotSame($before, $this->Scalar($viewOid));
+		$this->assertSame('pinned note', $this->Scalar($insert));
+		$this->AssertReported('pinned, put back as it was: ' . $trigger);
+	}
+
+	public function testAMigrationClearsAPinWhenTheViewOptionsChangedAfterPinning(): void
+	{
+		$this->Pdo->exec('CREATE OR REPLACE VIEW tasks_current WITH (check_option = local) AS SELECT * FROM tasks WHERE false');
+		[$exit, $output] = $this->Database->Migrate('--pin', 'view:tasks_current', '--reason', 'keep task filter');
+		$this->assertSame(0, $exit, $output);
+		$this->Pdo->exec('ALTER VIEW tasks_current SET (check_option = cascaded)');
+		$this->Pdo->exec("INSERT INTO tasks (name) VALUES ('probe')");
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM tasks_current'));
+
+		$this->Migration($this->Last + 1, "-- @alters tasks\nALTER TABLE tasks ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		$this->assertTrue($this->Release());
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM schema_pins WHERE kind = 'view' AND name = 'tasks_current'"));
+		$this->assertSame(1, $this->Scalar('SELECT count(*) FROM tasks_current'));
+		$this->assertNull($this->Scalar("SELECT reloptions FROM pg_class WHERE oid = 'tasks_current'::regclass"));
+		$this->AssertReported('pin cleared: view:tasks_current - the object no longer matches the pin');
+	}
+
 	/** Ending a pin by hand puts the file back on the next run. */
 	public function testAnUnpinnedObjectGoesBackToItsFile(): void
 	{
