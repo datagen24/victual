@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use Victual\Services\UsersService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
@@ -420,6 +421,221 @@ class CalendarIdentityTest extends PgsqlSchemaTestCase
 		$uid = $this->findUidForSummary($ical, 'All Disallowed Domain Product');
 		$this->assertNotNull($uid, 'Expected an event for the product');
 		$this->assertStringEndsWith('@victual', $uid);
+	}
+
+	/** The calendar page and iCal feed retain their event facts, shapes and visibility. */
+	public function testCalendarFactsAcrossThePageAndFeed(): void
+	{
+		$locationId = self::$locationId;
+		self::$db->exec(<<<SQL
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock) VALUES
+				(19100, 'Calendar stock parent', $locationId, 2, 2),
+				(19101, 'Calendar undated stock', $locationId, 2, 2),
+				(19103, 'Calendar parent without own stock', $locationId, 2, 2),
+				(19105, 'Calendar sentinel stock', $locationId, 2, 2);
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, parent_product_id) VALUES
+				(19102, 'Calendar stock child', $locationId, 2, 2, 19100),
+				(19104, 'Calendar separately stocked child', $locationId, 2, 2, 19103);
+			INSERT INTO stock (product_id, location_id, best_before_date, amount, stock_id, purchased_date) VALUES
+				(19100, $locationId, '2026-03-20', 1, 'calendar-facts-parent', '2026-03-01'),
+				(19101, $locationId, NULL, 1, 'calendar-facts-undated', '2026-03-01'),
+				(19102, $locationId, '2026-03-08', 1, 'calendar-facts-child', '2026-03-01'),
+				(19104, $locationId, '2026-03-09', 1, 'calendar-facts-separate', '2026-03-01'),
+				(19105, $locationId, '2999-12-31', 1, 'calendar-facts-sentinel', '2026-03-01');
+			INSERT INTO tasks (id, name, due_date, done) VALUES
+				(19100, 'Calendar dated task', '2026-03-08', 0),
+				(19101, 'Calendar undated task', NULL, 0),
+				(19102, 'Calendar completed task', '2026-03-08', 1);
+			INSERT INTO chores (id, name, period_type, start_date, track_date_only, next_execution_assigned_to_user_id) VALUES
+				(19100, 'Calendar all-day chore', 'daily', '2026-03-08 01:00:00-05', 1, 9600),
+				(19101, 'Calendar timed chore', 'daily', '2026-03-08 03:30:00.123456-04', 0, NULL);
+			INSERT INTO batteries (id, name, charge_interval_days) VALUES
+				(19100, 'Calendar dated battery', 1), (19101, 'Calendar unused battery', 1), (19102, 'Calendar sentinel battery', 0);
+			INSERT INTO battery_charge_cycles (battery_id, tracked_time) VALUES (19100, '2026-03-07 21:00:00-05');
+			INSERT INTO recipes (id, name, type) VALUES (19100, 'Calendar timed recipe', 'normal');
+			INSERT INTO meal_plan_sections (id, name, time_info) VALUES
+				(19100, 'Calendar breakfast', '02:30'), (19101, 'Calendar malformed section', 'bad-time'),
+				(19102, 'Calendar midnight section', '01:30'), (19103, 'Calendar no-time section', '0');
+			INSERT INTO meal_plan (id, day, type, recipe_id, product_id, note, section_id) VALUES
+				(19100, '2026-03-08', 'recipe', 19100, NULL, NULL, 19100),
+				(19101, '2026-03-09', 'recipe', 19100, NULL, NULL, -1),
+				(19102, '2026-03-08', 'note', NULL, NULL, 'Calendar malformed note', 19101),
+				(19103, '2026-11-01', 'note', NULL, NULL, 'Calendar repeated-hour note', 19102),
+				(19104, '2026-03-08', 'product', NULL, 19100, NULL, 19103),
+				(19105, '2026-03-08', 'product', NULL, 19102, NULL, 19100);
+			INSERT INTO users (id, username, password) VALUES (19100, 'calendar-facts-task-reader', 'fixture');
+			INSERT INTO user_permissions (user_id, permission_id) SELECT 19100, id FROM permission_hierarchy WHERE name IN ('CALENDAR_VIEW', 'TASKS_VIEW');
+			INSERT INTO user_settings (user_id, key, value) VALUES (9600, 'calendar_color_tasks', '#123456');
+			SQL);
+		$limitedSession = 'calendar-facts-task-reader';
+		$session = self::$db->prepare("INSERT INTO sessions (session_key, user_id, expires) VALUES (?, 19100, now() + interval '1 day')");
+		$session->execute([\Victual\Services\SessionService::HashKey($limitedSession)]);
+
+		try
+		{
+			$zone = 'America/New_York';
+			$events = $this->calendarPageEvents(self::$sessionKey, $zone);
+			$expected = [
+				'stock' => [
+					19100 => ['Product due: Calendar stock parent', '2026-03-08', 'date'],
+					19101 => ['Product due: Calendar undated stock', null, 'date'],
+					19102 => ['Product due: Calendar stock child', '2026-03-08', 'date'],
+					19104 => ['Product due: Calendar separately stocked child', '2026-03-09', 'date'],
+					19105 => ['Product due: Calendar sentinel stock', '2999-12-31', 'date'],
+				],
+				'task' => [
+					19100 => ['Task due: Calendar dated task', '2026-03-08', 'date'],
+					19101 => ['Task due: Calendar undated task', null, 'date'],
+				],
+				'chore' => [
+					19100 => ['Chore due: Calendar all-day chore (assigned to calendar-test)', '2026-03-08', 'datetime'],
+					19101 => ['Chore due: Calendar timed chore', '2026-03-08T07:30:00.123456Z', 'datetime'],
+				],
+				'battery' => [
+					19100 => ['Battery charge cycle due: Calendar dated battery', '2026-03-09T01:00:00.000000Z', 'datetime'],
+					19101 => ['Battery charge cycle due: Calendar unused battery', null, 'datetime'],
+					19102 => ['Battery charge cycle due: Calendar sentinel battery', '2999-12-31T23:59:59.000000Z', 'datetime'],
+				],
+				'meal_plan_recipe' => [
+					19100 => ['Meal plan recipe: Calendar breakfast: Calendar timed recipe', '2026-03-08T07:30:00.000000Z', 'datetime'],
+					19101 => ['Meal plan recipe: Calendar timed recipe', '2026-03-09', 'date'],
+				],
+				'meal_plan_note' => [
+					19102 => ['Meal plan note: Calendar malformed section: Calendar malformed note', '2026-03-08 bad-time:00', 'datetime'],
+					19103 => ['Meal plan note: Calendar midnight section: Calendar repeated-hour note', '2026-11-01T05:30:00.000000Z', 'datetime'],
+				],
+				'meal_plan_product' => [
+					19104 => ['Meal plan product: Calendar no-time section: Calendar stock parent', '2026-03-08', 'date'],
+					19105 => ['Meal plan product: Calendar breakfast: Calendar stock child', '2026-03-08T07:30:00.000000Z', 'datetime'],
+				],
+			];
+			self::assertSame(array_keys($expected), array_values(array_unique(array_column($events, 'event_type'))));
+			$commonKeys = ['title', 'start', 'date_format', 'link', 'color', 'event_type', 'entity_id'];
+			foreach ($events as $event)
+			{
+				$type = $event['event_type'];
+				$id = $event['entity_id'];
+				self::assertIsInt($id);
+				self::assertArrayHasKey($id, $expected[$type], "unexpected or repeated event $type/$id");
+				self::assertSame($expected[$type][$id], [$event['title'], $event['start'], $event['date_format']]);
+				unset($expected[$type][$id]);
+
+				$optionalKeys = match ($type)
+				{
+					'chore' => ['allDay'],
+					'meal_plan_recipe' => ['description'],
+					default => [],
+				};
+				self::assertEqualsCanonicalizing([...$commonKeys, ...$optionalKeys], array_keys($event));
+				if ($type === 'chore')
+				{
+					self::assertSame($id === 19100, $event['allDay']);
+				}
+				if ($type === 'task')
+				{
+					self::assertSame('#123456', $event['color']);
+					self::assertStringEndsWith('/tasks', $event['link']);
+				}
+				if ($type === 'meal_plan_recipe')
+				{
+					self::assertStringEndsWith('/recipes?recipe=19100#fullscreen', $event['link']);
+					self::assertStringEndsWith('/mealplan?week=' . ($id === 19100 ? '2026-03-08' : '2026-03-09'), $event['description']);
+				}
+				if ($type === 'meal_plan_note' && $id === 19102)
+				{
+					self::assertStringEndsWith('/mealplan?start=2026-03-08 bad-time:00', $event['link']);
+				}
+			}
+			self::assertSame([], array_merge(...array_values($expected)));
+
+			$limited = $this->calendarPageEvents($limitedSession, $zone);
+			self::assertSame(['task', 'task'], array_column($limited, 'event_type'));
+
+			$feed = $this->dispatchRequest(['method' => 'GET', 'path' => '/api/calendar/ical', 'cookie' => self::$sessionKey], $zone);
+			self::assertSame(200, $feed['status'], $feed['body']);
+			$uids = $this->extractUids($feed['body']);
+			foreach (['stock', 'task', 'chore', 'battery', 'meal_plan_recipe'] as $type)
+			{
+				self::assertContains($type . '-19100@victual', $uids);
+			}
+			foreach (['stock-19101', 'stock-19105', 'task-19101', 'battery-19101', 'battery-19102', 'meal_plan_note-19102'] as $hidden)
+			{
+				self::assertNotContains($hidden . '@victual', $uids);
+			}
+			self::assertStringContainsString('DTSTART;VALUE=DATE:20260308', $feed['body']);
+			self::assertStringContainsString('DTSTART;TZID=America/New_York:20260308T033000', $feed['body']);
+		}
+		finally
+		{
+			self::$db->exec(<<<'SQL'
+				DELETE FROM user_settings WHERE user_id = 9600 AND key = 'calendar_color_tasks';
+				DELETE FROM sessions WHERE user_id = 19100;
+				DELETE FROM user_permissions WHERE user_id = 19100;
+				DELETE FROM users WHERE id = 19100;
+				DELETE FROM meal_plan WHERE id BETWEEN 19100 AND 19105;
+				DELETE FROM meal_plan_sections WHERE id BETWEEN 19100 AND 19103;
+				DELETE FROM recipes WHERE id = 19100;
+				DELETE FROM tasks WHERE id BETWEEN 19100 AND 19102;
+				DELETE FROM chores WHERE id BETWEEN 19100 AND 19101;
+				DELETE FROM battery_charge_cycles WHERE battery_id BETWEEN 19100 AND 19102;
+				DELETE FROM batteries WHERE id BETWEEN 19100 AND 19102;
+				DELETE FROM stock WHERE product_id BETWEEN 19100 AND 19105;
+				DELETE FROM products WHERE id BETWEEN 19100 AND 19105;
+				SQL);
+		}
+	}
+
+	/** A deleted color override and a deleted chore assignee affect presentation while event identities stay stable. */
+	public function testCalendarFactsAfterUserSettingAndAssigneeDeletion(): void
+	{
+		global $VICTUAL_DEFAULT_USER_SETTINGS;
+
+		self::$db->exec(<<<'SQL'
+			INSERT INTO users (id, username, password, first_name) VALUES (19106, 'calendar-delete-assignee', 'fixture', 'Avery');
+			INSERT INTO tasks (id, name, due_date) VALUES (19100, 'Calendar color fixture', '2026-03-08');
+			INSERT INTO chores (id, name, period_type, start_date, next_execution_assigned_to_user_id)
+				VALUES (19100, 'Calendar assignee deletion fixture', 'daily', '2026-03-08 03:30:00-04', 19106);
+			INSERT INTO user_settings (user_id, key, value) VALUES (9600, 'calendar_color_tasks', '#765432');
+			SQL);
+
+		try
+		{
+			$before = $this->calendarPageEvents(self::$sessionKey, 'America/New_York');
+			self::assertSame(['task', 'chore'], array_column($before, 'event_type'));
+			self::assertSame([19100, 19100], array_column($before, 'entity_id'));
+			self::assertSame('#765432', $before[0]['color']);
+			self::assertSame('Chore due: Calendar assignee deletion fixture (assigned to Avery)', $before[1]['title']);
+
+			UsersService::ResetCachesForTest();
+			UsersService::GetInstance()->DeleteUserSetting(9600, 'calendar_color_tasks');
+			UsersService::GetInstance()->DeleteUser(19106);
+			self::assertSame(19106, self::$db->query('SELECT next_execution_assigned_to_user_id FROM chores WHERE id = 19100')->fetchColumn());
+
+			$expected = $before;
+			$expected[0]['color'] = $VICTUAL_DEFAULT_USER_SETTINGS['calendar_color_tasks'];
+			$expected[1]['title'] = 'Chore due: Calendar assignee deletion fixture (assigned to )';
+			self::assertSame($expected, $this->calendarPageEvents(self::$sessionKey, 'America/New_York'));
+		}
+		finally
+		{
+			self::$db->exec(<<<'SQL'
+				DELETE FROM user_settings WHERE user_id = 9600 AND key = 'calendar_color_tasks';
+				DELETE FROM tasks WHERE id = 19100;
+				DELETE FROM chores WHERE id = 19100;
+				DELETE FROM users WHERE id = 19106;
+				SQL);
+		}
+	}
+
+	/** Returns only the calendar fixtures' events from the page's embedded JSON. */
+	private function calendarPageEvents(string $sessionKey, string $zone): array
+	{
+		$spec = ['method' => 'GET', 'path' => '/calendar', 'cookie' => $sessionKey];
+		$response = $this->dispatchRequest($spec, $zone);
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertSame(1, preg_match('/Victual\.FullcalendarEventSources = (.*)\R/', $response['body'], $matches));
+		$sources = json_decode($matches[1], true, flags: JSON_THROW_ON_ERROR);
+		return array_values(array_filter($sources[0], fn ($event) => $event['entity_id'] >= 19100 && $event['entity_id'] <= 19105));
 	}
 
 	// ===== Helper methods =====

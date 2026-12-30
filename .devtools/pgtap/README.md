@@ -263,6 +263,7 @@ its plan, a function by the tuples it reads (see the next section).
 | Name | Kind | Hot because | Scaling test |
 |---|---|---|---|
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
+| `calendar_event_facts` | view | calendar page and iCal feed | `059-calendar-event-facts.sql` |
 | `stock_missing_products` | view | `GET /api/stock/volatile`; the overview reads it | `scaling/001-stock-ledger.sql` |
 | `uihelper_stock_current_overview` | view | stock overview page, MQTT stock state | `scaling/001-stock-ledger.sql` |
 | `uihelper_product_details` | view | product details | `scaling/001-stock-ledger.sql` |
