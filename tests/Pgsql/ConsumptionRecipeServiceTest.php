@@ -472,6 +472,18 @@ class ConsumptionRecipeServiceTest extends PgsqlSchemaTestCase
 		$this->expectRefusal(fn() => self::$service->ListShares($id, self::MANAGER), 404, 'not_found');
 	}
 
+	/** A delegated sharer sees and may remove a share within their rights; its reader cannot remove another share. */
+	public function testDelegatedSharerCanRemoveAVisibleReadOnlyShare(): void
+	{
+		$id = self::recipe([self::line(self::product('CR delegated revoke'), 1)]);
+		self::$service->SetShare($id, self::MEMBER, ['share' => true], self::OWNER);
+		self::$service->SetShare($id, self::OTHER, [], self::OWNER);
+		$this->expectRefusal(fn() => self::$service->RemoveShare($id, self::MEMBER, self::OTHER), 404, 'not_found');
+		self::assertSame([self::OTHER], array_column(self::$service->ListShares($id, self::MEMBER), 'user_id'));
+		self::$service->RemoveShare($id, self::OTHER, self::MEMBER);
+		$this->expectRefusal(fn() => self::$service->GetRecipe($id, self::OTHER), 404, 'not_found');
+	}
+
 	/** Asserts that ashare to an unknown name or the owner writes nothing. */
 	public function testAShareToAnUnknownNameOrTheOwnerWritesNothing(): void
 	{

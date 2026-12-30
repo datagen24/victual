@@ -308,6 +308,9 @@ The other triggers a stock booking or its undo fires read none either. Every boo
 `victual_auth.holds` reads no growth table either, but a page can call it thirty times, so
 `scaling/004-principal.sql` bounds it against the number of users and grants.
 
+The recipe rights view reads recipes and shares.
+`scaling/010-consumption-recipe-rights.sql` measures a list and a single-recipe read as both tables grow.
+
 ### How a bound is measured
 
 [`lib/scaling.sql`](lib/scaling.sql) is the helper. A test file includes it with `\ir`,
@@ -456,6 +459,7 @@ that is new or changed since 0322 names the issue instead.
 | `stock_lineage_families` | function | 0304 | `030-stock-lineage.sql` |
 | `stock_lineage_backfill` | function | 0304, redefined 0309 | `030-stock-lineage.sql`, `034-audit1012-unit-change.sql` |
 | `stock_lineage_violations` | function | 0304 | `030-stock-lineage.sql` |
+| `consumption_recipe_rights` | view | Managed file, tables from 0305 | `056-consumption-recipe-rights.sql`, `scaling/010-consumption-recipe-rights.sql` |
 | `trg_consumption_share_not_owner` (trigger `consumption_share_not_owner`) | function + trigger | 0305 | `031-consumption-recipes.sql` |
 | `trg_consumption_owner_not_sharee` (trigger `consumption_owner_not_sharee`) | function + trigger | 0305 | `031-consumption-recipes.sql` |
 | `trg_consumption_refill_fill_immutable` (trigger `consumption_refill_fill_immutable`) | function + trigger | 0307 | `033-consumption-refill.sql` |

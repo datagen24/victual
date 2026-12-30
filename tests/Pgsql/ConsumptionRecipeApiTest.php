@@ -154,11 +154,11 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * The generic object routes answer 400 for each of the five private consumption tables.
+	 * The generic object routes answer 400 for each of the private consumption tables and rights view.
 	 */
 	public function testGenericRoutesRefuseThePrivateTables(): void
 	{
-		foreach (['consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events', 'consumption_event_lines'] as $table)
+		foreach (['consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_recipe_rights', 'consumption_events', 'consumption_event_lines'] as $table)
 		{
 			self::assertSame(400, self::send('GET', "/api/objects/$table", 'owner')['status'], $table);
 			self::assertSame(400, self::send('GET', "/api/objects/$table/1", 'owner')['status'], $table);
@@ -370,5 +370,47 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 		self::assertSame('undone', $undone['body']['state']);
 		self::assertSame(10.0, self::onHand($product));
 		self::assertSame(409, self::send('POST', "/api/consumption/recipes/$id/events/" . $event['body']['id'] . '/undo', 'owner')['status']);
+	}
+
+	/** The list and detail routes return the same rights for each owner and share holder. */
+	public function testRecipeListAndDetailReportEachCallersOwnRights(): void
+	{
+		$product = self::product(10);
+		$first = self::createRecipe('owner', $product);
+		$second = self::createRecipe('member', $product);
+		$base = '/api/consumption/recipes';
+		$rights = ['read' => true, 'consume' => false, 'edit' => false, 'undo' => false, 'share' => false];
+		$all = array_fill_keys(array_keys($rights), true);
+		$firstShare = ['edit' => true, 'share' => true];
+		$secondShare = ['consume' => true, 'undo' => true];
+		self::assertSame(204, self::send('POST', "$base/$first/shares", 'owner', ['username' => 'api-member'] + $firstShare)['status']);
+		self::assertSame(204, self::send('POST', "$base/$second/shares", 'member', ['username' => 'api-owner'] + $secondShare)['status']);
+
+		foreach (['owner' => [$first => $all, $second => array_replace($rights, $secondShare)],
+			'member' => [$first => array_replace($rights, $firstShare), $second => $all]] as $caller => $expected)
+		{
+			$list = self::send('GET', $base, $caller);
+			self::assertSame(200, $list['status']);
+			$rows = array_values(array_filter($list['body'], fn(array $row) => isset($expected[$row['id']])));
+			self::assertSame([$first, $second], array_column($rows, 'id'), 'Equal recipe names sort by id and each appears once');
+			foreach ($rows as $row)
+			{
+				$id = $row['id'];
+				self::assertSame($expected[$id], $row['rights']);
+				self::assertSame($id === ($caller === 'owner' ? $first : $second), $row['is_owner']);
+				self::assertSame(1, $row['line_count']);
+				$detail = self::send('GET', "$base/$id", $caller);
+				self::assertSame(200, $detail['status']);
+				unset($row['line_count'], $detail['body']['lines']);
+				self::assertSame($row, $detail['body']);
+			}
+		}
+
+		self::assertSame(204, self::send('DELETE', "$base/$first/shares/" . self::$users['member'], 'owner')['status']);
+		self::assertNotContains($first, array_column(self::send('GET', $base, 'member')['body'], 'id'));
+		$revoked = self::send('GET', "$base/$first", 'member');
+		$missing = self::send('GET', "$base/987654", 'member');
+		self::assertSame(404, $revoked['status']);
+		self::assertSame($missing['body'], $revoked['body']);
 	}
 }
