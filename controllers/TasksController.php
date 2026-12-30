@@ -25,7 +25,8 @@ class TasksController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASKS_READ);
+		User::CheckPermission($request, User::PERMISSION_TASK_CATEGORIES_READ);
 		$usersService = UsersService::GetInstance();
 		$nextXDays = $usersService->GetUserSettings(VICTUAL_USER_ID)['tasks_due_soon_days'];
 
@@ -75,7 +76,7 @@ class TasksController extends BaseController
 	 */
 	public function TaskCategoriesList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASK_CATEGORIES_READ);
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
 			$categories = $this->DB->task_categories()->orderBy('name', 'COLLATE NOCASE');
@@ -99,7 +100,7 @@ class TasksController extends BaseController
 	 */
 	public function TaskCategoryEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASK_CATEGORIES_READ);
 		if ($args['categoryId'] == 'new')
 		{
 			return $this->RenderPage($response, 'taskcategoryform', [
@@ -124,7 +125,9 @@ class TasksController extends BaseController
 	 */
 	public function TaskEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASKS_READ);
+		User::CheckPermission($request, User::PERMISSION_TASK_CATEGORIES_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 		if ($args['taskId'] == 'new')
 		{
 			return $this->RenderPage($response, 'taskform', [
@@ -151,7 +154,7 @@ class TasksController extends BaseController
 	 */
 	public function TasksSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASKS_READ);
 		return $this->RenderPage($response, 'taskssettings');
 	}
 }

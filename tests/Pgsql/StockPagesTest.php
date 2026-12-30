@@ -1625,4 +1625,28 @@ class StockPagesTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, self::recipesPage('MealPlan'), 'a Guest holds MEALPLAN_VIEW');
 		self::expectStatus(fn () => self::stockPage('ShoppingList'), 403, 'a Guest holds no shopping list leaf');
 	}
+
+	#[Depends('testFixturesAreCreated')]
+	public function testDirectRecipeAndMealPlanPageReads(): void
+	{
+		$overview = [
+			'RECIPES_READ', 'PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ',
+			'RECIPE_INGREDIENTS_READ', 'RECIPE_NESTINGS_READ'
+		];
+		foreach ($overview as $missing)
+		{
+			self::assumeGrants(array_diff($overview, [$missing]));
+			self::expectStatus(fn () => self::recipesPage('Overview'), 403, "Missing $missing");
+		}
+
+		self::assumeGrants($overview);
+		self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, self::recipesPage('Overview'));
+		self::expectStatus(fn () => self::recipesPage('RecipePosEditForm'), 403, 'Missing barcode read');
+		self::assumeGrants([...$overview, 'MEAL_PLAN_ENTRIES_READ']);
+		self::expectStatus(fn () => self::recipesPage('MealPlan'), 403, 'Missing section read');
+		self::assumeGrants(['MEAL_PLAN_SECTIONS_READ']);
+		self::recipesPage('MealPlanSectionsList');
+		self::assumeGrants([...$overview, 'MEAL_PLAN_SECTIONS_READ', 'MEAL_PLAN_ENTRIES_READ']);
+		self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, self::recipesPage('MealPlan'));
+	}
 }

@@ -8,6 +8,13 @@ use Victual\Controllers\Api\EInvalidApiQuery;
 /** Read policy for generic objects and their separately addressable userfields. */
 class EntityReadPolicy
 {
+	/** Both stock lookups and the full meal plan product card expose this composite. */
+	public const PRODUCT_DETAILS_READS = [
+		User::PERMISSION_PRODUCTS_READ, User::PERMISSION_STOCK_ENTRIES_READ,
+		User::PERMISSION_PRODUCT_BARCODES_READ, User::PERMISSION_QUANTITY_UNITS_READ,
+		User::PERMISSION_LOCATIONS_READ, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ
+	];
+
 	const PERMISSIONS = [
 		'label_workers' => User::PERMISSION_LABEL_WORKERS_READ,
 		'label_drivers' => User::PERMISSION_LABEL_DRIVERS_READ,

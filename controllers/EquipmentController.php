@@ -20,7 +20,7 @@ class EquipmentController extends BaseController
 	 */
 	public function EditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_EQUIPMENT_VIEW);
+		User::CheckPermission($request, User::PERMISSION_EQUIPMENT_READ);
 
 		if ($args['equipmentId'] == 'new')
 		{
@@ -44,7 +44,7 @@ class EquipmentController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_EQUIPMENT_VIEW);
+		User::CheckPermission($request, User::PERMISSION_EQUIPMENT_READ);
 
 		return $this->RenderPage($response, 'equipment', [
 			'equipment' => $this->DB->equipment()->orderBy('name', 'COLLATE NOCASE'),

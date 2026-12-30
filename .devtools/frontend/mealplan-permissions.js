@@ -48,12 +48,8 @@ const FULL_URL = arg('full-url', 'http://127.0.0.1:8092').replace(/\/$/, '');
 // database, so there is no cross-shape collision.
 const DAY = '2026-01-12';
 
-// CHILD and GUEST straight from db/pgsql/roles-seed.sql. "full" is not a built-in role: it is
-// every permission the three gates under test actually check (RECIPES_VIEW, STOCK_CONSUME,
-// STOCK_PURCHASE, RECIPES_MEALPLAN, RECIPES, SHOPPINGLIST_ITEMS_ADD), plus MEALPLAN_VIEW (the
-// page itself, RecipesController::MealPlan()) and STOCK_VIEW (so the product-consume button
-// renders enabled rather than merely present-but-disabled for "stock state unknown" -
-// mealplan.js's own stockStateKnown, issues #594/#599).
+// CHILD and GUEST exercise inherited grants. The full case grants recipe viewing,
+// individual actions and the product details needed after consumption.
 const SHAPES = {
 	child: {
 		url: CHILD_URL,
@@ -69,8 +65,10 @@ const SHAPES = {
 	},
 	full: {
 		url: FULL_URL,
-		permissions: ['MEALPLAN_VIEW', 'RECIPES_VIEW', 'STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_PURCHASE',
-			'RECIPES_MEALPLAN', 'RECIPES', 'SHOPPINGLIST_ITEMS_ADD'],
+		permissions: ['MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'RECIPES_VIEW',
+			'PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ',
+			'STOCK_ENTRIES_READ', 'PRODUCT_BARCODES_READ', 'LOCATIONS_READ', 'PRODUCT_SUBSTITUTIONS_READ',
+			'STOCK_CONSUME', 'STOCK_PURCHASE', 'MEAL_PLAN_ENTRIES_UPDATE', 'RECIPES_UPDATE', 'SHOPPING_LIST_ITEMS_CREATE'],
 		expect: { recipeConsume: 'enabled', addMissing: 'enabled', productConsume: 'enabled' }
 	}
 };
@@ -167,11 +165,12 @@ async function checkShape(browser, shapeName, shape)
 	await downgradeTo(page, shape.permissions);
 
 	await page.goto(shape.url + '/mealplan?start=' + DAY + '&days=0');
-	// mealplan-entry-done/undone-button renders unconditionally per entry (never permission
-	// gated), so waiting for both of this day's two entries to have rendered one is a
-	// reliable "the page finished building this day's cards" signal that does not itself
-	// depend on any of the gates under test.
-	await page.waitForFunction(() => document.querySelectorAll('.mealplan-entry-done-button, .mealplan-entry-undone-button').length >= 2);
+	// Wait for the seeded cards independently of which actions are available.
+	await page.waitForFunction(() => document.querySelectorAll('[data-meal-plan-entry]').length >= 2);
+	assert.equal(await page.locator('.mealplan-entry-done-button, .mealplan-entry-undone-button').count(),
+		shapeName === 'full' ? 2 : 0, shapeName + ': marking entries done requires update');
+	assert.equal(await page.locator('.add-recipe-button, .remove-recipe-button, .remove-product-button').count(),
+		0, shapeName + ': update grants neither create nor delete');
 
 	// [data-mealplan-entry-id] on .recipe-consume-button and [data-mealplan-servings] on
 	// .recipe-order-missing-button both isolate the per-entry button from the week

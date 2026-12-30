@@ -57,7 +57,7 @@
 			</div>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-RECIPES_CREATE btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/recipe/new') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -162,7 +162,7 @@
 						<tr id="recipe-row-{{ $recipe->id }}"
 							data-recipe-id="{{ $recipe->id }}">
 							<td class="fit-content border-right">
-								<a class="btn btn-info btn-sm hide-when-embedded hide-on-fullscreen-card recipe-edit-button"
+								<a class="permission-RECIPES_UPDATE btn btn-info btn-sm hide-when-embedded hide-on-fullscreen-card recipe-edit-button"
 									href="{{ $U('/recipe/') }}{{ $recipe->id }}"
 									data-toggle="tooltip"
 									title="{{ $__t('Edit this item') }}">
@@ -175,20 +175,20 @@
 										<i class="fa-solid fa-ellipsis-v"></i>
 									</button>
 									<div class="table-inline-menu dropdown-menu dropdown-menu-right hide-on-fullscreen-card hide-when-embedded">
-										<a class="dropdown-item add-to-mealplan-button"
+										<a class="permission-MEAL_PLAN_ENTRIES_CREATE permission-MEAL_PLAN_SECTIONS_READ dropdown-item add-to-mealplan-button"
 											type="button"
 											href="#"
 											data-recipe-id="{{ $recipe->id }}">
 											<span class="dropdown-item-text">{{ $__t('Add to meal plan') }}</span>
 										</a>
-										<a class="dropdown-item recipe-delete"
+										<a class="permission-RECIPES_DELETE dropdown-item recipe-delete"
 											type="button"
 											href="#"
 											data-recipe-id="{{ $recipe->id }}"
 											data-recipe-name="{{ $recipe->name }}">
 											<span class="dropdown-item-text">{{ $__t('Delete this item') }}</span>
 										</a>
-										<a class="dropdown-item recipe-copy"
+										<a class="permission-RECIPES_CREATE permission-RECIPE_INGREDIENTS_CREATE permission-RECIPE_NESTINGS_CREATE dropdown-item recipe-copy"
 											type="button"
 											href="#"
 											data-recipe-id="{{ $recipe->id }}">
@@ -269,7 +269,7 @@
 									<span class="timeago-contextual">@if(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->need_fulfilled == 1){{ $__t('Enough in stock') }}@elseif(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->need_fulfilled_with_shopping_list == 1){{ $__n(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->missing_products_count, 'Not enough in stock, %s ingredient missing but already on the shopping list', 'Not enough in stock, %s ingredients missing but already on the shopping list') }}@else{{ $__n(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->missing_products_count, 'Not enough in stock, %s ingredient missing', 'Not enough in stock, %s ingredients missing') }}@endif</span>
 								</p>
 								<p class="card-text mt-2">
-									<a class="btn btn-xs btn-outline-danger hide-when-embedded hide-on-fullscreen-card recipe-delete"
+									<a class="permission-RECIPES_DELETE btn btn-xs btn-outline-danger hide-when-embedded hide-on-fullscreen-card recipe-delete"
 										href="#"
 										data-recipe-id="{{ $recipe->id }}"
 										data-recipe-name="{{ $recipe->name }}"
@@ -277,7 +277,7 @@
 										title="{{ $__t('Delete this item') }}">
 										<i class="fa-solid fa-trash"></i>
 									</a>
-									<a class="btn btn-outline-info btn-xs hide-when-embedded hide-on-fullscreen-card recipe-edit-button"
+									<a class="permission-RECIPES_UPDATE btn btn-outline-info btn-xs hide-when-embedded hide-on-fullscreen-card recipe-edit-button"
 										href="{{ $U('/recipe/') }}{{ $recipe->id }}"
 										data-toggle="tooltip"
 										title="{{ $__t('Edit this item') }}">
@@ -340,7 +340,7 @@
 										<i class="fa-solid fa-utensils"></i>
 									</a>
 									@endif
-									@if(Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_SHOPPINGLIST_ITEMS_ADD))
+									@if(Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE))
 									<a class="btn @if(!VICTUAL_FEATURE_FLAG_SHOPPINGLIST) d-none @endif recipe-shopping-list @if(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->need_fulfilled_with_shopping_list == 1) disabled @endif"
 										href="#"
 										data-toggle="tooltip"
@@ -380,7 +380,7 @@
 									<i class="fa-solid fa-utensils"></i>
 								</a>
 								@endif
-								@if(Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_SHOPPINGLIST_ITEMS_ADD))
+								@if(Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE))
 								<a class="btn recipe-shopping-list @if(FindObjectInArrayByPropertyValue($recipesResolved, 'recipe_id', $recipe->id)->need_fulfilled_with_shopping_list == 1) disabled @endif"
 									href="#"
 									data-toggle="tooltip"
@@ -441,7 +441,7 @@
 							</div>
 							@endif
 
-							@if($index == 0)
+							@if($index == 0 && Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_RECIPES_UPDATE))
 							<div class="col-4 d-print-none">
 								@include('components.numberpicker', array(
 								'id' => 'servings-scale',
@@ -672,7 +672,7 @@
 					class="btn btn-secondary"
 					data-dismiss="modal">{{ $__t('Cancel') }}</button>
 				<button id="save-add-to-mealplan-button"
-					class="btn btn-success">{{ $__t('Save') }}</button>
+					class="permission-MEAL_PLAN_ENTRIES_CREATE permission-MEAL_PLAN_SECTIONS_READ btn btn-success">{{ $__t('Save') }}</button>
 			</div>
 		</div>
 	</div>

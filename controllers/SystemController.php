@@ -132,31 +132,31 @@ class SystemController extends BaseController
 		}
 
 		// Recipes
-		if ($entryPage === 'recipes' && constant('VICTUAL_FEATURE_FLAG_RECIPES') && $mayView(User::PERMISSION_RECIPES_VIEW))
+		if ($entryPage === 'recipes' && constant('VICTUAL_FEATURE_FLAG_RECIPES') && $mayView(...RecipesController::OVERVIEW_READS))
 		{
 			return '/recipes';
 		}
 
 		// Chores
-		if ($entryPage === 'chores' && constant('VICTUAL_FEATURE_FLAG_CHORES') && $mayView(User::PERMISSION_CHORES_VIEW))
+		if ($entryPage === 'chores' && constant('VICTUAL_FEATURE_FLAG_CHORES') && $mayView(User::PERMISSION_CHORES_READ))
 		{
 			return '/choresoverview';
 		}
 
 		// Tasks
-		if ($entryPage === 'tasks' && constant('VICTUAL_FEATURE_FLAG_TASKS') && $mayView(User::PERMISSION_TASKS_VIEW))
+		if ($entryPage === 'tasks' && constant('VICTUAL_FEATURE_FLAG_TASKS') && $mayView(User::PERMISSION_TASKS_READ, User::PERMISSION_TASK_CATEGORIES_READ))
 		{
 			return '/tasks';
 		}
 
 		// Batteries
-		if ($entryPage === 'batteries' && constant('VICTUAL_FEATURE_FLAG_BATTERIES') && $mayView(User::PERMISSION_BATTERIES_VIEW))
+		if ($entryPage === 'batteries' && constant('VICTUAL_FEATURE_FLAG_BATTERIES') && $mayView(User::PERMISSION_BATTERIES_READ))
 		{
 			return '/batteriesoverview';
 		}
 
 		// Equipment
-		if ($entryPage === 'equipment' && constant('VICTUAL_FEATURE_FLAG_EQUIPMENT') && $mayView(User::PERMISSION_EQUIPMENT_VIEW))
+		if ($entryPage === 'equipment' && constant('VICTUAL_FEATURE_FLAG_EQUIPMENT') && $mayView(User::PERMISSION_EQUIPMENT_READ))
 		{
 			return '/equipment';
 		}
@@ -168,7 +168,7 @@ class SystemController extends BaseController
 		}
 
 		// Meal Plan
-		if ($entryPage === 'mealplan' && constant('VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN') && $mayView(User::PERMISSION_MEALPLAN_VIEW))
+		if ($entryPage === 'mealplan' && constant('VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN') && $mayView(...RecipesController::MEAL_PLAN_READS))
 		{
 			return '/mealplan';
 		}

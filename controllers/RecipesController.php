@@ -7,6 +7,7 @@ use Victual\Services\FieldPolicy;
 use Victual\Services\RecipesService;
 use Victual\Services\StockService;
 use Victual\Services\UserfieldsService;
+use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\User;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -18,6 +19,25 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 class RecipesController extends BaseController
 {
+	private const FORM_READS = [
+		User::PERMISSION_RECIPES_READ, User::PERMISSION_PRODUCTS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ
+	];
+	public const OVERVIEW_READS = [
+		...self::FORM_READS, User::PERMISSION_RECIPE_INGREDIENTS_READ, User::PERMISSION_RECIPE_NESTINGS_READ
+	];
+	public const MEAL_PLAN_READS = [
+		User::PERMISSION_MEAL_PLAN_ENTRIES_READ, User::PERMISSION_MEAL_PLAN_SECTIONS_READ, ...self::OVERVIEW_READS
+	];
+
+	private static function CheckReads(Request $request, array $reads): void
+	{
+		foreach ($reads as $permission)
+		{
+			User::CheckPermission($request, $permission);
+		}
+	}
+
 	/**
 	 * Serves the meal plan calendar view (route GET /mealplan); builds fullcalendar
 	 * event objects from the meal plan entries around the requested week.
@@ -27,7 +47,8 @@ class RecipesController extends BaseController
 	 */
 	public function MealPlan(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MEALPLAN_VIEW);
+		self::CheckReads($request, self::MEAL_PLAN_READS);
+		$showProductDetails = User::HasPermissions(...EntityReadPolicy::PRODUCT_DETAILS_READS);
 		$start = date('Y-m-d');
 		if (isset($request->getQueryParams()['start']) && IsIsoDate($request->getQueryParams()['start']))
 		{
@@ -85,12 +106,12 @@ class RecipesController extends BaseController
 					// Deactivated after this entry was created - the same condition
 					// GetProductDetails() throws on. The entry must still render (name only)
 					// and stay deletable; no stock or price field is sent at all, regardless
-					// of STOCK_VIEW, since none of it can be trusted for a product no longer
+					// of stock access, since none of it can be trusted for a product no longer
 					// in use. Only the allowlisted card fields are sent, not the row itself -
 					// see MealPlanProductCardFields() below.
 					$productDetails = ['product' => $this->MealPlanProductCardFields($product), 'inactive' => true];
 				}
-				elseif (User::HasPermissions(User::PERMISSION_STOCK_VIEW))
+				elseif ($showProductDetails)
 				{
 					// Redacted the same way GET /api/stock/products/{id} redacts
 					// product_details (StockApiController::ProductDetails) - this page
@@ -104,26 +125,8 @@ class RecipesController extends BaseController
 				}
 				else
 				{
-					// GetProductDetails() embeds stock-state fields (stock_amount*,
-					// next_due_date, location) that GET /api/stock/products/{id} gates
-					// wholesale behind STOCK_VIEW - StockApiController::ProductDetails
-					// refuses the entire request for a caller without it, rather than
-					// trimming the response, and FieldPolicy's product_details rows
-					// (above) only ever gated price fields, never these. A caller here
-					// who only holds MEALPLAN_VIEW must end up with the same
-					// stock-state-free result, so this builds just the fields the
-					// calendar card renders directly, rather than calling
-					// GetProductDetails() and trying to strip its stock fields back out
-					// (issue #594). The product itself is reduced to the same
-					// allowlisted card fields as the inactive branch above (round 4
-					// review of PR #599, CodeRabbit comment 4123093457): the full products
-					// row also carries location_id, min_stock_amount, qu_id_price,
-					// default_purchase_price_type and other stock/price configuration
-					// that /api/objects/products already gates behind STOCK_VIEW
-					// (EntityReadPolicy.php), so serialising it whole here would be
-					// exactly the kind of second, ungated channel #594 itself was about.
-					// qu_id_stock carries no FK either, so this lookup can itself be null
-					// - mealplan.js falls back to Victual.QuantityUnits for that.
+					// The entry remains usable without stock, location, barcode or substitution
+					// access. Never send a full product row in the reduced card (issue #594).
 					$productDetails = [
 						'product' => $this->MealPlanProductCardFields($product),
 						'quantity_unit_stock' => $this->DB->quantity_units($product->qu_id_stock)
@@ -179,24 +182,22 @@ class RecipesController extends BaseController
 			'mealplanSections' => $this->DB->meal_plan_sections()->orderBy('sort_number'),
 			'usedMealplanSections' => $usedMealplanSections->orderBy('sort_number'),
 			'usedMealplanSectionsCount' => $usedMealplanSections->count(),
+			'showProductDetails' => $showProductDetails,
 			'weekRecipe' => $weekRecipe
 		]);
 	}
 
 	/**
 	 * The product master-data fields MealPlan()'s reduced product card needs -
-	 * mealplan.js's "product" branch, when the caller lacks STOCK_VIEW or the
+	 * mealplan.js's "product" branch, when the caller lacks stock detail reads or the
 	 * product is inactive: id/name/picture_file_name/calories for the card itself,
 	 * qu_id_stock for its quantity-unit-name fallback (Victual.QuantityUnits lookup,
 	 * since quantity_unit_stock is not sent in that case either).
 	 *
 	 * Selected explicitly rather than serialising the whole products row, which also
 	 * carries location_id, min_stock_amount, qu_id_price,
-	 * default_purchase_price_type and other stock/price configuration -
-	 * /api/objects/products already gates all of that behind STOCK_VIEW
-	 * (EntityReadPolicy.php), so embedding the row whole here would be exactly the
-	 * kind of second, ungated channel issue #594 was about in the first place (round
-	 * 4 review of PR #599, CodeRabbit comment 4123093457).
+	 * default_purchase_price_type and other stock or price configuration.
+	 * Only the full card includes that data (#594).
 	 *
 	 * @param object $product A products row (e.g. $this->DB->products($id))
 	 * @return array<string, mixed>
@@ -221,7 +222,7 @@ class RecipesController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		self::CheckReads($request, self::OVERVIEW_READS);
 		$recipes = $this->DB->recipes()->where('type', RecipesService::RECIPE_TYPE_NORMAL)->orderBy('name', 'COLLATE NOCASE');
 		$recipesResolved = RecipesService::GetInstance()->GetRecipesResolved('recipe_id > 0');
 
@@ -270,7 +271,8 @@ class RecipesController extends BaseController
 			'quantityUnitConversionsResolved' => $this->DB->cache__quantity_unit_conversions_resolved(),
 			'selectedRecipeTotalCosts' => $totalCosts,
 			'selectedRecipeTotalCalories' => $totalCalories,
-			'mealplanSections' => $this->DB->meal_plan_sections()->orderBy('sort_number'),
+			'mealplanSections' => User::HasPermissions(User::PERMISSION_MEAL_PLAN_SECTIONS_READ)
+				? $this->DB->meal_plan_sections()->orderBy('sort_number') : [],
 			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
 				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
 				: []
@@ -319,7 +321,7 @@ class RecipesController extends BaseController
 	 */
 	public function RecipeEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		self::CheckReads($request, $args['recipeId'] == 'new' ? self::FORM_READS : self::OVERVIEW_READS);
 		$recipeId = $args['recipeId'];
 
 		if ($recipeId == 'new')
@@ -362,7 +364,12 @@ class RecipesController extends BaseController
 	 */
 	public function RecipePosEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		self::CheckReads($request, self::FORM_READS);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_BARCODES_READ);
+		if ($args['recipePosId'] != 'new')
+		{
+			User::CheckPermission($request, User::PERMISSION_RECIPE_INGREDIENTS_READ);
+		}
 		if ($args['recipePosId'] == 'new')
 		{
 			return $this->RenderPage($response, 'recipeposform', [
@@ -394,7 +401,7 @@ class RecipesController extends BaseController
 	 */
 	public function RecipesSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_READ);
 		return $this->RenderPage($response, 'recipessettings');
 	}
 
@@ -405,7 +412,7 @@ class RecipesController extends BaseController
 	 */
 	public function MealPlanSectionEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MEALPLAN_VIEW);
+		User::CheckPermission($request, User::PERMISSION_MEAL_PLAN_SECTIONS_READ);
 		if ($args['sectionId'] == 'new')
 		{
 			return $this->RenderPage($response, 'mealplansectionform', [
@@ -426,7 +433,7 @@ class RecipesController extends BaseController
 	 */
 	public function MealPlanSectionsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MEALPLAN_VIEW);
+		User::CheckPermission($request, User::PERMISSION_MEAL_PLAN_SECTIONS_READ);
 		return $this->RenderPage($response, 'mealplansections', [
 			'mealplanSections' => $this->DB->meal_plan_sections()->where('id > 0')->orderBy('sort_number')
 		]);

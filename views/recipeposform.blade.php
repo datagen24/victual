@@ -141,7 +141,7 @@
 			@endif
 
 			<button id="save-recipe-pos-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-RECIPE_INGREDIENTS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

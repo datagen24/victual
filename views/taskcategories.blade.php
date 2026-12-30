@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="permission-TASK_CATEGORIES_CREATE btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/taskcategory/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -54,13 +54,13 @@
 				@foreach($taskCategories as $taskCategory)
 				<tr class="@if($taskCategory->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-TASK_CATEGORIES_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/taskcategory/') }}{{ $taskCategory->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm task-category-delete-button"
+						<a class="permission-TASK_CATEGORIES_DELETE btn btn-danger btn-sm task-category-delete-button"
 							href="#"
 							data-category-id="{{ $taskCategory->id }}"
 							data-category-name="{{ $taskCategory->name }}"

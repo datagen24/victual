@@ -50,7 +50,7 @@
 			))
 
 			<button id="save-batterytracking-button"
-				class="btn btn-success">{{ $__t('OK') }}</button>
+				class="permission-BATTERIES_TRACK_CHARGE_CYCLE btn btn-success">{{ $__t('OK') }}</button>
 
 		</form>
 	</div>

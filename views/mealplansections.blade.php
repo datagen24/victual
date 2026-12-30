@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="permission-MEAL_PLAN_SECTIONS_CREATE btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/mealplansection/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -48,13 +48,13 @@
 				@foreach($mealplanSections as $mealplanSection)
 				<tr>
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-MEAL_PLAN_SECTIONS_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/mealplansection/') }}{{ $mealplanSection->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm mealplansection-delete-button"
+						<a class="permission-MEAL_PLAN_SECTIONS_DELETE btn btn-danger btn-sm mealplansection-delete-button"
 							href="#"
 							data-mealplansection-id="{{ $mealplanSection->id }}"
 							data-mealplansection-name="{{ $mealplanSection->name }}"

@@ -63,7 +63,7 @@
 			</div>
 
 			<button id="save-mealplansection-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-MEAL_PLAN_SECTIONS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

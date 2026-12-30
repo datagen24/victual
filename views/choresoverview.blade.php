@@ -17,7 +17,7 @@
 			</button>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-CHORE_LOG_READ btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/choresjournal') }}">
 					{{ $__t('Journal') }}
 				</a>
@@ -177,7 +177,7 @@
 									<span>{{ $__t('Track chore execution now') }}</span>
 									@endif
 								</a>
-								<a class="dropdown-item reschedule-chore-button permission-CHORE_TRACK_EXECUTION"
+								<a class="dropdown-item reschedule-chore-button permission-CHORES_UPDATE permission-CHORES_ASSIGN"
 									data-chore-id="{{ $curentChoreEntry->chore_id }}"
 									type="button"
 									href="#">
@@ -190,13 +190,13 @@
 									href="#">
 									<span class="dropdown-item-text">{{ $__t('Chore overview') }}</span>
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-CHORE_LOG_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/choresjournal?embedded&chore=') }}{{ $curentChoreEntry->chore_id }}"
 									data-dialog-type="table">
 									<span class="dropdown-item-text">{{ $__t('Chore journal') }}</span>
 								</a>
-								<a class="dropdown-item permission-CHORES"
+								<a class="dropdown-item permission-CHORES_UPDATE permission-PRODUCTS_READ permission-USER_ACCOUNTS_READ"
 									type="button"
 									href="{{ $U('/chore/') }}{{ $curentChoreEntry->chore_id }}">
 									<span class="dropdown-item-text">{{ $__t('Edit chore') }}</span>
@@ -331,13 +331,13 @@
 			<div class="modal-footer">
 				<button id="reschedule-chore-clear-button"
 					type="button"
-					class="btn btn-success mr-auto">{{ $__t('Reset') }}</button>
+					class="permission-CHORES_UPDATE permission-CHORES_ASSIGN btn btn-success mr-auto">{{ $__t('Reset') }}</button>
 				<button type="button"
 					class="btn btn-secondary"
 					data-dismiss="modal">{{ $__t('Cancel') }}</button>
 				<button id="reschedule-chore-save-button"
 					type="button"
-					class="btn btn-primary">{{ $__t('OK') }}</button>
+					class="permission-CHORES_UPDATE permission-CHORES_ASSIGN btn btn-primary">{{ $__t('OK') }}</button>
 			</div>
 		</div>
 	</div>

@@ -195,9 +195,9 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_RECIPES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPES_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_RECIPES && $mayOpen(...\Victual\Controllers\RecipesController::OVERVIEW_READS))
 				<div class="nav-item-divider"></div>
-				<li class="nav-item nav-item-sidebar permission-RECIPES @if($viewName == 'recipes') active-page @endif"
+				<li class="nav-item nav-item-sidebar @if($viewName == 'recipes') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
 					title="{{ $__t('Recipes') }}">
@@ -207,8 +207,8 @@
 						<span class="nav-link-text">{{ $__t('Recipes') }}</span>
 					</a>
 				</li>
-				@if(VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_MEALPLAN_VIEW))
-				<li class="nav-item nav-item-sidebar permission-RECIPES_MEALPLAN @if($viewName == 'mealplan') active-page @endif"
+				@if(VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN && $mayOpen(...\Victual\Controllers\RecipesController::MEAL_PLAN_READS))
+				<li class="nav-item nav-item-sidebar @if($viewName == 'mealplan') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
 					title="{{ $__t('Meal plan') }}">
@@ -221,7 +221,7 @@
 				</li>
 				@endif
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_CHORES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_CHORES_READ))
 				<div class="nav-item-divider"></div>
 				<li class="nav-item nav-item-sidebar @if($viewName == 'choresoverview') active-page @endif"
 					data-toggle="tooltip"
@@ -234,7 +234,7 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_TASKS && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_TASKS_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_TASKS && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_TASKS_READ, \Victual\Controllers\Users\User::PERMISSION_TASK_CATEGORIES_READ))
 				<li class="nav-item nav-item-sidebar @if($viewName == 'tasks') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -246,7 +246,7 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_BATTERIES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_BATTERIES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_READ))
 				<li class="nav-item nav-item-sidebar @if($viewName == 'batteriesoverview') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -258,7 +258,7 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_EQUIPMENT && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_EQUIPMENT && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_READ))
 				<li class="nav-item nav-item-sidebar @if($viewName == 'equipment') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -375,7 +375,7 @@
 				</li>
 				@endif
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_CHORES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_CHORES_READ))
 				<li class="nav-item nav-item-sidebar permission-CHORE_TRACK_EXECUTION @if($viewName == 'choretracking') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -387,7 +387,7 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_BATTERIES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_BATTERIES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_READ))
 				<li class="nav-item nav-item-sidebar permission-BATTERIES_TRACK_CHARGE_CYCLE @if($viewName == 'batterytracking') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -485,7 +485,7 @@
 							</a>
 						</li>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
+						@if(VICTUAL_FEATURE_FLAG_CHORES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_CHORES_READ))
 						<li class="@if($viewName == 'chores') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/chores') }}">
@@ -493,7 +493,7 @@
 							</a>
 						</li>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_BATTERIES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_VIEW))
+						@if(VICTUAL_FEATURE_FLAG_BATTERIES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_READ))
 						<li class="@if($viewName == 'batteries') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/batteries') }}">
@@ -501,7 +501,7 @@
 							</a>
 						</li>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_TASKS && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_TASKS_VIEW))
+						@if(VICTUAL_FEATURE_FLAG_TASKS && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_TASK_CATEGORIES_READ))
 						<li class="@if($viewName == 'taskcategories') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/taskcategories') }}">
@@ -727,20 +727,20 @@
 						<a class="dropdown-item discrete-link"
 							href="{{ $U('/shoppinglistsettings') }}"><i class="fa-solid fa-fw fa-shopping-cart"></i>&nbsp;{{ $__t('Shopping list settings') }}</a>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_RECIPES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPES_VIEW))
-						<a class="dropdown-item discrete-link permission-RECIPES"
+						@if(VICTUAL_FEATURE_FLAG_RECIPES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_RECIPES_READ))
+						<a class="dropdown-item discrete-link"
 							href="{{ $U('/recipessettings') }}"><i class="fa-solid fa-fw fa-pizza-slice"></i>&nbsp;{{ $__t('Recipes settings') }}</a>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
-						<a class="dropdown-item discrete-link permission-CHORES"
+						@if(VICTUAL_FEATURE_FLAG_CHORES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_CHORES_READ))
+						<a class="dropdown-item discrete-link"
 							href="{{ $U('/choressettings') }}"><i class="fa-solid fa-fw fa-home"></i>&nbsp;{{ $__t('Chores settings') }}</a>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_TASKS && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_TASKS_VIEW))
-						<a class="dropdown-item discrete-link permission-TASKS"
+						@if(VICTUAL_FEATURE_FLAG_TASKS && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_TASKS_READ))
+						<a class="dropdown-item discrete-link"
 							href="{{ $U('/taskssettings') }}"><i class="fa-solid fa-fw fa-tasks"></i>&nbsp;{{ $__t('Tasks settings') }}</a>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_BATTERIES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_VIEW))
-						<a class="dropdown-item discrete-link permission-BATTERIES"
+						@if(VICTUAL_FEATURE_FLAG_BATTERIES && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_BATTERIES_READ))
+						<a class="dropdown-item discrete-link"
 							href="{{ $U('/batteriessettings') }}"><i class="fa-solid fa-fw fa-battery-half"></i>&nbsp;{{ $__t('Batteries settings') }}</a>
 						@endif
 						<div class="dropdown-divider"></div>

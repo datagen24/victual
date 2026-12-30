@@ -17,7 +17,7 @@
 			</button>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-BATTERY_CHARGE_CYCLES_READ btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/batteriesjournal') }}">
 					{{ $__t('Journal') }}
 				</a>
@@ -136,13 +136,13 @@
 									href="#">
 									<span class="dropdown-item-text">{{ $__t('Battery overview') }}</span>
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-BATTERY_CHARGE_CYCLES_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/batteriesjournal?embedded&battery=') }}{{ $currentBatteryEntry->battery_id }}"
 									data-dialog-type="table">
 									<span class="dropdown-item-text">{{ $__t('Battery journal') }}</span>
 								</a>
-								<a class="dropdown-item permission-MASTER_DATA_EDIT show-as-dialog-link"
+								<a class="dropdown-item permission-BATTERIES_UPDATE show-as-dialog-link"
 									type="button"
 									href="{{ $U('/battery/') }}{{ $currentBatteryEntry->battery_id }}?embedded">
 									<span class="dropdown-item-text">{{ $__t('Edit battery') }}</span>

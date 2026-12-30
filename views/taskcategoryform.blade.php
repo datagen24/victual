@@ -68,7 +68,7 @@
 			))
 
 			<button id="save-task-category-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-TASK_CATEGORIES_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>
