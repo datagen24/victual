@@ -18,28 +18,44 @@ class TasksService extends BaseService
 	 */
 	public function GetCurrent(): Result
 	{
-		$users = UsersService::GetInstance()->GetUsersAsDto();
-		$categories = $this->DB->task_categories()->where('active = 1');
+		// Keep the tasks_current result for list filters and field policy. The related
+		// rows are attached only to this result's loaded rows.
+		$tasks = $this->DB->tasks_current()->execute();
+		$resolvedByTaskId = [];
+		foreach ($this->DB->tasks_current_resolved() as $resolved)
+		{
+			$resolvedByTaskId[$resolved->id] = $resolved;
+		}
 
-		$tasks = $this->DB->tasks_current();
 		foreach ($tasks as $task)
 		{
-			if (!empty($task->assigned_to_user_id))
+			$resolved = $resolvedByTaskId[$task->id] ?? null;
+			// A task can be edited between the two reads. Only attach the user and
+			// category that match the IDs in the task row that will be returned.
+			$task->assigned_to_user = null;
+			if (isset($resolved->assignee_id) && $resolved->assignee_id === $task->assigned_to_user_id)
 			{
-				$task->assigned_to_user = FindObjectInArrayByPropertyValue($users, 'id', $task->assigned_to_user_id);
-			}
-			else
-			{
-				$task->assigned_to_user = null;
+				$task->assigned_to_user = $this->DB->createRow('users_dto', [
+					'id' => $resolved->assignee_id,
+					'username' => $resolved->assignee_username,
+					'first_name' => $resolved->assignee_first_name,
+					'last_name' => $resolved->assignee_last_name,
+					'row_created_timestamp' => $resolved->assignee_created_at,
+					'display_name' => $resolved->assignee_display_name,
+					'picture_file_name' => $resolved->assignee_picture_file_name
+				])->setClean();
 			}
 
-			if (!empty($task->category_id))
+			$task->category = null;
+			if (isset($resolved->category_id) && $resolved->category_id === $task->category_id)
 			{
-				$task->category = FindObjectInArrayByPropertyValue($categories, 'id', $task->category_id);
-			}
-			else
-			{
-				$task->category = null;
+				$task->category = $this->DB->createRow('task_categories', [
+					'id' => $resolved->category_id,
+					'name' => $resolved->category_name,
+					'description' => $resolved->category_description,
+					'row_created_timestamp' => $resolved->category_created_at,
+					'active' => $resolved->category_active
+				])->setClean();
 			}
 		}
 
