@@ -210,7 +210,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertInvalid($token, 'not linked', 'a link to another issuer is not a link to this one ');
 		self::$db->exec("UPDATE user_identities SET issuer = '" . self::ISSUER . "'");
 
-		self::$db->exec('UPDATE oauth_clients SET freed_at = now()');
+		self::$db->exec('UPDATE oauth_clients SET freed_at = now(), registration_token = NULL');
 		self::assertInvalid($token, 'not registered');
 
 		self::client('slot-01', ['victual:read.base']);

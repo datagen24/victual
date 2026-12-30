@@ -162,6 +162,11 @@ export async function reconcileAdapter(kc, recipe, { sidecarClientId, check = fa
   const all = await kc.call("GET", "/clients?max=10000");
   const clients = all.filter(isAdapterOwned);
   const held = clients.map((c) => c.attributes[SLOT_ATTR]).filter(Boolean);
+  const duplicate = held.find((slot, i) => held.indexOf(slot) !== i);
+  if (duplicate) {
+    const owners = clients.filter((c) => c.attributes[SLOT_ATTR] === duplicate).map((c) => c.clientId);
+    throw new RecipeError('Multiple registered clients hold ' + duplicate + ': ' + owners.join(', '));
+  }
   const dropped = held.filter((n) => !slots.includes(n));
   if (dropped.length) throw new RecipeError(`adapter recipe ${recipe.version} has ${slots.length} slots, but registered clients hold ${dropped.join(", ")}`);
   const scopes = (await kc.call("GET", "/client-scopes")).filter(isAdapterOwned);

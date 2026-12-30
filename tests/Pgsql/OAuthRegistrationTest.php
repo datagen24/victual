@@ -282,7 +282,6 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 		self::granted(self::registered('used', 'slot-03'), self::USER);
 		$left = self::granted(self::registered('left', 'slot-04'), self::USER);
 		self::$db->exec("UPDATE oauth_grants SET revoked_at = now() WHERE id = $left");
-		self::registered('unfinished', 'slot-05', token: null);
 		self::registered('old', 'slot-06');
 		self::$db->exec("UPDATE oauth_clients SET freed_at = now() - interval '2 days', registration_token = NULL WHERE client_id = 'old'");
 
@@ -345,11 +344,85 @@ class OAuthRegistrationTest extends PgsqlSchemaTestCase
 		self::assertNotContains('unused', self::live());
 	}
 
-	public function testAFailedRegistrationReleasesItsSlotIntoQuarantine(): void
+	/** Model the row lock and release in ClientRegistrations::Remove() while the first request arrives. */
+	public function testFirstUseWaitsForClientRemovalAndRefusesTheFreedSlot(): void
+	{
+		$id = self::registered('review-client', 'slot-01');
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		self::$db->exec("SELECT id FROM oauth_clients WHERE id = $id FOR UPDATE");
+		$first = self::start('GET', '/api/user', ['Authorization' => 'Bearer ' . self::token()]);
+		$wait = self::$db->prepare('SELECT max(pid) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
+		for ($i = 0; $i < 500; $i++)
+		{
+			$wait->execute([$pid]);
+			if ((int)$wait->fetchColumn() > 0)
+			{
+				break;
+			}
+			usleep(20000);
+		}
+		self::assertLessThan(500, $i);
+		self::$db->exec("UPDATE oauth_clients SET freed_at = clock_timestamp(), registration_token = NULL WHERE id = $id");
+		self::$db->commit();
+
+		$response = self::finish($first);
+		$grants = self::Number("SELECT count(*) FROM oauth_grants WHERE oauth_client_id = $id");
+		self::assertSame([401, 0], [$response['status'], $grants], 'first use after concurrent expiry committed');
+	}
+
+	/** The registration may have succeeded even though Victual received no usable token. */
+	public function testAnUncertainRegistrationReservesTheSlotUntilKeycloakConfirmsRemoval(): void
+	{
+		foreach ([
+			['status' => 201, 'body' => ['clientId' => 'x']],
+			['status' => 502, 'body' => null]
+		] as $answer)
+		{
+			self::$db->exec('DELETE FROM oauth_clients');
+			self::keycloak(['POST ' . self::CLIENTS => $answer]);
+			self::assertRefused(self::register(), 502, 'server_error');
+			self::assertCount(1, self::live());
+			[$pending] = self::live();
+			self::assertInvalid(self::token(), 'not registered');
+			self::assertSame(0, self::Number('SELECT count(*) FROM oauth_grants'));
+
+			// Even after expiry, an id still in use prevents release.
+			self::$db->exec("UPDATE oauth_clients SET created_at = now() - interval '2 hours'");
+			self::keycloak(['POST ' . self::CLIENTS => ['status' => 400, 'body' => ['error_description' => 'Client Identifier in use']]]);
+			self::assertRefused(self::register(), 502, 'server_error');
+			self::assertSame([$pending], self::live());
+			self::assertSame($pending, self::requests()[1]['body']['clientId']);
+
+			// Once the operator removes the orphan the probe can create and delete it.
+			self::keycloak();
+			self::assertSame(201, self::register()['status']);
+			self::assertContains('DELETE ' . self::CLIENTS . '/' . $pending, self::calls());
+			// The failed retry also quarantined slot-02.
+			self::assertSame(['slot-03'], self::$db->query('SELECT slot FROM oauth_clients WHERE freed_at IS NULL')->fetchAll(PDO::FETCH_COLUMN));
+		}
+	}
+
+	public function testFailureToStoreTheRegistrationTokenLeavesTheSlotReserved(): void
+	{
+		self::MigratorPdo()->exec('ALTER TABLE oauth_clients ADD CONSTRAINT refuse_token CHECK (registration_token IS NULL)');
+		try
+		{
+			self::assertRefused(self::register(), 502, 'server_error');
+			self::assertSame(['POST ' . self::TOKEN, 'POST ' . self::CLIENTS], self::calls());
+			self::assertSame([self::requests()[1]['body']['clientId']], self::live());
+			self::assertInvalid(self::token(), 'not registered');
+		}
+		finally
+		{
+			self::MigratorPdo()->exec('ALTER TABLE oauth_clients DROP CONSTRAINT refuse_token');
+		}
+	}
+
+	public function testADefinitiveRefusalReleasesItsSlotIntoQuarantine(): void
 	{
 		foreach ([
 			'refused' => ['POST ' . self::CLIENTS => ['status' => 403, 'body' => null]],
-			'no token in the answer' => ['POST ' . self::CLIENTS => ['status' => 201, 'body' => ['clientId' => 'x']]],
 			'the credential is refused' => ['POST ' . self::TOKEN => ['status' => 401, 'body' => null]],
 		] as $case => $answers)
 		{

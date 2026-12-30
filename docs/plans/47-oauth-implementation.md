@@ -181,9 +181,10 @@ Victual serves a public registration endpoint outside `/api`, following RFC 7591
   registrations and affects no existing client.
 - **Expiry.** Runs at the start of each registration, so it needs no scheduled job. "Used" means
   Victual accepted a token for the client.
-- **Partial failure.** The slot is claimed before Keycloak is called, and a failed call
-  releases it into quarantine. If Victual loses the response, a client exists in Keycloak that
-  Victual cannot delete. The realm reconciler reports it.
+- **Partial failure.** Victual reserves the slot before calling Keycloak. A definite refusal
+  starts quarantine. If the outcome is uncertain, the slot stays reserved and cannot authorize
+  requests. Cleanup checks that the client is gone before releasing the slot. The realm
+  reconciler refuses duplicate slot assignments.
 - **Registration token.** A copy can change that client's redirect URI, within the realm's
   policies. It is stored encrypted (question 7).
 

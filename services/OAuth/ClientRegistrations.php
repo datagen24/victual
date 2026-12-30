@@ -74,8 +74,13 @@ class ClientRegistrations extends BaseService
 		}
 		catch (\Exception $ex)
 		{
-			// If Keycloak did create it, nobody was told its id, so nobody can use it or its slot
-			$this->Free($clientId);
+			// A lost response can leave a live client in Keycloak. Its slot stays reserved
+			// without accepting tokens until Remove() confirms the client is gone.
+			if ($ex instanceof ClientNotCreatedException)
+			{
+				$this->Free($clientId);
+			}
+
 			error_log('Victual: the client ' . $clientId . ' could not be registered: ' . $ex->getMessage() . '. If Keycloak has a client of that name, delete it there');
 
 			throw new RegistrationRefusedException('server_error', 'The client could not be registered at the authorization server', 502);
@@ -131,21 +136,24 @@ class ClientRegistrations extends BaseService
 	 */
 	private function Remove(int $id): void
 	{
+		// Recheck eligibility in a new statement after locking. Another user's first
+		// grant may have committed since the query that selected this client.
+		if (!$this->Run('SELECT 1 FROM oauth_clients WHERE id = ? FOR UPDATE SKIP LOCKED', [$id])->fetchColumn())
+		{
+			return;
+		}
+
 		$client = $this->RunCredential('SELECT client_id, slot, registration_token, array_to_json(redirect_uris) AS redirect_uris FROM oauth_clients
-			WHERE id = ? AND ' . self::REMOVABLE . ' FOR UPDATE SKIP LOCKED', [$id])->fetch(\PDO::FETCH_ASSOC);
+			WHERE id = ? AND ' . self::REMOVABLE, [$id])->fetch(\PDO::FETCH_ASSOC);
 
 		if ($client === false)
 		{
 			return;
 		}
 
-		// Without a token the registration never finished, and nobody was told the id
-		if ($client['registration_token'] !== null)
-		{
-			$this->Keycloak->Delete($client['client_id'], RegistrationTokenCipher::Decrypt($client['registration_token'], $client['client_id']),
-				json_decode($client['redirect_uris'], true), $client['slot']);
-		}
-
+		// An interrupted registration needs the same absence check as an unreadable token.
+		$token = $client['registration_token'] === null ? null : RegistrationTokenCipher::Decrypt($client['registration_token'], $client['client_id']);
+		$this->Keycloak->Delete($client['client_id'], $token, json_decode($client['redirect_uris'], true), $client['slot']);
 		$this->Free($client['client_id']);
 	}
 
