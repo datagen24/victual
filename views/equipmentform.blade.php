@@ -78,6 +78,7 @@
 						<div class="input-group">
 							<div class="custom-file">
 								<input type="file"
+									@if(!\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_MANUALS_CREATE)) disabled @endif
 									class="custom-file-input"
 									id="instruction-manual"
 									accept="application/pdf">
@@ -92,18 +93,22 @@
 									{{ $__t('No file selected') }}
 								</label>
 							</div>
+							@if(!empty($equipment->instruction_manual_file_name) && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_MANUALS_DELETE))
 							<div class="input-group-append">
 								<span class="input-group-text"><i class="fa-solid fa-trash"
 										id="delete-current-instruction-manual-button"></i></span>
 							</div>
+							@endif
 						</div>
 					</div>
 				</div>
 				@if(!empty($equipment->instruction_manual_file_name))
+				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_MANUALS_READ))
 				<embed id="current-equipment-instruction-manual"
 					class="embed-responsive embed-responsive-4by3"
 					src="{{ $U('/api/files/equipmentmanuals/' . base64_encode($equipment->instruction_manual_file_name)) }}"
 					type="application/pdf">
+				@endif
 				<p id="delete-current-instruction-manual-on-save-hint"
 					class="form-text text-muted font-italic d-none">{{ $__t('The current file will be deleted on save') }}</p>
 				@endif

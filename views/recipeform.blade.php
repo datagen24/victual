@@ -302,6 +302,7 @@
 						<div class="input-group">
 							<div class="custom-file">
 								<input type="file"
+									@if(!\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPE_PICTURES_CREATE)) disabled @endif
 									class="custom-file-input"
 									id="recipe-picture"
 									accept="image/*">
@@ -316,18 +317,22 @@
 									{{ $__t('No file selected') }}
 								</label>
 							</div>
+							@if(!empty($recipePictureFileName) && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPE_PICTURES_DELETE))
 							<div class="input-group-append">
 								<span class="input-group-text"><i class="fa-solid fa-trash"
 										id="delete-current-recipe-picture-button"></i></span>
 							</div>
+							@endif
 						</div>
 					</div>
 				</div>
 				@if(!empty($recipePictureFileName))
+				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPE_PICTURES_READ))
 				<img id="current-recipe-picture"
 					src="{{ $U('/api/files/recipepictures/' . base64_encode($recipePictureFileName) . '?force_serve_as=picture&best_fit_width=400') }}"
 					class="img-fluid img-thumbnail mt-2 mb-5"
 					loading="lazy">
+				@endif
 				<p id="delete-current-recipe-picture-on-save-hint"
 					class="form-text text-muted font-italic d-none mb-5">{{ $__t('The current picture will be deleted on save') }}</p>
 				@else

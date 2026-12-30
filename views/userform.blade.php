@@ -7,6 +7,13 @@
 @endif
 
 @section('content')
+@php
+$ownProfile = $mode == 'edit' && $user->id == VICTUAL_USER_ID;
+$mayEditOwnPicture = $ownProfile && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USERS_EDIT_SELF);
+$mayManagePicture = $mode == 'create' || $ownProfile || $canChangeState;
+$mayUploadPicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USER_PICTURES_CREATE));
+$mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USER_PICTURES_DELETE));
+@endphp
 <div class="row">
 	<div class="col">
 		<h2 class="title">@yield('title')</h2>
@@ -229,6 +236,7 @@
 				<div class="input-group">
 					<div class="custom-file">
 						<input type="file"
+							@if(!$mayUploadPicture) disabled @endif
 							class="custom-file-input"
 							id="user-picture"
 							accept="image/*">
@@ -243,18 +251,22 @@
 							{{ $__t('No file selected') }}
 						</label>
 					</div>
+					@if(!empty($user->picture_file_name) && $mayDeletePicture)
 					<div class="input-group-append">
 						<span class="input-group-text"><i class="fa-solid fa-trash"
 								id="delete-current-user-picture-button"></i></span>
 					</div>
+					@endif
 				</div>
 			</div>
 		</div>
 		@if(!empty($user->picture_file_name))
+		@if($ownProfile || \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USER_PICTURES_READ))
 		<img id="current-user-picture"
 			src="{{ $U('/api/files/userpictures/' . base64_encode($user->picture_file_name) . '?force_serve_as=picture&best_fit_width=400') }}"
 			class="img-fluid img-thumbnail mt-2 mb-5"
 			loading="lazy">
+		@endif
 		<p id="delete-current-user-picture-on-save-hint"
 			class="form-text text-muted font-italic d-none mb-5">{{ $__t('The current picture will be deleted on save') }}</p>
 		@else

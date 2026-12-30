@@ -5,6 +5,7 @@
 @section('title', $__t('Products'))
 
 @section('content')
+@php $mayViewPictures = \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_PRODUCT_PICTURES_READ); @endphp
 <div class="row">
 	<div class="col">
 		<div class="title-related-links">
@@ -176,7 +177,7 @@
 					<td class="productcard-trigger cursor-link"
 						data-product-id="{{ $product->id }}">
 						{{ $product->name }}
-						@if(!empty($product->picture_file_name))
+						@if($mayViewPictures && !empty($product->picture_file_name))
 						<i class="fa-solid fa-image text-muted"
 							data-toggle="tooltip"
 							title="{{ $__t('This product has a picture') }}"></i>
@@ -211,7 +212,7 @@
 						@endif
 					</td>
 					<td>
-						@if(!empty($product->picture_file_name))
+						@if($mayViewPictures && !empty($product->picture_file_name))
 						<img src="{{ $U('/api/files/productpictures/' . base64_encode($product->picture_file_name) . '?force_serve_as=picture&best_fit_width=64&best_fit_height=64') }}"
 							loading="lazy">
 						@endif
