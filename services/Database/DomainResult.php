@@ -14,35 +14,43 @@ final class DomainResult
 
 	public static function ForStockLocation(PDO $database): self
 	{
-		return self::ForFixedRefusal($database, 'VQ001', 'location.missing', 400, null);
+		return self::ForValidation($database, 'VQ001', 'location.missing', 400, null);
 	}
 
 	public static function ForLocationDelete(PDO $database): self
 	{
-		return self::ForFixedRefusal($database, 'VQ002', 'location.has_stock', 400, null);
+		return self::ForValidation($database, 'VQ002', 'location.has_stock', 400, null);
 	}
 
 	public static function ForRefillOrder(PDO $database): self
 	{
-		return self::ForFixedRefusal($database, 'VQ004', 'refill.order_open', 409, 'order_open');
+		return self::ForValidation($database, 'VQ004', 'refill.order_open', 409, 'order_open');
 	}
 
 	public static function ForRefillDate(PDO $database): self
 	{
-		return self::ForFixedRefusal($database, 'VQ005', 'refill.date_conflict', 409, 'conflict');
+		return self::ForValidation($database, 'VQ005', 'refill.date_conflict', 409, 'conflict');
 	}
 
-	/** These v1 operations use an empty context and have no message substitutions. */
-	private static function ForFixedRefusal(PDO $database, string $code, string $key, int $status, ?string $wireError): self
+	public static function ForFiniteNumber(PDO $database): self
 	{
+		return self::ForValidation($database, 'VQ003', 'number.non_finite', 400, null);
+	}
+
+	private static function ForValidation(PDO $database, string $code, string $key, int $status, ?string $wireError): self
+	{
+		// Only VQ003 interpolates a column. All other supported v1 messages are fixed.
+		$schema = $code === 'VQ003'
+			? '{"type":"object","properties":{"column":{"type":"string"}},"required":["column"],"additionalProperties":false}'
+			: '{"type":"object","properties":{},"required":[],"additionalProperties":false}';
+		$template = $code === 'VQ003' ? '^[^{}]*[{]column[}][^{}]*$' : '^[^{}]*$';
 		try
 		{
 			$statement = $database->prepare("SELECT code, message_template, http_status, wire_error FROM victual_auth.error_registry
 				WHERE version = 1 AND code = ? AND error_key = ? AND http_status = ?
 				AND category = 'validation' AND wire_error IS NOT DISTINCT FROM ? AND backstop_message IS NULL
-				AND context_schema = '{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}'::jsonb
-				AND message_template ~ '[^[:space:]]' AND message_template !~ '[{}]'");
-			$statement->execute([$code, $key, $status, $wireError]);
+				AND context_schema = ?::jsonb AND message_template ~ '[^[:space:]]' AND message_template ~ ?");
+			$statement->execute([$code, $key, $status, $wireError, $schema, $template]);
 			$entry = $statement->fetch(PDO::FETCH_ASSOC);
 		}
 		catch (PDOException $exception)
@@ -78,6 +86,18 @@ final class DomainResult
 		return $expected;
 	}
 
+	/** Generic entity ids are signed PostgreSQL integers, including after an import. */
+	public function RequireEntityId(array $rows): int
+	{
+		$payload = $this->Payload($rows);
+		$id = (int)$payload;
+		if ((string)$id !== $payload || $id < -2147483648 || $id > 2147483647)
+		{
+			throw new \Error('The database returned an invalid domain operation result');
+		}
+		return $id;
+	}
+
 	public function RequireStockRowId(array $rows): int
 	{
 		$id = filter_var($this->Payload($rows), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
@@ -91,17 +111,29 @@ final class DomainResult
 	/** The SELECT projects the composite fields, retaining the difference between SQL NULL and JSON null. */
 	private function Payload(array $rows): string
 	{
-		if (count($rows) === 1 && $rows[0]['context'] === '{}')
+		if (count($rows) === 1)
 		{
 			$row = $rows[0];
-			if ($row['ok'] === true && $row['code'] === null && is_string($row['payload']))
+			if ($row['context'] === '{}' && $row['ok'] === true && $row['code'] === null && is_string($row['payload']))
 			{
 				return $row['payload'];
 			}
 
 			if ($row['ok'] === false && $row['code'] === $this->code && $row['payload'] === null)
 			{
-				throw new DomainRefusal($this->message, $this->status, $this->wireError);
+				if ($this->code === 'VQ003')
+				{
+					$context = json_decode($row['context'] ?? '', true);
+					if (in_array($context, [['column' => 'max_temp_c'], ['column' => 'min_temp_c']], true))
+					{
+						$column = str_replace('_', ' ', $context['column']);
+						throw new DomainRefusal(str_replace('{column}', $column, $this->message), $this->status);
+					}
+				}
+				elseif ($row['context'] === '{}')
+				{
+					throw new DomainRefusal($this->message, $this->status, $this->wireError);
+				}
 			}
 		}
 
