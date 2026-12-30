@@ -356,6 +356,39 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		self::fail('the connection of a request is still open');
 	}
 
+	public function testADeferredReferenceFailureRollsBackAndCarriesTheResponseRequestId(): void
+	{
+		$location = (int)self::Pdo()->query("INSERT INTO locations (name) VALUES ('Original shelf') RETURNING id")->fetchColumn();
+		$db = self::MigratorPdo();
+		$db->exec(<<<'SQL'
+			CREATE FUNCTION deferred_reference_failure() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				RAISE LOG 'deferred_reference_failure request_id=%', current_setting('victual.request_id');
+				RAISE EXCEPTION 'fixture diagnostic' USING ERRCODE = '23503';
+			END $$;
+			CREATE CONSTRAINT TRIGGER deferred_reference_failure AFTER UPDATE ON locations
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION deferred_reference_failure();
+			SQL);
+		try
+		{
+			[$response, $log] = ServerLog::During(fn () => self::Send('off', false, 'PUT', "/api/objects/locations/$location", [
+				'cookie' => $this->secrets['first session of ' . self::ADMIN],
+				'headers' => ['X-Request-Id' => 'upstream-refusal'],
+				'body' => ['name' => 'Renamed shelf'],
+			], false));
+			$this->assertSame(400, $response['status']);
+			$this->assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			$requestId = $response['headers']['X-Request-Id'][0];
+			$this->assertMatchesRegularExpression('/^[a-f0-9]{32}$/D', $requestId);
+			$this->assertStringContainsString('deferred_reference_failure request_id=' . $requestId, $log);
+			$this->assertSame('Original shelf', self::Pdo()->query("SELECT name FROM locations WHERE id = $location")->fetchColumn());
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER deferred_reference_failure ON locations; DROP FUNCTION deferred_reference_failure()');
+		}
+	}
+
 	public function testABookingIsFollowedThroughEveryTriggerThatFired(): void
 	{
 		self::$connectedAt = self::Pdo()->query('SELECT clock_timestamp()::text')->fetchColumn();

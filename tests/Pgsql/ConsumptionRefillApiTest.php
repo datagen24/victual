@@ -219,8 +219,13 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		self::assertSame(['ordered', null], [$order['body']['status'], $order['body']['days_overdue']]);
 		self::assertSame(['id', 'ordered_on', 'age_days'], array_keys($order['body']['open_order']));
 
-		self::assertSame(409, self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13'])['status']);
-		self::assertSame('order_open', self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13'])['body']['error']);
+		$orders = "/api/consumption/recipes/$id/refill/orders";
+		$duplicate = self::send('POST', $orders, 'owner', ['ordered_on' => '2026-03-13']);
+		self::assertSame(409, $duplicate['status']);
+		self::assertSame(['error_message' => 'This prescription already has an open order', 'error' => 'order_open'], $duplicate['body']);
+		$denied = self::send('POST', $orders, 'reader', ['ordered_on' => '2026-03-13']);
+		self::assertSame(403, $denied['status']);
+		self::assertSame(['error_message' => 'You do not hold the edit right on this consumption recipe', 'error' => 'right_missing'], $denied['body']);
 
 		$orderId = $order['body']['open_order']['id'];
 		$received = self::send('POST', "/api/consumption/recipes/$id/refill/orders/$orderId/receive?as_of=2026-03-14", 'owner', ['filled_on' => '2026-03-14', 'supplied_days' => 30]);
@@ -240,6 +245,60 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		self::assertSame(201, $cancel['status']);
 		$cancelled = self::send('POST', "/api/consumption/recipes/$id/refill/orders/" . $cancel['body']['open_order']['id'] . '/cancel', 'owner');
 		self::assertSame([200, 'cancelled'], [$cancelled['status'], $cancelled['body']['orders'][0]['state']]);
+	}
+
+	public function testASecondOrderInsertedAfterTheCheckGetsTheSameConflict(): void
+	{
+		$id = self::recipe();
+		$db = self::MigratorPdo();
+		// Insert the competing row after the normal check so the real partial unique index decides.
+		$db->exec(<<<'SQL'
+			CREATE FUNCTION competing_order() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				INSERT INTO consumption_refill_orders(recipe_id, ordered_on) VALUES (NEW.recipe_id, NEW.ordered_on);
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER competing_order BEFORE INSERT ON consumption_refill_orders
+			FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION competing_order();
+			SQL);
+		try
+		{
+			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			self::assertSame(409, $response['status']);
+			self::assertSame(['error_message' => 'This prescription already has an open order', 'error' => 'order_open'], $response['body']);
+			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER competing_order ON consumption_refill_orders; DROP FUNCTION competing_order()');
+		}
+	}
+
+	public function testAConflictReplacingAnExplicitDateRollsBackTheSettingsChange(): void
+	{
+		$id = self::recipe();
+		self::fill($id);
+		$path = "/api/consumption/recipes/$id/refill?as_of=2026-03-01";
+		$before = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-10', 'warning_lead_days' => 3]);
+		self::assertSame(200, $before['status']);
+		$db = self::MigratorPdo();
+		// Keep the old date live past the UPDATE. The subsequent INSERT encounters the actual unique index.
+		$db->exec(<<<'SQL'
+			CREATE FUNCTION keep_refill_date_live() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
+			CREATE TRIGGER keep_refill_date_live BEFORE UPDATE ON consumption_refill_dates
+			FOR EACH ROW EXECUTE FUNCTION keep_refill_date_live();
+			SQL);
+		try
+		{
+			$response = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-20', 'warning_lead_days' => 9]);
+			self::assertSame(409, $response['status']);
+			self::assertSame(['error_message' => 'The explicit reorder date was changed by another request; try again', 'error' => 'conflict'], $response['body']);
+			self::assertSame($before['body'], self::send('GET', $path, 'owner')['body']);
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER keep_refill_date_live ON consumption_refill_dates; DROP FUNCTION keep_refill_date_live()');
+		}
 	}
 
 	/** Checks the shapes of the refill list and notices, that acknowledging a notice is idempotent and per user, and the 400 and 404 answers for bad or unreachable notice keys. */
