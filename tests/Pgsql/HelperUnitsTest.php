@@ -292,6 +292,23 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	}
 
 	/**
+	 * Skips the case when an interpreter started with -n cannot have $extensions: each has to be
+	 * compiled in, or be a shared object in extension_dir that "-d extension=NAME" can load. A PHP
+	 * from Nix has neither, because every extension is in a store path of its own that only its ini
+	 * files name.
+	 */
+	private static function requireUnderDashN(string ...$extensions): void
+	{
+		foreach ($extensions as $extension)
+		{
+			if (!self::isLoadableModule($extension) && self::canStartWithout($extension))
+			{
+				self::markTestSkipped("this PHP build has no $extension under -n: it is not compiled in, and extension_dir has no $extension.so");
+			}
+		}
+	}
+
+	/**
 	 * The configuration validator's verdict on one set of VICTUAL_* values.
 	 *
 	 * Every case is its own process because the values under test are constants, and PHP
@@ -1582,6 +1599,8 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	 */
 	public function testAConfiguredDriverThePhpBuildDoesNotHaveIsRefused()
 	{
+		self::requireUnderDashN('pdo');
+
 		$verdict = self::runHelper(['task' => 'configuration'], ['DB_DRIVER' => 'pgsql'], ['-n', '-d', 'extension=pdo']);
 
 		self::assertFalse($verdict['ok'], 'an interpreter with no PDO drivers at all was accepted');
@@ -2481,6 +2500,8 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	 */
 	public function testSystemInfoAndSystemTimeSurviveAnInterpreterWithoutPdoSqlite()
 	{
+		self::requireUnderDashN('pdo', 'pdo_pgsql');
+
 		$verdict = self::runHelper(
 			['task' => 'application-info', 'schema' => self::Schema(), 'offset' => 0],
 			[

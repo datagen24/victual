@@ -226,12 +226,21 @@ file_put_contents($hiddenPath . '/never-imported.txt', 'the only copy of this is
 chmod($hiddenPath, 0000);
 
 $unprivileged = UnprivilegedUser();
+$unreadable = $unprivileged === null ? [] : UnreadableBy($unprivileged,
+	[PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-files-import', VICTUAL_ROOT_PATH . '/packages/autoload.php', VICTUAL_DATAPATH . '/config.php']);
 
 if ($unprivileged === null)
 {
 	// Reported rather than passed silently: a case that did not run is not a case that
 	// succeeded, and which of the two happened has to be visible in the log.
 	echo '  skip  the unreadable-directory case needs root and a second user; this process has neither' . PHP_EOL;
+}
+elseif ($unreadable !== [])
+{
+	// Without its configuration the command refuses for another reason, and also exits 1
+	Check($unprivileged . ' can read what the command needs', false,
+		'It cannot read: ' . implode(', ', $unreadable) . PHP_EOL
+		. 'Set SUITE_SCRATCH to a directory that every user can enter, or unset it.');
 }
 else
 {
@@ -247,7 +256,8 @@ else
 		str_contains($output, 'Do not remove the storage directory'), $output);
 
 	[$status, $output] = RunImporterAs($unprivileged, []);
-	Check('the import mode fails on it as well', $status === 1, $output);
+	Check('the import mode fails on it as well',
+		$status === 1 && str_contains($output, 'FAILED   userfiles-locked'), $output);
 	Check('the import mode does not offer to let the volume go',
 		!str_contains($output, 'then remove'), $output);
 }
@@ -388,6 +398,23 @@ function UnprivilegedUser(): ?string
 	}
 
 	return 'www-data';
+}
+
+/**
+ * The files among $paths that $user cannot read, which includes any below a directory that the
+ * user cannot enter.
+ *
+ * @param string[] $paths
+ * @return string[]
+ */
+function UnreadableBy(string $user, array $paths): array
+{
+	return array_values(array_filter($paths, function (string $path) use ($user): bool
+	{
+		exec('su ' . escapeshellarg($user) . ' -s /bin/sh -c ' . escapeshellarg('test -r ' . escapeshellarg($path)) . ' 2>&1', $output, $status);
+
+		return $status !== 0;
+	}));
 }
 
 /**

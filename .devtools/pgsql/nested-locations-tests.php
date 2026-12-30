@@ -557,6 +557,13 @@ $childEnvironment = [
 	'PATH' => getenv('PATH')
 ];
 
+// A PHP from Nix finds its extensions through this variable, so without it the child has no PDO.
+// Passed on only when it is set: an empty value would turn PHP's own default off.
+if (getenv('PHP_INI_SCAN_DIR') !== false)
+{
+	$childEnvironment['PHP_INI_SCAN_DIR'] = getenv('PHP_INI_SCAN_DIR');
+}
+
 // The helper drains the child's output while this process waits on the lock.
 $child = \Victual\Tests\Support\Subprocess::start([PHP_BINARY, '-r', $childCode], $childEnvironment);
 
@@ -600,6 +607,11 @@ $waited = microtime(true) - $startedWaiting;
 $childRun = $child->finish();
 $childStatus = $childRun['exit'];
 $pdo->exec("SET lock_timeout = 0");
+
+if ($childStatus !== 0)
+{
+	printf("  the first re-parenting's process exited %d: %s\n", $childStatus, trim($childRun['stderr'] . $childRun['stdout']));
+}
 
 check($childStatus === 0, 'the first re-parenting committed');
 
