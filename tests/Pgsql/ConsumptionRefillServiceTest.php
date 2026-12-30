@@ -1051,6 +1051,58 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 		self::assertSame('approaching', self::state($leap, '2028-02-29')['status'], 'the leap day is the warning date');
 	}
 
+	public function testIntegerFractionOnLeapDayKeepsTheWarningAndDueBoundaries(): void
+	{
+		$id = self::recipe();
+		self::fill($id, '2028-01-02', 100);
+		$beforeWarning = self::$service->SetSettings($id, [
+			'rule' => ['kind' => 'fraction_elapsed', 'parameter' => 58],
+			'warning_lead_days' => 7,
+		], '2028-02-21', self::OWNER);
+
+		$estimate = [
+			'reorder_date' => '2028-02-29',
+			'warning_date' => '2028-02-22',
+			'source' => 'rule:fraction_elapsed',
+			'lead_days' => 7,
+			'reason' => null,
+		];
+		self::assertSame($estimate, $beforeWarning['estimate']);
+		self::assertSame(['ok', null], [$beforeWarning['status'], $beforeWarning['days_overdue']]);
+
+		foreach ([
+			['2028-02-22', 'approaching', null],
+			['2028-02-28', 'approaching', null],
+			['2028-02-29', 'due', 0],
+			['2028-03-01', 'due', 1],
+		] as [$asOf, $status, $overdue])
+		{
+			$state = self::state($id, $asOf);
+			self::assertSame($estimate, $state['estimate']);
+			self::assertSame([$asOf, 'client', $status, $overdue], [$state['as_of'], $state['as_of_source'], $state['status'], $state['days_overdue']]);
+		}
+	}
+
+	public function testCalculatedRefillDatesCanCrossTheClientDateRange(): void
+	{
+		$early = self::recipe();
+		self::fill($early, '1900-01-01', 15, self::OWNER, null, '1900-01-01');
+		$state = self::$service->SetSettings($early, ['warning_lead_days' => 60], '1900-01-01', self::OWNER);
+		self::assertSame(['1900-01-02', '1899-11-03', 'approaching', null], [
+			$state['estimate']['reorder_date'], $state['estimate']['warning_date'], $state['status'], $state['days_overdue'],
+		]);
+
+		$late = self::recipe();
+		self::fill($late, '2200-12-31', null, self::OWNER, null, '2200-12-31');
+		$state = self::$service->SetSettings($late, [
+			'rule' => ['kind' => 'fixed_interval', 'parameter' => 730],
+			'warning_lead_days' => 0,
+		], '2200-12-31', self::OWNER);
+		self::assertSame(['2202-12-31', '2202-12-31', 'ok', null], [
+			$state['estimate']['reorder_date'], $state['estimate']['warning_date'], $state['status'], $state['days_overdue'],
+		]);
+	}
+
 	public function testWarningLeadZeroAndSixtyThroughTheService(): void
 	{
 		$id = self::recipe();
