@@ -1149,6 +1149,35 @@ fix covers both. The check is `ADMIN` until plan 42's catalog adds `SYSTEM_INFO_
 `ContractTest::testSystemInfoEnvironmentFieldsReachAdminOnly` and three `HelperUnitsTest`
 cases assert it.
 
+**S34 | High — *fixed* — another site could send a page messages that it acted on.** Found
+2026-12-29 while checking the exposure to CVE-2023-46998 in `bootbox`, which has no fixed
+release. The pages exchange `postMessage` messages with their own dialogs. None of the seven
+listeners, in `public/js/victual.js` and five files under `public/viewjs`, checked the origin
+of a message.
+
+A site that a signed-in user visits could open Victual in a new window and post to it.
+`X-Frame-Options` does not prevent that, because it covers frames alone. The session cookie is
+`SameSite=Lax`, which a browser sends with such a navigation.
+
+- `ShowSuccessMessage` and `IframeModal` rendered their payload as HTML. The other site could
+  run script as the signed-in user. `BroadcastMessage` relayed either of them.
+- The listeners of the pages could save an open recipe form, delete a shopping list item, or
+  navigate.
+
+**Confirmed on a booted demo instance, 2026-12-30.** A page on another origin executed its
+payload through all three messages, and moved the shopping list page to an address it chose.
+
+**Fixed 2026-12-30.** The first `message` listener on the window, in `public/js/victual.js`,
+stops a message whose origin is not the page's own. It runs before every other listener, so
+the listeners of the pages need no check. `IframeModal` sets the address with `.attr()`, so a
+link cannot be parsed as markup.
+
+`s29-payload.js` posts four messages from another origin and requires that none is acted on.
+It posts the same four from the page's own origin and requires that each one is. On the
+unfixed code, the four foreign probes and the control for `IframeModal` failed. To reproduce,
+boot a demo instance and run
+`node .devtools/frontend/s29-payload.js --url <base url> --only messages`.
+
 Two plans should absorb items rather than a hotfix: **14 piece 2** takes the
 `/system/config` contract test (R1), the body-schema validation that closes S16, and a
 filter-contract line for S15. **02** must not inherit the query-string key path (S11)

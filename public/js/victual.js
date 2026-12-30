@@ -1051,6 +1051,21 @@ $("body").on("keydown", function (e)
 });
 
 
+// Windows of other origins can post to this one (whoever opened it holds a reference to it),
+// and the listeners below and in the views act on what they are sent: they render markup,
+// save, delete and navigate. So a message from another origin stops here. This listener has
+// to stay the first one on the window, which it is as long as no script loaded before this
+// file adds one; a new listener is then covered without a check of its own.
+window.addEventListener("message", function (e)
+{
+	// location.origin, not window.origin: the latter is "null" in a sandboxed window, and
+	// so is the origin of every message another sandboxed window sends
+	if (e.origin !== window.location.origin)
+	{
+		e.stopImmediatePropagation();
+	}
+}, true);
+
 $(window).on("message", function (e)
 {
 	var data = e.originalEvent.data;
@@ -1144,7 +1159,7 @@ $(document).on("click", ".show-as-dialog-link", function (e)
 function IframeModal(link, dialogClass = "form")
 {
 	bootbox.dialog({
-		message: '<iframe class="embed-responsive" src="' + link + '"></iframe>',
+		message: $('<iframe class="embed-responsive"></iframe>').attr("src", link),
 		size: 'large',
 		backdrop: true,
 		closeButton: false,
