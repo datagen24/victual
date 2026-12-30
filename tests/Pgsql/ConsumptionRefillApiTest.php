@@ -451,13 +451,22 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 
 	public static function constraintTimings(): array
 	{
-		return ['insert' => ['IMMEDIATE'], 'commit' => ['DEFERRED']];
+		return ['insert' => ['INSERT', 'IMMEDIATE'], 'commit' => ['INSERT', 'DEFERRED'], 'cancel' => ['UPDATE', 'IMMEDIATE']];
 	}
 
 	#[DataProvider('constraintTimings')]
-	public function testAnUnrelatedUniqueViolationRollsBackTheOrder(string $timing): void
+	public function testAnUnrelatedUniqueViolationRollsBackTheOrder(string $event, string $timing): void
 	{
 		$id = self::recipe();
+		$path = "/api/consumption/recipes/$id/refill/orders";
+		$input = ['ordered_on' => '2026-03-13'];
+		if ($event === 'UPDATE')
+		{
+			$order = self::send('POST', $path, 'owner', $input);
+			self::assertSame(201, $order['status']);
+			$path .= '/' . $order['body']['open_order']['id'] . '/cancel';
+			$input = null;
+		}
 		$db = self::MigratorPdo();
 		// A cancelled row lies outside the open-order index. Only the primary key collides.
 		$db->exec("CREATE FUNCTION duplicate_refill_order_id() RETURNS trigger LANGUAGE plpgsql AS \$\$
@@ -466,14 +475,15 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 				VALUES (NEW.id, NEW.recipe_id, NEW.ordered_on, 'cancelled', now());
 				RETURN NULL;
 			END \$\$;
-			CREATE CONSTRAINT TRIGGER duplicate_refill_order_id AFTER INSERT ON consumption_refill_orders
+			CREATE CONSTRAINT TRIGGER duplicate_refill_order_id AFTER $event ON consumption_refill_orders
 			DEFERRABLE INITIALLY $timing FOR EACH ROW EXECUTE FUNCTION duplicate_refill_order_id()");
 		try
 		{
-			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			$response = self::send('POST', $path, 'owner', $input);
 			self::assertSame(400, $response['status']);
 			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
-			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+			self::assertSame($event === 'UPDATE' ? ['open'] : [],
+				self::$db->query("SELECT state FROM consumption_refill_orders WHERE recipe_id = $id")->fetchAll(PDO::FETCH_COLUMN));
 		}
 		finally
 		{
