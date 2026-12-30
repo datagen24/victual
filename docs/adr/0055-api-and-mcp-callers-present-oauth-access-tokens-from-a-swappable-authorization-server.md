@@ -11,6 +11,9 @@
 - **Partly superseded:** [ADR-0068](0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md),
   2026-12-28, replaces decision 2's "Chart" item and answer 27's use of one chart for both setups.
   Keycloak has its own chart beside Victual's.
+- **Partly superseded:** [ADR-0070](0070-the-read-scope-is-split-and-medication-records-have-their-own.md),
+  2026-12-30, replaces decision 5's bundle `victual:read` with three read scopes, one of them for
+  medication records.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-24, against `master` at `d40f5afb`. Design only: it changes no code,
