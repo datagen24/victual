@@ -33,6 +33,13 @@
 // `/barcodescannertesting` echoed into `#scanned_codes`. Both were `.html()` / string
 // concatenation and both executed. They are driven entirely from the page.
 //
+// A fifth family asks who may send. The pages talk to their own iframes with postMessage,
+// and two of those messages end in an HTML sink, while others save, delete or navigate. A
+// page on another origin can open this one in a window and post to it, so these probes do
+// that and require that nothing arrives - in the shared script or in a page's own listener.
+// Each has a control that posts the same thing from this origin and requires that it does,
+// because a message nobody receives would otherwise read as a message refused.
+//
 // Run it against the unfixed head first. There it must report `xss: 1` and exit non-zero,
 // otherwise the check is not capable of failing and proves nothing.
 //
@@ -402,6 +409,91 @@ async function probe(context, name, url, action, sink, setup)
 	return record;
 }
 
+/** An origin the application does not have. Nothing resolves it: the route below answers. */
+const FOREIGN = 'http://foreign.invalid';
+
+/** Markup that would end the iframe's src attribute and start an element of its own. */
+const LINK_BREAKOUT = 'about:blank#"></iframe>' + PAYLOAD_LIVE;
+
+const TOAST = '#toast-container .toast-success';
+
+/**
+ * The messages to post, the page that listens, and how to tell that one was acted on.
+ * `arrived` runs in the opened page. The payloads say nothing about escaping:
+ * ShowSuccessMessage carries markup by design, which is why its sender has to be trusted.
+ */
+const MESSAGES = [
+	['ShowSuccessMessage', '/locations', { Message: 'ShowSuccessMessage', Payload: PAYLOAD_LIVE }, TOAST],
+	['BroadcastMessage', '/locations', { Message: 'BroadcastMessage', Payload: { Message: 'ShowSuccessMessage', Payload: PAYLOAD_LIVE } }, TOAST],
+	['IframeModal', '/locations', { Message: 'IframeModal', Payload: { Link: LINK_BREAKOUT, DialogType: 'form' } }, '.bootbox iframe'],
+	// A listener of a page's own, which navigates: the gate has to cover these as well.
+	['ShoppingListChanged', '/shoppinglist', { Message: 'ShoppingListChanged', Payload: '1&probe=arrived' }, null]
+];
+
+/**
+ * Opens a page from another origin's window, or from this one's, posts one message to it and
+ * reports whether the page acted on it.
+ */
+async function checkMessage(context, foreign, [name, url, message, selector])
+{
+	const reasons = [];
+	const opener = await newProbePage(context);
+
+	try
+	{
+		await opener.goto(foreign ? FOREIGN + '/' : BASE + '/about', { waitUntil: 'domcontentloaded' });
+
+		const [page] = await Promise.all([
+			context.waitForEvent('page'),
+			opener.evaluate(target => { window.opened = window.open(target); }, BASE + url)
+		]);
+		await page.waitForLoadState('load');
+		await page.waitForFunction(() => window.IsVictual === true);
+		await page.waitForTimeout(500);
+
+		await opener.evaluate(m => window.opened.postMessage(m, '*'), message);
+		await page.waitForTimeout(1200);
+
+		const arrived = selector === null
+			? page.url().includes('probe=arrived')
+			: await page.locator(selector).count() > 0;
+
+		if (foreign && arrived)
+		{
+			reasons.push('the page acted on a message from another origin');
+		}
+
+		if (foreign && await page.evaluate(() => window.__xss))
+		{
+			reasons.push('THE PAYLOAD EXECUTED (window.__xss set)');
+		}
+
+		if (!foreign && !arrived)
+		{
+			reasons.push('a message from the page\'s own origin was not acted on');
+		}
+
+		// Whoever sends it, a link is an address and never markup.
+		if (name === 'IframeModal' && arrived && await page.locator('.bootbox img').count() > 0)
+		{
+			reasons.push('the link was parsed as markup');
+		}
+
+		await page.close();
+	}
+	catch (e)
+	{
+		reasons.push('the action threw: ' + String(e.message).split('\n')[0]);
+	}
+
+	await opener.close();
+
+	return {
+		probe: (foreign ? 'foreign-message:' : 'own-message:') + name, url: url, xss: null, visibleText: null,
+		sinkFound: true, imgInjected: 0, error: null, precomputed: true, reasons: reasons
+	};
+}
+
 /**
  * Turns one probe record into a verdict. Every way a probe can be uninformative is a
  * failure: a sink that never appeared and an action that threw both mean the assertion
@@ -756,6 +848,21 @@ let browser = null;
 		console.log('probe ' + rendered.probe.padEnd(22) + ' offences=' + rendered.reasons.length);
 	}
 
+	if (!ONLY.length || ONLY.includes('messages'))
+	{
+		await context.route(FOREIGN + '/**', route => route.fulfill({ contentType: 'text/html', body: '<title>another origin</title>' }));
+
+		for (const foreign of [true, false])
+		{
+			for (const message of MESSAGES)
+			{
+				const record = await checkMessage(context, foreign, message);
+				results.push(record);
+				console.log('probe ' + record.probe.padEnd(36) + ' offences=' + record.reasons.length);
+			}
+		}
+	}
+
 	for (const [name, url, action, sink, setup] of probes)
 	{
 		if (ONLY.length && !ONLY.includes(name))
@@ -797,7 +904,7 @@ let browser = null;
 	console.log('\nVerdict per probe:');
 	for (const record of results)
 	{
-		console.log((record.ok ? 'PASS  ' : 'FAIL  ') + record.probe.padEnd(24) + record.reasons.join('; '));
+		console.log((record.ok ? 'PASS  ' : 'FAIL  ') + record.probe.padEnd(37) + record.reasons.join('; '));
 	}
 
 	console.log('\nwrote ' + OUT);

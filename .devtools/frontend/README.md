@@ -69,7 +69,7 @@ no page executes it. Run it against an unfixed tree first — there it must repo
 on every probe, or it is not capable of failing and proves nothing. It leaves its seeded
 records behind, named with a per-run token, so it needs a throwaway database too.
 
-It carries four families, added at different times for different reasons:
+It carries five families, added at different times for different reasons:
 
 | Family | Payload arrives via | Asserts |
 |---|---|---|
@@ -77,8 +77,9 @@ It carries four families, added at different times for different reasons:
 | `error-details` | a server error message, route intercepted | the same, for the technical-details dialog |
 | `html-column:*`, `description-render` | the API, into the five HTML-rendered columns | nothing dangerous is *stored*, legitimate formatting survives, and the page rendering it executes nothing |
 | `file-name`, `barcode-echo` | the browser itself — a chosen file, a typed barcode | nothing executes, and the payload is present as text |
+| messages | `postMessage`, from another origin's window and from this one's | the page acts on nothing the other origin sends, acts on the same message from its own, and never parses a dialog's link as markup |
 
-The last two families exist because of
+The two families before `messages` exist because of
 [plan 21](../../docs/plans/landed/21-frontend-sink-discipline.md). `html-column` is the only
 assertion anywhere that `BaseApiController::HTML_RENDERED_COLUMNS` and its purifier
 configuration still do their job — five columns are deliberately rendered as HTML, so
