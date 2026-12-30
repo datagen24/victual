@@ -392,11 +392,11 @@ class ConsumptionRecipeService extends BaseService
 			return $amount;
 		}
 
-		$statement = $this->Db()->prepare('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ? LIMIT 1');
+		$statement = $this->Db()->prepare('SELECT public.product_qu_factor(?, ?, ?)');
 		$statement->execute([$productId, $quId, (int)$product['qu_id_stock']]);
 		$factor = $statement->fetchColumn();
 
-		if ($factor === false || !is_numeric($factor) || !is_finite((float)$factor) || (float)$factor <= 0)
+		if ($factor === null || !is_finite((float)$factor) || (float)$factor <= 0)
 		{
 			throw new ConsumptionException(422, 'no_conversion', 'Line ' . $lineNumber . ' uses a unit with no entered conversion to the stock unit of its product');
 		}

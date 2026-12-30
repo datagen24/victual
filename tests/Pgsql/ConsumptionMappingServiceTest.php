@@ -83,7 +83,7 @@ class ConsumptionMappingServiceTest extends PgsqlSchemaTestCase
 		return $overrides + ['product_id' => self::$product, 'location' => ['mode' => 'single'], 'effective_from' => '2026-10-09T00:00:00-04:00'];
 	}
 
-	private function expectRefusal(callable $work, int $status, string $code): void
+	private function expectRefusal(callable $work, int $status, string $code, ?string $message = null): void
 	{
 		try
 		{
@@ -92,6 +92,10 @@ class ConsumptionMappingServiceTest extends PgsqlSchemaTestCase
 		catch (ConsumptionException $exception)
 		{
 			self::assertSame([$status, $code], [$exception->status, $exception->errorCode], $exception->getMessage());
+			if ($message !== null)
+			{
+				self::assertSame($message, $exception->getMessage());
+			}
 			return;
 		}
 
@@ -362,6 +366,28 @@ class ConsumptionMappingServiceTest extends PgsqlSchemaTestCase
 		$this->expectRefusal(fn() => self::$service->StockAmountFor($broken, 1), 422, 'invalid_mapping');
 		$this->expectRefusal(fn() => self::$service->StockAmountFor(['product_id' => self::$inactiveProduct] + $row, 1), 422, 'invalid_mapping');
 		$this->expectRefusal(fn() => self::$service->StockAmountFor(['product_id' => null] + $row, 1), 422, 'invalid_mapping');
+	}
+
+	public function testStockAmountUsesTheTargetsFractionalConversionAndRefusesAMissingOne(): void
+	{
+		$product = self::product('CM fractional conversion', false);
+		$insert = self::$db->prepare('INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (?, ?, ?, ?)');
+		$insert->execute([self::$tablet, self::$box, '4', $product]);
+
+		$mapping = ['product_id' => $product, 'qu_id' => self::$box, 'quantity_factor' => '2'];
+		self::assertSame(1.5, self::$service->StockAmountFor($mapping, 3.0));
+		self::assertSame(60.0, self::$service->StockAmountFor(['product_id' => self::$product] + $mapping, 3.0));
+
+		$message = 'The unit has no entered conversion to the stock unit of the product';
+		$this->expectRefusal(fn() => self::$service->StockAmountFor(['product_id' => self::$noBoxProduct] + $mapping, 3.0), 422, 'invalid_mapping', $message);
+
+		// The SQLite importer copies the cache's unconstrained TEXT factors.
+		$update = self::$db->prepare('UPDATE cache__quantity_unit_conversions_resolved SET factor = ? WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		foreach (['unknown', '0x1p0', '1e400', null] as $factor)
+		{
+			$update->execute([$factor, $product, self::$box, self::$tablet]);
+			$this->expectRefusal(fn() => self::$service->StockAmountFor($mapping, 3.0), 422, 'invalid_mapping', $message);
+		}
 	}
 
 	// --- Deleting with tombstones ------------------------------------------------------------

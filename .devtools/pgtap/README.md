@@ -290,6 +290,10 @@ its plan, a function by the tuples it reads (see the next section).
 | `batteries_current` | view | MQTT battery state | `scaling/003-chores-batteries-tasks.sql` |
 | `tasks_current` | view | MQTT task state | `scaling/003-chores-batteries-tasks.sql` |
 
+`product_qu_factor` reads the conversion cache during consumption. The cache is catalog
+data. [The point lookup bound](scaling/006-product-qu-factor.sql) checks that the work stays
+constant as unrelated cache rows grow.
+
 Views the paths read that are not on the list read no growth table: `products_resolved`,
 `uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
 permission views every request reads.
@@ -462,6 +466,7 @@ that is new or changed since 0322 names the issue instead.
 | `mark_legacy_zero_prices` | function | 0315 | `038-legacy-zero-price.sql` |
 | `trg_stock_next_use_INS`, `trg_stock_next_use_UPD` (carry `legacy_zero_price`) | function | redefined 0315 | `038-legacy-zero-price.sql` |
 | `quantity_unit_conversion_factor_in_range` | function | 0318 | `040-conversion-chain-range.sql` |
+| `product_qu_factor` | function | managed file | `050-product-qu-factor.sql`, `scaling/006-product-qu-factor.sql` |
 | `raise_quantity_unit_conversion_out_of_range` | function | 0318 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |
 | `trg_quantity_unit_conversions_INS`, `trg_quantity_unit_conversions_UPD`, `trg_quantity_unit_conversions_DEL` (refuse an out-of-range factor) | function | redefined 0318 | `040-conversion-chain-range.sql` |
