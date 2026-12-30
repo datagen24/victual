@@ -4,6 +4,7 @@ namespace Victual\Middleware\Auth;
 
 use Victual\Services\DatabaseService;
 use Victual\Services\LoginThrottleService;
+use Victual\Services\OAuth\LoginRequirement;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
 
@@ -35,6 +36,7 @@ class PasswordLogin
 	/**
 	 * @param array $postParams The login form POST parameters (username, password, stay_logged_in)
 	 * @return bool True when the credentials were valid
+	 * @throws ProviderLoginRequiredException When they were, and this account has to sign in through Keycloak
 	 */
 	public static function Process(array $postParams): bool
 	{
@@ -90,6 +92,12 @@ class PasswordLogin
 		}
 
 		$throttle->ClearAttempts($username);
+
+		if (!LoginRequirement::GetInstance()->AllowsPassword((int)$user->id))
+		{
+			throw new ProviderLoginRequiredException();
+		}
+
 		UsersService::GetInstance()->RecordPasswordUsedAtLogin((int)$user->id, $inputPassword);
 
 		// Every session this login supersedes and every expired one, cleared while there

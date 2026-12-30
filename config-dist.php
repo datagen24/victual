@@ -278,8 +278,9 @@ Setting('OAUTH_API_AUDIENCE', '');
 // Empty means the issuer's own address. Use http only on a network you trust: whoever can
 // change the answer can sign tokens for any linked user
 Setting('OAUTH_DISCOVERY_URL', '');
-// The secret of the realm's client "victual". Users need it to link their own account to a
-// Keycloak account. Without it, only an administrator can link one, by its subject.
+// The secret of the realm's client "victual". Users need it to sign in to the browser through
+// Keycloak and to link their own account. Without it, only an administrator can link one, by its
+// subject.
 // Never exposed via GET /api/system/config - see SystemApiController::EXPOSED_SETTINGS
 Setting('OAUTH_CLIENT_SECRET', '');
 // Both are needed for apps to register themselves. The first is a file with this pod's

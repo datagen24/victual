@@ -96,6 +96,8 @@ class RbacTest extends PgsqlSchemaTestCase
 		'UsersApiController' => 'GetUsers/ListPermissions require USERS_READ and ListAuthAudit its child AUTH_AUDIT_VIEW; CurrentUser/CurrentUserCapabilities/GetUserSettings/GetUserSetting are the caller\'s own data (self-scoped)',
 		'IdentitiesController' => 'IdentitiesPage and Callback go through IdentitiesApiController::CheckMayManage',
 		'IdentitiesApiController' => 'ListIdentities requires USERS_EDIT_SELF for the caller\'s own links, and USER_ACCOUNTS_UPDATE and the right to administer the user for another\'s; without OAUTH_ISSUER, as in this phase, everything answers 404, so OAuthTest covers the refusals',
+		'LoginRequirementController' => 'SettingsPage goes through LoginRequirementApiController::CheckAccess, which requires ADMIN',
+		'LoginRequirementApiController' => 'GetRequirement requires ADMIN through CheckAccess; without OAUTH_ISSUER, as in this phase, it answers 404, so OAuthLoginTest covers the refusal',
 		'ConnectedAppsController' => 'ConnectedAppsPage lists the caller\'s own connected apps (self-scoped)',
 		'ConnectedAppsApiController' => 'ListConnectedApps is the caller\'s own data (self-scoped)',
 		'RolesApiController' => 'ListRoles/ListPermissions/ListUserRoles all require USERS_READ directly',

@@ -1,6 +1,7 @@
 -- migrations/0325.pgsql.sql (plan 47 piece 1): user_identities, oauth_clients, oauth_grants and
 -- oauth_signing_keys. migrations/0328.pgsql.sql (piece 3): oauth_link_requests.
 -- migrations/0329.pgsql.sql (piece 5): oauth_grants.used_scopes.
+-- migrations/0331.pgsql.sql (piece 8): oauth_sessions and oauth_login_settings.
 --
 -- The tables' own rules: one user per (issuer, subject), one live client per slot, no registration
 -- token on a freed client, one grant per client and user, and what deleting a user or a client does.
@@ -10,13 +11,15 @@
 
 BEGIN;
 
-SELECT plan(39);
+SELECT plan(49);
 
 SELECT has_table('user_identities');
 SELECT has_table('oauth_clients');
 SELECT has_table('oauth_grants');
 SELECT has_table('oauth_signing_keys');
 SELECT has_table('oauth_link_requests');
+SELECT has_table('oauth_sessions');
+SELECT has_table('oauth_login_settings');
 
 INSERT INTO users (id, username, password) VALUES (94400, 'k44 owner', 'fixture'), (94401, 'k44 other', 'fixture'), (94402, 'k44 admin', 'fixture');
 
@@ -60,12 +63,24 @@ SELECT lives_ok($$INSERT INTO oauth_link_requests VALUES (94400, repeat('a', 64)
 SELECT throws_ok($$INSERT INTO oauth_link_requests VALUES (94400, repeat('b', 64), 'nonce', repeat('v', 43), now())$$, '23505', NULL, 'a session has one attempt');
 SELECT throws_ok($$UPDATE oauth_link_requests SET state_hash = 'state'$$, '23514', NULL, 'state is stored as a hash');
 SELECT throws_ok($$UPDATE oauth_link_requests SET code_verifier = 'short'$$, '23514', NULL, 'a verifier has the length RFC 7636 asks for');
+
+-- Sessions that a sign-in opened
+SELECT lives_ok($$INSERT INTO oauth_sessions VALUES (94400, 'https://k44/a', 'sub-1', 'token')$$, 'a sign-in opens a session');
+SELECT throws_ok($$INSERT INTO oauth_sessions VALUES (94400, 'https://k44/a', 'sub-2', 'token')$$, '23505', NULL, 'one sign-in per session');
+SELECT throws_ok($$UPDATE oauth_sessions SET id_token = ''$$, '23514', NULL, 'the ID token is there');
 DELETE FROM sessions WHERE id = 94400;
 SELECT is((SELECT count(*) FROM oauth_link_requests), 0::BIGINT, 'an ended session takes its attempt with it');
+SELECT is((SELECT count(*) FROM oauth_sessions), 0::BIGINT, 'and what is known of its sign-in');
+
+-- Whether Keycloak is required
+SELECT lives_ok($$INSERT INTO oauth_login_settings (required, changed_by_user_id) VALUES (true, 94402)$$, 'the setting is stored');
+SELECT throws_ok($$INSERT INTO oauth_login_settings (required) VALUES (false)$$, '23505', NULL, 'once');
+SELECT throws_ok($$INSERT INTO oauth_login_settings (id, required) VALUES (false, false)$$, '23514', NULL, 'in one row');
 
 -- Deleting users
 DELETE FROM users WHERE id = 94402;
 SELECT is((SELECT count(*) FROM user_identities WHERE subject = 'sub-1' AND issuer = 'https://k44/a' AND created_by_user_id IS NULL), 1::BIGINT, 'a link survives the user who created it');
+SELECT is((SELECT required FROM oauth_login_settings WHERE changed_by_user_id IS NULL), true, 'and so does the setting');
 DELETE FROM users WHERE id = 94400;
 SELECT is((SELECT count(*) FROM user_identities WHERE user_id = 94400), 0::BIGINT, 'a deleted user takes their links with them');
 SELECT is((SELECT count(*) FROM oauth_grants WHERE user_id = 94400), 0::BIGINT, 'and their grants');

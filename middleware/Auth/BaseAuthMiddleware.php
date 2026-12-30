@@ -2,11 +2,13 @@
 
 namespace Victual\Middleware\Auth;
 
+use Victual\Controllers\LoginController;
 use Victual\Helpers\JsonBody;
 use Victual\Middleware\BaseMiddleware;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
+use Victual\Services\OAuth\LoginFlow;
 use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
@@ -122,7 +124,11 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 			return $handler->handle($request);
 		}
 
-		if ($routeName === 'login' || $routeName === 'labels-pair' || $routeName === 'oauth-register')
+		// Keycloak sends the browser back to one address, and only the answer to a login attempt of
+		// this browser is for somebody who is not logged in yet. Any other belongs to an account link.
+		$isLoginAnswer = $routeName === 'oauth-callback' && LoginController::AttemptOf($request) !== null;
+
+		if (in_array($routeName, ['login', 'oauth-login', 'labels-pair', 'oauth-register'], true) || $isLoginAnswer)
 		{
 			// Login, label pairing and client registration are public/unauthenticated
 
@@ -194,7 +200,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 				}
 				else
 				{
-					return $response->withStatus(302)->withHeader('Location', $this->AppContainer->get('UrlManager')->ConstructUrl('/login'));
+					return $response->withStatus(302)->withHeader('Location', $this->AppContainer->get('UrlManager')->ConstructUrl('/login' . ($routeName === 'oauth-callback' && OAuthSettings::OffersLogin() ? '?signin=' . LoginFlow::EXPIRED : '')));
 				}
 			}
 			else

@@ -22,7 +22,7 @@ use Victual\Tests\Support\SuiteConnection;
  */
 class OAuthTablesTest extends PgsqlSchemaTestCase
 {
-	private const CLEARED_BY_IMPORT = ['user_identities', 'oauth_grants', 'oauth_link_requests'];
+	private const CLEARED_BY_IMPORT = ['user_identities', 'oauth_grants', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings'];
 	private const KEPT_BY_IMPORT = ['oauth_clients', 'oauth_signing_keys'];
 	private const ISSUER = 'https://keycloak.test/realms/victual';
 
@@ -103,6 +103,8 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 		$db->exec("INSERT INTO user_identities (issuer, subject, user_id) VALUES ('" . self::ISSUER . "', 'import-subject', 9001)");
 		$db->exec("INSERT INTO sessions (id, session_key, user_id) VALUES (9001, 'import-session', 9001)");
 		$db->exec("INSERT INTO oauth_link_requests VALUES (9001, repeat('a', 64), 'nonce', repeat('v', 43), now())");
+		$db->exec("INSERT INTO oauth_sessions VALUES (9001, '" . self::ISSUER . "', 'import-subject', 'token')");
+		$db->exec('INSERT INTO oauth_login_settings (required, changed_by_user_id) VALUES (true, 9001)');
 		$db->exec("INSERT INTO oauth_grants (oauth_client_id, user_id, scope_ceiling) SELECT id, 9001, scopes FROM oauth_clients WHERE client_id = 'import-client'");
 		$db->exec("INSERT INTO oauth_signing_keys (issuer, key_set, fetched_at, attempted_at) VALUES ('" . self::ISSUER . "', '{\"keys\": []}', now(), now())");
 

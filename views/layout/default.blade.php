@@ -724,6 +724,10 @@
 						</a>
 						<a class="dropdown-item discrete-link permission-USERS_READ"
 							href="{{ $U('/users') }}"><i class="fa-solid fa-fw fa-users"></i>&nbsp;{{ $__t('Manage users') }}</a>
+						@if(VICTUAL_OAUTH_ISSUER !== '' && !VICTUAL_DISABLE_AUTH && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_ADMIN))
+						<a class="dropdown-item discrete-link"
+							href="{{ $U('/signinsettings') }}"><i class="fa-solid fa-fw fa-right-to-bracket"></i>&nbsp;{{ $__t('Sign-in through Keycloak') }}</a>
+						@endif
 						<div class="dropdown-divider"></div>
 						@if(!VICTUAL_DISABLE_AUTH)
 						<a class="dropdown-item discrete-link"

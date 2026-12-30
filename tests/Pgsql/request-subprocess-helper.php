@@ -18,6 +18,7 @@
 // (truncated JSON, a bare scalar, the literal "null", a JSON array) rather than a
 // well-formed object built from a PHP array. "body" and "rawBody" are mutually exclusive;
 // "rawBody" wins if both are given.
+// "cookies" names every cookie, in place of "cookie".
 // "server" holds server parameters, such as REMOTE_ADDR.
 // Output: {"status": <int>, "body": "<response body>", "headers": {name: [values]}}. Attaches to the schema the calling
 // test class migrated (RBAC_TEST_SCHEMA / PHPUNIT_DB_NAME), like the root helper.
@@ -110,6 +111,11 @@ foreach ($spec['headers'] ?? [] as $name => $value)
 if (isset($spec['cookie']))
 {
 	$request = $request->withCookieParams([Victual\Services\SessionService::SESSION_COOKIE_NAME => $spec['cookie']]);
+}
+
+if (isset($spec['cookies']))
+{
+	$request = $request->withCookieParams($spec['cookies']);
 }
 
 if (isset($spec['rawBody']) || isset($spec['body']))

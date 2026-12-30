@@ -60,7 +60,7 @@ $('.unlink-identity-button').on('click', function ()
 	}
 
 	bootbox.confirm({
-		message: __t('Are you sure you want to unlink this Keycloak account? Apps that use it lose access at once.'),
+		message: __t('Are you sure you want to unlink this Keycloak account? Nobody can sign in here with it any more, and apps that use it lose access at once.'),
 		closeButton: false,
 		buttons: {
 			confirm: { label: __t('Yes'), className: 'btn-success' },

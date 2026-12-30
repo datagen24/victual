@@ -31,7 +31,7 @@
 		<div class="alert alert-danger">{{ $__t('The Keycloak account could not be linked. The server log has the reason.') }}</div>
 		@endif
 
-		<p class="text-muted">{{ $__t('An app that signs in with a linked Keycloak account acts as this user. Linking does not change the password or the permissions.') }}</p>
+		<p class="text-muted">{{ $__t('Whoever signs in with a linked Keycloak account is this user here, and so is an app they connect. Linking does not change the password or the permissions.') }}</p>
 
 		@if(count($identities) === 0)
 		<p>{{ $__t('No Keycloak account is linked.') }}</p>

@@ -2,6 +2,8 @@
 
 namespace Victual\Services\OAuth;
 
+use Victual\Middleware\Auth\DefaultAuthMiddleware;
+
 /**
  * The OAuth settings (ADR-0055), and the addresses and challenges derived from them.
  *
@@ -34,6 +36,15 @@ class OAuthSettings
 	}
 
 	/**
+	 * Whether people can sign in to the browser through the issuer. Not where a reverse proxy
+	 * signs them in: Victual's own login opens nothing there.
+	 */
+	public static function OffersLogin(): bool
+	{
+		return self::HasClient() && is_a(VICTUAL_AUTH_CLASS, DefaultAuthMiddleware::class, true);
+	}
+
+	/**
 	 * Whether apps can register here. That takes the pod's service-account token, which Keycloak
 	 * accepts as the registration adapter's credential, and the key that the registration tokens are
 	 * encrypted with.
@@ -49,7 +60,18 @@ class OAuthSettings
 	 */
 	public static function RedirectUri(): string
 	{
-		return substr(VICTUAL_OAUTH_API_AUDIENCE, 0, -strlen('/api')) . self::CALLBACK_PATH;
+		return self::PublicUrl() . self::CALLBACK_PATH;
+	}
+
+	/** Where the browser goes after logging out at the authorization server. The realm registers it too. */
+	public static function PostLogoutRedirectUri(): string
+	{
+		return self::PublicUrl() . '/';
+	}
+
+	private static function PublicUrl(): string
+	{
+		return substr(VICTUAL_OAUTH_API_AUDIENCE, 0, -strlen('/api'));
 	}
 
 	/**

@@ -46,9 +46,18 @@ class IdentitiesController extends BaseController
 	/**
 	 * Receives Keycloak's answer (route GET /oauth/callback) and goes on to the own linked accounts,
 	 * which say how it ended. The redirect also takes the code out of the address bar.
+	 *
+	 * The realm knows this one address, so the answer to a login attempt arrives here as well.
 	 */
 	public function Callback(Request $request, Response $response, array $args)
 	{
+		$attempt = LoginController::AttemptOf($request);
+
+		if ($attempt !== null)
+		{
+			return (new LoginController($this->AppContainer))->FinishProviderLogin($request, $response, $attempt);
+		}
+
 		IdentitiesApiController::CheckMayManage($request, (int)VICTUAL_USER_ID);
 
 		$sessionKey = IdentitiesApiController::OwnSessionKey($request);

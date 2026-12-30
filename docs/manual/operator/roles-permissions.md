@@ -302,6 +302,45 @@ Unlinking takes effect with the next request a token makes. Unlinking your own a
 password too. If Victual does not hold your password, for example behind an authenticating reverse
 proxy, another administrator has to link and unlink your account.
 
+Unlinking also ends the browser sessions that signing in with the account opened, except the one you
+make the change from.
+
+## Signing in through Keycloak {: #keycloak-sign-in }
+
+With `OAUTH_ISSUER` and
+[`OAUTH_CLIENT_SECRET`](../configuration.md#oauth-access-tokens) set, the login page has a **Sign in
+with Keycloak** button beside the password form. It logs in the user the Keycloak account is
+[linked](#keycloak-accounts) to. An account without a link is refused: signing in never creates a
+user. Every Victual password keeps working.
+
+Logging out of such a session also signs the browser out of Keycloak. A session that a password opened
+ends in Victual only.
+
+If a user has to change their Victual password, signing in through Keycloak still works, and the
+browser goes to the password form first.
+
+### Requiring Keycloak {: #keycloak-required }
+
+An administrator can limit password login under **Sign-in through Keycloak** in the settings menu. A
+password then logs in only the administrator that the installation started with (the user with the
+ID 1) and users who hold `ADMIN`. Everyone else is told to sign in with Keycloak.
+
+- **Users without a link cannot log in.** The page lists every enabled user who has none. If any of
+  them would lose access, you have to confirm a second time. Link their accounts first. They cannot do
+  it themselves once they are locked out.
+- **Sessions end.** Turning it on logs out everyone who logged in with a password and may no longer
+  use it.
+- **API keys keep working**, and so do tokens. The setting is about the browser.
+- **At least one enabled administrator needs a usable password**, or it cannot be turned on.
+
+This is off until somebody turns it on, and an administrator can turn it off again at any time. It has
+no effect while `OAUTH_ISSUER` or `OAUTH_CLIENT_SECRET` is empty, or while a reverse proxy
+authenticates people. A database import turns it off.
+
+**If Keycloak is down,** log in as an administrator with the Victual password. That login cannot be
+turned off, so keep one such password somewhere safe. [Login
+throttling](../configuration.md#authentication) applies to it as always.
+
 ## Connected apps {: #connected-apps }
 
 **Connected apps** in the settings menu lists the apps that act for you, with the access each has
@@ -323,6 +362,8 @@ that is the proxy's address.
 | Event | Recorded when |
 |---|---|
 | `token_exchange_used` | An [access token](../configuration.md#oauth-access-tokens) is used for the first time: the user, the client and the token's identifier |
+| `provider_login` | Somebody [signs in through Keycloak](#keycloak-sign-in): the user and the Keycloak account |
+| `provider_login_refused` | The Keycloak sign-in was right and Victual refused it. `reason` is `not_linked` or `disabled` |
 | `link`, `unlink` | A [Keycloak account](#keycloak-accounts) is linked or unlinked: the user, the Keycloak account and who did it. Deleting a user removes their links without an `unlink` row |
 
 Victual's own database login can add and read these rows but not change or delete them.

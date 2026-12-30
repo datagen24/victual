@@ -6,8 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 7
-are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325 and 0327 to 0329. The [plan index](README.md) owns delivery status.
+Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 8
+are built; the realm version in piece 3 is configuration version 5 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -431,6 +431,53 @@ migrate `5b92a82225068`, mcp `de7729af19997`, keycloak-setup `d54f26bff1c6d`, ke
 `33b62ff528404`. Two things differ from an installation. The machine has no IPv6, so the web image's
 nginx ran without its IPv6 listener. Both pods shared one node, so the loss of a real node was
 imitated by cutting a pod's network.
+
+### Piece 8 progress
+
+| Part | State |
+|---|---|
+| Signing in to the browser through Keycloak, and logging out of both | Built, 2026-12-30. Offered where `OAUTH_ISSUER` and `OAUTH_CLIENT_SECRET` are set. Migration 0331. |
+| Requiring Keycloak: the settings page, its API route and the limit on passwords | Built, 2026-12-30. Off until an administrator turns it on. |
+| Recovery with Keycloak stopped | Tested, 2026-12-30. |
+
+Settled while building it:
+
+- **An attempt is kept in a cookie, not in a row.** Anyone can press the button, so a row per attempt
+  would let anyone fill a table. The cookie holds a random secret, and the state, nonce and PKCE
+  verifier are derived from it. It lasts 10 minutes and goes only to the callback address.
+- **Signing in and linking share one callback address.** The realm registers one. A callback counts
+  as a sign-in only if the browser's cookie matches its `state`.
+- **After a refusal Keycloak asks again.** Its session would otherwise return the same refused account
+  each time. Keycloak keeps that account's name in its form, with a button beside it to use another.
+- **Victual keeps the ID token of a session Keycloak opened,** because Keycloak's logout asks for it.
+  If Keycloak cannot be reached, logging out ends the Victual session and says that the browser may
+  still be signed in at Keycloak.
+- **A password session never signs out of Keycloak.** Victual did not open that session.
+- **Unlinking an account ends the sessions it opened,** except the one making the change.
+- **The requirement is a row, not a setting in the environment.** ADR-0067 has an administrator turn it
+  on and confirm it. An import turns it off, because it replaces the users the check was made for.
+- **The page lists every unlinked user and asks again only for those who would lose access.**
+  Administrators keep their password.
+- **Turning it on needs an enabled administrator with a usable password.** It also ends the password
+  sessions of everyone who loses that login.
+- **It has no effect without a provider.** An operator who removes the client secret gets all password
+  logins back.
+- **The bootstrap administrator is the user with the ID 1.** The first migration creates it, and an ID
+  is never given out again.
+- **API keys are not limited.** ADR-0067 decision 3 is about passwords.
+- **Nothing is offered behind an authenticating reverse proxy.** The proxy decides who is logged in.
+- **Two routes and a page check `ADMIN` itself.** ADR-0057 decision 2 asks for a leaf. The decision
+  names the holders of `ADMIN`, and a leaf granted alone would let someone turn the requirement on and
+  lose their own login.
+
+Evidence, 2026-12-30:
+
+| Gate | Check | Result |
+|---|---|---|
+| B, extended | Refused identities, forged and replayed callbacks, disabled and flagged accounts, the requirement, throttling and logout, against a stub issuer | `OAuthLoginTest`, `oauth` phase |
+| B, extended | `.devtools/keycloak-config/signin.mjs`: Chromium against Keycloak 26.8.1, with Keycloak stopped for the last cases. The bootstrap administrator and a second `ADMIN` account log in with their passwords | 17 of 17 cases pass |
+
+As for gate A, the run used the application's source, not its image.
 
 ### Piece 7 progress
 

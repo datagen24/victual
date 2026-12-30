@@ -140,6 +140,10 @@ answered question 5).
 | 0328 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 2, [plan 47](../docs/plans/47-oauth-implementation.md) piece 3 — `oauth_link_requests`, the account link a browser session has started | claimed (plan 47) |
 | 0329 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 5 — `oauth_grants.used_scopes`, the scopes a client has used so far with a user's grant | claimed (plan 47) |
 | 0330 | [Issue 1181](https://github.com/datagen24/victual/issues/1181), versioned database error registry and domain operation result type | claimed (issue 1181) |
+| 0331 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decisions 1 and 3, [plan 47](../docs/plans/47-oauth-implementation.md) piece 8 — `oauth_sessions`, the sessions Keycloak opened, and `oauth_login_settings`, whether it is required | claimed (plan 47) |
+
+Updated on 2026-12-30: plan 47's sign-in to the browser takes the next free number, **0331**. No other
+claim moves. The next unclaimed number is **0332**.
 
 Updated on 2026-12-29: issue 1181 takes **0330**. The next unclaimed number is **0331**.
 

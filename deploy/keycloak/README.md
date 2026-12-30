@@ -202,14 +202,16 @@ Keycloak cannot enforce the rest by configuration:
   Keycloak's fine-grained admin permissions might narrow this; that is untested.
 - With an upstream configured, the password of an ordinary account is still verified, and failures
   still count towards lockout, before the account is denied (case N3f).
-- Victual's own rule, that OAuth mode allows password login only for the bootstrap
-  administrator and `ADMIN` accounts, is Victual code; Keycloak has no part in it.
+- Victual's own rule is Victual code, and Keycloak has no part in it. Once an administrator requires
+  Keycloak, a Victual password logs in only the bootstrap administrator and `ADMIN` accounts
+  ([manual](../../docs/manual/operator/roles-permissions.md#keycloak-required)).
 
 ## Decisions the configuration does not make
 
 - **Back-channel logout** (ADR-0058 open question 4) is not configured: Victual's client
   declares an empty `backchannel.logout.url`, so a URL set by hand is reported as drift and
-  removed. Victual has no logout endpoint yet.
+  removed. Victual has no endpoint for it. Logging out in Victual does end the Keycloak session,
+  through the browser.
 - **The upstream claim that keys the federated identity** (ADR-0058 open question 1): the Entra
   ID template keeps Keycloak's default, the OIDC `sub` claim.
 - **Offline tokens for a device-flow client** (ADR-0058 open question 3): refused for every

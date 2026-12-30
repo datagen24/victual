@@ -148,17 +148,23 @@ These settings let the API accept access tokens from a Keycloak set up from
 [`deploy/keycloak`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md).
 Users [link their Keycloak account](operator/roles-permissions.md#keycloak-accounts), and an app
 such as Claude Code then needs only the MCP sidecar's address: it registers itself, and its user
-signs in and approves what it may do. The feature is new, so try it on a test installation first.
+signs in and approves what it may do. People can also
+[sign in to the browser](operator/roles-permissions.md#keycloak-sign-in) through it. The feature is new, so try it on a test installation first.
 
 | Setting | Default | Notes |
 |---|---|---|
 | `OAUTH_ISSUER` | *(empty)* | The issuer exactly as its tokens name it, e.g. `https://id.example.com/realms/victual`. Empty (the default) turns access tokens off. Must be https, except on localhost. |
 | `OAUTH_API_AUDIENCE` | *(empty)* | The public address of this installation's API, e.g. `https://victual.example.com/api`. A token issued for another address is refused. Required with `OAUTH_ISSUER`, and must be https (except on localhost) and end in `/api`. |
 | `OAUTH_DISCOVERY_URL` | *(empty)* | Where to read the issuer's discovery document if Victual cannot reach the public address, e.g. `http://keycloak:8080/realms/victual/.well-known/openid-configuration`. Use http only on a network you trust: whoever can change the answer can sign tokens for any linked user. |
-| `OAUTH_CLIENT_SECRET` | *(empty)* | The secret of Victual's own client in the realm, `VICTUAL_CLIENT_SECRET` in the realm's configuration. Users need it to link their own account; without it, only an administrator can link accounts. The redirect address registered for that client must be `OAUTH_API_AUDIENCE` with `/oauth/callback` in place of `/api`, e.g. `https://victual.example.com/oauth/callback`. The Helm chart passes this secret from the Secret named in `keycloakSetup.realmSecret`. |
+| `OAUTH_CLIENT_SECRET` | *(empty)* | The secret of Victual's own client in the realm, `VICTUAL_CLIENT_SECRET` in the realm's configuration. Users need it to [sign in to the browser through Keycloak](operator/roles-permissions.md#keycloak-sign-in) and to link their own account; without it, only an administrator can link accounts. The Helm chart passes this secret from the Secret named in `keycloakSetup.realmSecret`. |
 | `OAUTH_ASSERTION_FILE` | *(empty)* | A file with the service-account token of Victual's pod, which Keycloak accepts as Victual's credential for registering apps. The Helm chart mounts it and sets this. |
 | `OAUTH_REGISTRATION_KEY` | *(empty)* | Encrypts what Victual stores to remove an app from Keycloak again. Any random text of at least 32 characters, e.g. from `openssl rand -hex 32`. Apps can register only when this and `OAUTH_ASSERTION_FILE` are set. The Helm chart passes `VICTUAL_REGISTRATION_KEY` from the Secret named in `keycloakSetup.realmSecret`. After a change of the key, Victual cannot remove the apps registered before it: delete those in Keycloak. |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | How many days the [authentication audit](operator/roles-permissions.md#authentication-audit) keeps a row. `bin/victual-migrate` deletes older rows each time it runs, so it needs this setting too, and a row can stay longer than this. |
+
+Victual's own client in the realm needs two addresses. Its redirect address is `OAUTH_API_AUDIENCE`
+with `/oauth/callback` in place of `/api`, e.g. `https://victual.example.com/oauth/callback`. The
+address it returns to after logging out is the same without `oauth/callback`, e.g.
+`https://victual.example.com/`.
 
 The Helm chart gives the MCP sidecar the same settings, and an identity of its own at Keycloak,
 when `OAUTH_ISSUER` is set under `settings` and the sidecar has a public address:

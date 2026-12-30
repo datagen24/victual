@@ -15,6 +15,10 @@ use Victual\Tests\Support\Subprocess;
  */
 trait OAuthFixtures
 {
+	private const PASSWORD = 'correct horse battery';
+	private const REDIRECT_URI = 'https://victual.example.test/oauth/callback';
+	private const AUTHORIZATION_ENDPOINT = 'https://id.example.test/realms/victual/protocol/openid-connect/auth';
+	private const TOKEN_PATH = '/realms/victual/token';
 	private const ISSUER = 'https://id.example.test/realms/victual';
 	private const AUDIENCE = 'https://victual.example.test/api';
 	private const RESOURCE_METADATA = 'https://victual.example.test/.well-known/oauth-protected-resource/api';
@@ -150,6 +154,23 @@ trait OAuthFixtures
 		]);
 	}
 
+	/** Makes the issuer offer the code flow, and answer a code with the given body. */
+	private static function provide(?array $token = null, array $discovery = []): void
+	{
+		self::serve([
+			self::DISCOVERY_PATH => ['body' => $discovery + ['issuer' => self::ISSUER, 'jwks_uri' => self::$issuerUrl . self::JWKS_PATH,
+				'authorization_endpoint' => self::AUTHORIZATION_ENDPOINT, 'token_endpoint' => self::$issuerUrl . self::TOKEN_PATH]],
+			self::JWKS_PATH => ['body' => ['keys' => [self::$keys['rsa']['jwk']]]],
+			self::TOKEN_PATH => $token ?? ['status' => 400, 'body' => ['error' => 'invalid_grant']]
+		]);
+	}
+
+	private static function idToken(array $request, array $claims = [], string $key = 'rsa'): string
+	{
+		return self::token(claims: $claims + ['aud' => 'victual', 'azp' => 'victual', 'typ' => 'ID', 'nonce' => $request['nonce'], 'sub' => 'person-1',
+			'scope' => null, 'victual_client' => null], key: $key);
+	}
+
 	private static function serve(array $state): void
 	{
 		// Renamed into place, so that a request never reads half of it
@@ -224,9 +245,10 @@ trait OAuthFixtures
 		}
 	}
 
-	private static function start(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = [], array $server = []): Subprocess
+	/** @param string|array<string, string>|null $cookie The session key, or the cookies by name */
+	private static function start(string $method, string $path, array $headers = [], ?array $body = null, string|array|null $cookie = null, array $env = [], array $server = []): Subprocess
 	{
-		$spec = array_filter(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body, 'cookie' => $cookie, 'server' => $server], fn ($v) => $v !== null);
+		$spec = array_filter(['method' => $method, 'path' => $path, 'headers' => $headers, 'body' => $body, is_array($cookie) ? 'cookies' : 'cookie' => $cookie, 'server' => $server], fn ($v) => $v !== null);
 		$inherited = array_filter(array_merge($_SERVER, $_ENV), 'is_scalar');
 
 		return Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], array_filter($env + self::configuration() + [
@@ -251,7 +273,7 @@ trait OAuthFixtures
 		return $result + ['json' => json_decode($result['body'], true), 'challenge' => $result['headers']['WWW-Authenticate'][0] ?? '', 'errors' => $finished['stderr']];
 	}
 
-	private static function send(string $method, string $path, array $headers = [], ?array $body = null, ?string $cookie = null, array $env = []): array
+	private static function send(string $method, string $path, array $headers = [], ?array $body = null, string|array|null $cookie = null, array $env = []): array
 	{
 		return self::finish(self::start($method, $path, $headers, $body, $cookie, $env));
 	}

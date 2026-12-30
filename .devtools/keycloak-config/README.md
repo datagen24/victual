@@ -51,6 +51,34 @@ place of its model. It takes about 40 seconds. It needs:
 node sidecar.mjs             # one line per case; exit 1 when one fails
 ```
 
+## Signing in with a browser
+
+`signin.mjs` signs people in to Victual through this Keycloak with Chromium, for the last piece of
+[plan 47](../../docs/plans/47-oauth-implementation.md): linked and unlinked accounts, logging out,
+requiring Keycloak, and administrators' passwords while Keycloak is stopped. It takes under a minute.
+It needs:
+
+- Keycloak up, and the realm applied with the addresses of the Victual under test:
+
+  ```sh
+  . ./env.sh
+  export VICTUAL_REDIRECT_URI=http://localhost:8080/oauth/callback
+  export VICTUAL_POST_LOGOUT_REDIRECT_URI=http://localhost:8080/
+  node ../../deploy/keycloak/reconcile.mjs
+  ```
+
+- A throwaway Victual on `localhost:8080`, with `OAUTH_ISSUER` and `OAUTH_API_AUDIENCE` as above,
+  `OAUTH_CLIENT_SECRET` set to `VICTUAL_CLIENT_SECRET` from `.work/secrets.env`, and the packages from
+  `yarn install`. PHP's own server must run without a router script, or it serves no assets.
+- `psql` able to write that Victual's database through the usual `PG*` variables. The script replaces
+  the password of the first user and adds three users, which it deletes again.
+- `php`, and Playwright with its Chromium.
+
+```sh
+node signin.mjs                       # one line per case; exit 1 when one fails
+SCREENSHOTS=/tmp/signin node signin.mjs   # the same, with pictures of the pages
+```
+
 ## Two replicas on kind
 
 `cluster.mjs` is ADR-0055's gate E: two Keycloak pods behind the chart's Service, with one or both

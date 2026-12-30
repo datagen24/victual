@@ -835,10 +835,6 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------ account links (plan 47 piece 3)
 
-	private const PASSWORD = 'correct horse battery';
-	private const REDIRECT_URI = 'https://victual.example.test/oauth/callback';
-	private const AUTHORIZATION_ENDPOINT = 'https://id.example.test/realms/victual/protocol/openid-connect/auth';
-	private const TOKEN_PATH = '/realms/victual/token';
 	private const PAGE = '/user/' . self::USER . '/identities';
 	private const IDENTITIES = '/api/users/' . self::USER . '/identities';
 	private const OTHER_IDENTITIES = '/api/users/9601/identities';
@@ -853,17 +849,6 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::$db->prepare('UPDATE users SET password = ? WHERE id = ?')->execute([password_hash(self::PASSWORD, PASSWORD_DEFAULT), self::USER]);
 		self::grant('USERS_EDIT_SELF');
 		self::provide();
-	}
-
-	/** Makes the issuer offer the code flow, and answer a code with the given body. */
-	private static function provide(?array $token = null, array $discovery = []): void
-	{
-		self::serve([
-			self::DISCOVERY_PATH => ['body' => $discovery + ['issuer' => self::ISSUER, 'jwks_uri' => self::$issuerUrl . self::JWKS_PATH,
-				'authorization_endpoint' => self::AUTHORIZATION_ENDPOINT, 'token_endpoint' => self::$issuerUrl . self::TOKEN_PATH]],
-			self::JWKS_PATH => ['body' => ['keys' => [self::$keys['rsa']['jwk']]]],
-			self::TOKEN_PATH => $token ?? ['status' => 400, 'body' => ['error' => 'invalid_grant']]
-		]);
 	}
 
 	private static function startLink(?array $body = null, array $env = [], ?string $cookie = 'oauth-session', array $headers = []): array
@@ -881,12 +866,6 @@ class OAuthTest extends PgsqlSchemaTestCase
 		parse_str($query, $parameters);
 
 		return $parameters;
-	}
-
-	private static function idToken(array $request, array $claims = [], string $key = 'rsa'): string
-	{
-		return self::token(claims: $claims + ['aud' => 'victual', 'azp' => 'victual', 'typ' => 'ID', 'nonce' => $request['nonce'], 'sub' => 'person-1',
-			'scope' => null, 'victual_client' => null], key: $key);
 	}
 
 	/** The outcome the callback sends the browser to its account page with. */
