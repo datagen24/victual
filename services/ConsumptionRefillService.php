@@ -266,114 +266,53 @@ class ConsumptionRefillService extends BaseService
 		}
 
 		$statement = $this->Db()->prepare('SELECT * FROM public.refill_states(?, ?, ?, ?, ?) ORDER BY candidate_position');
-		$statement->execute([$userId, $asOf, '{' . implode(',', $ids) . '}', $this->LeadDays(null, $userId), $noticesOnly ? 'true' : 'false']);
+		$statement->execute([$userId, $asOf, '{' . implode(',', $ids) . '}', $this->UserLeadDays($userId), $noticesOnly ? 'true' : 'false']);
 		$states = [];
 		while ($row = $statement->fetch(\PDO::FETCH_ASSOC))
 		{
-			$fill = $row['fill_id'] === null ? null : ['id' => (int)$row['fill_id'], 'filled_on' => $row['filled_on'],
-				'supplied_days' => $row['supplied_days'] === null ? null : (int)$row['supplied_days']];
-			$lead = (int)$row['lead_days'];
-			if ($row['check_calendar'])
+			$state = $this->Summary($row, $asOf, $asOfSource);
+			if ($row['include_row'])
 			{
-				// A legacy DATE outside the PHP calendar or a calculation crossing its boundary
-				// retains its old representation or exception, even if this notice is suppressed.
-				$rule = $row['rule_kind'] === null ? null : ['kind' => $row['rule_kind'], 'parameter' => (int)$row['rule_parameter']];
-				$estimate = RefillEstimator::Estimate($fill, $rule, $row['explicit_date']);
-				$status = RefillEstimator::Status($estimate, $lead, $asOf, $row['order_id'] !== null);
-				$row['warning_date'] = $status['warning_date'];
+				$states[] = $state;
 			}
-			$order = $row['order_id'] === null ? null : ['id' => (int)$row['order_id'], 'ordered_on' => $row['ordered_on'],
-				'age_days' => max(0, RefillEstimator::DaysBetween($row['ordered_on'], $asOf))];
-			if (!$row['include_row'])
-			{
-				continue;
-			}
-			$states[] = [
-				'recipe_id' => (int)$row['recipe_id'], 'recipe_name' => $row['recipe_name'], 'as_of' => $asOf, 'as_of_source' => $asOfSource,
-				'status' => $row['status'], 'days_overdue' => $row['days_overdue'] === null ? null : (int)$row['days_overdue'], 'current_fill' => $fill,
-				'estimate' => ['reorder_date' => $row['reorder_date'], 'warning_date' => $row['warning_date'], 'source' => $row['source'],
-					'lead_days' => $lead, 'reason' => $row['reason']],
-				'open_order' => $order,
-			];
 		}
+
 		return $states;
 	}
 
-	/** The facts the state is calculated from. */
-	private function Facts(int $recipeId): array
+	/** The user's warning lead when a recipe has no override (ADR-0042 section 4). */
+	private function UserLeadDays(int $userId): int
 	{
-		$db = $this->Db();
-
-		$statement = $db->prepare('SELECT rule_kind, rule_parameter, warning_lead_days FROM consumption_refill_settings WHERE recipe_id = ?');
-		$statement->execute([$recipeId]);
-		$settings = $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
-
-		$statement = $db->prepare('SELECT id, filled_on, supplied_days FROM consumption_refill_fills
-			WHERE recipe_id = ? AND voided_at IS NULL ORDER BY filled_on DESC, id DESC LIMIT 1');
-		$statement->execute([$recipeId]);
-		$fill = $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
-
-		$statement = $db->prepare('SELECT id, fill_id, reorder_on, ' . self::Wire('created_at', 'created_wire') . ' FROM consumption_refill_dates WHERE recipe_id = ? AND ended_at IS NULL');
-		$statement->execute([$recipeId]);
-		$explicit = $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
-
-		$statement = $db->prepare('SELECT id, ordered_on FROM consumption_refill_orders WHERE recipe_id = ? AND state = \'open\'');
-		$statement->execute([$recipeId]);
-		$order = $statement->fetch(\PDO::FETCH_ASSOC) ?: null;
-
-		// A date applies only to the fill it was entered for, and only while that fill is current.
-		if ($explicit !== null && ($fill === null || (int)$explicit['fill_id'] !== (int)$fill['id']))
-		{
-			$explicit = null;
-		}
-
-		return ['settings' => $settings, 'fill' => $fill, 'explicit' => $explicit, 'order' => $order];
-	}
-
-	/**
-	 * The warning lead: the recipe's override, else the user's setting, else 7 (ADR-0042 section 4).
-	 * A stored value outside 0 to 60 is not a lead and is skipped, so a bad setting never moves a date.
-	 */
-	private function LeadDays(?array $settings, int $userId): int
-	{
-		if ($settings !== null && $settings['warning_lead_days'] !== null)
-		{
-			return (int)$settings['warning_lead_days'];
-		}
-
 		$value = UsersService::GetInstance()->GetUncachedUserSetting($userId, self::SETTING_LEAD_DAYS);
-
 		$lead = filter_var($value, FILTER_VALIDATE_INT);
 
 		return $lead !== false && RefillEstimator::ValidLeadDays($lead) ? $lead : RefillEstimator::DEFAULT_LEAD_DAYS;
 	}
 
-	/** The state object every read and write returns. */
-	private function Summary(int $recipeId, string $recipeName, int $userId, string $asOf, string $asOfSource): array
+	/** The public state of one row returned by refill_states. */
+	private function Summary(array $row, string $asOf, string $asOfSource): array
 	{
-		$facts = $this->Facts($recipeId);
-		$settings = $facts['settings'];
-		$rule = $settings !== null && $settings['rule_kind'] !== null ? ['kind' => $settings['rule_kind'], 'parameter' => (int)$settings['rule_parameter']] : null;
-		$fill = $facts['fill'] === null ? null : ['id' => (int)$facts['fill']['id'], 'filled_on' => $facts['fill']['filled_on'],
-			'supplied_days' => $facts['fill']['supplied_days'] === null ? null : (int)$facts['fill']['supplied_days']];
-
-		$estimate = RefillEstimator::Estimate($fill, $rule, $facts['explicit']['reorder_on'] ?? null);
-		$lead = $this->LeadDays($settings, $userId);
-		$order = $facts['order'];
-		$status = RefillEstimator::Status($estimate, $lead, $asOf, $order !== null);
+		$fill = $row['fill_id'] === null ? null : ['id' => (int)$row['fill_id'], 'filled_on' => $row['filled_on'],
+			'supplied_days' => $row['supplied_days'] === null ? null : (int)$row['supplied_days']];
+		$lead = (int)$row['lead_days'];
+		if ($row['check_calendar'])
+		{
+			// A legacy DATE outside the PHP calendar or a calculation crossing its boundary
+			// retains its old representation or exception, even if this notice is suppressed.
+			$rule = $row['rule_kind'] === null ? null : ['kind' => $row['rule_kind'], 'parameter' => (int)$row['rule_parameter']];
+			$estimate = RefillEstimator::Estimate($fill, $rule, $row['explicit_date']);
+			$status = RefillEstimator::Status($estimate, $lead, $asOf, $row['order_id'] !== null);
+			$row['warning_date'] = $status['warning_date'];
+		}
+		$order = $row['order_id'] === null ? null : ['id' => (int)$row['order_id'], 'ordered_on' => $row['ordered_on'],
+			'age_days' => max(0, RefillEstimator::DaysBetween($row['ordered_on'], $asOf))];
 
 		return [
-			'recipe_id' => $recipeId,
-			'recipe_name' => $recipeName,
-			'as_of' => $asOf,
-			'as_of_source' => $asOfSource,
-			'status' => $status['status'],
-			'days_overdue' => $status['days_overdue'],
-			'current_fill' => $fill === null ? null : ['id' => $fill['id'], 'filled_on' => $fill['filled_on'], 'supplied_days' => $fill['supplied_days']],
-			'estimate' => ['reorder_date' => $estimate['reorder_date'], 'warning_date' => $status['warning_date'], 'source' => $estimate['source'],
-				'lead_days' => $lead, 'reason' => $estimate['reason']],
-			'open_order' => $order === null ? null : ['id' => (int)$order['id'], 'ordered_on' => $order['ordered_on'],
-				'age_days' => max(0, RefillEstimator::DaysBetween($order['ordered_on'], $asOf))],
+			'recipe_id' => (int)$row['recipe_id'], 'recipe_name' => $row['recipe_name'], 'as_of' => $asOf, 'as_of_source' => $asOfSource,
+			'status' => $row['status'], 'days_overdue' => $row['days_overdue'] === null ? null : (int)$row['days_overdue'], 'current_fill' => $fill,
+			'estimate' => ['reorder_date' => $row['reorder_date'], 'warning_date' => $row['warning_date'], 'source' => $row['source'],
+				'lead_days' => $lead, 'reason' => $row['reason']],
+			'open_order' => $order,
 		];
 	}
 
@@ -381,10 +320,23 @@ class ConsumptionRefillService extends BaseService
 	private function Detail(array $recipe, int $userId, string $asOf, string $asOfSource): array
 	{
 		$recipeId = (int)$recipe['id'];
-		$state = $this->Summary($recipeId, $recipe['name'], $userId, $asOf, $asOfSource);
-		$facts = $this->Facts($recipeId);
-		$settings = $facts['settings'];
 		$db = $this->Db();
+		// Repeat the locked ID outside refill_states so PostgreSQL can use it in both
+		// branches of consumption_recipe_rights instead of scanning the user's shares.
+		$statement = $db->prepare('SELECT state.*, settings.warning_lead_days, live_date.id AS explicit_id, '
+			. self::Wire('live_date.created_at', 'explicit_created_wire') . '
+			FROM public.refill_states(?, ?, ARRAY[?::integer], ?, false) state
+			LEFT JOIN public.consumption_refill_settings settings ON settings.recipe_id = state.recipe_id
+			LEFT JOIN public.consumption_refill_dates live_date ON live_date.recipe_id = state.recipe_id
+				AND live_date.fill_id = state.fill_id AND live_date.ended_at IS NULL
+			WHERE state.recipe_id = ?');
+		$statement->execute([$userId, $asOf, $recipeId, $this->UserLeadDays($userId), $recipeId]);
+		$stateRow = $statement->fetch(\PDO::FETCH_ASSOC);
+		if ($stateRow === false)
+		{
+			throw new ConsumptionException(404, 'not_found', 'Consumption recipe does not exist');
+		}
+		$state = $this->Summary($stateRow, $asOf, $asOfSource);
 
 		$statement = $db->prepare('SELECT id, filled_on, supplied_days, note, voided_at IS NOT NULL AS voided, void_reason, '
 			. self::Wire('created_at', 'created_wire') . ', ' . self::Wire('voided_at', 'voided_wire')
@@ -417,11 +369,11 @@ class ConsumptionRefillService extends BaseService
 
 		return $state + [
 			'settings' => [
-				'rule' => $settings !== null && $settings['rule_kind'] !== null ? ['kind' => $settings['rule_kind'], 'parameter' => (int)$settings['rule_parameter']] : null,
-				'warning_lead_days' => $settings === null || $settings['warning_lead_days'] === null ? null : (int)$settings['warning_lead_days'],
+				'rule' => $stateRow['rule_kind'] === null ? null : ['kind' => $stateRow['rule_kind'], 'parameter' => (int)$stateRow['rule_parameter']],
+				'warning_lead_days' => $stateRow['warning_lead_days'] === null ? null : (int)$stateRow['warning_lead_days'],
 			],
-			'explicit_date' => $facts['explicit'] === null ? null : ['id' => (int)$facts['explicit']['id'], 'fill_id' => (int)$facts['explicit']['fill_id'],
-				'reorder_on' => $facts['explicit']['reorder_on'], 'created_at' => $facts['explicit']['created_wire']],
+			'explicit_date' => $stateRow['explicit_id'] === null ? null : ['id' => (int)$stateRow['explicit_id'], 'fill_id' => (int)$stateRow['fill_id'],
+				'reorder_on' => $stateRow['explicit_date'], 'created_at' => $stateRow['explicit_created_wire']],
 			'fills' => $fills,
 			'orders' => $orders,
 		];
