@@ -957,6 +957,11 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 			self::assertSame(['ordered', 'infinity', 'no_fill'], [$list[$unrepresentable]['status'], $list[$unrepresentable]['current_fill']['filled_on'], $list[$unrepresentable]['estimate']['reason']]);
 			self::assertSame(self::state($unrepresentable, $asOf, self::READER)['open_order'], $list[$unrepresentable]['open_order']);
 			self::assertArrayNotHasKey($unrepresentable, $notices);
+
+			self::$db->prepare("INSERT INTO consumption_refill_acks (user_id, recipe_id, kind, reorder_date) VALUES (?, ?, 'due', DATE '0001-01-02')")
+				->execute([self::READER, $ancient]);
+			self::assertSame([], self::noticesFor($ancient, $asOf, self::READER));
+			self::assertSame([$notices[$ancient]], self::noticesFor($ancient, $asOf, self::OWNER));
 		}
 		finally
 		{
