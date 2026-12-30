@@ -312,6 +312,42 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testDetailReturnsNotFoundWhenSqlNoLongerFindsTheLockedRecipesShare(): void
+	{
+		[$recipe] = self::fixture();
+		self::assertCount(1, self::$service->GetRefill($recipe, self::AS_OF, self::READER)['fills']);
+		$revoking = new class extends ConsumptionRecipeService
+		{
+			public bool $shareRemoved = false;
+
+			public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate): array
+			{
+				$locked = parent::AuthoriseRefill($recipeId, $userId, $right, $forUpdate);
+				// Another transaction would wait on the recipe lock. Remove the share in this one.
+				$this->RemoveShare($recipeId, $userId, $userId);
+				$this->shareRemoved = true;
+				return $locked;
+			}
+		};
+		$instances = new ReflectionProperty(BaseService::class, 'Instances');
+		$original = $instances->getValue();
+		$instances->setValue(null, [ConsumptionRecipeService::class => $revoking] + $original);
+		try
+		{
+			self::$service->GetRefill($recipe, self::AS_OF, self::READER);
+			self::fail('The reader received refill history after losing the share.');
+		}
+		catch (ConsumptionException $exception)
+		{
+			self::assertTrue($revoking->shareRemoved);
+			self::assertSame([404, 'not_found', 'Consumption recipe does not exist'], [$exception->status, $exception->errorCode, $exception->getMessage()]);
+		}
+		finally
+		{
+			$instances->setValue(null, $original);
+		}
+	}
+
 	/** A revoke started while a ListRefills read holds the recipe lock waits for it; both then complete, the read still lists the recipe and the share is gone. */
 	public function testARevokeWaitsForAListRefillsThatHoldsTheRecipeLock(): void
 	{

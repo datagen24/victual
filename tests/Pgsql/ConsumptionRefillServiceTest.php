@@ -254,6 +254,36 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 		self::assertSame([['reorder_on' => '2026-02-10', 'ended_reason' => 'replaced'], ['reorder_on' => '2026-02-12', 'ended_reason' => null]], $rows);
 	}
 
+	public function testRecordingAnOrderReturnsTheSameSummaryAndDetailAsReadingIt(): void
+	{
+		$id = self::recipe();
+		$asOf = '2028-02-29';
+		$olderFill = self::fill($id, '2028-02-01', 30)['current_fill']['id'];
+		$currentFill = self::fill($id, '2028-02-01', null)['current_fill']['id'];
+		$rule = ['kind' => 'fixed_interval', 'parameter' => 45];
+		self::$service->SetSettings($id, ['rule' => $rule], $asOf, self::OWNER);
+		$insert = self::$db->prepare('INSERT INTO consumption_refill_dates (recipe_id, fill_id, reorder_on, created_at) VALUES (?, ?, ?, ?) RETURNING id');
+		$insert->execute([$id, $currentFill, $asOf, '2028-02-02T01:03:04.012345+02:00']);
+		$dateId = (int)$insert->fetchColumn();
+
+		$order = ['ordered_on' => '2028-03-01'];
+		$cancelled = self::$service->RecordOrder($id, $order, $asOf, self::EDITOR)['open_order']['id'];
+		self::$service->CancelOrder($id, $cancelled, $asOf, self::EDITOR);
+		$detail = self::$service->RecordOrder($id, $order, $asOf, self::EDITOR);
+
+		self::assertSame($detail, self::state($id, $asOf, self::EDITOR));
+		$summaries = array_column(self::$service->ListRefills($asOf, self::EDITOR)['refills'], null, 'recipe_id');
+		self::assertSame($summaries[$id], array_diff_key($detail, array_flip(['settings', 'explicit_date', 'fills', 'orders'])));
+		self::assertSame(['rule' => $rule, 'warning_lead_days' => null], $detail['settings']);
+		self::assertSame(['reorder_date' => $asOf, 'warning_date' => '2028-02-22', 'source' => 'explicit', 'lead_days' => 7, 'reason' => null], $detail['estimate']);
+		self::assertSame(['id' => $dateId, 'fill_id' => $currentFill, 'reorder_on' => $asOf, 'created_at' => '2028-02-01T23:03:04.012345Z'], $detail['explicit_date']);
+		self::assertSame([$currentFill, $olderFill], array_column($detail['fills'], 'id'));
+		self::assertSame([true, false], array_column($detail['fills'], 'is_current'));
+		self::assertSame([$detail['open_order']['id'], $cancelled], array_column($detail['orders'], 'id'));
+		self::assertSame(['open', 'cancelled'], array_column($detail['orders'], 'state'));
+		self::assertSame([0, null], array_column($detail['orders'], 'age_days'));
+	}
+
 	public function testANewerFillEndsTheExplicitDateAndVoidingTheNewerFillDoesNotBringItBack(): void
 	{
 		$id = self::recipe();
@@ -977,6 +1007,8 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 		{
 			self::$db->prepare('INSERT INTO consumption_refill_fills (recipe_id, filled_on, supplied_days) VALUES (?, ?, 30)')->execute([$computed, '9999-12-31']);
 			self::$db->prepare('INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, ?)')->execute([$order, 'infinity']);
+			self::assertSame('unknown', self::state(self::recipe(), '2026-03-01', self::READER)['status'],
+				'a single-recipe read does not evaluate other readable recipes');
 			foreach (['infinity', '10000-01-16'] as $invalid)
 			{
 				foreach (['ListRefills', 'Notices'] as $method)
