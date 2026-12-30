@@ -124,7 +124,7 @@ if (GetUriParam("filter"))
 }
 
 // Merge products: opens the modal with the clicked row's product (data-product-id) preselected as the one to keep
-// (STOCK_EDIT and MASTER_DATA_EDIT - issue #782; victual.js disables the menu item when either is missing)
+// (STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE - issue #782; victual.js disables the menu item when either is missing)
 $(".merge-products-button").on("click", function (e)
 {
 	if ($(e.currentTarget).hasClass("disabled"))

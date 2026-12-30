@@ -25,7 +25,7 @@
 			</div>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button permission-MASTER_DATA_ADD m-1 mt-md-0 mb-md-0 float-right"
+				<a class="btn btn-primary responsive-button permission-PRODUCTS_CREATE m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/product/new') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -138,13 +138,13 @@
 				@foreach($products as $product)
 				<tr class="@if($product->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm"
+						<a class="permission-PRODUCTS_UPDATE btn btn-info btn-sm"
 							href="{{ $U('/product/') }}{{ $product->id }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm product-delete-button"
+						<a class="permission-PRODUCTS_DELETE btn btn-danger btn-sm product-delete-button"
 							href="#"
 							data-product-id="{{ $product->id }}"
 							data-product-name="{{ $product->name }}"
@@ -159,12 +159,12 @@
 								<i class="fa-solid fa-ellipsis-v"></i>
 							</button>
 							<div class="table-inline-menu dropdown-menu dropdown-menu-right">
-								<a class="dropdown-item"
+								<a class="permission-PRODUCTS_CREATE dropdown-item"
 									type="button"
 									href="{{ $U('/product/new?copy-of=') }}{{ $product->id }}">
 									<span class="dropdown-item-text">{{ $__t('Copy') }}</span>
 								</a>
-								<a class="dropdown-item merge-products-button permission-STOCK_EDIT permission-MASTER_DATA_EDIT"
+								<a class="dropdown-item merge-products-button permission-STOCK_ENTRIES_UPDATE permission-PRODUCTS_MERGE"
 									data-product-id="{{ $product->id }}"
 									type="button"
 									href="#">
@@ -280,7 +280,7 @@
 					data-dismiss="modal">{{ $__t('Cancel') }}</button>
 				<button id="merge-products-save-button"
 					type="button"
-					class="btn btn-primary">{{ $__t('OK') }}</button>
+					class="permission-PRODUCTS_MERGE permission-STOCK_ENTRIES_UPDATE btn btn-primary">{{ $__t('OK') }}</button>
 			</div>
 		</div>
 	</div>

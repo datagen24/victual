@@ -103,7 +103,7 @@
 			))
 
 			<button id="save-product-group-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-PRODUCT_GROUPS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

@@ -86,7 +86,7 @@
 			</div>
 
 			<button id="save-transfer-button"
-				class="btn btn-success">{{ $__t('OK') }}</button>
+				class="permission-STOCK_TRANSFER btn btn-success">{{ $__t('OK') }}</button>
 
 		</form>
 	</div>

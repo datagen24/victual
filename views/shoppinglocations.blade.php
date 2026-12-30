@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button permission-MASTER_DATA_ADD m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="btn btn-primary responsive-button permission-STORES_CREATE m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/shoppinglocation/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -54,13 +54,13 @@
 				@foreach($shoppinglocations as $shoppinglocation)
 				<tr class="@if($shoppinglocation->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-STORES_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/shoppinglocation/') }}{{ $shoppinglocation->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm shoppinglocation-delete-button"
+						<a class="permission-STORES_DELETE btn btn-danger btn-sm shoppinglocation-delete-button"
 							href="#"
 							data-shoppinglocation-id="{{ $shoppinglocation->id }}"
 							data-shoppinglocation-name="{{ $shoppinglocation->name }}"

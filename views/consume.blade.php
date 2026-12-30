@@ -138,7 +138,7 @@
 			@endif
 
 			<button id="save-consume-button"
-				class="btn btn-success">{{ $__t('OK') }}</button>
+				class="permission-STOCK_CONSUME btn btn-success">{{ $__t('OK') }}</button>
 
 			@if(VICTUAL_FEATURE_FLAG_STOCK_PRODUCT_OPENED_TRACKING)
 			<button id="save-mark-as-open-button"

@@ -22,6 +22,53 @@ use Slim\Exception\HttpNotFoundException;
  */
 class StockController extends BaseController
 {
+	// Navigation and entry-page selection use the same reads as the pages they open.
+	public const PRODUCTS_READS = [
+		User::PERMISSION_PRODUCTS_READ, User::PERMISSION_LOCATIONS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_PRODUCT_GROUPS_READ,
+		User::PERMISSION_STORES_READ
+	];
+	public const OVERVIEW_READS = [
+		User::PERMISSION_STOCK_ENTRIES_READ, ...self::PRODUCTS_READS,
+		User::PERMISSION_PRODUCT_BARCODES_READ
+	];
+	public const BOOKING_READS = [
+		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ,
+		User::PERMISSION_PRODUCT_BARCODES_READ, User::PERMISSION_LOCATIONS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ,
+		User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ
+	];
+	public const BOOKING_WITH_STORE_READS = [
+		...self::BOOKING_READS, User::PERMISSION_STORES_READ
+	];
+	public const STOCK_SETTINGS_READS = [
+		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_LOCATIONS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_PRODUCT_GROUPS_READ
+	];
+	public const SHOPPING_LIST_READS = [
+		User::PERMISSION_SHOPPING_LISTS_READ, User::PERMISSION_SHOPPING_LIST_ITEMS_READ
+	];
+	public const PRODUCT_GROUPS_READS = [
+		User::PERMISSION_PRODUCT_GROUPS_READ, User::PERMISSION_PRODUCTS_READ
+	];
+	public const ENTRIES_READS = [
+		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_LOCATIONS_READ,
+		User::PERMISSION_STORES_READ
+	];
+	public const JOURNAL_READS = [
+		User::PERMISSION_STOCK_JOURNAL_READ, User::PERMISSION_PRODUCTS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_LOCATIONS_READ
+	];
+
+	private static function CheckReads(Request $request, array $permissions): void
+	{
+		foreach ($permissions as $permission)
+		{
+			User::CheckPermission($request, $permission);
+		}
+	}
+
 	/**
 	 * Additionally exposes the configured external barcode lookup plugin name
 	 * to all views rendered by this controller (empty string when unavailable).
@@ -49,11 +96,12 @@ class StockController extends BaseController
 	 */
 	public function Consume(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::BOOKING_READS);
 		return $this->RenderPage($response, 'consume', [
 			'products' => $this->DB->products()->where('active = 1')->where('id IN (SELECT product_id from stock_current WHERE amount_aggregated > 0)')->orderBy('name'),
 			'barcodes' => $this->DB->product_barcodes_comma_separated(),
-			'recipes' => $this->DB->recipes()->where('type', RecipesService::RECIPE_TYPE_NORMAL)->orderBy('name', 'COLLATE NOCASE'),
+			'recipes' => User::HasPermissions(User::PERMISSION_RECIPES_READ)
+				? $this->DB->recipes()->where('type', RecipesService::RECIPE_TYPE_NORMAL)->orderBy('name', 'COLLATE NOCASE') : [],
 			'locations' => StockService::GetInstance()->GetLocationsWithPaths(),
 			'quantityUnits' => $this->DB->quantity_units()->orderBy('name', 'COLLATE NOCASE'),
 			'quantityUnitConversionsResolved' => $this->DB->cache__quantity_unit_conversions_resolved()
@@ -65,7 +113,7 @@ class StockController extends BaseController
 	 */
 	public function Inventory(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::BOOKING_WITH_STORE_READS);
 		return $this->RenderPage($response, 'inventory', [
 			'products' => $this->DB->products()->where('active = 1 AND no_own_stock = 0')->orderBy('name', 'COLLATE NOCASE'),
 			'barcodes' => $this->DB->product_barcodes_comma_separated(),
@@ -85,7 +133,7 @@ class StockController extends BaseController
 	 */
 	public function Journal(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::JOURNAL_READS);
 		// Default 6 months
 		$months = 6;
 		if (isset($request->getQueryParams()['months']) && filter_var($request->getQueryParams()['months'], FILTER_VALIDATE_INT) !== false)
@@ -105,14 +153,15 @@ class StockController extends BaseController
 
 		$usersService = UsersService::GetInstance();
 
+		$mayReadEntries = User::HasPermissions(User::PERMISSION_STOCK_ENTRIES_READ);
 		return $this->RenderPage($response, 'stockjournal', [
 			'stockLog' => $stockLog->orderBy('row_created_timestamp', 'DESC'),
 			'products' => $this->DB->products()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
 			'locations' => StockService::GetInstance()->GetLocationsWithPaths(),
 			'users' => $usersService->GetUsersAsDto(),
 			'transactionTypes' => GetClassConstants('\Victual\Services\StockService', 'TRANSACTION_TYPE_'),
-			'userfieldsStock' => UserfieldsService::GetInstance()->GetFields('stock'),
-			'userfieldValuesStock' => UserfieldsService::GetInstance()->GetAllValues('stock'),
+			'userfieldsStock' => $mayReadEntries ? UserfieldsService::GetInstance()->GetFields('stock') : [],
+			'userfieldValuesStock' => $mayReadEntries ? UserfieldsService::GetInstance()->GetAllValues('stock') : [],
 			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
 				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
 				: []
@@ -126,7 +175,10 @@ class StockController extends BaseController
 	 */
 	public function LocationContentSheet(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
 		return $this->RenderPage($response, 'locationcontentsheet', [
 			'products' => $this->DB->products()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
 			'quantityunits' => $this->DB->quantity_units()->orderBy('name', 'COLLATE NOCASE'),
@@ -142,7 +194,9 @@ class StockController extends BaseController
 	 */
 	public function LocationEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_STORAGE_CLASSES_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		// Every location, inactive ones included, so that an existing parent is never
 		// silently dropped from the select it is the current value of.
 		$possibleParents = StockService::GetInstance()->GetLocationsWithPaths();
@@ -195,7 +249,7 @@ class StockController extends BaseController
 	/** Serves the stateless scanner under the same read grant as the locations list. */
 	public function LocationLabels(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
 		return $this->RenderPage($response, 'locationlabels');
 	}
 
@@ -206,7 +260,7 @@ class StockController extends BaseController
 	 */
 	public function LocationsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
 			$locations = StockService::GetInstance()->GetLocationsWithPaths();
@@ -245,7 +299,7 @@ class StockController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::OVERVIEW_READS);
 		$usersService = UsersService::GetInstance();
 		$userSettings = $usersService->GetUserSettings(VICTUAL_USER_ID);
 		$nextXDays = $userSettings['stock_due_soon_days'];
@@ -281,6 +335,7 @@ class StockController extends BaseController
 		}
 
 		return $this->RenderPage($response, 'stockoverview', [
+			'mayReadListItems' => User::HasPermissions(User::PERMISSION_SHOPPING_LIST_ITEMS_READ),
 			'currentStock' => $this->DB->uihelper_stock_current_overview()
 				->select('uihelper_stock_current_overview.*')
 				->select('(SELECT product_group_id FROM products WHERE products.id = uihelper_stock_current_overview.product_id) AS product_group_id')
@@ -312,7 +367,11 @@ class StockController extends BaseController
 	 */
 	public function ProductBarcodesEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_BARCODES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_STORES_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ);
 		$product = null;
 		if (isset($request->getQueryParams()['product']))
 		{
@@ -358,7 +417,8 @@ class StockController extends BaseController
 	 */
 	public function ProductSubstitutionEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
 
 		$product = isset($request->getQueryParams()['product']) ? $this->DB->products($request->getQueryParams()['product']) : null;
 		if ($product === null)
@@ -386,7 +446,8 @@ class StockController extends BaseController
 	 */
 	public function ProductEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::PRODUCTS_READS);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_BARCODES_READ);
 		if ($args['productId'] == 'new')
 		{
 			$quantityunits = $this->DB->quantity_units()->where('active = 1')->orderBy('name', 'COLLATE NOCASE');
@@ -412,6 +473,8 @@ class StockController extends BaseController
 		}
 		else
 		{
+			User::CheckPermission($request, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ);
+			User::CheckPermission($request, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ);
 			$product = $this->DB->products($args['productId']);
 
 			// Only the edit form offers a print action, the same rule LocationEditForm
@@ -455,7 +518,7 @@ class StockController extends BaseController
 	 */
 	public function ProductGroupEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_GROUPS_READ);
 		// Every group, inactive ones included, so that an existing parent is never silently
 		// dropped from the select it is the current value of.
 		$possibleParents = StockService::GetInstance()->GetProductGroupsWithPaths();
@@ -497,7 +560,7 @@ class StockController extends BaseController
 	 */
 	public function ProductGroupsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::PRODUCT_GROUPS_READS);
 		$productGroups = StockService::GetInstance()->GetProductGroupsWithPaths(!isset($request->getQueryParams()['include_disabled']));
 
 		return $this->RenderPage($response, 'productgroups', [
@@ -516,7 +579,7 @@ class StockController extends BaseController
 	 */
 	public function ProductsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::PRODUCTS_READS);
 		$products = $this->DB->products();
 		if (!isset($request->getQueryParams()['include_disabled']))
 		{
@@ -553,7 +616,7 @@ class StockController extends BaseController
 	 */
 	public function Purchase(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::BOOKING_WITH_STORE_READS);
 		return $this->RenderPage($response, 'purchase', [
 			'products' => $this->DB->products()->where('active = 1 AND no_own_stock = 0')->orderBy('name', 'COLLATE NOCASE'),
 			'barcodes' => $this->DB->product_barcodes_comma_separated(),
@@ -575,7 +638,9 @@ class StockController extends BaseController
 	 */
 	public function QuantityUnitConversionEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		$product = null;
 		if (isset($request->getQueryParams()['product']))
 		{
@@ -619,7 +684,7 @@ class StockController extends BaseController
 	 */
 	public function QuantityUnitEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		if ($args['quantityunitId'] == 'new')
 		{
 			return $this->RenderPage($response, 'quantityunitform', [
@@ -631,6 +696,7 @@ class StockController extends BaseController
 		}
 		else
 		{
+			User::CheckPermission($request, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ);
 			$quantityUnit = $this->DB->quantity_units($args['quantityunitId']);
 
 			return $this->RenderPage($response, 'quantityunitform', [
@@ -650,7 +716,7 @@ class StockController extends BaseController
 	 */
 	public function QuantityUnitPluralFormTesting(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		return $this->RenderPage($response, 'quantityunitpluraltesting', [
 			'quantityUnits' => $this->DB->quantity_units()->where('active = 1')->orderBy('name', 'COLLATE NOCASE')
 		]);
@@ -663,7 +729,7 @@ class StockController extends BaseController
 	 */
 	public function QuantityUnitsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
 			$quantityUnits = $this->DB->quantity_units()->orderBy('name', 'COLLATE NOCASE');
@@ -687,7 +753,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_VIEW);
+		self::CheckReads($request, self::SHOPPING_LIST_READS);
 		$listId = 1;
 		if (isset($request->getQueryParams()['list']))
 		{
@@ -709,10 +775,10 @@ class StockController extends BaseController
 		$productGroupUserfieldsReadable = $mayReadUserfieldsOf('product_groups');
 
 		// Which products are below their minimum stock amount is a stock fact: a caller
-		// without STOCK_VIEW gets no shortfall count, no per-row marker and no shortfall
+		// without STOCK_ENTRIES_READ gets no shortfall count, no per-row marker and no shortfall
 		// filter (issue #933, ADR-0050). Product barcodes stay, as part of the shopping-list
 		// workflow itself.
-		$shortfallsVisible = User::HasPermissions(User::PERMISSION_STOCK_VIEW);
+		$shortfallsVisible = User::HasPermissions(User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->RenderPage($response, 'shoppinglist', [
 			'listItems' => $listItems->orderBy('product_name', 'COLLATE NOCASE'),
@@ -740,7 +806,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingListEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_VIEW);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LISTS_READ);
 		if ($args['listId'] == 'new')
 		{
 			return $this->RenderPage($response, 'shoppinglistform', [
@@ -765,7 +831,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingListItemEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_VIEW);
+		self::CheckReads($request, self::SHOPPING_LIST_READS);
 		if ($args['itemId'] == 'new')
 		{
 			return $this->RenderPage($response, 'shoppinglistitemform', [
@@ -798,7 +864,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingListSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_VIEW);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LISTS_READ);
 		return $this->RenderPage($response, 'shoppinglistsettings', [
 			'shoppingLists' => $this->DB->shopping_lists()->orderBy('name', 'COLLATE NOCASE')
 		]);
@@ -811,7 +877,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingLocationEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STORES_READ);
 		if ($args['shoppingLocationId'] == 'new')
 		{
 			return $this->RenderPage($response, 'shoppinglocationform', [
@@ -836,7 +902,7 @@ class StockController extends BaseController
 	 */
 	public function ShoppingLocationsList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STORES_READ);
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
 			$shoppingLocations = $this->DB->shopping_locations()->orderBy('name', 'COLLATE NOCASE');
@@ -858,7 +924,10 @@ class StockController extends BaseController
 	 */
 	public function StockEntryEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_STORES_READ);
 		return $this->RenderPage($response, 'stockentryform', [
 			'stockEntry' => $this->DB->stock()->where('id', $args['entryId'])->fetch(),
 			'products' => $this->DB->products()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
@@ -876,7 +945,7 @@ class StockController extends BaseController
 	 */
 	public function StockSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::STOCK_SETTINGS_READS);
 		return $this->RenderPage($response, 'stocksettings', [
 			'locations' => StockService::GetInstance()->GetLocationsWithPaths(true),
 			'quantityunits' => $this->DB->quantity_units()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
@@ -889,7 +958,7 @@ class StockController extends BaseController
 	 */
 	public function Stockentries(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::ENTRIES_READS);
 		$usersService = UsersService::GetInstance();
 		$nextXDays = $usersService->GetUserSettings(VICTUAL_USER_ID)['stock_due_soon_days'];
 
@@ -919,7 +988,7 @@ class StockController extends BaseController
 	 */
 	public function Transfer(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckReads($request, self::BOOKING_READS);
 		return $this->RenderPage($response, 'transfer', [
 			'products' => $this->DB->products()->where('active = 1')->where('no_own_stock = 0 AND id IN (SELECT product_id from stock_current WHERE amount_aggregated > 0)')->orderBy('name', 'COLLATE NOCASE'),
 			'barcodes' => $this->DB->product_barcodes_comma_separated(),
@@ -936,7 +1005,9 @@ class StockController extends BaseController
 	 */
 	public function JournalSummary(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_JOURNAL_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		$entries = $this->DB->uihelper_stock_journal_summary();
 		if (isset($request->getQueryParams()['product_id']))
 		{
@@ -968,7 +1039,9 @@ class StockController extends BaseController
 	 */
 	public function QuantityUnitConversionsResolved(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
 		$product = null;
 		if (isset($request->getQueryParams()['product']))
 		{

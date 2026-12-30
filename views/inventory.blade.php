@@ -152,7 +152,7 @@
 			))
 
 			<button id="save-inventory-button"
-				class="btn btn-success">{{ $__t('OK') }}</button>
+				class="permission-STOCK_INVENTORY btn btn-success">{{ $__t('OK') }}</button>
 
 		</form>
 	</div>

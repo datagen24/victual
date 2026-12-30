@@ -186,7 +186,7 @@
 			))
 
 			<button id="save-location-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-LOCATIONS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 

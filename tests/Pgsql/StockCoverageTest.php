@@ -2181,19 +2181,24 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		{
 			self::grant([]);
 			$denial = $this->expectStatus($report, 403, 'The spending report requires stock access');
-			self::assertSame('Permission missing: STOCK_VIEW', $denial['error_message']);
+			self::assertSame('Permission missing: STOCK_JOURNAL_READ', $denial['error_message']);
 
 			self::grant(['STOCK_VIEW']);
 			$denial = $this->expectStatus($report, 403, 'Stock access alone cannot read the spending report');
 			self::assertSame('Permission missing: STOCK_PRICES_VIEW', $denial['error_message']);
 
-			self::grant(['STOCK_VIEW', 'STOCK_PRICES_VIEW']);
+			$reportReads = ['STOCK_JOURNAL_READ', 'STOCK_PRICES_VIEW', 'PRODUCT_GROUPS_READ'];
+			self::grant($reportReads);
+			$this->expectStatus($report, 403, 'Grouping by product also reads products');
+			self::grant([...$reportReads, 'PRODUCTS_READ']);
 			$response = $report();
 			self::assertSame(200, $response->getStatusCode());
 			self::assertStringContainsString('coverage spend A', (string)$response->getBody());
 			self::assertStringContainsString('data-chart-value="10.09375"', (string)$response->getBody());
 
 			$storeRequest = $request->withQueryParams($request->getQueryParams() + ['group-by' => 'store']);
+			$this->expectStatus(fn () => $controller->Spendings($storeRequest, new Response(), []), 403, 'Grouping by store also reads stores');
+			self::grant([...$reportReads, 'STORES_READ']);
 			$byStore = $controller->Spendings($storeRequest, new Response(), []);
 			self::assertSame(200, $byStore->getStatusCode());
 			preg_match_all('/data-chart-value="([^"]+)"/', (string)$byStore->getBody(), $totals);

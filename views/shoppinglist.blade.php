@@ -31,7 +31,7 @@
 			</h2>
 			@endif
 			<div class="float-right @if($embedded) pr-5 @endif">
-				<button class="btn btn-primary responsive-button d-md-none mt-2 order-1 order-md-3 show-as-dialog-link"
+				<button class="permission-SHOPPING_LIST_ITEMS_CREATE btn btn-primary responsive-button d-md-none mt-2 order-1 order-md-3 show-as-dialog-link"
 					href="{{ $U('/shoppinglistitem/new?embedded&list=' . $selectedShoppingListId) }}">
 					{{ $__t('Add item') }}
 				</button>
@@ -66,22 +66,22 @@
 						{{ $__t('List actions') }}
 					</a>
 					<div class="dropdown-menu">
-						<a class="dropdown-item show-as-dialog-link"
+						<a class="permission-SHOPPING_LISTS_CREATE dropdown-item show-as-dialog-link"
 							href="{{ $U('/shoppinglist/new?embedded') }}">
 							{{ $__t('New shopping list') }}
 						</a>
-						<a class="dropdown-item show-as-dialog-link"
+						<a class="permission-SHOPPING_LISTS_UPDATE dropdown-item show-as-dialog-link"
 							href="{{ $U('/shoppinglist/' . $selectedShoppingListId . '?embedded') }}">
 							{{ $__t('Edit shopping list') }}
 						</a>
 						<a id="delete-selected-shopping-list"
-							class="dropdown-item text-danger @if($selectedShoppingListId == 1) disabled text-muted @endif"
+							class="permission-SHOPPING_LISTS_DELETE dropdown-item text-danger @if($selectedShoppingListId == 1) disabled text-muted @endif"
 							href="#">
 							{{ $__t('Delete shopping list') }}
 						</a>
 						<div class="dropdown-divider"></div>
 						<a id="print-shopping-list-button"
-							class="dropdown-item"
+							class="permission-SHOPPING_LISTS_PRINT dropdown-item"
 							href="#">
 							{{ $__t('Print') }}
 						</a>
@@ -102,18 +102,18 @@
 				class="collapse normal-message status-filter-message responsive-button @if(!VICTUAL_FEATURE_FLAG_STOCK || !$shortfallsVisible) d-none @else d-md-inline-block @endif">@if($shortfallsVisible)<span class="d-block d-md-none">{{count($missingProducts)}} <i class="fa-solid fa-exclamation-circle"></i></span><span class="d-none d-md-block">{{ $__n(count($missingProducts), '%s product is below defined min. stock amount', '%s products are below defined min. stock amount') }}</span>@endif</div>
 			<div id="related-links"
 				class="float-right mt-1 collapse d-md-block">
-				<a class="btn btn-primary responsive-button btn-sm mb-1 show-as-dialog-link d-none d-md-inline-block"
+				<a class="permission-SHOPPING_LIST_ITEMS_CREATE btn btn-primary responsive-button btn-sm mb-1 show-as-dialog-link d-none d-md-inline-block"
 					href="{{ $U('/shoppinglistitem/new?embedded&list=' . $selectedShoppingListId) }}">
 					{{ $__t('Add item') }}
 				</a>
 				<div class="btn-group">
 					<a id="clear-shopping-list"
-						class="btn btn-outline-danger btn-sm mb-1 responsive-button @if($listItemsCount == 0) disabled @endif"
+						class="permission-SHOPPING_LIST_ITEMS_DELETE btn btn-outline-danger btn-sm mb-1 responsive-button @if($listItemsCount == 0) disabled @endif"
 						href="#">
 						{{ $__t('Clear list') }}
 					</a>
 					<a id="clear-done-items"
-						class="btn btn-outline-danger btn-sm mb-1 responsive-button @if($listItemsCount == 0) disabled @endif"
+						class="permission-SHOPPING_LIST_ITEMS_DELETE btn btn-outline-danger btn-sm mb-1 responsive-button @if($listItemsCount == 0) disabled @endif"
 						href="#">
 						{{ $__t('Clear done items') }}
 					</a>
@@ -128,15 +128,15 @@
 					</a>
 					<div class="dropdown-menu text-right">
 						<a id="add-all-items-to-stock-button"
-							class="dropdown-item"
+							class="permission-STOCK_PURCHASE dropdown-item"
 							href="#">{{ $__t('Add all list items to stock') }}</a>
 						@if(!boolval($userSettings['shopping_list_auto_add_below_min_stock_amount']) && $shortfallsVisible)
 						<a id="add-products-below-min-stock-amount"
-							class="dropdown-item"
+							class="permission-SHOPPING_LIST_ITEMS_CREATE dropdown-item"
 							href="#">{{ $__t('Add products that are below defined min. stock amount') }}</a>
 						@endif
 						<a id="add-overdue-expired-products"
-							class="dropdown-item"
+							class="permission-SHOPPING_LIST_ITEMS_CREATE dropdown-item"
 							href="#">{{ $__t('Add overdue/expired products') }}</a>
 					</div>
 				</div>
@@ -224,7 +224,7 @@
 				<tr id="shoppinglistitem-{{ $listItem->id }}-row"
 					class="@if(FindObjectInArrayByPropertyValue($missingProducts, 'id', $listItem->product_id) !== null) table-info @endif @if($listItem->done == 1) text-muted text-strike-through @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-success btn-sm order-listitem-button"
+						<a class="permission-SHOPPING_LIST_ITEMS_UPDATE btn btn-success btn-sm order-listitem-button"
 							href="#"
 							data-item-id="{{ $listItem->id }}"
 							data-item-done="{{ $listItem->done }}"
@@ -233,14 +233,14 @@
 							title="{{ $__t('Mark this item as done') }}">
 							<i class="fa-solid fa-check"></i>
 						</a>
-						<a class="btn btn-sm btn-info show-as-dialog-link"
+						<a class="permission-SHOPPING_LIST_ITEMS_UPDATE btn btn-sm btn-info show-as-dialog-link"
 							href="{{ $U('/shoppinglistitem/' . $listItem->id . '?embedded&list=' . $selectedShoppingListId ) }}"
 							data-toggle="tooltip"
 							data-placement="right"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-sm btn-danger shoppinglist-delete-button"
+						<a class="permission-SHOPPING_LIST_ITEMS_DELETE btn btn-sm btn-danger shoppinglist-delete-button"
 							href="#"
 							data-shoppinglist-id="{{ $listItem->id }}"
 							data-toggle="tooltip"
@@ -248,7 +248,7 @@
 							title="{{ $__t('Delete this item') }}">
 							<i class="fa-solid fa-trash"></i>
 						</a>
-						<a class="btn btn-sm btn-primary @if(!VICTUAL_FEATURE_FLAG_STOCK) d-none @endif @if(empty($listItem->product_id)) disabled @else shopping-list-stock-add-workflow-list-item-button @endif"
+						<a class="permission-STOCK_PURCHASE btn btn-sm btn-primary @if(!VICTUAL_FEATURE_FLAG_STOCK) d-none @endif @if(empty($listItem->product_id)) disabled @else shopping-list-stock-add-workflow-list-item-button @endif"
 							href="{{ $U('/purchase?embedded&flow=shoppinglistitemtostock&product=') }}{{ $listItem->product_id }}&amount={{ $listItem->amount }}&listitemid={{ $listItem->id }}&quId={{ $listItem->qu_id }}"
 							@if(!empty($listItem->product_id)) data-toggle="tooltip" title="{{ $__t('Add this item to stock') }}" @endif>
 							<i class="fa-solid fa-box"></i>
@@ -342,10 +342,10 @@
 			<label class="text-larger font-weight-bold"
 				for="notes">{{ $__t('Notes') }}</label>
 			<a id="save-description-button"
-				class="btn btn-success btn-sm ml-1 mb-2"
+				class="permission-SHOPPING_LISTS_UPDATE btn btn-success btn-sm ml-1 mb-2"
 				href="#">{{ $__t('Save') }}</a>
 			<a id="clear-description-button"
-				class="btn btn-danger btn-sm ml-1 mb-2"
+				class="permission-SHOPPING_LISTS_UPDATE btn btn-danger btn-sm ml-1 mb-2"
 				href="#">{{ $__t('Clear') }}</a>
 			<textarea class="form-control wysiwyg-editor"
 				id="description"

@@ -25,7 +25,7 @@ class StockReportsController extends BaseController
 	 */
 	public function Spendings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_JOURNAL_READ);
 		// The whole page is a price: every metric it renders is SUM(amount * price) over
 		// products_price_history, which permission_fields gates with a '*' whole-object row
 		// (migration 0281, db/pgsql/prices-seed.sql) and which
@@ -33,6 +33,7 @@ class StockReportsController extends BaseController
 		// Until issue #176 item 4 this route was reachable on STOCK_VIEW alone with only its
 		// menu link hidden, so a Child could read the household's spending by typing the URL.
 		User::CheckPermission($request, User::PERMISSION_STOCK_PRICES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_GROUPS_READ);
 
 		$queryParams = $request->getQueryParams();
 
@@ -40,6 +41,15 @@ class StockReportsController extends BaseController
 		if (isset($queryParams['group-by']) && in_array($queryParams['group-by'], ['product', 'productgroup', 'store']))
 		{
 			$groupBy = $queryParams['group-by'];
+		}
+
+		if ($groupBy === 'store')
+		{
+			User::CheckPermission($request, User::PERMISSION_STORES_READ);
+		}
+		elseif ($groupBy === 'product')
+		{
+			User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
 		}
 
 		$productGroup = isset($queryParams['product-group']) ? $queryParams['product-group'] : null;

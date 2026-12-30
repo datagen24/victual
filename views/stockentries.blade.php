@@ -103,7 +103,7 @@
 					&&
 					$stockEntry->amount > 0) table-warning @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-danger btn-sm stock-consume-button"
+						<a class="permission-STOCK_CONSUME btn btn-danger btn-sm stock-consume-button"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -121,7 +121,7 @@
 						{{-- Tare-enabled products can be opened directly since ADR-0022 decision 8
 						removed OpenProduct()'s refusal - the per-entry measurement below
 						supersedes what that mechanism stood in for. --}}
-						<a class="btn btn-success btn-sm product-open-button @if($stockEntry->open == 1 || FindObjectInArrayByPropertyValue($products, 'id', $stockEntry->product_id)->disable_open == 1) disabled @endif"
+						<a class="permission-STOCK_OPEN btn btn-success btn-sm product-open-button @if($stockEntry->open == 1 || FindObjectInArrayByPropertyValue($products, 'id', $stockEntry->product_id)->disable_open == 1) disabled @endif"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -138,7 +138,7 @@
 						this is only offered where the entry already is - or opening would leave -
 						a single unit: round() mirrors the coherence CHECK's own amount = 1 test. --}}
 						@if(round($stockEntry->amount, 2) == 1.0 && FindObjectInArrayByPropertyValue($products, 'id', $stockEntry->product_id)->disable_open != 1)
-						<a class="btn btn-outline-primary btn-sm stock-measure-button"
+						<a class="permission-{{ $stockEntry->open == 1 ? 'STOCK_ENTRIES_UPDATE' : 'STOCK_OPEN' }} btn btn-outline-primary btn-sm stock-measure-button"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -154,7 +154,7 @@
 						</a>
 						@endif
 						@endif
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-STOCK_ENTRIES_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/stockentry/' . $stockEntry->id . '?embedded') }}"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -169,36 +169,36 @@
 							</button>
 							<div class="dropdown-menu">
 								@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST)
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-SHOPPING_LIST_ITEMS_CREATE dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/shoppinglistitem/new?embedded&updateexistingproduct&list=1&product=' . $stockEntry->product_id ) }}">
 									<i class="fa-solid fa-shopping-cart"></i> {{ $__t('Add to shopping list') }}
 								</a>
 								<div class="dropdown-divider"></div>
 								@endif
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_PURCHASE dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/purchase?embedded&product=' . $stockEntry->product_id ) }}">
 									<i class="fa-solid fa-cart-plus"></i> {{ $__t('Purchase') }}
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_CONSUME dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/consume?embedded&product=' . $stockEntry->product_id . '&locationId=' . $stockEntry->location_id . '&stockId=' . $stockEntry->stock_id) }}">
 									<i class="fa-solid fa-utensils"></i> {{ $__t('Consume') }}
 								</a>
 								@if(VICTUAL_FEATURE_FLAG_STOCK_LOCATION_TRACKING)
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_TRANSFER dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/transfer?embedded&product=' . $stockEntry->product_id . '&locationId=' . $stockEntry->location_id . '&stockId=' . $stockEntry->stock_id) }}">
 									<i class="fa-solid fa-exchange-alt"></i> {{ $__t('Transfer') }}
 								</a>
 								@endif
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_INVENTORY dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/inventory?embedded&product=' . $stockEntry->product_id ) }}">
 									<i class="fa-solid fa-list"></i> {{ $__t('Inventory') }}
 								</a>
-								<a class="dropdown-item stock-consume-button stock-consume-button-spoiled"
+								<a class="permission-STOCK_CONSUME dropdown-item stock-consume-button stock-consume-button-spoiled"
 									type="button"
 									href="#"
 									data-product-id="{{ $stockEntry->product_id }}"
@@ -225,19 +225,19 @@
 									href="#">
 									{{ $__t('Product overview') }}
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_JOURNAL_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/stockjournal?embedded&product=') }}{{ $stockEntry->product_id }}"
 									data-dialog-type="table">
 									{{ $__t('Stock journal') }}
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_JOURNAL_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/stockjournal/summary?embedded&product=') }}{{ $stockEntry->product_id }}"
 									data-dialog-type="table">
 									{{ $__t('Stock journal summary') }}
 								</a>
-								<a class="dropdown-item link-return"
+								<a class="permission-PRODUCTS_UPDATE dropdown-item link-return"
 									type="button"
 									data-href="{{ $U('/product/') }}{{ $stockEntry->product_id }}">
 									{{ $__t('Edit product') }}

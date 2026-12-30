@@ -119,10 +119,10 @@ class ShoppingListShortfallVisibilityTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString(self::BARCODE, $html, 'the barcode stays: it is part of the shopping-list workflow');
 	}
 
-	/** With STOCK_VIEW the same page shows every shortfall fact and the barcode. */
-	public function testACallerWithStockViewGetsTheShortfalls(): void
+	/** With stock entry read access the same page shows every shortfall fact and the barcode. */
+	public function testACallerWithStockEntryReadGetsTheShortfalls(): void
 	{
-		self::assumeGrants(['SHOPPINGLIST_VIEW', 'STOCK_VIEW']);
+		self::assumeGrants(['SHOPPING_LISTS_READ', 'SHOPPING_LIST_ITEMS_READ', 'STOCK_ENTRIES_READ']);
 		$html = self::renderShoppingList();
 
 		self::assertSame(['count' => true, 'filter' => true, 'add action' => true, 'row marker' => true], self::shortfalls($html));

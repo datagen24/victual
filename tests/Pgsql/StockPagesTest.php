@@ -1426,10 +1426,82 @@ class StockPagesTest extends PgsqlSchemaTestCase
 
 	// --- Phase 7: permission refusal ------------------------------------------------------
 
-	/**
-	 * Every StockController page except the four shopping list ones requires STOCK_VIEW.
-	 * A caller holding only the recipe leaves reaches none of them.
-	 */
+	#[Depends('testFixturesAreCreated')]
+	public function testCatalogPagesAndNavigationUseDirectReads(): void
+	{
+		self::assumeGrants(['LOCATIONS_READ']);
+		$locations = self::stockPage('LocationsList');
+		self::assertStringContainsString('href="/locations"', $locations);
+		self::assertStringNotContainsString('href="/products"', $locations);
+		self::assertStringNotContainsString('href="/stockoverview"', $locations);
+		self::assertStringContainsString('permission-LOCATIONS_CREATE', $locations);
+		self::expectStatus(fn () => self::stockPage('LocationEditForm', ['locationId' => 'new']), 403, 'The form also reads units and storage classes');
+
+		self::assumeGrants(['LOCATIONS_READ', 'STORAGE_CLASSES_READ', 'QUANTITY_UNITS_READ']);
+		self::assertStringContainsString('permission-LOCATIONS_CREATE', self::stockPage('LocationEditForm', ['locationId' => 'new']));
+		self::expectStatus(fn () => self::stockPage('ProductsList'), 403, 'Location reads do not grant the product list');
+
+		$catalog = ['PRODUCTS_READ', 'LOCATIONS_READ', 'QUANTITY_UNITS_READ', 'STORES_READ', 'PRODUCT_GROUPS_READ'];
+		self::assumeGrants($catalog);
+		$products = self::stockPage('ProductsList');
+		self::assertStringContainsString('href="/products"', $products);
+		self::assertStringContainsString('permission-STOCK_ENTRIES_UPDATE permission-PRODUCTS_MERGE', $products);
+		self::expectStatus(fn () => self::stockPage('ProductEditForm', ['productId' => 'new']), 403, 'The product form reads barcodes');
+		self::expectStatus(fn () => self::stockPage('Overview'), 403, 'Catalog reads do not grant stock');
+
+		self::assumeGrants([...$catalog, 'PRODUCT_BARCODES_READ', 'STOCK_ENTRIES_READ']);
+		$overview = self::stockPage('Overview');
+		self::assertStringContainsString('href="/stockoverview"', $overview);
+		self::assertStringContainsString(self::NAME_PRODUCT_STOCKED, $overview);
+		self::assertStringNotContainsString('href="/purchase"', $overview);
+		self::assertStringNotContainsString('href="/consumptioninbox"', $overview);
+		self::expectStatus(fn () => self::stockPage('Journal'), 403, 'Stock entry reads do not grant the journal');
+	}
+
+	#[Depends('testFixturesAreCreated')]
+	public function testJournalAndBookingPagesUseSeparateReads(): void
+	{
+		$lookups = ['PRODUCTS_READ', 'LOCATIONS_READ', 'QUANTITY_UNITS_READ'];
+		self::assumeGrants([...$lookups, 'STOCK_JOURNAL_READ']);
+		self::assertStringContainsString('permission-STOCK_BOOKINGS_UNDO', self::stockPage('Journal'));
+		self::stockPage('JournalSummary');
+		self::expectStatus(fn () => self::stockPage('Stockentries'), 403, 'Journal reads do not grant entries');
+
+		$booking = [...$lookups, 'STOCK_ENTRIES_READ', 'PRODUCT_BARCODES_READ', 'PRODUCT_SUBSTITUTIONS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ'];
+		self::assumeGrants($booking);
+		$consume = self::stockPage('Consume');
+		self::assertStringContainsString(self::NAME_PRODUCT_STOCKED, $consume);
+		self::assertStringNotContainsString(self::NAME_RECIPE_NESTING, $consume);
+		self::expectStatus(fn () => self::stockPage('Purchase'), 403, 'Purchase also reads stores');
+		self::expectStatus(fn () => self::stockPage('Inventory'), 403, 'Inventory also reads stores');
+		self::assumeGrants([...$booking, 'STORES_READ']);
+		self::assertStringContainsString('href="/purchase"', self::stockPage('Purchase'));
+		self::stockPage('Inventory');
+		self::stockPage('Stockentries');
+	}
+
+	#[Depends('testFixturesAreCreated')]
+	public function testShoppingHeadersAndItemsHaveIndependentReads(): void
+	{
+		self::assumeGrants(['SHOPPING_LISTS_READ']);
+		$settings = self::stockPage('ShoppingListSettings');
+		self::assertStringContainsString('href="/shoppinglistsettings"', $settings);
+		self::assertStringNotContainsString('href="/shoppinglist"', $settings);
+		self::expectStatus(fn () => self::stockPage('ShoppingList'), 403, 'The list also reads items');
+		self::expectStatus(fn () => self::stockPage('ShoppingListItemEditForm', ['itemId' => 'new']), 403, 'The item picker also reads items');
+		self::assumeGrants(['SHOPPING_LIST_ITEMS_READ']);
+		self::expectStatus(fn () => self::stockPage('ShoppingList'), 403, 'The list also reads headers');
+		self::expectStatus(fn () => self::stockPage('ShoppingListSettings'), 403, 'Settings read headers');
+
+		self::assumeGrants(['SHOPPING_LISTS_READ', 'SHOPPING_LIST_ITEMS_READ']);
+		$list = self::stockPage('ShoppingList');
+		self::assertStringContainsString('href="/shoppinglist"', $list);
+		self::assertStringContainsString(self::NAME_NOTE_DEFAULT_LIST, $list);
+		self::assertStringContainsString('permission-SHOPPING_LIST_ITEMS_UPDATE', $list);
+		self::assertStringContainsString('permission-SHOPPING_LIST_ITEMS_DELETE', $list);
+	}
+
+	/** A caller holding only the recipe leaves reaches none of the stock pages. */
 	#[Depends('testFixturesAreCreated')]
 	public function testStockPagesRefuseACallerWithoutStockView(): void
 	{
@@ -1470,7 +1542,7 @@ class StockPagesTest extends PgsqlSchemaTestCase
 			self::expectStatus(
 				fn () => self::stockPage($method, $args),
 				403,
-				"StockController::$method() without STOCK_VIEW"
+				"StockController::$method() without stock or catalog reads"
 			);
 		}
 	}
