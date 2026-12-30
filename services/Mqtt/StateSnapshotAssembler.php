@@ -32,8 +32,8 @@ use Victual\Services\StockService;
  * AssertNoForbiddenKeys() walks the finished payload and throws rather than publish a key
  * that looks like money.
  *
- * The views read here are the ones the UI reads, which is deliberate: a divergence between
- * the engines shows up in this payload before it shows up anywhere a person would notice.
+ * PostgreSQL projects the publisher’s facts. The SQLite differential probe still reads the
+ * frozen UI views and compares the payload with the PostgreSQL snapshot.
  */
 class StateSnapshotAssembler extends BaseService
 {
@@ -148,15 +148,19 @@ class StateSnapshotAssembler extends BaseService
 	 * Products currently in stock: the count as the state, one row per product as
 	 * attributes.
 	 *
-	 * Reads uihelper_stock_current_overview, the same view the stock overview page reads,
-	 * filtered to a positive amount - the view also lists products below their minimum
-	 * stock amount with an amount of zero, and "in stock" is the fact worth counting.
+	 * A positive amount counts the product’s own stock. An opted-in product may have a
+	 * zero amount and still have a dated child.
 	 */
 	private function AssembleStock(): array
 	{
 		$rows = [];
 
-		foreach ($this->DB->uihelper_stock_current_overview()->where('amount > 0')->orderBy('product_name') as $row)
+		$database = DatabaseService::GetInstance();
+		$products = $database->GetDialect()->GetName() === 'pgsql'
+			? $database->ExecuteDbQuery('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
+				FROM mqtt_state_products WHERE amount > 0 ORDER BY product_name')->fetchAll(\PDO::FETCH_ASSOC)
+			: $this->DB->uihelper_stock_current_overview()->where('amount > 0')->orderBy('product_name');
+		foreach ($products as $row)
 		{
 			$rows[] = self::FilterRow(self::ENTITY_STOCK, [
 				'product_id' => (int)$row['product_id'],
@@ -174,14 +178,18 @@ class StateSnapshotAssembler extends BaseService
 	 * Everything on every shopping list: the item count as the state, one row per item as
 	 * attributes.
 	 *
-	 * uihelper_shopping_list selects sl.* and therefore carries the item's note as well as
-	 * three price columns; none of them survives the allow-list.
+	 * The shopping list projection preserves the source order of items with equal names.
 	 */
 	private function AssembleShoppingList(): array
 	{
 		$rows = [];
 
-		foreach ($this->DB->uihelper_shopping_list()->orderBy('product_name') as $row)
+		$database = DatabaseService::GetInstance();
+		$items = $database->GetDialect()->GetName() === 'pgsql'
+			? $database->ExecuteDbQuery('SELECT shopping_list_id, product_id, product_name, amount, qu_name
+				FROM mqtt_state_shopping_list ORDER BY position')->fetchAll(\PDO::FETCH_ASSOC)
+			: $this->DB->uihelper_shopping_list()->orderBy('product_name');
+		foreach ($items as $row)
 		{
 			$rows[] = self::FilterRow(self::ENTITY_SHOPPING_LIST, [
 				'shopping_list_id' => (int)$row['shopping_list_id'],
@@ -393,6 +401,35 @@ class StateSnapshotAssembler extends BaseService
 	 */
 	public function AssemblePerProductEntities(): array
 	{
+		$database = DatabaseService::GetInstance();
+		$facts = $database->GetDialect()->GetName() === 'pgsql'
+			? $database->ExecuteDbQuery('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
+				FROM mqtt_state_products WHERE opted_in ORDER BY product_id')->fetchAll(\PDO::FETCH_ASSOC)
+			: $this->SqlitePerProductFacts();
+		$entities = [];
+		foreach ($facts as $row)
+		{
+			$productId = (int)$row['product_id'];
+			$entities[self::PER_PRODUCT_OBJECT_ID_PREFIX . $productId] = [
+				'product_id' => $productId,
+				'state' => ValueComparison::Normalise($row['amount']),
+				'attributes' => self::FilterRow(self::ENTITY_PER_PRODUCT, [
+					'product_id' => $productId,
+					'product_name' => (string)$row['product_name'],
+					'unit' => $row['qu_stock_name'],
+					'best_before_date' => self::AsDateFact($row['best_before_date'])
+				])
+			];
+		}
+
+		self::AssertNoForbiddenKeys($entities);
+
+		return $entities;
+	}
+
+	/** The SQLite differential probe assembles its per-product rows from the frozen views. */
+	private function SqlitePerProductFacts(): iterable
+	{
 		$flagged = [];
 		foreach ($this->DB->mqtt_product_entities() as $row)
 		{
@@ -401,7 +438,7 @@ class StateSnapshotAssembler extends BaseService
 
 		if (count($flagged) === 0)
 		{
-			return [];
+			return;
 		}
 
 		// The stock overview only lists what is in stock or below its minimum, so it cannot
@@ -419,8 +456,6 @@ class StateSnapshotAssembler extends BaseService
 			$units[(int)$unit['id']] = (string)$unit['name'];
 		}
 
-		$entities = [];
-
 		foreach ($this->DB->products()->where('active = 1')->orderBy('id') as $product)
 		{
 			$productId = (int)$product['id'];
@@ -432,21 +467,14 @@ class StateSnapshotAssembler extends BaseService
 
 			$row = $stock[$productId] ?? null;
 
-			$entities[self::PER_PRODUCT_OBJECT_ID_PREFIX . $productId] = [
+			yield [
 				'product_id' => $productId,
-				'state' => $row === null ? 0.0 : ValueComparison::Normalise($row['amount']),
-				'attributes' => self::FilterRow(self::ENTITY_PER_PRODUCT, [
-					'product_id' => $productId,
-					'product_name' => (string)$product['name'],
-					'unit' => $units[(int)$product['qu_id_stock']] ?? null,
-					'best_before_date' => $row === null ? null : self::AsDateFact($row['best_before_date'])
-				])
+				'product_name' => $product['name'],
+				'amount' => $row === null ? 0.0 : $row['amount'],
+				'qu_stock_name' => $units[(int)$product['qu_id_stock']] ?? null,
+				'best_before_date' => $row === null ? null : $row['best_before_date']
 			];
 		}
-
-		self::AssertNoForbiddenKeys($entities);
-
-		return $entities;
 	}
 
 	/**

@@ -516,7 +516,7 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 	 *
 	 * Refusing is the right direction to fail in and the reason is the retain flag: a missing
 	 * snapshot is repaired by the next write, and a half snapshot sits on the broker being
-	 * wrong until somebody notices. Provoked here by taking away the view the stock entity is
+	 * wrong until somebody notices. Provoked here by taking away the view the earliest topics are
 	 * read from, which stands in for every way the read can fail; the assertion is about what
 	 * the publisher does with the failure, not about that particular view.
 	 */

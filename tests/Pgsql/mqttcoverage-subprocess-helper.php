@@ -612,13 +612,13 @@ function RunScenario(array $steps, string $resultFile): void
 					// connection, and the publication lock is released through the same
 					// connection on the way out, so the rollback would have to happen
 					// before the code under test finished with it.
-					$migrator->exec('ALTER VIEW uihelper_stock_current_overview RENAME TO uihelper_stock_current_overview_hidden');
+					$migrator->exec('ALTER VIEW mqtt_state_earliest RENAME TO mqtt_state_earliest_hidden');
 					$renamed = true;
 					$value = true;
 					break;
 
 				case 'restoreassembly':
-					$migrator->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
+					$migrator->exec('ALTER VIEW mqtt_state_earliest_hidden RENAME TO mqtt_state_earliest');
 					$renamed = false;
 					$value = true;
 					break;
@@ -641,7 +641,7 @@ function RunScenario(array $steps, string $resultFile): void
 		// it down with it, and the failure would read as a defect in whatever ran next.
 		if ($renamed)
 		{
-			$migrator->exec('ALTER VIEW uihelper_stock_current_overview_hidden RENAME TO uihelper_stock_current_overview');
+			$migrator->exec('ALTER VIEW mqtt_state_earliest_hidden RENAME TO mqtt_state_earliest');
 		}
 
 		if ($ledgerRenamed)
