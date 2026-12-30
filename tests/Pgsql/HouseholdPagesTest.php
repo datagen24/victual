@@ -1833,9 +1833,14 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertSame(302, $response->getStatusCode(), 'the root route is a redirect');
 		self::assertSame('http://localhost/stockoverview', $response->getHeaderLine('Location'));
 
-		self::grant(['CHORES_VIEW']);
+		$reads = ['STOCK_ENTRIES_READ', 'PRODUCTS_READ', 'PRODUCT_GROUPS_READ', 'QUANTITY_UNITS_READ', 'STORES_READ', 'LOCATIONS_READ'];
+		self::grant($reads);
 		$fallback = self::$system->Root(self::request(), self::response(), []);
-		self::assertSame('http://localhost/about', $fallback->getHeaderLine('Location'), 'a caller without STOCK_VIEW is not sent to the stock overview');
+		self::assertSame('http://localhost/about', $fallback->getHeaderLine('Location'), 'The overview would refuse a caller missing barcode access');
+
+		self::grant([...$reads, 'PRODUCT_BARCODES_READ']);
+		$direct = self::$system->Root(self::request(), self::response(), []);
+		self::assertSame('http://localhost/stockoverview', $direct->getHeaderLine('Location'), 'Direct reads suffice without STOCK_VIEW');
 	}
 
 	/** In production mode the root route leaves every table and the migration level unchanged. */

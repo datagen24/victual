@@ -23,11 +23,11 @@
 			</button>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-STOCK_JOURNAL_READ btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/stockjournal') }}">
 					{{ $__t('Journal') }}
 				</a>
-				<a class="btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-STOCK_ENTRIES_READ btn btn-outline-dark responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/stockentries') }}">
 					{{ $__t('Stock entries') }}
 				</a>
@@ -44,7 +44,7 @@
 							href="{{ $U('/locationcontentsheet') }}">{{ $__t('Location Content Sheet') }}</a>
 						@endif
 						@if($pricesVisible)
-						<a class="dropdown-item"
+						<a class="permission-STOCK_JOURNAL_READ dropdown-item"
 							href="{{ $U('/stockreports/spendings') }}">{{ $__t('Spendings') }}</a>
 						@endif
 					</div>
@@ -246,7 +246,7 @@
 						@if(VICTUAL_FEATURE_FLAG_STOCK_PRODUCT_OPENED_TRACKING)
 						{{-- Tare-enabled products can be opened directly since ADR-0022 decision 8
 						removed OpenProduct()'s refusal. --}}
-						<a class="btn btn-success btn-sm product-open-button @if($currentStockEntry->amount_aggregated < $currentStockEntry->quick_open_amount || $currentStockEntry->amount_aggregated == $currentStockEntry->amount_opened_aggregated || $currentStockEntry->disable_open == 1) disabled @endif"
+						<a class="permission-STOCK_OPEN btn btn-success btn-sm product-open-button @if($currentStockEntry->amount_aggregated < $currentStockEntry->quick_open_amount || $currentStockEntry->amount_aggregated == $currentStockEntry->amount_opened_aggregated || $currentStockEntry->disable_open == 1) disabled @endif"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -266,7 +266,7 @@
 							</button>
 							<div class="table-inline-menu dropdown-menu dropdown-menu-right">
 								@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST)
-								<a class="dropdown-item show-as-dialog-link permission-SHOPPINGLIST_ITEMS_ADD"
+								<a class="dropdown-item show-as-dialog-link permission-SHOPPING_LIST_ITEMS_CREATE"
 									type="button"
 									href="{{ $U('/shoppinglistitem/new?embedded&updateexistingproduct&list=1&product=' . $currentStockEntry->product_id ) }}">
 									<span class="dropdown-item-icon"><i class="fa-solid fa-shopping-cart"></i></span> <span class="dropdown-item-text">{{ $__t('Add to shopping list') }}</span>
@@ -310,26 +310,26 @@
 									href="#">
 									<span class="dropdown-item-text">{{ $__t('Product overview') }}</span>
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_ENTRIES_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/stockentries?embedded&product=') }}{{ $currentStockEntry->product_id }}"
 									data-dialog-type="table"
 									data-product-id="{{ $currentStockEntry->product_id }}">
 									<span class="dropdown-item-text">{{ $__t('Stock entries') }}</span>
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_JOURNAL_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/stockjournal?embedded&product=') }}{{ $currentStockEntry->product_id }}"
 									data-dialog-type="table">
 									<span class="dropdown-item-text">{{ $__t('Stock journal') }}</span>
 								</a>
-								<a class="dropdown-item show-as-dialog-link"
+								<a class="permission-STOCK_JOURNAL_READ dropdown-item show-as-dialog-link"
 									type="button"
 									href="{{ $U('/stockjournal/summary?embedded&product_id=') }}{{ $currentStockEntry->product_id }}"
 									data-dialog-type="table">
 									<span class="dropdown-item-text">{{ $__t('Stock journal summary') }}</span>
 								</a>
-								<a class="dropdown-item permission-MASTER_DATA_EDIT link-return"
+								<a class="dropdown-item permission-PRODUCTS_UPDATE link-return"
 									type="button"
 									data-href="{{ $U('/product/') }}{{ $currentStockEntry->product_id }}">
 									<span class="dropdown-item-text">{{ $__t('Edit product') }}</span>
@@ -375,7 +375,7 @@
 							@endif
 						</span>
 						@endif
-						@if(boolval($userSettings['show_icon_on_stock_overview_page_when_product_is_on_shopping_list']))
+						@if($mayReadListItems && boolval($userSettings['show_icon_on_stock_overview_page_when_product_is_on_shopping_list']))
 						@if($currentStockEntry->on_shopping_list)
 						<span class="text-muted cursor-normal"
 							data-toggle="tooltip"

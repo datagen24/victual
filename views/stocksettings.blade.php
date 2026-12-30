@@ -240,7 +240,7 @@
 
 		@endif
 
-		<a href="{{ $U('/stockoverview') }}"
+		<a href="{{ $U(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\StockController::OVERVIEW_READS) ? '/stockoverview' : '/about') }}"
 			class="btn btn-success">{{ $__t('OK') }}</a>
 	</div>
 </div>

@@ -47,7 +47,7 @@
 			))
 
 			<button id="save-shopping-list-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-SHOPPING_LISTS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button permission-MASTER_DATA_ADD show-as-dialog-link m-1 mt-md-0 mb-md-0 float-right"
+				<a class="btn btn-primary responsive-button permission-PRODUCT_GROUPS_CREATE show-as-dialog-link m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/productgroup/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -58,13 +58,13 @@
 				@foreach($productGroups as $productGroup)
 				<tr class="@if($productGroup->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-PRODUCT_GROUPS_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/productgroup/') }}{{ $productGroup->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm product-group-delete-button"
+						<a class="permission-PRODUCT_GROUPS_DELETE btn btn-danger btn-sm product-group-delete-button"
 							href="#"
 							data-group-id="{{ $productGroup->id }}"
 							data-group-name="{{ $productGroup->name }}"

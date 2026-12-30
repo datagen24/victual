@@ -117,16 +117,16 @@ class SystemController extends BaseController
 		// it takes (override file, environment, default), so it is always defined here.
 		$entryPage = VICTUAL_ENTRY_PAGE;
 
-		$mayView = fn (string $permission): bool => !defined('VICTUAL_USER_ID') || User::HasPermissions($permission);
+		$mayView = fn (string ...$permissions): bool => !defined('VICTUAL_USER_ID') || User::HasPermissions(...$permissions);
 
 		// Stock
-		if ($entryPage === 'stock' && constant('VICTUAL_FEATURE_FLAG_STOCK') && $mayView(User::PERMISSION_STOCK_VIEW))
+		if ($entryPage === 'stock' && constant('VICTUAL_FEATURE_FLAG_STOCK') && $mayView(...StockController::OVERVIEW_READS))
 		{
 			return '/stockoverview';
 		}
 
 		// Shoppinglist
-		if ($entryPage === 'shoppinglist' && constant('VICTUAL_FEATURE_FLAG_SHOPPINGLIST') && $mayView(User::PERMISSION_SHOPPINGLIST_VIEW))
+		if ($entryPage === 'shoppinglist' && constant('VICTUAL_FEATURE_FLAG_SHOPPINGLIST') && $mayView(...StockController::SHOPPING_LIST_READS))
 		{
 			return '/shoppinglist';
 		}

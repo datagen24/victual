@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button permission-MASTER_DATA_ADD m-1 mt-md-0 mb-md-0 float-right"
+				<a class="btn btn-primary responsive-button permission-QUANTITY_UNITS_CREATE m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/quantityunit/new') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -53,13 +53,13 @@
 				@foreach($quantityunits as $quantityunit)
 				<tr class="@if($quantityunit->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm"
+						<a class="permission-QUANTITY_UNITS_UPDATE btn btn-info btn-sm"
 							href="{{ $U('/quantityunit/') }}{{ $quantityunit->id }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm quantityunit-delete-button"
+						<a class="permission-QUANTITY_UNITS_DELETE btn btn-danger btn-sm quantityunit-delete-button"
 							href="#"
 							data-quantityunit-id="{{ $quantityunit->id }}"
 							data-quantityunit-name="{{ $quantityunit->name }}"

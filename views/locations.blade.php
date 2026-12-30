@@ -16,7 +16,7 @@
 					href="{{ $U('/locationlabels') }}">
 					{{ $__t('Scan location label') }}
 				</a>
-				<a class="btn btn-primary responsive-button permission-MASTER_DATA_ADD m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="btn btn-primary responsive-button permission-LOCATIONS_CREATE m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/location/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -61,13 +61,13 @@
 				@foreach($locations as $location)
 				<tr class="@if($location->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-LOCATIONS_UPDATE btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/location/') }}{{ $location->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm location-delete-button"
+						<a class="permission-LOCATIONS_DELETE btn btn-danger btn-sm location-delete-button"
 							href="#"
 							data-location-id="{{ $location->id }}"
 							data-location-name="{{ $location->name }}"

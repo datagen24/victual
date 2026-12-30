@@ -62,7 +62,7 @@
 			))
 
 			<button id="save-product-substitution-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-PRODUCT_SUBSTITUTIONS_CREATE btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

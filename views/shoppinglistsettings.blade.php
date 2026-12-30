@@ -80,7 +80,7 @@
 			</div>
 		</div>
 
-		<a href="{{ $U('/shoppinglist') }}"
+		<a href="{{ $U(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\StockController::SHOPPING_LIST_READS) ? '/shoppinglist' : '/about') }}"
 			class="btn btn-success">{{ $__t('OK') }}</a>
 	</div>
 </div>

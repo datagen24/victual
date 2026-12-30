@@ -24,12 +24,12 @@
 			</div>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-outline-secondary m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="permission-STOCK_ENTRIES_READ btn btn-outline-secondary m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/stockentries?embedded&product=') }}{{ $product->id }}"
 					data-dialog-type="table">
 					{{ $__t('Stock entries') }}
 				</a>
-				<a class="btn btn-outline-secondary m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+				<a class="permission-STOCK_JOURNAL_READ btn btn-outline-secondary m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 					href="{{ $U('/stockjournal?embedded&product=') }}{{ $product->id }}"
 					data-dialog-type="table">
 					{{ $__t('Stock journal') }}
@@ -753,9 +753,9 @@
 					class="my-1 form-text text-muted @if($mode == 'edit') d-none @endif">{{ $__t('Save & continue to add quantity unit conversions & barcodes') }}</small>
 
 				<button id="save-product-button"
-					class="save-product-button btn btn-success mb-2 default-submit-button"
+					class="permission-PRODUCTS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-product-button btn btn-success mb-2 default-submit-button"
 					data-location="continue">{{ $__t('Save & continue') }}</button>
-				<button class="save-product-button btn btn-info mb-2"
+				<button class="permission-PRODUCTS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-product-button btn btn-info mb-2"
 					data-location="return">{{ $__t('Save & return to products') }}</button>
 			</div>
 		</form>
@@ -779,7 +779,7 @@
 					@if($mode == "edit")
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
-						<a class="btn btn-primary btn-sm permission-MASTER_DATA_ADD m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+						<a class="btn btn-primary btn-sm permission-PRODUCT_BARCODES_CREATE m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 							href="{{ $U('/productbarcodes/new?embedded&product=' . $product->id ) }}">
 							{{ $__t('Add') }}
 						</a>
@@ -820,11 +820,11 @@
 						@if($barcode->product_id == $product->id || $barcode->product_id == null)
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-info show-as-dialog-link @if($barcode->product_id == null) disabled @endif"
+								<a class="permission-PRODUCT_BARCODES_UPDATE btn btn-sm btn-info show-as-dialog-link @if($barcode->product_id == null) disabled @endif"
 									href="{{ $U('/productbarcodes/' . $barcode->id . '?embedded&product=' . $product->id ) }}">
 									<i class="fa-solid fa-edit"></i>
 								</a>
-								<a class="btn btn-sm btn-danger barcode-delete-button @if($barcode->product_id == null) disabled @endif"
+								<a class="permission-PRODUCT_BARCODES_DELETE btn btn-sm btn-danger barcode-delete-button @if($barcode->product_id == null) disabled @endif"
 									href="#"
 									data-barcode-id="{{ $barcode->id }}"
 									data-barcode="{{ $barcode->barcode }}"
@@ -897,7 +897,7 @@
 					@if($mode == "edit")
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
-						<a class="btn btn-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+						<a class="permission-PRODUCT_SUBSTITUTIONS_CREATE btn btn-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 							href="{{ $U('/productsubstitutions/new?embedded&product=' . $product->id ) }}">
 							{{ $__t('Add') }}
 						</a>
@@ -924,7 +924,7 @@
 						@endphp
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-danger product-substitution-delete-button"
+								<a class="permission-PRODUCT_SUBSTITUTIONS_DELETE btn btn-sm btn-danger product-substitution-delete-button"
 									href="#"
 									data-product-substitution-id="{{ $substitution->id }}">
 									<i class="fa-solid fa-trash"></i>
@@ -978,7 +978,7 @@
 					@if($mode == "edit")
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
-						<a class="btn btn-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+						<a class="permission-QUANTITY_UNIT_CONVERSIONS_CREATE btn btn-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 							href="{{ $U('/quantityunitconversion/new?embedded&product=' . $product->id ) }}"
 							data-dialog-type="wider">
 							{{ $__t('Add') }}
@@ -1015,12 +1015,12 @@
 						@foreach($quConversions as $quConversion)
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-info show-as-dialog-link @if($quConversion->product_id == null) disabled @endif"
+								<a class="permission-QUANTITY_UNIT_CONVERSIONS_UPDATE btn btn-sm btn-info show-as-dialog-link @if($quConversion->product_id == null) disabled @endif"
 									href="{{ $U('/quantityunitconversion/' . $quConversion->id . '?embedded&product=' . $product->id ) }}"
 									data-dialog-type="wider">
 									<i class="fa-solid fa-edit"></i>
 								</a>
-								<a class="btn btn-sm btn-danger qu-conversion-delete-button @if($quConversion->product_id == null) disabled @endif"
+								<a class="permission-QUANTITY_UNIT_CONVERSIONS_DELETE btn btn-sm btn-danger qu-conversion-delete-button @if($quConversion->product_id == null) disabled @endif"
 									href="#"
 									data-qu-conversion-id="{{ $quConversion->id }}">
 									<i class="fa-solid fa-trash"></i>

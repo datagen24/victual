@@ -97,9 +97,9 @@
 
 			<small class="my-2 form-text text-muted @if($mode == 'edit') d-none @endif">{{ $__t('Save & continue to add conversions') }}</small>
 
-			<button class="save-quantityunit-button btn btn-success mb-2"
+			<button class="permission-QUANTITY_UNITS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-quantityunit-button btn btn-success mb-2"
 				data-location="continue">{{ $__t('Save & continue') }}</button>
-			<button class="save-quantityunit-button btn btn-info mb-2"
+			<button class="permission-QUANTITY_UNITS_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-quantityunit-button btn btn-info mb-2"
 				data-location="return">{{ $__t('Save & return to quantity units') }}</button>
 
 			@if($pluralCount > 2)
@@ -128,7 +128,7 @@
 					@if($mode == 'edit')
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
-						<a class="btn btn-outline-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
+						<a class="permission-QUANTITY_UNIT_CONVERSIONS_CREATE btn btn-outline-primary btn-sm m-1 mt-md-0 mb-md-0 float-right show-as-dialog-link"
 							href="{{ $U('/quantityunitconversion/new?embedded&qu-unit=' . $quantityUnit->id ) }}">
 							{{ $__t('Add') }}
 						</a>
@@ -155,12 +155,12 @@
 						@foreach($defaultQuConversions as $defaultQuConversion)
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-info show-as-dialog-link"
+								<a class="permission-QUANTITY_UNIT_CONVERSIONS_UPDATE btn btn-sm btn-info show-as-dialog-link"
 									href="{{ $U('/quantityunitconversion/' . $defaultQuConversion->id . '?embedded&qu-unit=' . $quantityUnit->id ) }}"
 									data-qu-conversion-id="{{ $defaultQuConversion->id }}">
 									<i class="fa-solid fa-edit"></i>
 								</a>
-								<a class="btn btn-sm btn-danger qu-conversion-delete-button"
+								<a class="permission-QUANTITY_UNIT_CONVERSIONS_DELETE btn btn-sm btn-danger qu-conversion-delete-button"
 									href="#"
 									data-qu-conversion-id="{{ $defaultQuConversion->id }}">
 									<i class="fa-solid fa-trash"></i>

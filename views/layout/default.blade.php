@@ -161,7 +161,17 @@
 			class="collapse navbar-collapse">
 			<ul class="navbar-nav navbar-sidenav">
 
-				@if(VICTUAL_FEATURE_FLAG_STOCK && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW))
+				@php
+				// Reuse the resolved, credential-limited rows already sent to the browser.
+				$granted = [];
+				foreach ($permissions as $permission) {
+					if ($permission['has_permission']) {
+						$granted[$permission['permission_name']] = true;
+					}
+				}
+				$mayOpen = fn (string ...$reads): bool => !array_diff_key(array_flip($reads), $granted);
+				@endphp
+				@if(VICTUAL_FEATURE_FLAG_STOCK && $mayOpen(...\Victual\Controllers\StockController::OVERVIEW_READS))
 				<li class="nav-item nav-item-sidebar @if($viewName == 'stockoverview') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -173,7 +183,7 @@
 					</a>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_SHOPPINGLIST_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST && $mayOpen(...\Victual\Controllers\StockController::SHOPPING_LIST_READS))
 				<li class="nav-item nav-item-sidebar @if($viewName == 'shoppinglist') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -274,7 +284,8 @@
 				</li>
 				@endif
 
-				@if(VICTUAL_FEATURE_FLAG_STOCK && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW))
+				@if(VICTUAL_FEATURE_FLAG_STOCK)
+				@if($mayOpen(...\Victual\Controllers\StockController::BOOKING_WITH_STORE_READS))
 				<div class="nav-item-divider"></div>
 				<li class="nav-item nav-item-sidebar permission-STOCK_PURCHASE @if($viewName == 'purchase') active-page @endif"
 					data-toggle="tooltip"
@@ -286,6 +297,8 @@
 						<span class="nav-link-text">{{ $__t('Purchase') }}</span>
 					</a>
 				</li>
+				@endif
+				@if($mayOpen(...\Victual\Controllers\StockController::BOOKING_READS))
 				<li class="nav-item nav-item-sidebar permission-STOCK_CONSUME @if($viewName == 'consume') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -296,6 +309,7 @@
 						<span class="nav-link-text">{{ $__t('Consume') }}</span>
 					</a>
 				</li>
+				@endif
 				{{-- Medication flyout (D5, issue 1007): one parent over the presets, inbox and refills pages. Each child keeps the
 				     gate it had as a top-level entry; the parent renders when at least one child does. The flyout is the same
 				     Bootstrap collapse the "Manage master data" entry uses, expanded when the current page is one of its children. --}}
@@ -336,7 +350,7 @@
 					</ul>
 				</li>
 				@endif
-				@if(VICTUAL_FEATURE_FLAG_STOCK_LOCATION_TRACKING)
+				@if(VICTUAL_FEATURE_FLAG_STOCK_LOCATION_TRACKING && $mayOpen(...\Victual\Controllers\StockController::BOOKING_READS))
 				<li class="nav-item nav-item-sidebar permission-STOCK_TRANSFER @if($viewName == 'transfer') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -348,6 +362,7 @@
 					</a>
 				</li>
 				@endif
+				@if($mayOpen(...\Victual\Controllers\StockController::BOOKING_WITH_STORE_READS))
 				<li class="nav-item nav-item-sidebar permission-STOCK_INVENTORY @if($viewName == 'inventory') active-page @endif"
 					data-toggle="tooltip"
 					data-placement="right"
@@ -358,6 +373,7 @@
 						<span class="nav-link-text">{{ $__t('Inventory') }}</span>
 					</a>
 				</li>
+				@endif
 				@endif
 				@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
 				<li class="nav-item nav-item-sidebar permission-CHORE_TRACK_EXECUTION @if($viewName == 'choretracking') active-page @endif"
@@ -427,14 +443,16 @@
 					</a>
 					<ul id="sub-nav-manage-master-data"
 						class="sidenav-second-level collapse @if(in_array($viewName, $masterDataViews)) show @endif">
+						@if($mayOpen(...\Victual\Controllers\StockController::PRODUCTS_READS))
 						<li class="@if($viewName == 'products') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/products') }}">
 								<span class="nav-link-text">{{ $__t('Products') }}</span>
 							</a>
 						</li>
-						@if(VICTUAL_FEATURE_FLAG_STOCK && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW))
-						@if(VICTUAL_FEATURE_FLAG_STOCK_LOCATION_TRACKING)
+						@endif
+						@if(VICTUAL_FEATURE_FLAG_STOCK)
+						@if(VICTUAL_FEATURE_FLAG_STOCK_LOCATION_TRACKING && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_LOCATIONS_READ))
 						<li class="@if($viewName == 'locations') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/locations') }}">
@@ -442,7 +460,7 @@
 							</a>
 						</li>
 						@endif
-						@if(VICTUAL_FEATURE_FLAG_STOCK_PRICE_TRACKING)
+						@if(VICTUAL_FEATURE_FLAG_STOCK_PRICE_TRACKING && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_STORES_READ))
 						<li class="@if($viewName == 'shoppinglocations') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/shoppinglocations') }}">
@@ -451,18 +469,22 @@
 						</li>
 						@endif
 						@endif
+						@if($mayOpen(\Victual\Controllers\Users\User::PERMISSION_QUANTITY_UNITS_READ))
 						<li class="@if($viewName == 'quantityunits') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/quantityunits') }}">
 								<span class="nav-link-text">{{ $__t('Quantity units') }}</span>
 							</a>
 						</li>
+						@endif
+						@if($mayOpen(...\Victual\Controllers\StockController::PRODUCT_GROUPS_READS))
 						<li class="@if($viewName == 'productgroups') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/productgroups') }}">
 								<span class="nav-link-text">{{ $__t('Product groups') }}</span>
 							</a>
 						</li>
+						@endif
 						@if(VICTUAL_FEATURE_FLAG_CHORES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CHORES_VIEW))
 						<li class="@if($viewName == 'chores') active-page @endif">
 							<a class="nav-link discrete-link"
@@ -697,10 +719,12 @@
 						data-toggle="dropdown"><i class="fa-solid fa-wrench"></i> <span class="d-inline d-lg-none">{{ $__t('Settings') }}</span></a>
 
 					<div class="dropdown-menu dropdown-menu-right">
+						@if($mayOpen(...\Victual\Controllers\StockController::STOCK_SETTINGS_READS))
 						<a class="dropdown-item discrete-link"
 							href="{{ $U('/stocksettings') }}"><i class="fa-solid fa-fw fa-box"></i>&nbsp;{{ $__t('Stock settings') }}</a>
-						@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_SHOPPINGLIST_VIEW))
-						<a class="dropdown-item discrete-link permission-SHOPPINGLIST"
+						@endif
+						@if(VICTUAL_FEATURE_FLAG_SHOPPINGLIST && $mayOpen(\Victual\Controllers\Users\User::PERMISSION_SHOPPING_LISTS_READ))
+						<a class="dropdown-item discrete-link"
 							href="{{ $U('/shoppinglistsettings') }}"><i class="fa-solid fa-fw fa-shopping-cart"></i>&nbsp;{{ $__t('Shopping list settings') }}</a>
 						@endif
 						@if(VICTUAL_FEATURE_FLAG_RECIPES && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_RECIPES_VIEW))

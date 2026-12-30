@@ -68,7 +68,7 @@
 			))
 
 			<button id="save-shopping-location-button"
-				class="btn btn-success">{{ $__t('Save') }}</button>
+				class="permission-STORES_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 
 		</form>
 	</div>

@@ -180,7 +180,7 @@
 			))
 
 			<button id="save-purchase-button"
-				class="btn btn-success d-block">{{ $__t('OK') }}</button>
+				class="permission-STOCK_PURCHASE btn btn-success d-block">{{ $__t('OK') }}</button>
 
 		</form>
 	</div>
