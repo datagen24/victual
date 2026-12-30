@@ -106,13 +106,18 @@ class UsersService extends BaseService
 	 * PasswordLogin treats an empty login password: it is not a guess and should not cost
 	 * one.
 	 *
+	 * The returned hash is for EditUser(), which runs in a transaction this check cannot be
+	 * part of: a rollback there would undo the failed attempt recorded here. EditUser()
+	 * compares it with the stored one once it holds the row (issue #1296).
+	 *
 	 * @param string $purpose What the password is asked for, for the message
+	 * @return string The stored hash the password matched
 	 * @throws \Victual\Controllers\Users\PermissionMissingException Never - see below
 	 * @throws \Exception When the password does not match, so that the answer is the same
 	 *                    400 as any other refused edit rather than a 403, which would say
 	 *                    "you are allowed, but" about a credential check
 	 */
-	public function CheckCurrentPassword(int $userId, ?string $currentPassword, bool $throttle = false, string $purpose = 'to change the password'): void
+	public function CheckCurrentPassword(int $userId, ?string $currentPassword, bool $throttle = false, string $purpose = 'to change the password'): string
 	{
 		$user = $this->DB->users($userId);
 
@@ -148,6 +153,8 @@ class UsersService extends BaseService
 		{
 			LoginThrottleService::GetInstance()->ClearAttempts($user->username);
 		}
+
+		return $user->password;
 	}
 
 	/**
@@ -404,11 +411,20 @@ class UsersService extends BaseService
 	 * change - is spared, so changing one's own password does not log that browser out.
 	 * API keys are a separate credential and are deliberately left alone throughout.
 	 *
+	 * A password change locks the users row before it reads the flag and the hash, so that
+	 * two changes of one account run one after the other. The caller holds the transaction
+	 * that keeps the lock. $acceptedPasswordHash is what CheckCurrentPassword() returned, or
+	 * null when no current password was asked for (an administrator's reset). When the
+	 * stored hash is another one by now, the current password that was checked is no longer
+	 * the current one, and the change is refused. That is not a wrong guess, so no failed
+	 * attempt is recorded (issue #1296).
+	 *
 	 * @return string|null The new session key to set as the response's cookie in place of
 	 *                      the one just revoked, or null when no replacement was minted
 	 * @throws \Exception When the user does not exist
+	 * @throws EInvalidApiQuery When the password was changed after it was checked
 	 */
-	public function EditUser(int $userId, string $username, ?string $firstName, ?string $lastName, ?string $password, ?string $pictureFileName = null, ?string $actingSessionKey = null, bool $isSelf = false): ?string
+	public function EditUser(int $userId, string $username, ?string $firstName, ?string $lastName, ?string $password, ?string $pictureFileName = null, ?string $actingSessionKey = null, bool $isSelf = false, #[\SensitiveParameter] ?string $acceptedPasswordHash = null): ?string
 	{
 		if (!$this->UserExists($userId))
 		{
@@ -429,7 +445,19 @@ class UsersService extends BaseService
 			return null;
 		}
 
-		$wasFlagged = (int)$user->must_change_password === 1;
+		$locked = DatabaseService::GetInstance()->ExecuteCredentialStatement('SELECT password, must_change_password FROM users WHERE id = ? FOR UPDATE', [$userId])->fetch(\PDO::FETCH_ASSOC);
+
+		if ($locked === false)
+		{
+			throw new \Exception('User does not exist');
+		}
+
+		if ($acceptedPasswordHash !== null && !hash_equals($acceptedPasswordHash, $locked['password']))
+		{
+			throw new EInvalidApiQuery('The password was changed by another request in the meantime');
+		}
+
+		$wasFlagged = (int)$locked['must_change_password'] === 1;
 
 		// Whatever the password is now, it is not the seeded default any more - unless somebody
 		// deliberately set it back to that, which the next login will notice. Written in the same

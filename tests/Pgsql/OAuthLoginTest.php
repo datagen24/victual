@@ -4,6 +4,7 @@ namespace Victual\Tests\Pgsql;
 
 use Firebase\JWT\JWT;
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\OAuth\LoginAttempt;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -273,6 +274,51 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 		self::assertSame(401, self::send('GET', '/api/user', cookie: 'provider-session')['status']);
 	}
 
+	/**
+	 * Of two password changes sent at once, both with the right current password, only the first
+	 * counts (issue #1296). Without USERS_EDIT_SELF the users row is all they wait for; with it
+	 * they already wait for each other in RolesService::Mutate(), after the password was checked.
+	 */
+	#[DataProvider('withAndWithoutEditSelf')]
+	public function testTwoForcedPasswordChangesAtOnce(bool $editSelf): void
+	{
+		if ($editSelf)
+		{
+			self::grant('USERS_EDIT_SELF');
+		}
+		self::$db->exec('UPDATE users SET must_change_password = 1 WHERE id = ' . self::USER);
+		self::signIn();
+
+		// Holding the row lets both requests pass the password check before either one writes
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		self::$db->exec('SELECT 1 FROM users WHERE id = ' . self::USER . ' FOR UPDATE');
+		$change = fn (string $password) => self::start('PUT', '/api/users/' . self::USER, body: ['password' => $password, 'current_password' => self::PASSWORD], cookie: 'provider-session');
+		$first = $change('the first new password');
+		$firstPid = self::waitForBlockedBy($pid);
+		$second = $change('the second new password');
+		self::waitForBlockedBy($firstPid);
+		self::$db->commit();
+		$first = self::finish($first);
+		$second = self::finish($second);
+
+		self::assertSame(204, $first['status'], $first['body']);
+		self::assertSame(400, $second['status'], $second['body']);
+		self::assertStringContainsString('changed by another request', $second['json']['error_message']);
+		self::assertSame(0, self::Number('SELECT count(*) FROM login_attempts'), 'the refusal is not a failed attempt');
+
+		$hash = self::$db->query('SELECT password FROM users WHERE id = ' . self::USER)->fetchColumn();
+		self::assertTrue(password_verify('the first new password', $hash));
+		self::assertSame(1, self::sessions(), 'the session that the first change opened');
+		self::assertSame(1, self::Number('SELECT count(*) FROM oauth_sessions JOIN sessions ON sessions.id = session_id'), 'is still one that Keycloak opened');
+	}
+
+	/** @return array<string, array{bool}> */
+	public static function withAndWithoutEditSelf(): array
+	{
+		return ['without USERS_EDIT_SELF' => [false], 'with USERS_EDIT_SELF' => [true]];
+	}
+
 	// ------------------------------------------------------------------ logging out
 
 	public function testLoggingOutEndsTheSignInToo(): void
@@ -396,15 +442,17 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 		self::assertSame(401, self::send('GET', '/api/user', cookie: 'late-session')['status']);
 	}
 
-	private static function waitForBlockedBy(int $pid): void
+	/** @return int The backend that waits for $pid */
+	private static function waitForBlockedBy(int $pid): int
 	{
-		$waiting = self::$db->prepare('SELECT count(*) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
+		$waiting = self::$db->prepare('SELECT max(pid) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
 		for ($i = 0; $i < 500; $i++)
 		{
 			$waiting->execute([$pid]);
-			if ((int)$waiting->fetchColumn() > 0)
+			$blocked = (int)$waiting->fetchColumn();
+			if ($blocked > 0)
 			{
-				return;
+				return $blocked;
 			}
 			usleep(20000);
 		}

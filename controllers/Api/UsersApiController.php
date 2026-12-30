@@ -338,6 +338,7 @@ class UsersApiController extends BaseApiController
 				self::RefuseChangesBeyondThePassword($request, $stored, $username, $requestBody);
 			}
 
+			$acceptedPasswordHash = null;
 			if ($isSelf && !empty($requestBody['password'] ?? null))
 			{
 				// Throttled on every self password change now, not only the forced-rotation
@@ -345,14 +346,15 @@ class UsersApiController extends BaseApiController
 				// guess free of cost on the ordinarily-permitted path, the same gap the
 				// bypass had before it was throttled at all. A wrong guess here and a wrong
 				// login password now share one per-username counter.
-				UsersService::GetInstance()->CheckCurrentPassword($targetUserId, $requestBody['current_password'] ?? null, true);
+				// Before the transaction, which would roll a failed attempt back.
+				$acceptedPasswordHash = UsersService::GetInstance()->CheckCurrentPassword($targetUserId, $requestBody['current_password'] ?? null, true);
 			}
 
 			// Set only inside $write, and read only after the transaction wrapping it has
 			// committed - see the comment where it is read, below.
 			$newSessionKey = null;
 
-			$write = function () use ($isSelf, $username, $requestBody, $response, $request, $targetUserId, $actingSessionKey, &$newSessionKey)
+			$write = function () use ($isSelf, $username, $requestBody, $response, $request, $targetUserId, $actingSessionKey, $acceptedPasswordHash, &$newSessionKey)
 			{
 				if (!$isSelf) User::CheckMayAdminister($request, $targetUserId);
 
@@ -387,7 +389,8 @@ class UsersApiController extends BaseApiController
 					$requestBody['password'] ?? null,
 					$pictureFileName,
 					$actingSessionKey,
-					$isSelf
+					$isSelf,
+					$acceptedPasswordHash
 				);
 
 				return $this->EmptyApiResponse($response);
