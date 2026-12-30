@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Victual\Services\BaseService;
 use Victual\Services\ConsumptionException;
@@ -15,18 +16,9 @@ use Victual\Tests\Support\Subprocess;
 /**
  * ConsumptionRefillService::ListRefills() and ::Notices() against a revoke, on a fixed schedule.
  *
- * Both reads pick their candidate recipes with ConsumptionRecipeService::ListRecipes(), which takes no
- * lock, and then read each recipe's refill facts. A share revoked between the two steps must leave the
- * reader with nothing of that recipe. ConsumptionRefillRaceTest races two calls with random delays and
- * so cannot hit that window on purpose. This class holds it open.
- *
- * The schedule: the test connection takes what a revoke takes, the recipe row `FOR UPDATE`, and
- * `ACCESS EXCLUSIVE` on consumption_refill_settings, the first table a refill read touches after the
- * candidate list. A reader subprocess is started and the test waits until PostgreSQL reports it blocked
- * on a lock. Then the test deletes the share, records a new fill and commits. Without the fix the reader
- * is blocked on the settings table, after it has chosen its candidates and without any recipe lock, so
- * it resumes with the revoked recipe and the new fill. With the fix it is blocked on the recipe row and
- * resumes to find no share.
+ * Both reads select candidates, lock the recipe rows, then check permissions before reading refill
+ * facts. The second connection can hold a recipe FOR UPDATE, the settings table ACCESS EXCLUSIVE,
+ * or both. The tests change the fixture after PostgreSQL reports that the reader is waiting.
  */
 class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 {
@@ -78,9 +70,9 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 	}
 
 	/** A recipe the owner holds and the reader may read, whose last fill makes it due on AS_OF. */
-	private static function fixture(): array
+	private static function fixture(string $namePrefix = 'Read race'): array
 	{
-		$name = 'Read race ' . bin2hex(random_bytes(8));
+		$name = $namePrefix . ' ' . bin2hex(random_bytes(8));
 		$recipe = self::$recipes->CreateRecipe($name, null, [['product_id' => self::$product, 'amount' => 1, 'qu_id' => self::$unit]], self::OWNER);
 		self::$recipes->SetShare($recipe, self::READER, [], self::OWNER);
 		self::$service->RecordFill($recipe, ['filled_on' => '2026-01-01', 'supplied_days' => 30], self::AS_OF, self::OWNER);
@@ -142,7 +134,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 	 * Holds the schedule open, applies $change on the revoking connection while the reader is paused,
 	 * commits, and returns the reader's decoded result.
 	 */
-	private function readAcross(string $method, int $recipe, callable $change): array
+	private function readAcross(string $method, int $recipe, callable $change, int $userId = self::READER): array
 	{
 		self::$other->beginTransaction();
 		self::$other->query("SELECT id FROM consumption_recipes WHERE id = $recipe FOR UPDATE");
@@ -150,7 +142,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 
 		try
 		{
-			$reader = $this->start($method, [self::AS_OF, self::READER]);
+			$reader = $this->start($method, [self::AS_OF, $userId]);
 			$this->awaitBlocked(1);
 			$change(self::$other);
 			self::$other->commit();
@@ -259,6 +251,84 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testReadsLockInIdOrderAndOmitACandidateDeletedDuringTheWait(): void
+	{
+		foreach (['ListRefills' => 'refills', 'Notices' => 'notices'] as $method => $key)
+		{
+			[$lowerId, $survivingName] = self::fixture('Z last by name');
+			[$higherId, $deletedName] = self::fixture('A first by name');
+
+			$result = $this->readAcross($method, $higherId, function (PDO $db) use ($lowerId, $higherId): void
+			{
+				// While waiting for the higher id, the reader must already hold the lower id.
+				self::assertFalse($db->query("SELECT id FROM consumption_recipes WHERE id = $lowerId FOR UPDATE SKIP LOCKED")->fetchColumn());
+				$db->exec("DELETE FROM consumption_recipes WHERE id = $higherId");
+			});
+
+			self::assertTrue($result['ok'], json_encode($result));
+			$rows = array_column($result['result'][$key], null, 'recipe_id');
+			self::assertSame($survivingName, $rows[$lowerId]['recipe_name']);
+			self::assertArrayNotHasKey($higherId, $rows);
+			self::assertStringNotContainsString($deletedName, json_encode($result['result']));
+		}
+	}
+
+	public function testRevokingStockViewWhileACandidateLockWaitsRefusesTheWholeRead(): void
+	{
+		[$first] = self::fixture();
+		self::fixture(); // Another candidate still needs its permission check after the first lock.
+		$permission = (int)self::$db->query("SELECT id FROM permission_hierarchy WHERE name = 'STOCK_VIEW'")->fetchColumn();
+		foreach (['ListRefills', 'Notices'] as $method)
+		{
+			try
+			{
+				$result = $this->readAcross($method, $first, function (PDO $db) use ($permission): void
+				{
+					self::assertSame(1, $db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::READER . ' AND permission_id = ' . $permission));
+				});
+				self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: STOCK_VIEW'], $result, $method);
+			}
+			finally
+			{
+				self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) VALUES (?, ?) ON CONFLICT DO NOTHING')->execute([self::READER, $permission]);
+			}
+		}
+	}
+
+	public static function finalCandidateReads(): array
+	{
+		return [
+			'list with one candidate' => ['ListRefills', 1],
+			'list with two candidates' => ['ListRefills', 2],
+			'notices with one candidate' => ['Notices', 1],
+			'notices with two candidates' => ['Notices', 2],
+		];
+	}
+
+	#[DataProvider('finalCandidateReads')]
+	public function testRevokingStockViewDuringTheFinalLockWaitRefusesTheWholeRead(string $method, int $count): void
+	{
+		$insert = self::$db->prepare("INSERT INTO users (username, password) VALUES (?, 'fixture') RETURNING id");
+		$insert->execute(['rfread-final-' . $method . '-' . $count]);
+		$reader = (int)$insert->fetchColumn();
+		$grant = self::$db->prepare("INSERT INTO user_permissions (user_id, permission_id) SELECT ?, id FROM permission_hierarchy WHERE name = 'STOCK_VIEW'");
+		$grant->execute([$reader]);
+		for ($i = 0; $i < $count; $i++)
+		{
+			[$last] = self::fixture();
+			self::$recipes->SetShare($last, $reader, [], self::OWNER);
+		}
+		self::assertCount($count, self::$recipes->ListRecipes($reader));
+
+		$result = $this->readAcross($method, $last, function (PDO $db) use ($reader): void
+		{
+			self::assertSame(1, $db->exec("DELETE FROM user_permissions WHERE user_id = $reader"));
+		}, $reader);
+
+		self::assertFalse($result['ok']);
+		self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: STOCK_VIEW'], $result);
+	}
+
 	/** A Notices read paused while a fill that clears the due date is committed raises no notice for the recipe. */
 	public function testNoticesPausedAcrossAFillThatClearsTheDueDateRaiseNothing(): void
 	{
@@ -280,8 +350,8 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		self::fixture();
 		$refusing = new class extends ConsumptionRecipeService
 		{
-			/** Always throws a 403 permission_missing ConsumptionException, standing in for a lock check that refuses. */
-			public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate): array
+			/** Return the refusal from the candidate lock and permission check. */
+			public function LockReadableRefillRecipeIds(int $userId): array
 			{
 				throw new ConsumptionException(403, 'permission_missing', 'Permission missing: STOCK_VIEW');
 			}

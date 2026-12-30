@@ -142,6 +142,40 @@ class ConsumptionRecipeService extends BaseService
 
 	// --- Reads -------------------------------------------------------------------------------
 
+	/**
+	 * Lock the refill candidates in ascending ID and return the readable IDs in their original
+	 * name order. The caller holds the transaction until it has read the refill facts.
+	 *
+	 * @return list<int>
+	 */
+	public function LockReadableRefillRecipeIds(int $userId): array
+	{
+		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$db = $this->Db();
+		$candidates = $db->prepare('SELECT r.id FROM consumption_recipes r
+			JOIN consumption_recipe_rights rights ON rights.recipe_id = r.id
+			WHERE rights.user_id = ? ORDER BY lower(r.name), r.id');
+		$candidates->execute([$userId]);
+		$ids = array_map('intval', $candidates->fetchAll(\PDO::FETCH_COLUMN));
+		if ($ids === [])
+		{
+			return [];
+		}
+
+		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$locks = $db->prepare('SELECT id FROM consumption_recipes WHERE id = ANY(?::integer[]) ORDER BY id FOR SHARE');
+		$locks->execute(['{' . implode(',', $ids) . '}']);
+		$lockedIds = $locks->fetchAll(\PDO::FETCH_COLUMN);
+
+		// A lock wait can outlive either grant. Check both in fresh statements and restrict
+		// the rights query to rows this transaction actually locked.
+		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$rights = $db->prepare('SELECT recipe_id FROM consumption_recipe_rights WHERE user_id = ? AND recipe_id = ANY(?::integer[])');
+		$rights->execute([$userId, '{' . implode(',', $lockedIds) . '}']);
+
+		return array_values(array_intersect($ids, $rights->fetchAll(\PDO::FETCH_COLUMN)));
+	}
+
 	/** Every recipe the user owns or holds a share on, by name. */
 	public function ListRecipes(?int $userId = null): array
 	{

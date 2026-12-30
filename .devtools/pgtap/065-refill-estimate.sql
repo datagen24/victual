@@ -1,6 +1,6 @@
 -- Port the typed calendar and rule cases from RefillEstimatorTest (ADR-0042).
 BEGIN;
-SELECT plan(78);
+SELECT plan(89);
 
 SET LOCAL TIME ZONE 'America/New_York';
 
@@ -58,7 +58,13 @@ FROM (VALUES
 	('2026-01-01', NULL, NULL, NULL, NULL, NULL, NULL, 'invalid_supply', 'Missing supply'),
 	('2026-01-01', -30, NULL, NULL, NULL, NULL, NULL, 'invalid_supply', 'Negative supply'),
 	('2026-01-01', NULL, 'days_before_end', 7, NULL, NULL, NULL, 'invalid_supply', 'Days before end requires a supply'),
+	('2026-01-01', 0, 'days_before_end', 7, NULL, NULL, NULL, 'invalid_supply', 'Days before end rejects zero supply'),
+	('2026-01-01', 731, 'days_before_end', 7, NULL, NULL, NULL, 'invalid_supply', 'Days before end rejects a supply over 730'),
+	('2026-01-01', -30, 'days_before_end', 7, NULL, NULL, NULL, 'invalid_supply', 'Days before end rejects negative supply'),
 	('2026-01-01', NULL, 'fraction_elapsed', 80, NULL, NULL, NULL, 'invalid_supply', 'Fraction elapsed requires a supply'),
+	('2026-01-01', 0, 'fraction_elapsed', 80, NULL, NULL, NULL, 'invalid_supply', 'Fraction elapsed rejects zero supply'),
+	('2026-01-01', 731, 'fraction_elapsed', 80, NULL, NULL, NULL, 'invalid_supply', 'Fraction elapsed rejects a supply over 730'),
+	('2026-01-01', -30, 'fraction_elapsed', 80, NULL, NULL, NULL, 'invalid_supply', 'Fraction elapsed rejects negative supply'),
 	('2026-01-01', 2147483647, 'fraction_elapsed', 99, NULL, NULL, NULL, 'invalid_supply', 'Reject an out-of-range supply before multiplication'),
 	('2026-01-01', 730, 'fraction_elapsed', 2147483647, NULL, NULL, NULL, 'invalid_rule', 'Reject an out-of-range percent before multiplication'),
 	('2026-01-01', 14, NULL, NULL, NULL, NULL, NULL, 'result_not_after_fill', 'Fallback reaches the fill date with 14 supplied days'),
@@ -88,6 +94,10 @@ FROM (VALUES
 	('2028-01-03', 7, '2027-12-27', false, 'approaching', NULL, '2027-12-27', 'The warning date can cross a year end'),
 	('2028-03-07', 7, '2028-02-29', false, 'approaching', NULL, '2028-02-29', 'The warning date can land on leap day'),
 	('2028-02-29', 7, '2028-03-01', false, 'due', 1, '2028-02-22', 'The date after a leap-day reorder is one day overdue'),
+	('2027-03-04', 7, '2027-01-01', false, 'ok', NULL, '2027-02-25', 'A seven-day warning for March 4 starts on February 25 in a common year'),
+	('2028-03-04', 7, '2028-01-01', false, 'ok', NULL, '2028-02-26', 'A seven-day warning for March 4 starts on February 26 in a leap year'),
+	('2026-01-01', 0, '2027-01-01', false, 'due', 365, '2026-01-01', 'A common year adds 365 days overdue'),
+	('2028-01-01', 0, '2029-01-01', false, 'due', 366, '2028-01-01', 'A leap year adds 366 days overdue'),
 	('2026-03-07', 0, '2026-03-09', false, 'due', 2, '2026-03-07', 'Spring daylight saving leaves two calendar days overdue'),
 	('2026-10-31', 0, '2026-11-02', false, 'due', 2, '2026-10-31', 'Autumn daylight saving leaves two calendar days overdue'),
 	('2026-03-18', 7, '2026-03-10', true, 'ordered', NULL, '2026-03-11', 'An open order wins over ok and retains the warning date'),
@@ -97,6 +107,12 @@ FROM (VALUES
 	(NULL, 7, '2026-03-18', true, 'ordered', NULL, NULL, 'An open order wins even without a date'),
 	(NULL, 7, '2026-03-18', false, 'unknown', NULL, NULL, 'A missing estimate has no warning or overdue days')
 ) cases(reorder_date, lead_days, as_of, has_open_order, status, days_overdue, warning_date, description);
+
+SET LOCAL TIME ZONE 'Europe/Berlin';
+SELECT results_eq(
+	$$SELECT * FROM refill_estimate(DATE '2026-03-29', NULL, 'fixed_interval', 1, NULL)$$,
+	$$VALUES (DATE '2026-03-30', 'rule:fixed_interval'::text, NULL::text)$$,
+	'One calendar day from the European spring clock change is March 30');
 
 SELECT ok((SELECT provolatile = 'i' AND NOT prosecdef FROM pg_proc
 	WHERE oid = 'refill_estimate(date,integer,text,integer,date)'::regprocedure),

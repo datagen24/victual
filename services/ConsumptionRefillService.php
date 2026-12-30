@@ -10,11 +10,11 @@ use Victual\Services\Database\DomainResult;
  * (ADR-0042, issue 701).
  *
  * Access is the recipe's own (ADR-0040): the `read` right to look, the `edit` right to record or
- * change, and STOCK_VIEW for both (ADR-0042 section 1). Every method locks the recipe row through
- * ConsumptionRecipeService::AuthoriseRefill() inside its own transaction, `FOR UPDATE` for a write
- * and `FOR SHARE` for a read, so a revoke that wins the lock leaves the caller with the same 404 a
- * missing recipe gets, and two writers to one recipe's refill data take turns. No lock on a product is
- * taken: nothing here reads or writes the stock ledger, and no stock operation reads these tables.
+ * change, and STOCK_VIEW for both (ADR-0042 section 1). Reads and acknowledgements lock recipe
+ * rows FOR SHARE. Changes to refill records take FOR UPDATE. A share revoked first removes the
+ * recipe from lists and gives a single-recipe read the same 404 as a missing recipe. Two writers
+ * to one recipe take turns.
+ * Refill operations do not lock products or read or write the stock ledger.
  *
  * Dates are calendar dates (`YYYY-MM-DD`). "Today" is the caller's `as_of`, or the UTC date read once
  * in PHP when the caller sent none; it is passed to the arithmetic as a value. No query here uses
@@ -202,64 +202,10 @@ class ConsumptionRefillService extends BaseService
 		});
 	}
 
-	/**
-	 * The recipes a list read may report, each locked and re-judged before any of its facts are read.
-	 *
-	 * ListRecipes() chooses candidates without a lock, so a share can be revoked, or the recipe deleted,
-	 * before the first fact is read. Each candidate therefore goes through AuthoriseRefill() inside the
-	 * caller's transaction, `FOR SHARE` on the recipe row, which is the lock a single-recipe read takes.
-	 * A candidate that is gone or no longer readable is dropped, exactly as that read answers it with a
-	 * 404, and nothing of it is read. The locks are taken in ascending recipe id, whatever order the
-	 * list is returned in, so two readers never wait on each other's recipes in opposite orders. The
-	 * locks are held to the end of the transaction, which is what makes a revoke wait for the read.
-	 * The recipe is returned from the locked row, so its name is the committed name and not the
-	 * candidate list's.
-	 *
-	 * @return list<array> the locked recipes, in the order ListRecipes() returned them
-	 */
-	private function LockedCandidates(int $userId): array
-	{
-		$candidates = $this->Recipes()->ListRecipes($userId);
-
-		$ids = array_column($candidates, 'id');
-		sort($ids);
-
-		$locked = [];
-		foreach ($ids as $id)
-		{
-			try
-			{
-				[$recipe] = $this->Recipes()->AuthoriseRefill($id, $userId, null, false);
-			}
-			catch (ConsumptionException $exception)
-			{
-				if ($exception->status !== 404)
-				{
-					throw $exception;
-				}
-
-				continue;
-			}
-
-			$locked[$id] = $recipe;
-		}
-
-		$ordered = [];
-		foreach ($candidates as $candidate)
-		{
-			if (isset($locked[$candidate['id']]))
-			{
-				$ordered[] = ['id' => (int)$candidate['id'], 'name' => $locked[$candidate['id']]['name']];
-			}
-		}
-
-		return $ordered;
-	}
-
-	/** Read the locked recipes' facts together, in the candidate order retained by LockedCandidates. */
+	/** Read the locked recipes' facts together in the original candidate order. */
 	private function ReadStates(int $userId, string $asOf, string $asOfSource, bool $noticesOnly): array
 	{
-		$ids = array_column($this->LockedCandidates($userId), 'id');
+		$ids = $this->Recipes()->LockReadableRefillRecipeIds($userId);
 		if ($ids === [])
 		{
 			return [];
