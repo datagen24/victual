@@ -649,7 +649,7 @@ class ConsumptionRecipeService extends BaseService
 			return ['needs_review', 'partially_undone'];
 		}
 
-		return [$event['state'], $event['reason']];
+		return ['booked', null];
 	}
 
 	/** The caller's own events for a recipe, newest first (ADR-0040 rule 2: a share does not expose another user's events). */

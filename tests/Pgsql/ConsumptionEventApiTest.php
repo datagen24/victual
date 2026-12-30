@@ -370,40 +370,49 @@ class ConsumptionEventApiTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	/** Creates a two-product event, undoes the first booking and replays it to persist the partial undo. */
+	private static function partiallyUndoneEvent(string $ref): array
+	{
+		$lines = [];
+		$products = [self::product(3), self::product(3)];
+		foreach ($products as $product)
+		{
+			$lines[] = ['product_id' => $product, 'amount' => 1, 'qu_id' => self::$unit];
+		}
+		$recipe = self::send('POST', '/api/consumption/recipes', 'alice', ['name' => $ref, 'lines' => $lines]);
+		self::assertSame(200, $recipe['status']);
+		$id = $recipe['body']['created_object_id'];
+		$recipeEvents = "/api/consumption/recipes/$id/events";
+		$mapping = self::send('PUT', "/api/consumption/mappings/healthkit/$ref", 'alice', [
+			'recipe_id' => $id, 'unit_labels' => ['dose'], 'location' => ['mode' => 'fixed', 'location_id' => self::$location],
+			'effective_from' => '2026-01-01T00:00:00Z',
+		]);
+		self::assertSame(201, $mapping['status']);
+		$event = "/api/consumption/events/healthkit/$ref-1";
+		$body = self::event($ref, ['unit_label' => 'dose']);
+		$booked = self::send('PUT', $event, 'alice', $body);
+		self::assertSame([201, 'booked'], [$booked['status'], $booked['body']['state']]);
+		$bookings = array_column(self::send('GET', $recipeEvents, 'alice')['body'][0]['lines'], 'stock_log_id', 'product_id');
+		self::assertCount(2, $bookings);
+
+		self::assertSame(204, self::send('POST', "/api/stock/bookings/{$bookings[$products[0]]}/undo", 'alice')['status']);
+		$partial = self::send('PUT', $event, 'alice', $body);
+		self::assertSame([200, true, 'needs_review', 'partially_undone'],
+			[$partial['status'], $partial['body']['replayed'], $partial['body']['state'], $partial['body']['reason']]);
+		$stillPartial = self::send('GET', $recipeEvents, 'alice')['body'][0];
+		self::assertSame(['needs_review', 'partially_undone'], [$stillPartial['state'], $stillPartial['reason']]);
+
+		return [$event, $recipeEvents, $products, $bookings[$products[1]]];
+	}
+
 	/**
 	 * A replay persists a partial journal undo. Reversing the remaining booking in the journal
 	 * then changes the event state on both read routes before another replay.
 	 */
 	public function testEventAndRecipeReadsAfterTheLastPartiallyUndoneBookingIsReversed(): void
 	{
-		$lines = [];
-		foreach ([self::product(3), self::product(3)] as $product)
-		{
-			$lines[] = ['product_id' => $product, 'amount' => 1, 'qu_id' => self::$unit];
-		}
-		$recipe = self::send('POST', '/api/consumption/recipes', 'alice', ['name' => 'Journal undo', 'lines' => $lines]);
-		self::assertSame(200, $recipe['status']);
-		$id = $recipe['body']['created_object_id'];
-		$recipeEvents = "/api/consumption/recipes/$id/events";
-		$mapping = self::send('PUT', '/api/consumption/mappings/healthkit/api-journal', 'alice', [
-			'recipe_id' => $id, 'unit_labels' => ['dose'], 'location' => ['mode' => 'fixed', 'location_id' => self::$location],
-			'effective_from' => '2026-01-01T00:00:00Z',
-		]);
-		self::assertSame(201, $mapping['status']);
-		$event = '/api/consumption/events/healthkit/api-journal-1';
-		$body = self::event('api-journal', ['unit_label' => 'dose']);
-		$booked = self::send('PUT', $event, 'alice', $body);
-		self::assertSame([201, 'booked'], [$booked['status'], $booked['body']['state']]);
-		$bookings = array_column(self::send('GET', $recipeEvents, 'alice')['body'][0]['lines'], 'stock_log_id');
-		self::assertCount(2, $bookings);
-
-		self::assertSame(204, self::send('POST', "/api/stock/bookings/{$bookings[0]}/undo", 'alice')['status']);
-		$partial = self::send('PUT', $event, 'alice', $body);
-		self::assertSame([200, true, 'needs_review', 'partially_undone'],
-			[$partial['status'], $partial['body']['replayed'], $partial['body']['state'], $partial['body']['reason']]);
-		$stillPartial = self::send('GET', $recipeEvents, 'alice')['body'][0];
-		self::assertSame(['needs_review', 'partially_undone'], [$stillPartial['state'], $stillPartial['reason']]);
-		self::assertSame(204, self::send('POST', "/api/stock/bookings/{$bookings[1]}/undo", 'alice')['status']);
+		[$event, $recipeEvents, , $remainingBooking] = self::partiallyUndoneEvent('api-journal');
+		self::assertSame(204, self::send('POST', "/api/stock/bookings/{$remainingBooking}/undo", 'alice')['status']);
 
 		$direct = self::send('GET', $event, 'alice');
 		self::assertSame([200, 'undone', null], [$direct['status'], $direct['body']['state'], $direct['body']['reason']]);
@@ -413,5 +422,32 @@ class ConsumptionEventApiTest extends PgsqlSchemaTestCase
 		$stored = self::$db->prepare('SELECT state, reason FROM consumption_events WHERE id = ?');
 		$stored->execute([$listed['body'][0]['id']]);
 		self::assertSame(['needs_review', 'partially_undone'], $stored->fetch(PDO::FETCH_NUM), 'Reading the event leaves its stored state untouched');
+	}
+
+	public function testRecipeHistoryAndEventReadAsBookedAfterTheUndoneProductIsDeleted(): void
+	{
+		[$event, $recipeEvents, $products] = self::partiallyUndoneEvent('api-product-deletion');
+		$delete = self::$db->prepare('DELETE FROM products WHERE id = ?');
+
+		$stored = self::$db->prepare('SELECT state, reason FROM consumption_events WHERE id = ?');
+		// Removing the undone product leaves one live booking. Removing the other empties the ledger.
+		foreach ($products as $index => $product)
+		{
+			$delete->execute([$product]);
+			$direct = self::send('GET', $event, 'alice');
+			$list = self::send('GET', $recipeEvents, 'alice');
+			self::assertSame([200, 200], [$direct['status'], $list['status']]);
+			self::assertSame(['booked', null], [$direct['body']['state'], $direct['body']['reason']]);
+			$history = $list['body'][0];
+			self::assertCount(1 - $index, $history['lines']);
+			self::assertSame(['booked', null], [$history['state'], $history['reason']]);
+			$stored->execute([$history['id']]);
+			self::assertSame(['needs_review', 'partially_undone'], $stored->fetch(PDO::FETCH_NUM));
+
+			// The recipe undo route still requires a stored booking.
+			$undo = self::send('POST', "$recipeEvents/{$history['id']}/undo", 'alice');
+			self::assertSame([409, 'invalid_state', 'Only a booked consumption can be undone'],
+				[$undo['status'], $undo['body']['error'], $undo['body']['error_message']]);
+		}
 	}
 }
