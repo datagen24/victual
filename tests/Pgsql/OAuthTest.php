@@ -343,6 +343,34 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------ scopes
 
+	public function testHouseholdScopesUseIndividualReadsAndLeaveWritesClosed(): void
+	{
+		$reads = ['RECIPES_READ', 'RECIPE_INGREDIENTS_READ', 'RECIPE_NESTINGS_READ', 'MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ',
+			'CHORES_READ', 'CHORE_LOG_READ', 'TASKS_READ', 'TASK_CATEGORIES_READ', 'BATTERIES_READ', 'BATTERY_CHARGE_CYCLES_READ', 'EQUIPMENT_READ'];
+		foreach ([OAuthScopes::READ_BASE, OAuthScopes::READ_ALL] as $scope)
+		{
+			$permissions = OAuthScopes::PermissionsOf([$scope], '/api/chores');
+			self::assertSame([], array_diff($reads, $permissions));
+			self::assertSame([], array_intersect(['RECIPES_VIEW', 'MEALPLAN_VIEW', 'CHORES_VIEW', 'TASKS_VIEW', 'BATTERIES_VIEW', 'EQUIPMENT_VIEW', 'CHORES_ASSIGN', 'CHORES_MERGE'], $permissions));
+			self::assertContains('EQUIPMENT_VIEW', OAuthScopes::PermissionsOf([$scope], '/api/files/{group}/{fileName}'));
+			self::assertContains('CHORES_VIEW', OAuthScopes::PermissionsOf([$scope], '/api/labels/resolve/{code}'));
+		}
+		self::assertNotContains('CHORES_VIEW', OAuthScopes::PermissionsOf([OAuthScopes::READ_MEDICATIONS], '/api/labels/resolve/{code}'));
+		self::assertNull(OAuthScopes::Requirements('POST', '/api/chores/executions/calculate-next-assignments', null));
+		self::assertNull(OAuthScopes::Requirements('POST', '/api/chores/{choreIdToKeep}/merge/{choreIdToRemove}', null));
+
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('RECIPES_READ', 'RECIPE_INGREDIENTS_READ', 'BATTERIES_READ', 'CHORES_READ', 'TASKS_READ', 'TASK_CATEGORIES_READ');
+		$token = self::token();
+		foreach (['chores', 'batteries', 'tasks'] as $path)
+		{
+			self::assertSame(200, self::withToken($token, 'GET', '/api/' . $path)['status'], $path);
+		}
+		self::assertSame(403, self::withToken($token, 'GET', '/api/recipes/fulfillment')['status']);
+		self::grant('RECIPE_NESTINGS_READ');
+		self::assertSame(200, self::withToken($token, 'GET', '/api/recipes/fulfillment')['status']);
+	}
+
 	public function testStockAndShoppingScopesSeparateUndoEditsAndListHeaders(): void
 	{
 		self::assertEqualsCanonicalizing([

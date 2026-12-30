@@ -27,7 +27,8 @@ export const recipesICanCook: ToolDefinition<typeof inputSchema, typeof outputSc
   title: "Recipes I can cook",
   description:
     "Recipes whose ingredients are all in stock, and recipes that would be once the shopping list is bought.",
-  permission: "RECIPES_VIEW",
+  permission: "RECIPES_READ",
+  alsoRequires: ["RECIPE_INGREDIENTS_READ", "RECIPE_NESTINGS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

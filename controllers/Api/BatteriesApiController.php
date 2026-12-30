@@ -19,7 +19,7 @@ class BatteriesApiController extends BaseApiController
 	 */
 	public function BatteryDetails(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
@@ -33,7 +33,7 @@ class BatteriesApiController extends BaseApiController
 	 */
 	public function Current(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		return $this->FilteredApiResponse($request, $response, BatteriesService::GetInstance()->GetCurrent(), $request->getQueryParams());
 	}
@@ -47,9 +47,9 @@ class BatteriesApiController extends BaseApiController
 	 * Returns the created battery_charge_cycles row (200) or a 400 error response.
 	 *
 	 * Issue #908 (maintainer decision 2026-10-18): a write-only client, such as a smart charger
-	 * reporting through an integration, may track a charge without BATTERIES_VIEW. It gets
+	 * reporting through an integration, may track a charge without BATTERIES_READ. It gets
 	 * only `{"id": <charge cycle id>}`, enough to undo the cycle, because reading the row is
-	 * BATTERIES_VIEW's (ADR-0035). A caller with BATTERIES_VIEW gets the full row as before.
+	 * BATTERIES_READ's (ADR-0035). A caller with BATTERIES_READ gets the full row as before.
 	 */
 	public function TrackChargeCycle(Request $request, Response $response, array $args)
 	{
@@ -68,7 +68,7 @@ class BatteriesApiController extends BaseApiController
 			$trackedTime = $this->RequestedTimestamp($request, $requestBody, 'tracked_time');
 
 			$chargeCycleId = BatteriesService::GetInstance()->TrackChargeCycle($args['batteryId'], $trackedTime);
-			if (!User::HasPermissions(User::PERMISSION_BATTERIES_VIEW))
+			if (!User::HasPermissions(User::PERMISSION_BATTERIES_READ))
 			{
 				return $this->ApiResponse($response, ['id' => (int)$chargeCycleId]);
 			}

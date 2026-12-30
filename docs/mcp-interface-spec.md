@@ -268,7 +268,8 @@ Six tools, the plan's table made concrete. Shared conventions first:
     `STOCK_ENTRIES_READ` and `PRODUCTS_READ`. All except `missing_products` also
     need `QUANTITY_UNITS_READ` for unit names.
   - `shopping_list` needs `SHOPPING_LIST_ITEMS_READ`, `PRODUCTS_READ` and
-    `QUANTITY_UNITS_READ`. `recipes_i_can_cook` still needs `RECIPES_VIEW`.
+    `QUANTITY_UNITS_READ`. `recipes_i_can_cook` needs `RECIPES_READ`,
+    `RECIPE_INGREDIENTS_READ` and `RECIPE_NESTINGS_READ`.
   - `recent_transactions` needs `STOCK_JOURNAL_READ`, `PRODUCTS_READ` and
     `QUANTITY_UNITS_READ`. Reading the journal and undoing a transaction are separate grants.
   - `add_to_shopping_list` needs `SHOPPING_LIST_ITEMS_CREATE`. If the product is

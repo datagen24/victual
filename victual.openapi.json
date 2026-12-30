@@ -7445,7 +7445,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires RECIPES_VIEW. "
+				"description": "Requires RECIPES_READ, RECIPE_INGREDIENTS_READ and RECIPE_NESTINGS_READ."
 			}
 		},
 		"/recipes/{recipeId}/consume": {
@@ -7506,7 +7506,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires RECIPES_VIEW to read the recipe and STOCK_CONSUME to consume it. A recipe that produces a product, including through a meal-plan shadow's original recipe, also requires STOCK_PURCHASE."
+				"description": "Requires RECIPES_READ to read the recipe and STOCK_CONSUME to consume it. A recipe that produces a product, including through a meal-plan shadow's original recipe, also requires STOCK_PURCHASE."
 			}
 		},
 		"/recipes/fulfillment": {
@@ -7573,7 +7573,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires RECIPES_VIEW. "
+				"description": "Requires RECIPES_READ, RECIPE_INGREDIENTS_READ and RECIPE_NESTINGS_READ."
 			}
 		},
 		"/recipes/{recipeId}/copy": {
@@ -7647,7 +7647,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires RECIPES to copy and RECIPES_VIEW to read the source recipe."
+				"description": "Requires RECIPES_READ, RECIPE_INGREDIENTS_READ and RECIPE_NESTINGS_READ on the source and RECIPES_CREATE, RECIPE_INGREDIENTS_CREATE and RECIPE_NESTINGS_CREATE for the copy."
 			}
 		},
 		"/chores": {
@@ -7704,7 +7704,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires CHORES_VIEW. "
+				"description": "Requires CHORES_READ."
 			}
 		},
 		"/chores/{choreId}": {
@@ -7765,12 +7765,13 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires CHORES_VIEW. "
+				"description": "Requires CHORES_READ."
 			}
 		},
 		"/chores/{choreId}/execute": {
 			"post": {
 				"summary": "Tracks an execution of the given chore",
+				"description": "Requires CHORE_TRACK_EXECUTION and, when the execution consumes stock, STOCK_CONSUME.",
 				"tags": [
 					"Chores"
 				],
@@ -7864,6 +7865,7 @@
 		"/chores/executions/{executionId}/undo": {
 			"post": {
 				"summary": "Undoes a chore execution",
+				"description": "Requires CHORE_UNDO_EXECUTION. Reversing a linked stock booking also requires STOCK_BOOKINGS_UNDO.",
 				"tags": [
 					"Chores"
 				],
@@ -7934,6 +7936,7 @@
 		"/chores/executions/calculate-next-assignments": {
 			"post": {
 				"summary": "(Re)calculates all next user assignments of all chores",
+				"description": "Requires CHORES_ASSIGN.",
 				"tags": [
 					"Chores"
 				],
@@ -8066,12 +8069,13 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). The removed chore's userfield values are deleted with it."
+				"description": "Requires CHORES_MERGE. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). The removed chore's userfield values are deleted with it."
 			}
 		},
 		"/batteries": {
 			"get": {
 				"summary": "Returns all batteries incl. the next estimated charge time per battery",
+				"description": "Requires BATTERIES_READ.",
 				"tags": [
 					"Batteries"
 				],
@@ -8128,6 +8132,7 @@
 		"/batteries/{batteryId}": {
 			"get": {
 				"summary": "Returns details of the given battery",
+				"description": "Requires BATTERIES_READ.",
 				"tags": [
 					"Batteries"
 				],
@@ -8188,6 +8193,7 @@
 		"/batteries/{batteryId}/charge": {
 			"post": {
 				"summary": "Tracks a charge cycle of the given battery",
+				"description": "Requires BATTERIES_TRACK_CHARGE_CYCLE.",
 				"tags": [
 					"Batteries"
 				],
@@ -8221,7 +8227,7 @@
 				},
 				"responses": {
 					"200": {
-						"description": "The charge cycle was tracked. A caller with BATTERIES_VIEW gets the new battery_charge_cycles row. A caller without it, such as a write-only charger integration, gets only `id`, the new cycle's id, which is what POST /batteries/charge-cycles/{chargeCycleId}/undo takes; reading the row needs BATTERIES_VIEW (ADR-0035, issue #908).",
+						"description": "The charge cycle was tracked. A caller with BATTERIES_READ gets the new battery_charge_cycles row. A caller without it, such as a write-only charger integration, gets only `id`, the new cycle's id, which is what POST /batteries/charge-cycles/{chargeCycleId}/undo takes; reading the row needs BATTERIES_READ (ADR-0035, issue #908).",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -8272,6 +8278,7 @@
 		"/batteries/charge-cycles/{chargeCycleId}/undo": {
 			"post": {
 				"summary": "Undoes a battery charge cycle",
+				"description": "Requires BATTERIES_UNDO_CHARGE_CYCLE.",
 				"tags": [
 					"Batteries"
 				],
@@ -8383,7 +8390,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires TASKS_VIEW. "
+				"description": "Requires TASKS_READ and TASK_CATEGORIES_READ."
 			}
 		},
 		"/tasks/{taskId}/complete": {
