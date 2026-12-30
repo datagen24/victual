@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
@@ -1043,25 +1044,61 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::fail('The competing request did not wait for the held transaction');
 	}
 
-	public function testDeleteRaceReturnsStockExplanationAfterItsPrecheckPassed(): void
+	public static function competingLocationReferences(): array
 	{
-		$location = (int)self::$db->query("INSERT INTO locations(name) VALUES('Delete race') RETURNING id")->fetchColumn();
-		$product = self::insertProduct('Delete race product');
+		return [
+			'stock alone' => [false],
+			'stock and a minimum' => [true],
+		];
+	}
+
+	#[DataProvider('competingLocationReferences')]
+	public function testDeleteRaceReturnsTheWinningReferenceAfterItsPrecheckPassed(bool $withMinimum): void
+	{
+		$name = $withMinimum ? 'Minimum and stock delete race' : 'Stock delete race';
+		$statement = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
+		$statement->execute([$name]);
+		$location = (int)$statement->fetchColumn();
+		$product = self::insertProduct($name);
 		$subprocess = null;
-		DatabaseService::GetInstance()->InTransaction(function () use ($location, $product, &$subprocess)
+		DatabaseService::GetInstance()->InTransaction(function () use ($location, $product, $withMinimum, &$subprocess)
 		{
-			// Block DELETE after its stock precheck; then the booking wins the race.
+			// These references commit together after the request has waited on the location.
 			self::$db->exec('SELECT id FROM locations WHERE id=' . $location . ' FOR UPDATE');
 			$subprocess = self::startSubprocess('DELETE', '/api/objects/locations/' . $location);
 			self::waitForBlockedBy((int)self::$db->query('SELECT pg_backend_pid()')->fetchColumn());
 			$response = self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE, 'location_id' => $location]), new Response(), ['productId' => $product]);
 			self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+			if ($withMinimum)
+			{
+				self::$db->prepare('INSERT INTO product_location_min_stock (product_id, location_id) VALUES (?, ?)')->execute([$product, $location]);
+			}
 		});
 		$result = self::finishSubprocess($subprocess);
 		self::assertSame(400, $result['status']);
+		// #1181: committed stock takes precedence even if the minimum also blocks the delete.
 		self::assertSame(['error_message' => 'Location has stock; move or consume it before deleting the location'], json_decode($result['body'], true));
+		self::assertSame((int)$withMinimum, (int)self::$db->query('SELECT count(*) FROM product_location_min_stock WHERE location_id=' . $location)->fetchColumn());
 		self::assertSame(2.0, self::stockAmount($product));
 		self::assertSame(1, (int)self::$db->query('SELECT count(*) FROM locations WHERE id=' . $location)->fetchColumn());
+	}
+
+	public function testWaitingDeleteKeepsAReplacementWithTheSameLocationId(): void
+	{
+		$location = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Original delete target') RETURNING id")->fetchColumn();
+		$subprocess = null;
+		DatabaseService::GetInstance()->InTransaction(function () use ($location, &$subprocess)
+		{
+			self::$db->prepare('SELECT id FROM locations WHERE id = ? FOR UPDATE')->execute([$location]);
+			$subprocess = self::startSubprocess('DELETE', '/api/objects/locations/' . $location);
+			self::waitForBlockedBy((int)self::$db->query('SELECT pg_backend_pid()')->fetchColumn());
+			self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$location]);
+			self::$db->prepare("INSERT INTO locations (id, name) VALUES (?, 'Replacement location')")->execute([$location]);
+		});
+
+		$result = self::finishSubprocess($subprocess);
+		self::assertSame(204, $result['status'], $result['body']);
+		self::assertSame('Replacement location', self::$db->query('SELECT name FROM locations WHERE id = ' . $location)->fetchColumn());
 	}
 
 	public function testPurchaseRaceWithCommittedDeletionIsReadableAndAtomic(): void

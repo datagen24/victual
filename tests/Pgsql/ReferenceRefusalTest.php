@@ -4,7 +4,9 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PDOException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
@@ -193,24 +195,79 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		self::assertSame($result['headers']['X-Request-Id'][0], $context['request_id']);
 	}
 
-	public function testADeferredReferenceRefusalRollsBackTheDeletionAtCommit(): void
+	public static function deferredDeleteEntities(): array
 	{
-		$class = self::insertRow('storage_classes', ['name' => 'Deferred reference', 'treats_as_freezer' => 0, 'sort_order' => 999]);
+		return [['storage_classes', ['name' => 'Deferred class', 'treats_as_freezer' => 0, 'sort_order' => 999]],
+			['locations', ['name' => 'Deferred location']]];
+	}
+
+	#[DataProvider('deferredDeleteEntities')]
+	public function testADeferredReferenceRefusalRollsBackTheDeletionAtCommit(string $entity, array $fields): void
+	{
+		$id = self::insertRow($entity, $fields);
 		$migrator = self::MigratorPdo();
 		$migrator->exec("CREATE FUNCTION deferred_class_reference() RETURNS trigger LANGUAGE plpgsql AS \$\$
 			BEGIN RAISE EXCEPTION 'deferred reference' USING ERRCODE = '23503'; END \$\$;
-			CREATE CONSTRAINT TRIGGER deferred_class_reference AFTER DELETE ON storage_classes
+			CREATE CONSTRAINT TRIGGER deferred_class_reference AFTER DELETE ON $entity
 			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION deferred_class_reference()");
 		try
 		{
-			$response = self::delete('storage_classes', $class);
+			$response = self::delete($entity, $id);
 			$this->assertOrdinaryReferenceRefusal($response, 'A reference refusal at commit');
 			self::assertDeleteBackstop($response);
-			self::assertTrue(self::rowExists('storage_classes', $class));
+			self::assertTrue(self::rowExists($entity, $id));
 		}
 		finally
 		{
-			$migrator->exec('DROP TRIGGER deferred_class_reference ON storage_classes; DROP FUNCTION deferred_class_reference()');
+			$migrator->exec("DROP TRIGGER deferred_class_reference ON $entity; DROP FUNCTION deferred_class_reference()");
+		}
+	}
+
+	public function testLocationDeleteRollsBackWritesBeforeARefusalOrInvalidResult(): void
+	{
+		$location = self::insertRow('locations', ['name' => 'Result rollback location']);
+		$migrator = self::MigratorPdo();
+		$signature = 'public.delete_location(integer,boolean)';
+		$original = $migrator->query("SELECT pg_get_functiondef('$signature'::regprocedure)")->fetchColumn();
+		$stock = "(false, 'VQ002', '{}'::jsonb, NULL)";
+		$success = "(true, NULL, '{}'::jsonb, 'true'::jsonb)";
+		$invalid = 'The database returned an invalid domain operation result';
+		$cases = [
+			'refusal after a write' => [$stock, 400, 'Location has stock; move or consume it before deleting the location'],
+			'unknown refusal' => ["(false, 'VQ999', '{}'::jsonb, NULL)", 500, $invalid],
+			'context array' => ["(false, 'VQ002', '[]'::jsonb, NULL)", 500, $invalid],
+			'unknown context property' => ["(false, 'VQ002', '{\"id\":1}'::jsonb, NULL)", 500, $invalid],
+			'refusal with a payload' => ["(false, 'VQ002', '{}'::jsonb, 'null'::jsonb)", 500, $invalid],
+			'unknown ok flag' => ["(NULL, NULL, '{}'::jsonb, 'true'::jsonb)", 500, $invalid],
+			'success with a code' => ["(true, 'VQ002', '{}'::jsonb, 'true'::jsonb)", 500, $invalid],
+			'check-only result for a delete' => ["(true, NULL, '{}'::jsonb, 'false'::jsonb)", 500, $invalid],
+			'wrong payload type' => ["(true, NULL, '{}'::jsonb, '\"true\"'::jsonb)", 500, $invalid],
+			'no result' => ['', 500, $invalid],
+			'two results' => ["$success, $success", 500, $invalid],
+		];
+		$migrator->exec("DROP FUNCTION $signature");
+		try
+		{
+			foreach ($cases as $case => [$rows, $status, $message])
+			{
+				$result = $rows === '' ? '' : "RETURN QUERY SELECT v.ok::boolean, v.code::text, v.context::jsonb, v.payload::jsonb
+					FROM (VALUES $rows) AS v(ok, code, context, payload);";
+				$migrator->exec("CREATE OR REPLACE FUNCTION public.delete_location(p_location_id integer, p_check_only boolean)
+					RETURNS SETOF victual_auth.domain_result LANGUAGE plpgsql SECURITY INVOKER AS \$\$
+					BEGIN
+						DELETE FROM public.locations WHERE id = p_location_id;
+						$result
+					END; \$\$");
+				$response = self::delete('locations', $location);
+				self::assertSame($status, $response['status'], $case . ': ' . $response['body']);
+				self::assertSame($message, json_decode($response['body'], true)['error_message'], $case);
+				self::assertTrue(self::rowExists('locations', $location), $case);
+			}
+		}
+		finally
+		{
+			$migrator->exec("DROP FUNCTION IF EXISTS $signature");
+			$migrator->exec($original);
 		}
 	}
 
@@ -315,6 +372,65 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
+			$migrator->rollBack();
+		}
+	}
+
+	public function testLocationDeleteRejectsAnIncompatibleValidationMappingBeforeItDeletes(): void
+	{
+		$id = self::insertRow('locations', ['name' => 'Incompatible location delete mapping']);
+		$migrator = self::MigratorPdo();
+		$migrator->exec("UPDATE victual_auth.error_registry SET context_schema = '{\"type\":\"array\"}' WHERE version = 1 AND code = 'VQ002'");
+		try
+		{
+			$response = self::delete('locations', $id);
+			self::assertSame(500, $response['status']);
+			self::assertSame('The database error registry is incompatible with this host', json_decode($response['body'], true)['error_message']);
+			self::assertTrue(self::rowExists('locations', $id));
+		}
+		finally
+		{
+			$migrator->exec("UPDATE victual_auth.error_registry SET context_schema = DEFAULT WHERE version = 1 AND code = 'VQ002'");
+		}
+	}
+
+	public function testLocationDeleteReportsMissingRegistryAndPreservesOtherDatabaseErrors(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->beginTransaction();
+		try
+		{
+			$migrator->exec('ALTER TABLE victual_auth.error_registry RENAME TO saved_error_registry');
+			DomainResult::ForLocationDelete($migrator);
+			self::fail('Missing error registry');
+		}
+		catch (\Error $error)
+		{
+			self::assertSame('The database error registry is incompatible with this host', $error->getMessage());
+			self::assertInstanceOf(PDOException::class, $error->getPrevious());
+			self::assertSame('42P01', $error->getPrevious()->getCode());
+		}
+		finally
+		{
+			$migrator->rollBack();
+		}
+
+		$migrator->beginTransaction();
+		self::$db->beginTransaction();
+		try
+		{
+			$migrator->exec('LOCK TABLE victual_auth.error_registry IN ACCESS EXCLUSIVE MODE');
+			self::$db->exec("SET LOCAL lock_timeout = '100ms'");
+			DomainResult::ForLocationDelete(self::$db);
+			self::fail('The exception raised while reading the registry should be preserved');
+		}
+		catch (PDOException $exception)
+		{
+			self::assertSame('55P03', $exception->getCode());
+		}
+		finally
+		{
+			self::$db->rollBack();
 			$migrator->rollBack();
 		}
 	}

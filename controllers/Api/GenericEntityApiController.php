@@ -5,6 +5,8 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
+use Victual\Services\Database\DomainRefusal;
+use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
 use Victual\Services\DatabaseService;
 use Victual\Services\FieldPolicy;
@@ -301,49 +303,15 @@ class GenericEntityApiController extends BaseApiController
 				return $this->GenericErrorResponse($response, 'Product group has child groups', 400);
 			}
 
-			if ($args['entity'] == 'locations' && $this->DB->stock()->where('location_id', $row->id)->fetch() !== null)
-			{
-				return $this->GenericErrorResponse($response, \Victual\Services\Database\StockLocationConstraint::DELETE_MESSAGE);
-			}
-
-			// A consumption mapping with a fixed location must keep naming one (its CHECK forbids clearing the
-			// column), so the delete is refused, and the person is told how many mappings hold the location.
-			// The mapping API addresses a mapping by source system and medication, which are private to the
-			// owner, so neither is named. Deleting a location needs MASTER_DATA_EDIT, which does not let the
-			// caller list users, so the owners' usernames are given only to a caller who holds USERS_READ.
-			if ($args['entity'] == 'locations')
-			{
-				$userIds = [];
-				$mappingCount = 0;
-				foreach ($this->DB->consumption_mappings()->where('location_id', $row->id) as $mapping)
-				{
-					$mappingCount++;
-					$userIds[$mapping->user_id] = $mapping->user_id;
-				}
-
-				if ($mappingCount > 0)
-				{
-					if (!User::HasPermissions(User::PERMISSION_USERS_READ))
-					{
-						return $this->GenericErrorResponse($response, sprintf(self::MAPPING_LOCATION_REFUSAL_MESSAGE_ANONYMOUS, $mappingCount));
-					}
-
-					$owners = [];
-					foreach ($this->DB->users()->where('id', array_values($userIds)) as $owner)
-					{
-						$owners[] = $owner->username;
-					}
-					sort($owners);
-
-					return $this->GenericErrorResponse($response, sprintf(self::MAPPING_LOCATION_REFUSAL_MESSAGE, $mappingCount, implode(', ', $owners)));
-				}
-			}
-
 			$database = DatabaseService::GetInstance();
 			$mapping = NativeOperationBackstop::ForObjectDelete($database->GetDbConnectionRaw());
 			try
 			{
-				if (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
+				if ($args['entity'] === 'locations')
+				{
+					$this->DeleteLocation($database, $row->id, fn () => User::HasPermissions(User::PERMISSION_USERS_READ));
+				}
+				elseif (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
 				{
 					// The row's userfield values are deleted with it, and with them any
 					// reference that protected a file (#920)
@@ -358,13 +326,12 @@ class GenericEntityApiController extends BaseApiController
 					$row->delete();
 				}
 			}
+			catch (DomainRefusal $refusal)
+			{
+				return $this->GenericErrorResponse($response, $refusal->getMessage(), $refusal->getCode());
+			}
 			catch (\PDOException $ex)
 			{
-				if ($args['entity'] == 'locations' && \Victual\Services\Database\StockLocationConstraint::IsViolation($ex))
-				{
-					return $this->GenericErrorResponse($response, \Victual\Services\Database\StockLocationConstraint::DELETE_MESSAGE);
-				}
-
 				$backstop = $mapping->ForException($ex);
 				if ($backstop !== null)
 				{
@@ -736,6 +703,50 @@ class GenericEntityApiController extends BaseApiController
 
 	/** DeleteObject()'s answer to a location that a consumption mapping names (migration 0306); %d is the mapping count and %s the owners' usernames. */
 	private const MAPPING_LOCATION_REFUSAL_MESSAGE = 'Location is the fixed location of %d consumption mapping(s), owned by: %s; ask the owner to change or delete them before deleting the location';
+
+	private function DeleteLocation(DatabaseService $database, int $locationId, callable $mayListOwners): void
+	{
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForLocationDelete($pdo);
+
+		$database->InTransaction(function () use ($pdo, $mapping, $locationId, $mayListOwners)
+		{
+			// Keep the mapping count and its owners from one read. The stock refusal takes precedence.
+			$owners = $pdo->prepare('SELECT user_id FROM consumption_mappings WHERE location_id = ?');
+			$owners->execute([$locationId]);
+			$userIds = $owners->fetchAll(\PDO::FETCH_COLUMN);
+			$checkOnly = $userIds !== [];
+
+			$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.delete_location(?, ?)');
+			$statement->bindValue(1, $locationId, \PDO::PARAM_INT);
+			$statement->bindValue(2, $checkOnly, \PDO::PARAM_BOOL);
+			$statement->execute();
+			$mapping->RequireBooleanPayload($statement->fetchAll(\PDO::FETCH_ASSOC), !$checkOnly);
+
+			if ($checkOnly)
+			{
+				if (!$mayListOwners())
+				{
+					throw new DomainRefusal(sprintf(self::MAPPING_LOCATION_REFUSAL_MESSAGE_ANONYMOUS, count($userIds)), 400);
+				}
+
+				$usernames = [];
+				foreach ($this->DB->users()->where('id', array_values(array_unique($userIds))) as $owner)
+				{
+					$usernames[] = $owner->username;
+				}
+				sort($usernames);
+				throw new DomainRefusal(sprintf(self::MAPPING_LOCATION_REFUSAL_MESSAGE, count($userIds), implode(', ', $usernames)), 400);
+			}
+		});
+
+		// SELECT invoking a write function bypasses the LessQL write callback.
+		if (!$database->IsBookkeeping())
+		{
+			$database->MarkDbChanged();
+			$database->MarkDataChanged();
+		}
+	}
 
 	/**
 	 * Plan 23 questions 1 and 2: is_freezer is derived from the chosen storage class, and

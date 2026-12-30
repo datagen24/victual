@@ -5,8 +5,6 @@ namespace Victual\Services\Database;
 /** Identifies the one constraint whose failure has a stock-location explanation. */
 final class StockLocationConstraint
 {
-	public const DELETE_MESSAGE = 'Location has stock; move or consume it before deleting the location';
-
 	public static function IsViolation(\PDOException $exception): bool
 	{
 		// PDO exposes SQLSTATE but no structured constraint-name field. Match the exact

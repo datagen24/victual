@@ -9,6 +9,7 @@ use Victual\Services\ApiKeyService;
 use Victual\Services\DatabaseService;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\ServerLog;
 use Victual\Tests\Support\Subprocess;
 use Victual\Tests\Support\SuiteConnection;
 
@@ -124,6 +125,41 @@ class RequestTraceTest extends PgsqlSchemaTestCase
 	public function testOnlyTheValueOnIsARequest(): void
 	{
 		$this->assertSame([], self::Send('request', 'GET', '/api/stock', ['headers' => ['VICTUAL-API-KEY' => 'trace-admin-key', 'X-Victual-Trace' => 'true']])[1]);
+	}
+
+	public function testLocationDeleteTracesSuccessAndStockRefusalWithTheRequestId(): void
+	{
+		if (!ServerLog::IsReadable())
+		{
+			self::markTestSkipped('SUITE_SERVER_LOG is required to read the SQL trace');
+		}
+
+		$pdo = self::Pdo();
+		$pdo->exec("INSERT INTO locations (id, name) VALUES (9821, 'Traced location'), (9822, 'Traced stock location');
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock) VALUES (9821, 'Trace stock', 9822, 2, 2);
+			INSERT INTO stock (product_id, amount, stock_id, location_id) VALUES (9821, 0, 'trace-delete', 9822)");
+		foreach ([['request', 9821, 204], ['all', 9822, 400], ['off', 9822, 400]] as [$mode, $id, $status])
+		{
+			$headers = ['VICTUAL-API-KEY' => 'trace-admin-key'];
+			if ($mode === 'request')
+			{
+				$headers['X-Victual-Trace'] = 'on';
+			}
+			[[$response], $log] = ServerLog::During(fn () => self::Send($mode, 'DELETE', "/api/objects/locations/$id", ['headers' => $headers]));
+			self::assertSame($status, $response['status'], $response['body']);
+			$requestId = $response['headers']['X-Request-Id'][0];
+			preg_match_all('/victual_trace (\{.*\})$/m', $log, $matches);
+			$events = [];
+			foreach ($matches[1] as $json)
+			{
+				$line = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+				if ($line['request_id'] === $requestId && $line['object'] === 'delete_location')
+				{
+					$events[] = [$line['event'], $line['detail']];
+				}
+			}
+			self::assertSame($mode === 'off' ? [] : [['enter', ['id' => $id]], ['exit', ['id' => $id, 'ok' => $status === 204]]], $events);
+		}
 	}
 
 	public function testAllTracesEverybodyAndCapturesNoPlans(): void
