@@ -196,6 +196,48 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 		return $result;
 	}
 
+	public function testAddingALocationWithoutABodyReturnsOneErrorAndCreatesNoRow(): void
+	{
+		$before = self::$db->query('SELECT count(*) FROM locations')->fetchColumn();
+		$request = (new ServerRequestFactory())->createServerRequest('POST', '/api/objects/locations');
+		$response = self::$generic->AddObject($request, new Response(), ['entity' => 'locations']);
+
+		self::assertSame(400, $response->getStatusCode());
+		self::assertSame(
+			['error_message' => 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR)
+		);
+		self::assertSame($before, self::$db->query('SELECT count(*) FROM locations')->fetchColumn());
+	}
+
+	public function testACommitTimeRefusalDoesNotSendTheIdOfTheRolledBackRow(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->exec(<<<'SQL'
+			CREATE TABLE accepted_location_names (name text PRIMARY KEY);
+			INSERT INTO accepted_location_names VALUES ('Accepted shelf');
+			ALTER TABLE locations ADD CONSTRAINT accepted_location_name
+				FOREIGN KEY (name) REFERENCES accepted_location_names (name) DEFERRABLE INITIALLY DEFERRED NOT VALID;
+			SQL);
+		try
+		{
+			$success = self::httpRequest('POST', '/api/objects/locations', ['name' => 'Accepted shelf']);
+			self::assertSame(200, $success['status'], $success['body']);
+			$id = self::$db->query("SELECT id FROM locations WHERE name = 'Accepted shelf'")->fetchColumn();
+			self::assertIsInt($id);
+			self::assertSame(['created_object_id' => $id], json_decode($success['body'], true, flags: JSON_THROW_ON_ERROR));
+
+			$failed = self::httpRequest('POST', '/api/objects/locations', ['name' => 'Refused shelf']);
+			self::assertSame(400, $failed['status'], $failed['body']);
+			self::assertSame(0, self::$db->query("SELECT count(*) FROM locations WHERE name = 'Refused shelf'")->fetchColumn());
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], json_decode($failed['body'], true), $failed['body']);
+		}
+		finally
+		{
+			$migrator->exec('ALTER TABLE locations DROP CONSTRAINT accepted_location_name; DROP TABLE accepted_location_names');
+		}
+	}
+
 	// ------------------------------------------------------------------------------
 	// H5 / issue #494 - AddObject()/EditObject() atomicity
 	// ------------------------------------------------------------------------------
