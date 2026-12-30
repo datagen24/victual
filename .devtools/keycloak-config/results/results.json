@@ -1,10 +1,10 @@
 {
   "meta": {
-    "started": "2026-12-30T14:49:00.981Z",
-    "finished": "2026-12-30T14:51:47.328Z",
+    "started": "2026-12-30T14:57:43.207Z",
+    "finished": "2026-12-30T15:00:29.097Z",
     "keycloak": "26.8.1",
     "node": "v22.24.0",
-    "base": "12821016"
+    "base": "868ca325"
   },
   "results": [
     {
@@ -25,7 +25,7 @@
       "id": "U1",
       "clause": "ADR-0055 q18: upgrade version 1 to version 6",
       "expected": "exit 0, nothing left unapplied",
-      "observed": "exit 0; 123 changes in 3347 ms, including the read-back pass; unapplied []",
+      "observed": "exit 0; 123 changes in 4460 ms, including the read-back pass; unapplied []",
       "verdict": "pass"
     },
     {
@@ -74,7 +74,7 @@
       "id": "M1",
       "clause": "plan 43: a second apply changes nothing",
       "expected": "exit 0, zero changes, Keycloak's partial export unchanged",
-      "observed": "exit 0; 0 changes; export db20de187b0e3798 -> db20de187b0e3798",
+      "observed": "exit 0; 0 changes; export 2229295d39c87860 -> 2229295d39c87860",
       "verdict": "pass"
     },
     {
@@ -277,7 +277,7 @@
       "id": "N11a",
       "clause": "ADR-0055 d5, q31: the first consent names the read bundle",
       "expected": "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read.base only",
-      "observed": "screen [\"View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records\",\"User profile\",\"Email address\"]; token bundles victual:read.base",
+      "observed": "screen [\"User profile\",\"Email address\",\"View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records\"]; token bundles victual:read.base",
       "verdict": "pass"
     },
     {
