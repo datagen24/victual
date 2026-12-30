@@ -244,6 +244,15 @@ Probe('TransferProduct late',
 	function () use ($stock) { $t = null; $stock->TransferProduct(4, 8, 1, 3, 'default', $t); },
 	priorWrites: 3);
 
+// The old booking is durable only if the update and the new booking also succeed.
+// The preceding transfer probes left both stock rows at their original location.
+Probe('EditStockEntry',
+	function () {},
+	function () use ($stock, $pdo) {
+		$id = (int)$pdo->query('SELECT min(id) FROM stock WHERE product_id = 4 AND location_id = 1')->fetchColumn();
+		$stock->EditStockEntry($id, 3, '2027-05-01', 3, null, 2.25, true, '2026-08-10', 'Edited');
+	});
+
 Probe('InventoryProduct',
 	function () use ($stock) { GiveTwoEntries($stock, 5); },
 	function () use ($stock) { $stock->InventoryProduct(5, 2, '2027-01-01', 1); });

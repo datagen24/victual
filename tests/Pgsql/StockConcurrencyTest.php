@@ -505,20 +505,23 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::assertIsArray($stockRow, 'setup: the purchase created a stock row');
 		$entryId = (int)$stockRow['id'];
 
+		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Concurrent edit target') RETURNING id")->fetchColumn();
 		$connB = self::secondConnection();
 		$connB->beginTransaction();
 		$connB->prepare('SELECT pg_advisory_xact_lock(?, ?)')->execute([PostgresDialect::STOCK_BOOKING_ADVISORY_LOCK_CLASS, $productId]);
 
-		$subprocess = self::startSubprocess('PUT', '/api/stock/entry/' . $entryId, ['amount' => 1, 'open' => false, 'purchased_date' => self::PAST_DATE]);
+		$subprocess = self::startSubprocess('PUT', '/api/stock/entry/' . $entryId, ['amount' => 1, 'location_id' => $destination]);
 
 		self::waitForAdvisoryWaiter($productId);
 
 		$connB->prepare('DELETE FROM stock WHERE id = ?')->execute([$entryId]);
+		$connB->prepare('DELETE FROM locations WHERE id = ?')->execute([$destination]);
 		$connB->commit();
 
 		$result = self::finishSubprocess($subprocess);
 
 		self::assertSame(400, $result['status'], 'The edit is refused once, under the lock, it finds the row gone: ' . $result['body']);
+		self::assertSame(['error_message' => 'Stock does not exist'], json_decode($result['body'], true));
 	}
 
 	/**
@@ -1101,16 +1104,32 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::assertSame('Replacement location', self::$db->query('SELECT name FROM locations WHERE id = ' . $location)->fetchColumn());
 	}
 
-	public function testPurchaseUsesTheSelectedLocationIfDeactivatedAfterTheActiveCheck(): void
+	public static function writesAfterLocationDeactivation(): array
 	{
-		$location = (int)self::$db->query("INSERT INTO locations(name) VALUES ('Deactivated while purchasing') RETURNING id")->fetchColumn();
-		$product = self::insertProduct('Purchase during deactivation');
+		return ['purchase' => ['purchase'], 'entry edit' => ['edit']];
+	}
+
+	#[DataProvider('writesAfterLocationDeactivation')]
+	public function testStockWriteUsesTheSelectedLocationIfDeactivatedAfterTheActiveCheck(string $operation): void
+	{
+		$target = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
+		$target->execute(["Deactivated during $operation"]);
+		$location = (int)$target->fetchColumn();
+		$product = self::insertProduct("$operation during deactivation");
+		if ($operation === 'edit')
+		{
+			$source = self::$db->prepare("INSERT INTO stock (product_id, amount, stock_id, location_id) VALUES (?, 1, 'edit-deactivation', ?) RETURNING id");
+			$source->execute([$product, self::$locationId]);
+			$entryId = (int)$source->fetchColumn();
+		}
 		$peer = self::secondConnection();
 		$peer->beginTransaction();
 		try
 		{
 			$peer->prepare('SELECT pg_advisory_xact_lock(?, ?)')->execute([PostgresDialect::STOCK_BOOKING_ADVISORY_LOCK_CLASS, $product]);
-			$subprocess = self::startSubprocess('POST', '/api/stock/products/' . $product . '/add', [
+			$subprocess = $operation === 'edit'
+				? self::startSubprocess('PUT', "/api/stock/entry/$entryId", ['amount' => 1, 'location_id' => $location])
+				: self::startSubprocess('POST', '/api/stock/products/' . $product . '/add', [
 				'amount' => 2, 'location_id' => $location, 'best_before_date' => self::FAR_FUTURE_DATE, 'stock_label_type' => 2,
 			]);
 			self::waitForAdvisoryWaiter($product);
@@ -1118,11 +1137,10 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 			$peer->commit();
 			$result = self::finishSubprocess($subprocess);
 			self::assertSame(200, $result['status'], $result['body']);
-			foreach (['stock', 'stock_log'] as $table)
-			{
-				$entries = self::$db->query('SELECT location_id FROM ' . $table . ' WHERE product_id = ' . $product . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
-				self::assertSame([$location, $location], $entries, $table);
-			}
+			$stock = self::$db->query("SELECT location_id FROM stock WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+			$log = self::$db->query("SELECT location_id FROM stock_log WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+			self::assertSame($operation === 'edit' ? [$location] : [$location, $location], $stock);
+			self::assertSame($operation === 'edit' ? [self::$locationId, $location] : [$location, $location], $log);
 		}
 		finally
 		{
@@ -1225,21 +1243,70 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::assertSame([$destination], self::$db->query("SELECT location_id FROM stock WHERE product_id = $product")->fetchAll(PDO::FETCH_COLUMN));
 	}
 
-	public function testTransferHoldsOnlyAKeyShareLockUntilItsTransactionCommits(): void
+	public static function locationKeyWrites(): array
 	{
-		$product = self::insertProduct('Transfer key share');
+		return ['whole transfer' => ['transfer'], 'entry edit' => ['edit']];
+	}
+
+	public function testEditAppliesTheRequestedAmountAfterAConcurrentStockUnitRescale(): void
+	{
+		$product = self::insertProduct('Edit during stock unit rescale');
+		$newUnit = (int)self::$db->query("INSERT INTO quantity_units (name, name_plural) VALUES ('Rescaled unit', 'Rescaled units') RETURNING id")->fetchColumn();
+		self::$db->prepare('INSERT INTO quantity_unit_conversions (product_id, from_qu_id, to_qu_id, factor) VALUES (?, 2, ?, 2)')->execute([$product, $newUnit]);
+		$purchase = self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'price' => 6]), new Response(), ['productId' => $product]);
+		self::assertSame(200, $purchase->getStatusCode(), (string)$purchase->getBody());
+		$id = (int)self::$db->query("SELECT id FROM stock WHERE product_id = $product")->fetchColumn();
+		$peer = self::secondConnection();
+		$peer->beginTransaction();
+		try
+		{
+			$peer->prepare('UPDATE products SET qu_id_stock = ? WHERE id = ?')->execute([$newUnit, $product]);
+			self::assertSame([4.0, 3.0], $peer->query("SELECT amount, price FROM stock WHERE id = $id")->fetch(PDO::FETCH_NUM));
+			// The amount is explicit in the new unit. An omitted price follows the conversion.
+			$request = self::startSubprocess('PUT', "/api/stock/entry/$id", ['amount' => 2, 'note' => 'Checked']);
+			self::waitForBlockedBy((int)$peer->query('SELECT pg_backend_pid()')->fetchColumn());
+			$peer->commit();
+		}
+		finally
+		{
+			if ($peer->inTransaction()) { $peer->rollBack(); }
+		}
+
+		$result = self::finishSubprocess($request);
+		self::assertSame(200, $result['status'], $result['body']);
+		self::assertSame([2.0, 3.0, 'Checked'], self::$db->query("SELECT amount, price, note FROM stock WHERE id = $id")->fetch(PDO::FETCH_NUM));
+		self::assertSame(2.0, self::$db->query("SELECT sum(amount) FROM stock_row_lots WHERE stock_row_id = $id")->fetchColumn());
+		self::assertSame([['stock-edit-old', 4.0, 3.0], ['stock-edit-new', 2.0, 3.0]],
+			self::$db->query("SELECT transaction_type, amount, price FROM stock_log WHERE stock_row_id = $id ORDER BY id")->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([], self::$db->query("SELECT * FROM stock_lineage_violations($product)")->fetchAll());
+	}
+
+	#[DataProvider('locationKeyWrites')]
+	public function testStockWriteHoldsOnlyAKeyShareLockUntilItsTransactionCommits(string $operation): void
+	{
+		$product = self::insertProduct("$operation key share");
 		$source = self::$db->prepare("INSERT INTO stock (product_id, amount, stock_id, location_id) VALUES (?, 1, 'transfer-key-share', ?) RETURNING id");
 		$source->execute([$product, self::$locationId]);
 		$sourceId = (int)$source->fetchColumn();
-		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Transfer key share') RETURNING id")->fetchColumn();
+		$target = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
+		$target->execute(["$operation key share"]);
+		$destination = (int)$target->fetchColumn();
 		$peer = self::secondConnection();
 		$takeExclusive = $peer->prepare('SELECT id FROM locations WHERE id = ? FOR UPDATE NOWAIT');
 
-		DatabaseService::GetInstance()->InTransaction(function () use ($sourceId, $destination, $peer, $takeExclusive)
+		DatabaseService::GetInstance()->InTransaction(function () use ($operation, $sourceId, $destination, $peer, $takeExclusive)
 		{
-			$move = self::$db->prepare('SELECT payload FROM public.write_stock_transfer_destination(?, ?, NULL, NULL)');
-			$move->execute([$sourceId, $destination]);
-			self::assertSame((string)$sourceId, $move->fetchColumn());
+			if ($operation === 'edit')
+			{
+				$response = self::$stock->EditStockEntry(self::request('PUT', ['amount' => 1, 'location_id' => $destination]), new Response(), ['entryId' => $sourceId]);
+				self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+			}
+			else
+			{
+				$move = self::$db->prepare('SELECT payload FROM public.write_stock_transfer_destination(?, ?, NULL, NULL)');
+				$move->execute([$sourceId, $destination]);
+				self::assertSame((string)$sourceId, $move->fetchColumn());
+			}
 
 			$peer->beginTransaction();
 			try
@@ -1251,7 +1318,7 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 				try
 				{
 					$takeExclusive->execute([$destination]);
-					self::fail('The peer acquired the destination for deletion during the transfer transaction');
+					self::fail("The peer acquired the destination for deletion during the $operation transaction");
 				}
 				catch (\PDOException $exception)
 				{

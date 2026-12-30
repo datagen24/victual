@@ -168,6 +168,31 @@ class StockEntryEditContractTest extends PgsqlSchemaTestCase
 		return json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR);
 	}
 
+	public function testAnUnexpectedLocationForeignKeyViolationRollsBackTheEdit(): void
+	{
+		$entryId = self::seedStockRow();
+		$before = self::stockRow($entryId);
+		$logCount = self::stockLogCount();
+		// Force the real foreign key to reject the write after validation of a valid location.
+		$migrator = self::MigratorPdo();
+		$migrator->exec('CREATE FUNCTION fixture_edit_missing_location() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN NEW.location_id := -991; RETURN NEW; END; $$;
+			CREATE TRIGGER fixture_edit_missing_location BEFORE UPDATE OF location_id ON stock
+			FOR EACH ROW EXECUTE FUNCTION fixture_edit_missing_location()');
+		try
+		{
+			$response = self::put($entryId, ['amount' => 2, 'location_id' => self::$shelfId]);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'Location does not exist'], json_decode($response['body'], true));
+			self::assertSame($before, self::stockRow($entryId));
+			self::assertSame($logCount, self::stockLogCount());
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fixture_edit_missing_location ON stock; DROP FUNCTION fixture_edit_missing_location()');
+		}
+	}
+
 	// ------------------------------------------------------------------------------
 	// M24 (issue #524): amount-only edit is a partial update, not a 500
 	// ------------------------------------------------------------------------------
