@@ -337,7 +337,14 @@ class ConsumptionEventServiceTest extends PgsqlSchemaTestCase
 		$row = self::$db->query("SELECT medication_ref, quantity, unit_label, submitted_status FROM consumption_events WHERE source_event_id = '$id'")->fetch(PDO::FETCH_ASSOC);
 		self::assertSame([$ref, 2.0, 'tablet', 'not_logged'], [$row['medication_ref'], (float)$row['quantity'], $row['unit_label'], $row['submitted_status']]);
 
-		$bulk = self::$events->BulkResolve(self::ME, 'void', null, ['source_system' => 'healthkit', 'medication_ref' => $ref, 'state' => 'needs_review', 'reason' => 'source_deleted']);
+		$filter = ['source_system' => 'healthkit', 'medication_ref' => $ref, 'state' => 'needs_review', 'reason' => 'source_deleted'];
+		foreach (['state', 'reason'] as $field)
+		{
+			$different = $filter;
+			$different[$field] .= "\0suffix";
+			self::assertSame(['results' => [], 'remaining' => 0], self::$events->BulkResolve(self::ME, 'void', null, $different));
+		}
+		$bulk = self::$events->BulkResolve(self::ME, 'void', null, $filter);
 		self::assertCount(1, $bulk['results'], 'the filter still finds the event');
 		self::assertSame(10.0, self::onHand($product));
 	}
@@ -608,6 +615,43 @@ class ConsumptionEventServiceTest extends PgsqlSchemaTestCase
 	}
 
 	// --- Direct stock undo -------------------------------------------------------------------
+
+	public function testAnInvalidListCutoffNeverReturnsAnUndonePage(): void
+	{
+		foreach (['2026-01-01T00:00:00', '2026-13-01T00:00:00Z'] as $since)
+		{
+			try
+			{
+				self::$events->ListEvents(self::ME, ['undone'], $since, 1);
+				self::fail('An invalid cutoff must be refused');
+			}
+			catch (ConsumptionException $exception)
+			{
+				self::assertSame([400, 'invalid_request', 'since must be an RFC 3339 time with an offset'],
+					[$exception->status, $exception->errorCode, $exception->getMessage()]);
+			}
+		}
+	}
+
+	public function testTheFilteredListDerivesStateBeforeLimitingNewerBookings(): void
+	{
+		$ref = self::map(self::product('CE list undo', 5));
+		$earlier = self::uid();
+		$booked = $this->put($earlier, self::body($ref));
+		StockService::GetInstance()->UndoTransaction($booked['event']['transaction_id']);
+		$later = self::uid();
+		$this->put($later, self::body($ref));
+
+		// Put both rows at the same timestamp so the later id wins the unfiltered limit.
+		$since = '2099-01-01T00:00:00Z';
+		self::$db->prepare('UPDATE consumption_events SET updated_at = ? WHERE user_id = ? AND source_event_id IN (?, ?)')
+			->execute([$since, self::ME, $earlier, $later]);
+		$latest = self::$events->ListEvents(self::ME, [], $since, 1);
+		self::assertSame([$later], array_column($latest, 'source_event_id'));
+		$undone = self::$events->ListEvents(self::ME, ['undone'], $since, 1);
+		self::assertSame([$earlier], array_column($undone, 'source_event_id'));
+		self::assertSame(['undone', null], [$undone[0]['state'], $undone[0]['reason']]);
+	}
 
 	public function testAnUndoneEventIsNeverRebookedBySynchronizationAndRebookIsExplicit(): void
 	{
@@ -969,7 +1013,10 @@ class ConsumptionEventServiceTest extends PgsqlSchemaTestCase
 		self::assertSame(10.0, self::onHand($product));
 		self::assertSame('booked', self::$db->query("SELECT state FROM consumption_events WHERE source_event_id = '{$ids[0]}'")->fetchColumn(), 'stored state has not caught up');
 
-		$result = self::$events->BulkResolve(self::ME, 'rebook', null, ['source_system' => 'healthkit', 'medication_ref' => $ref, 'state' => 'undone']);
+		$filter = ['source_system' => 'healthkit', 'medication_ref' => $ref, 'state' => 'undone'];
+		self::assertSame(['results' => [], 'remaining' => 0], self::$events->BulkResolve(self::ME, 'rebook', null, $filter + ['reason' => 'partially_undone']));
+		$result = self::$events->BulkResolve(self::ME, 'rebook', null, $filter);
+		self::assertSame(array_reverse($ids), array_column($result['results'], 'source_event_id'));
 
 		self::assertSame([200, 200, 200], array_column($result['results'], 'http_status'));
 		self::assertSame(0, $result['remaining']);

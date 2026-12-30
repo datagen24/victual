@@ -596,22 +596,23 @@ class ConsumptionRecipeService extends BaseService
 	/** Returns one consumption event by id. */
 	private function EventById(int $eventId): array
 	{
-		$statement = $this->Db()->prepare('SELECT *, ' . self::Wire('occurred_at', 'occurred_wire') . ' FROM consumption_events WHERE id = ?');
+		$statement = $this->Db()->prepare('SELECT e.*, effective.*, ' . self::Wire('occurred_at', 'occurred_wire') . '
+			FROM consumption_events e
+			CROSS JOIN LATERAL consumption_event_effective_state(e.state, e.reason, e.transaction_id) effective
+			WHERE e.id = ?');
 		$statement->execute([$eventId]);
 		$event = $statement->fetch(\PDO::FETCH_ASSOC);
 
 		$lines = $this->Db()->prepare('SELECT product_id, amount, location_id, stock_log_id FROM consumption_event_lines WHERE event_id = ? ORDER BY id');
 		$lines->execute([$eventId]);
 
-		[$state, $reason] = $this->DerivedState($event);
-
 		return [
 			'id' => (int)$event['id'],
 			'source_system' => $event['source_system'],
 			'source_event_id' => $event['source_event_id'],
 			'recipe_id' => $event['recipe_id'] === null ? null : (int)$event['recipe_id'],
-			'state' => $state,
-			'reason' => $reason,
+			'state' => $event['effective_state'],
+			'reason' => $event['effective_reason'],
 			'transaction_id' => $event['transaction_id'],
 			'revision' => (int)$event['revision'],
 			'occurred_at' => $event['occurred_wire'],
@@ -619,37 +620,6 @@ class ConsumptionRecipeService extends BaseService
 				'location_id' => $line['location_id'] === null ? null : (int)$line['location_id'],
 				'stock_log_id' => $line['stock_log_id'] === null ? null : (int)$line['stock_log_id']], $lines->fetchAll(\PDO::FETCH_ASSOC)),
 		];
-	}
-
-	/**
-	 * Reads the bookings for a booked or partially undone event (ADR-0040 rule 2, ADR-0041 rule 8).
-	 * Reversing the last booking in the journal makes either event read as undone.
-	 *
-	 * @return array{0: string, 1: string|null}
-	 */
-	private function DerivedState(array $event): array
-	{
-		$partial = $event['state'] === 'needs_review' && $event['reason'] === 'partially_undone';
-		if (($event['state'] !== 'booked' && !$partial) || $event['transaction_id'] === null)
-		{
-			return [$event['state'], $event['reason']];
-		}
-
-		$statement = $this->Db()->prepare('SELECT count(*) AS total, count(*) FILTER (WHERE undone = 0) AS remaining FROM stock_log WHERE transaction_id = ?');
-		$statement->execute([$event['transaction_id']]);
-		$counts = $statement->fetch(\PDO::FETCH_ASSOC);
-
-		if ((int)$counts['total'] > 0 && (int)$counts['remaining'] === 0)
-		{
-			return ['undone', null];
-		}
-
-		if ((int)$counts['remaining'] > 0 && (int)$counts['remaining'] < (int)$counts['total'])
-		{
-			return ['needs_review', 'partially_undone'];
-		}
-
-		return ['booked', null];
 	}
 
 	/** The caller's own events for a recipe, newest first (ADR-0040 rule 2: a share does not expose another user's events). */

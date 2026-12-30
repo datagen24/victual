@@ -264,27 +264,10 @@ class ConsumptionEventService extends BaseService
 	 */
 	private function EffectiveState(array $row): array
 	{
-		$derives = $row['state'] === 'booked' || ($row['state'] === 'needs_review' && $row['reason'] === 'partially_undone');
-		if (!$derives || $row['transaction_id'] === null)
-		{
-			return [$row['state'], $row['reason']];
-		}
+		$statement = $this->Db()->prepare('SELECT * FROM consumption_event_effective_state(?, ?, ?)');
+		$statement->execute([$row['state'], $row['reason'], $row['transaction_id']]);
 
-		$statement = $this->Db()->prepare('SELECT count(*) AS total, count(*) FILTER (WHERE undone = 0) AS remaining FROM stock_log WHERE transaction_id = ?');
-		$statement->execute([$row['transaction_id']]);
-		$counts = $statement->fetch(\PDO::FETCH_ASSOC);
-
-		if ((int)$counts['total'] > 0 && (int)$counts['remaining'] === 0)
-		{
-			return ['undone', null];
-		}
-
-		if ((int)$counts['remaining'] > 0 && (int)$counts['remaining'] < (int)$counts['total'])
-		{
-			return ['needs_review', 'partially_undone'];
-		}
-
-		return ['booked', null];
+		return $statement->fetch(\PDO::FETCH_NUM);
 	}
 
 	/** Writes the derived state on the next touch, so the stored row catches up with a direct stock undo. */
@@ -309,7 +292,9 @@ class ConsumptionEventService extends BaseService
 	 */
 	private function Present(array $row, array $extras = []): array
 	{
-		[$state, $reason] = $this->EffectiveState($row);
+		[$state, $reason] = isset($row['effective_state'])
+			? [$row['effective_state'], $row['effective_reason']]
+			: $this->EffectiveState($row);
 		$lines = $this->Db()->prepare("SELECT product_id, amount, location_id, to_char(used_date, 'YYYY-MM-DD') AS used_date FROM consumption_event_lines WHERE event_id = ? ORDER BY id");
 		$lines->execute([$row['id']]);
 
@@ -479,24 +464,23 @@ class ConsumptionEventService extends BaseService
 			$parameters[] = self::Utc(self::ParseTime($since, 'since'));
 		}
 
+		$page = ' ORDER BY updated_at DESC, id DESC LIMIT ' . $limit;
+		if (count($states) === 0)
+		{
+			// Without a state filter only the requested page needs ledger reads.
+			$sql .= $page;
+		}
+
+		$sql = 'SELECT candidate.*, effective.* FROM (' . $sql . ') candidate
+			CROSS JOIN LATERAL consumption_event_effective_state(candidate.state, candidate.reason, candidate.transaction_id) effective';
+
 		if (count($states) > 0)
 		{
-			// The same derivation as EffectiveState(), as one aggregate over stock_log per candidate, so a state
-			// filter and the limit see the state a person sees. A direct stock undo leaves updated_at alone,
-			// so deriving after the limit would drop an old event whose bookings were undone in the journal.
-			$sql = 'SELECT candidate.* FROM (' . $sql . ') candidate
-				LEFT JOIN LATERAL (SELECT count(*) AS total, count(*) FILTER (WHERE undone = 0) AS remaining
-					FROM stock_log WHERE transaction_id = candidate.transaction_id) counts ON true
-				WHERE (CASE
-					WHEN NOT ((candidate.state = \'booked\' OR (candidate.state = \'needs_review\' AND candidate.reason = \'partially_undone\')) AND candidate.transaction_id IS NOT NULL) THEN candidate.state
-					WHEN counts.total > 0 AND counts.remaining = 0 THEN \'undone\'
-					WHEN counts.remaining > 0 AND counts.remaining < counts.total THEN \'needs_review\'
-					ELSE \'booked\'
-				END) IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
+			$sql .= ' WHERE effective_state IN (' . implode(',', array_fill(0, count($states), '?')) . ')';
 			$parameters = array_merge($parameters, $states);
 		}
 
-		$statement = $this->Db()->prepare($sql . ' ORDER BY updated_at DESC, id DESC LIMIT ' . $limit);
+		$statement = $this->Db()->prepare($sql . $page);
 		$statement->execute($parameters);
 		$events = [];
 
@@ -1661,26 +1645,26 @@ class ConsumptionEventService extends BaseService
 			}
 
 			self::CheckIdentity($filter['source_system'], 'x');
-			// The state a person sees is derived from stock_log on read, so an event undone in the stock journal
-			// is still stored as `booked` until something touches it. The candidates are therefore the stored
-			// states that can derive to the requested one, and the derived state is compared here.
-			$all = $this->Db()->prepare("SELECT * FROM consumption_events WHERE user_id = ? AND source_system = ? AND medication_ref = ?
-				AND state IN (?, 'booked', 'needs_review') ORDER BY occurred_at, id");
+			$all = $this->Db()->prepare("SELECT e.source_system, e.source_event_id, effective.*
+				FROM consumption_events e
+				CROSS JOIN LATERAL consumption_event_effective_state(e.state, e.reason, e.transaction_id) effective
+				WHERE e.user_id = ? AND e.source_system = ? AND e.medication_ref = ?
+					AND e.state IN (?, 'booked', 'needs_review') ORDER BY e.occurred_at, e.id");
 			$all->execute([$userId, $filter['source_system'], $filter['medication_ref'], $filter['state']]);
 			$matching = [];
 
+			// Match state and reason byte for byte, including any embedded null.
 			foreach ($all->fetchAll(\PDO::FETCH_ASSOC) as $candidate)
 			{
-				[$state, $reason] = $this->EffectiveState($candidate);
-
-				if ($state === $filter['state'] && (!isset($filter['reason']) || !is_string($filter['reason']) || $reason === $filter['reason']))
+				if ($candidate['effective_state'] === $filter['state'] &&
+					(!is_string($filter['reason'] ?? null) || $candidate['effective_reason'] === $filter['reason']))
 				{
 					$matching[] = [$candidate['source_system'], $candidate['source_event_id']];
 				}
 			}
 
 			$targets = array_slice($matching, 0, self::BULK_MAX);
-			$remaining = max(0, count($matching) - count($targets));
+			$remaining = count($matching) - count($targets);
 		}
 
 		$results = [];
