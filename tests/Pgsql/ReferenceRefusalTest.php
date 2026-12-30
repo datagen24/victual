@@ -340,6 +340,20 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$moveVersion(1, 2);
 		try
 		{
+			// The shared DELETE handler must authorize the entity before looking up either registry.
+			// This caller may edit locations. That grant must not authorize other kinds of deletion.
+			foreach (['shopping_lists' => 'SHOPPINGLIST_ITEMS_DELETE', 'recipes' => 'RECIPES',
+				'meal_plan' => 'RECIPES_MEALPLAN', 'equipment' => 'EQUIPMENT'] as $entity => $permission)
+			{
+				$denied = self::delete($entity, $class);
+				self::assertSame(403, $denied['status'], $entity);
+				self::assertSame(['error_message' => 'Permission missing: ' . $permission], json_decode($denied['body'], true));
+			}
+
+			$missing = self::delete('locations', 2147483647);
+			self::assertSame(404, $missing['status']);
+			self::assertSame(['error_message' => 'Object not found'], json_decode($missing['body'], true));
+
 			$response = self::delete('storage_classes', $class, logErrors: true);
 			self::assertSame(500, $response['status']);
 			$message = 'The database error registry is incompatible with this host';
