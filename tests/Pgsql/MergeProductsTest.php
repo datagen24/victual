@@ -229,6 +229,28 @@ class MergeProductsTest extends PgsqlSchemaTestCase
 		self::assertFalse(self::productExists($remove), 'Then: the removed product row itself is gone');
 	}
 
+	public function testMergeUsesFullPrecisionOfAnExponentFactorFromTheCache(): void
+	{
+		$units = fn(int $unit): array => ['qu_id_purchase' => $unit, 'qu_id_stock' => $unit, 'qu_id_consume' => $unit, 'qu_id_price' => $unit];
+		$keep = self::insertProduct('Merge Exponent Keep', $units(self::$ids['kilogram']));
+		$remove = self::insertProduct('Merge Exponent Remove', $units(self::$ids['gram']));
+		$factor = '1.234567890123456e-3';
+		self::insertRow('quantity_unit_conversions', ['from_qu_id' => self::$ids['gram'], 'to_qu_id' => self::$ids['kilogram'], 'factor' => $factor, 'product_id' => $remove]);
+		$updateFactor = self::$db->prepare('UPDATE cache__quantity_unit_conversions_resolved SET factor = ? WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		$updateFactor->execute([$factor, $remove, self::$ids['gram'], self::$ids['kilogram']]);
+
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($remove, 500, '2030-01-01', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, self::$ids['pantry']);
+		$stock->MergeProducts($keep, $remove);
+
+		foreach ([self::stockRows($keep), self::ledgerRows($keep)] as $rows)
+		{
+			self::assertCount(1, $rows);
+			self::assertSame(500.0 * (float)$factor, (float)$rows[0]['amount']);
+			self::assertSame(0.01 / (float)$factor, (float)$rows[0]['price']);
+		}
+	}
+
 	/**
 	 * ADR-0036 acceptance prerequisite 8: a product merge with a factor of 1 and with a factor
 	 * other than 1, and a change of qu_id_stock, rescale lot contributions and allocations with

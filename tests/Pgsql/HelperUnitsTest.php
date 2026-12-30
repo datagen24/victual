@@ -662,7 +662,7 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public function testExplicitUserSettingsReadTheFrozenSQLiteTableInToolingMode(): void
+	public function testExplicitUserSettingsAndRawFactorsReadFrozenSQLiteTablesInToolingMode(): void
 	{
 		$code = <<<'PHP'
 			<?php
@@ -675,11 +675,16 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 			$pdo = \Victual\Services\DatabaseService::GetInstance()->GetDbConnectionRaw();
 			$pdo->exec('CREATE TABLE user_settings (id INTEGER PRIMARY KEY, user_id INTEGER, key TEXT, value TEXT)');
 			$pdo->exec("INSERT INTO user_settings (user_id, key, value) VALUES (9000, 'tooling_override', 'stored')");
+			$pdo->exec('CREATE TABLE cache__quantity_unit_conversions_resolved (product_id INTEGER, from_qu_id INTEGER, to_qu_id INTEGER, factor TEXT)');
+			$pdo->exec("INSERT INTO cache__quantity_unit_conversions_resolved VALUES (1, 2, 3, ' 5e-1 '), (2, 2, 3, NULL), (3, 2, 3, '0'), (4, 2, 3, 'unknown')");
 			$users = \Victual\Services\UsersService::GetInstance();
 			echo json_encode([
-				$pdo->query("SELECT victual_user_setting('tooling_override')")->fetchColumn(),
-				$users->GetUserSettings(9000)['tooling_override'],
-				$users->GetUserSetting(9000, 'stock_due_soon_days')
+				'settings' => [
+					$pdo->query("SELECT victual_user_setting('tooling_override')")->fetchColumn(),
+					$users->GetUserSettings(9000)['tooling_override'],
+					$users->GetUserSetting(9000, 'stock_due_soon_days')
+				],
+				'factors' => array_map(fn(int $productId) => \Victual\Services\Database\ProductQuFactor::ReadRaw($productId, 2, 3), [1, 2, 3, 4, 5]),
 			], JSON_THROW_ON_ERROR);
 			PHP;
 		$data = self::$scratch . '/sqlite-explicit-settings';
@@ -693,7 +698,9 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 			\Victual\Services\Database\DatabaseDialect::SQLITE_TOOLING_ENV => '1'
 		]);
 		$result = Subprocess::Completed(Subprocess::run([PHP_BINARY, $probe], $environment));
-		self::assertSame(['stored', 'stored', 5], json_decode($result['stdout'], true), $result['stderr']);
+		$decoded = json_decode($result['stdout'], true);
+		self::assertSame(['stored', 'stored', 5], $decoded['settings'] ?? null, $result['stderr']);
+		self::assertSame([' 5e-1 ', null, '0', 'unknown', false], $decoded['factors'] ?? null, $result['stderr']);
 	}
 
 	/**

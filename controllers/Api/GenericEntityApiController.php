@@ -960,10 +960,8 @@ class GenericEntityApiController extends BaseApiController
 			return;
 		}
 
-		$conversion = $this->DB->cache__quantity_unit_conversions_resolved()
-			->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $row->id, $oldQuId, $newQuId)
-			->fetch();
-		$factor = $conversion !== null ? (float)$conversion->factor : 1.0;
+		$factor = \Victual\Services\Database\ProductQuFactor::ReadRaw($row->id, $oldQuId, $newQuId);
+		$factor = $factor === false ? 1.0 : (float)$factor;
 
 		if ($factor == 1.0)
 		{

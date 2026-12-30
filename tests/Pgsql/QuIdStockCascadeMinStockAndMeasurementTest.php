@@ -308,19 +308,35 @@ class QuIdStockCascadeMinStockAndMeasurementTest extends PgsqlSchemaTestCase
 		$stock->OpenProduct($productId, 1);
 		$stock->MeasureStockEntry($stockRowId, ['amount' => 0.5, 'qu_id' => self::$ids['gram']]);
 
-		$response = self::$products->EditObject(
-			self::request('PUT', ['qu_id_stock' => self::$ids['kilogram']]),
-			new Response(),
-			['entity' => 'products', 'objectId' => $productId]
-		);
+		$cacheKey = [$productId, self::$ids['gram'], self::$ids['kilogram']];
+		$readFactor = self::$db->prepare('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		$readFactor->execute($cacheKey);
+		$originalFactor = $readFactor->fetchColumn();
+		self::assertIsString($originalFactor);
+		$updateFactor = self::$db->prepare('UPDATE cache__quantity_unit_conversions_resolved SET factor = ? WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		$before = self::stockRows($productId);
+		try
+		{
+			foreach ([$originalFactor, ' 1e-3 ', '0', null, 'unknown'] as $cachedFactor)
+			{
+				$updateFactor->execute([$cachedFactor, ...$cacheKey]);
+				$response = self::$products->EditObject(
+					self::request('PUT', ['qu_id_stock' => self::$ids['kilogram']]),
+					new Response(),
+					['entity' => 'products', 'objectId' => $productId]
+				);
 
-		self::assertSame(400, $response->getStatusCode(), 'Then: the API answers 400, not a 500 or a raw database error');
-		$body = json_decode((string)$response->getBody(), true);
-		$message = (string)($body['error_message'] ?? '');
-		self::assertStringNotContainsStringIgnoringCase('sqlstate', $message, 'Then: this is not a raw database exception message');
-		self::assertStringNotContainsStringIgnoringCase('database rejected this request', $message, 'Then: this is not BaseApiController::WithoutDriverText()\'s generic fallback message');
-		self::assertStringContainsString('measured open container', $message, 'Then: the refusal names the actual reason');
-		self::assertSame(self::$ids['gram'], (int)self::$db->query('SELECT qu_id_stock FROM products WHERE id = ' . $productId)->fetchColumn(), 'Then: qu_id_stock is left exactly as it was');
+				self::assertSame(400, $response->getStatusCode());
+				$body = json_decode((string)$response->getBody(), true);
+				self::assertSame('qu_id_stock cannot be changed: this product has a measured open container - consume or weigh it first', $body['error_message']);
+				self::assertSame(self::$ids['gram'], (int)self::$db->query('SELECT qu_id_stock FROM products WHERE id = ' . $productId)->fetchColumn());
+				self::assertSame($before, self::stockRows($productId));
+			}
+		}
+		finally
+		{
+			$updateFactor->execute([$originalFactor, ...$cacheKey]);
+		}
 	}
 
 	/**

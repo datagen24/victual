@@ -5,6 +5,7 @@ namespace Victual\Services;
 use LessQL\Result;
 use Victual\Controllers\Users\PermissionMissingException;
 use Victual\Controllers\Users\User;
+use Victual\Services\Database\ProductQuFactor;
 
 /**
  * Recipe operations beyond plain CRUD: shopping list integration, consuming a recipe's
@@ -55,10 +56,10 @@ class RecipesService extends BaseService
 				// => Do the unit conversion here (if any)
 				if ($recipePosition->only_check_single_unit_in_stock == 1)
 				{
-					$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $recipePosition->product_id, $recipePosition->qu_id, $product->qu_id_stock)->fetch();
-					if ($conversion != null)
+					$factor = ProductQuFactor::ReadRaw($recipePosition->product_id, $recipePosition->qu_id, $product->qu_id_stock);
+					if ($factor !== false)
 					{
-						$toOrderAmount = $toOrderAmount * $conversion->factor;
+						$toOrderAmount = $toOrderAmount * $factor;
 					}
 					else
 					{
