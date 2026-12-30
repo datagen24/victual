@@ -39,15 +39,6 @@ controllers/Api/ConsumptionRecipesApiController.php	ConsumptionRecipesApiControl
 controllers/Api/ConsumptionRecipesApiController.php	ConsumptionRecipesApiController::UndoEvent	STOCK_VIEW	1
 controllers/Api/ConsumptionRecipesApiController.php	ConsumptionRecipesApiController::UpdateRecipe	STOCK_VIEW	1
 controllers/Api/ConsumptionRefillsApiController.php	ConsumptionRefillsApiController::Read	STOCK_VIEW	1
-controllers/Api/FilesApiController.php	FilesApiController::CheckUserPictureDeletion	USERS_EDIT	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_READ_PERMISSIONS	EQUIPMENT_VIEW	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_READ_PERMISSIONS	RECIPES_VIEW	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_READ_PERMISSIONS	STOCK_VIEW	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_READ_PERMISSIONS	USERS_READ	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_WRITE_PERMISSIONS	EQUIPMENT	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_WRITE_PERMISSIONS	MASTER_DATA_EDIT	2
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_WRITE_PERMISSIONS	RECIPES	1
-controllers/Api/FilesApiController.php	FilesApiController::GROUP_WRITE_PERMISSIONS	USERS_EDIT	1
 controllers/Api/GenericEntityApiController.php	GenericEntityApiController::CheckWrite	MASTER_DATA_EDIT	1
 controllers/Api/GenericEntityApiController.php	GenericEntityApiController::DeleteObject	ADMIN	1
 controllers/Api/LabelPrintersApiController.php	LabelPrintersApiController::Dispatch	ADMIN	1
@@ -140,8 +131,6 @@ services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	RECIPES_VIEW
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	STOCK_VIEW	1
 services/OAuth/LoginRequirement.php	LoginRequirement::PasswordKeepers	ADMIN	1
 services/OAuth/OAuthScopes.php	OAuthScopes::CONSUME	STOCK_CONSUME	1
-services/OAuth/OAuthScopes.php	OAuthScopes::FILE_READS	EQUIPMENT_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::FILE_READS	RECIPES_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	BATTERIES_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	CHORES_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	RECIPES_VIEW	1

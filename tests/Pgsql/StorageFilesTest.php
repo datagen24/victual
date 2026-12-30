@@ -1086,57 +1086,75 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 		self::assertSame([], self::DurableNames($backend, 'userfiles'), 'Nothing was stored');
 	}
 
-	/**
-	 * Writing to a group needs the permission that governs the records the group belongs
-	 * to, and a caller without it changes nothing.
-	 */
-	public function testWritingToAGroupNeedsThePermissionThatGovernsIt(): void
+	public function testFilePermissionsSeparateUploadReadAndDelete(): void
 	{
-		$storage = self::Storage('filesystem', array_keys(FilesApiController::GROUP_WRITE_PERMISSIONS));
-
-		$bodies = [
-			'productpictures' => ['picture.png', self::$png],
-			'recipepictures' => ['recipe.png', self::$png],
-			'equipmentmanuals' => ['manual.pdf', self::$pdf],
-			// Long enough that getimagesizefromstring(), which the delete path asks about
-			// every file, does not emit a notice about reading past the end of it.
-			'userfiles' => ['attachment.txt', 'an attached note, in plain text and nothing else'],
-			'userpictures' => ['avatar.png', self::$png]
+		$cases = [
+			'productpictures' => ['PRODUCT_PICTURES', 'picture.png', self::$png],
+			'recipepictures' => ['RECIPE_PICTURES', 'recipe.png', self::$png],
+			'equipmentmanuals' => ['EQUIPMENT_MANUALS', 'manual.pdf', self::$pdf],
+			'userfiles' => ['USERFILES', 'attachment.txt', 'an attached note, in plain text and nothing else'],
+			'userpictures' => ['USER_PICTURES', 'avatar.png', self::$png]
 		];
-
-		foreach (FilesApiController::GROUP_WRITE_PERMISSIONS as $group => $permissions)
+		self::assertEqualsCanonicalizing(array_keys($cases), array_keys(FilesApiController::GROUP_WRITE_PERMISSIONS));
+		$storage = self::Storage('filesystem', array_keys($cases));
+		foreach ($cases as $group => [$resource, $name, $body])
 		{
-			[$name, $body] = $bodies[$group];
 			$args = ['group' => $group, 'fileName' => base64_encode($name)];
+			$upload = fn () => self::$files->UploadFile(self::requestWithRawBody('PUT', $body), new Response(), $args);
+			$read = fn () => self::$files->ServeFile(self::request(), new Response(), $args);
+			$delete = fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), $args);
 
-			self::grant([]);
-			$this->expectStatus(fn () => self::$files->UploadFile(self::requestWithRawBody('PUT', $body), new Response(), $args), 403, "$group upload refused without " . $permissions[0]);
-			self::assertFalse($storage->Exists($group, $name), "$group: the refused upload wrote nothing");
-			$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), $args), 403, "$group delete refused without " . $permissions[0]);
+			self::grant([$resource . '_DELETE']);
+			$this->expectStatus($upload, 403, "$group delete cannot upload");
+			self::assertFalse($storage->Exists($group, $name));
 
-			// Holding any one of the listed permissions is enough, so the last one is
-			// checked as well as the first - userpictures is the group that lists two.
-			self::grant([$permissions[count($permissions) - 1]]);
-			$this->expectStatus(fn () => self::$files->UploadFile(self::requestWithRawBody('PUT', $body), new Response(), $args), 204, "$group upload accepted with " . $permissions[count($permissions) - 1]);
-			self::assertTrue($storage->Exists($group, $name), "$group: the accepted upload stored the file");
+			self::grant([$resource . '_CREATE']);
+			$this->expectStatus($upload, 204, "$group upload");
+			$this->expectStatus($read, 403, "$group upload cannot read");
+			$this->expectStatus($delete, 403, "$group upload cannot delete");
+			self::assertTrue($storage->Exists($group, $name));
 
-			if ($group === 'userpictures')
+			if ($group !== 'userfiles')
 			{
-				// The write permission alone is "may edit some user", not "may edit this
-				// user": deleting a picture that is not the caller's own needs USERS_EDIT
-				// on top of it (sweep S6), and USERS_EDIT_SELF is exactly the natural grant
-				// that must not be enough. The picture survives the refusal.
-				$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), $args), 403, 'USERS_EDIT_SELF does not delete a picture that is not the caller\'s');
-				self::assertTrue($storage->Exists($group, $name), 'and the refused delete left the picture where it was');
-
-				// A picture no user row claims is orphaned, and deleting it needs
-				// USERS_EDIT and nothing more - there is no owner to compare against.
-				self::grant(['USERS_EDIT']);
+				self::grant([$resource . '_READ']);
+				$served = $this->expectStatus($read, 200, "$group direct read");
+				self::assertSame($body, (string)$served->getBody());
+				$this->expectStatus($delete, 403, "$group read cannot delete");
 			}
 
-			$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), $args), 204, "$group delete accepted");
-			self::assertFalse($storage->Exists($group, $name), "$group: and took it back out");
+			self::grant([$resource . '_DELETE']);
+			$this->expectStatus($read, 403, "$group delete cannot read");
+			$this->expectStatus($delete, 204, "$group delete");
+			self::assertFalse($storage->Exists($group, $name));
 		}
+	}
+
+	public function testSelfEditorCanUploadAFreshAvatarButCannotWriteAnotherUsersName(): void
+	{
+		$storage = self::Storage('filesystem', ['userpictures']);
+		self::$db->exec("INSERT INTO users(id, username, password, picture_file_name) VALUES (9120, 'avatar-owner', 'fixture', 'claimed.png')");
+		self::grant(['USERS_EDIT_SELF']);
+		$upload = fn ($name) => self::$files->UploadFile(self::requestWithRawBody('PUT', self::$png), new Response(), [
+			'group' => 'userpictures', 'fileName' => base64_encode($name)
+		]);
+		$this->expectStatus(fn () => $upload('claimed.png'), 403, 'A missing file may already have another owner');
+		self::grant(['USER_PICTURES_CREATE', 'USER_PICTURES_DELETE']);
+		$this->expectStatus(fn () => $upload('claimed.png'), 204, 'Can upload for an owner the caller can administer');
+		$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), [
+			'group' => 'userpictures', 'fileName' => base64_encode('claimed.png')
+		]), 204, 'Can delete for that owner');
+		self::$db->exec("INSERT INTO user_permissions(user_id, permission_id) SELECT 9120, id FROM permission_hierarchy WHERE name = 'ADMIN'");
+		$this->expectStatus(fn () => $upload('claimed.png'), 403, 'A direct create grant cannot administer a stronger owner');
+		$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), [
+			'group' => 'userpictures', 'fileName' => base64_encode('claimed__downscaledto32x32.png')
+		]), 403, 'A derivative follows the owner of the original');
+		self::grant(['USERS_EDIT_SELF']);
+		self::assertFalse($storage->Exists('userpictures', 'claimed.png'));
+		$this->expectStatus(fn () => $upload('fresh.png'), 204, 'A new avatar can be uploaded before attachment');
+		$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), [
+			'group' => 'userpictures', 'fileName' => base64_encode('fresh.png')
+		]), 403, 'An unattached file is not the current avatar');
+		self::assertTrue($storage->Exists('userpictures', 'fresh.png'));
 	}
 
 	/**
