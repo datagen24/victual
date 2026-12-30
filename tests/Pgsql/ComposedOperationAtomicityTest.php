@@ -394,13 +394,33 @@ class ComposedOperationAtomicityTest extends PgsqlSchemaTestCase
 
 		$outboxBefore = self::outboxCount();
 
-		$result = self::requestWithInfluxEnabled('POST', '/api/chores/' . $choreId . '/execute', []);
+		// A new producer can write v1 against the 0326 schema before 0332 is installed.
+		$migrator = self::MigratorPdo();
+		$migrator->exec('ALTER TABLE outbox DISABLE TRIGGER outbox_version_legacy_event');
+		try
+		{
+			$result = self::requestWithInfluxEnabled('POST', '/api/chores/' . $choreId . '/execute', []);
+		}
+		finally
+		{
+			$migrator->exec('ALTER TABLE outbox ENABLE TRIGGER outbox_version_legacy_event');
+		}
 
 		self::assertSame(200, $result['status'], 'The chore execution succeeds over the subprocess too: ' . $result['body']);
 
-		$newRows = self::$db->query('SELECT event_type FROM outbox ORDER BY id OFFSET ' . $outboxBefore)->fetchAll(PDO::FETCH_COLUMN);
+		$newRows = self::$db->query('SELECT event_type, event_version, payload FROM outbox ORDER BY id OFFSET ' . $outboxBefore)->fetchAll(PDO::FETCH_ASSOC);
 		self::assertCount(1, $newRows, 'Exactly one outbox row was enqueued for the committed consumption');
-		self::assertSame('stock.transaction_booked', $newRows[0]);
+		self::assertSame('stock.transaction_booked', $newRows[0]['event_type']);
+		self::assertSame(1, $newRows[0]['event_version']);
+		$payload = json_decode($newRows[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
+		$booking = self::$db->query('SELECT id, transaction_id FROM stock_log WHERE product_id = ' . $productId . ' ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+		self::assertSame(2, $payload['payload_version']);
+		self::assertSame($booking['transaction_id'], $payload['transaction_id']);
+		self::assertCount(1, $payload['bookings']);
+		self::assertSame((int)$booking['id'], $payload['bookings'][0]['booking_id']);
+		self::assertSame(StockService::TRANSACTION_TYPE_CONSUME, $payload['bookings'][0]['transaction_type']);
+		self::assertSame(-1, $payload['bookings'][0]['amount']);
+		self::assertSame([['product_id' => $productId, 'amount' => 4, 'value' => 4]], $payload['stock']);
 	}
 
 	// ------------------------------------------------------------------------------

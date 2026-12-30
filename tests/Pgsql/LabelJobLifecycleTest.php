@@ -800,13 +800,34 @@ class LabelJobLifecycleTest extends PgsqlSchemaTestCase
 		[$worker, $printer] = self::newPrinter();
 		self::$db->exec("UPDATE label_render_requests SET state = 'failed' WHERE state IN ('pending', 'rendering')");
 		$setVersion = self::$db->prepare('UPDATE outbox SET event_version = ? WHERE id = ?');
-		$loadEvent = self::$db->prepare('SELECT event_type, delivered_at, dead_lettered_at FROM outbox WHERE id = ?');
+		$loadEvent = self::$db->prepare('SELECT event_type, event_version, payload, delivered_at, dead_lettered_at FROM outbox WHERE id = ?');
 		$service = new PrintAttemptService(self::$db);
 
 		foreach ([null, 1] as $version) {
-			$jobId = self::enqueue($printer, 'Label event ' . ($version ?? 'legacy'));
-			$outboxId = (int)self::jobRow($jobId)['outbox_id'];
+			// Check the PHP producer with the pre-0332 insert behavior in this class's database.
+			$migrator = self::MigratorPdo();
+			$migrator->exec('ALTER TABLE outbox DISABLE TRIGGER outbox_version_legacy_event');
+			try {
+				$jobId = self::enqueue($printer, 'Label event ' . ($version ?? 'legacy'));
+			} finally {
+				$migrator->exec('ALTER TABLE outbox ENABLE TRIGGER outbox_version_legacy_event');
+			}
+			$job = self::jobRow($jobId);
+			$outboxId = (int)$job['outbox_id'];
+			$loadEvent->execute([$outboxId]);
+			$original = $loadEvent->fetch(PDO::FETCH_ASSOC);
+			self::assertSame('label.print_requested', $original['event_type']);
+			self::assertSame(1, $original['event_version']);
+			$payload = json_decode($original['payload'], true, 512, JSON_THROW_ON_ERROR);
+			self::assertSame(2, $payload['payload_version']);
+			self::assertSame($job['label_uid'], $payload['label_uid']);
+			self::assertSame($printer, $payload['printer_id']);
+			self::assertSame('issue', $payload['operation']);
+			self::assertSame(0, $payload['artifact']['id']);
+
 			$setVersion->execute([$version, $outboxId]);
+			$loadEvent->execute([$outboxId]);
+			self::assertSame($version, $loadEvent->fetch(PDO::FETCH_ASSOC)['event_version']);
 			$artifact = \renderAndAttach(self::$db, $jobId);
 
 			$claims = self::tx(static fn () => $service->Claim($worker));

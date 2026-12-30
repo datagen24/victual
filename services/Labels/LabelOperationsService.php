@@ -492,7 +492,7 @@ class LabelOperationsService extends LabelService
             : (new ArtifactService($this->db))->Get($artifactId);
 
         $payload = PrintJobPayload::Build($uid, $capture, (int)$resolved['printer']['id'], $operation, $artifact, $template, $resolved['profile']);
-        $outbox = \Victual\Services\Outbox\OutboxService::EnqueueInTransaction($this->db, \Victual\Services\Outbox\OutboxService::EVENT_LABEL_PRINT_REQUESTED, $payload);
+        $outbox = \Victual\Services\Outbox\OutboxService::EnqueueInTransaction($this->db, \Victual\Services\Outbox\OutboxService::EVENT_LABEL_PRINT_REQUESTED, $payload, 1);
 
         $job = $this->Query('INSERT INTO print_jobs(outbox_id,printer_id,label_uid,operation,artifact_id,render_request_id,capture_id,source_job_id)
             VALUES (?,?,?,?,?,?,?,?) RETURNING *',

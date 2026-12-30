@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use Victual\Services\Outbox\OutboxService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
@@ -409,6 +410,39 @@ class OutboxClaimConcurrencyTest extends PgsqlSchemaTestCase
 		file_put_contents(self::$standinControl, 'accept');
 	}
 
+	public function testVersionBackfillAllowsReadersAndWaitsForClaims(): void
+	{
+		$application = self::Pdo();
+		$migrator = self::MigratorPdo();
+		$id = $this->insertOutboxRow('backfill-lock');
+		$migrator->beginTransaction();
+		$application->beginTransaction();
+		try
+		{
+			$migrator->exec("DELETE FROM victual_auth.event_types WHERE event_type IN ('stock.transaction_booked', 'label.print_requested')");
+			$migrator->exec(file_get_contents(VICTUAL_ROOT_PATH . '/migrations/0332.pgsql.sql'));
+			$application->exec("SET LOCAL lock_timeout = '500ms'");
+			self::assertSame($id, (int)$application->query('SELECT id FROM outbox WHERE id = ' . $id)->fetchColumn());
+
+			// This row already has v1. Only the migration's table lock can block the claim.
+			try
+			{
+				(new OutboxService())->ClaimUndelivered(OutboxService::EVENT_STOCK_TRANSACTION_BOOKED);
+				self::fail('The backfill allowed a claimant to take row locks before installing its trigger');
+			}
+			catch (\PDOException $exception)
+			{
+				self::assertSame('55P03', $exception->getCode());
+			}
+		}
+		finally
+		{
+			$application->rollBack();
+			$migrator->rollBack();
+			$application->exec('DELETE FROM outbox WHERE id = ' . $id);
+		}
+	}
+
 	public function testLegacyAndVersionOneBookingsDeliverTheirOriginalEventIds(): void
 	{
 		file_put_contents(self::$standinControl, 'accept');
@@ -420,7 +454,14 @@ class OutboxClaimConcurrencyTest extends PgsqlSchemaTestCase
 		{
 			$payload = self::fixturePayload('event-version-' . ($version ?? 'legacy'));
 			$insert->execute([$version, $payload]);
-			$events[(int)$insert->fetchColumn()] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['event_id'];
+			$id = (int)$insert->fetchColumn();
+			// Reproduce the stored NULL that a pre-0332 writer left.
+			if ($version === null)
+			{
+				self::Pdo()->exec('UPDATE outbox SET event_version = NULL WHERE id = ' . $id);
+			}
+			self::assertSame($version, self::Pdo()->query('SELECT event_version FROM outbox WHERE id = ' . $id)->fetchColumn());
+			$events[$id] = json_decode($payload, true, flags: JSON_THROW_ON_ERROR)['event_id'];
 		}
 
 		$result = self::finishSubprocess(self::startSubprocess(['drain'], self::InfluxSettings()));

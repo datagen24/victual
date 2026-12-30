@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(39);
+SELECT plan(41);
 
 SELECT set_config('probe.prefix', :'role_prefix', true) \g /dev/null
 
@@ -26,6 +26,12 @@ SELECT results_eq($$SELECT event_type, event_version, payload::JSONB, attempts, 
 	$$VALUES ('fixture.stock_happened'::TEXT, 2, '{"amount": 3}'::JSONB, 0, true)$$,
 	'stock: records its own event, undelivered, and gives back the id of its row');
 SELECT lives_ok($$SELECT fixture_as_labels($s$SELECT public.record_labels_event('fixture.labels_happened', 1, '{}')$s$)$$, 'labels: records its own event');
+
+-- The registered contracts also work through their owning areas' existing entry points.
+SELECT lives_ok($$SELECT fixture_as_stock($s$SELECT public.record_stock_event('stock.transaction_booked', 1, '{}')$s$)$$,
+	'stock: can record its registered v1 booking event');
+SELECT lives_ok($$SELECT fixture_as_labels($s$SELECT public.record_labels_event('label.print_requested', 1, '{}')$s$)$$,
+	'labels: can record its registered v1 print event');
 
 SAVEPOINT undone;
 SELECT fixture_as_stock($$SELECT public.record_stock_event('fixture.stock_happened', 1, '{"undone": true}')$$) \g /dev/null

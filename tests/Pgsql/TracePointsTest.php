@@ -76,6 +76,19 @@ class TracePointsTest extends PgsqlSchemaTestCase
 		$this->assertSame([['id', 'op', 'table'], ['op', 'uid', 'table'], ['op', 'rows', 'table']], array_values(array_unique(array_map(fn (array $line) => array_keys($line['detail']), $lines), SORT_REGULAR)));
 	}
 
+	public function testOnlyLegacyEventInsertsTraceTheVersionTrigger(): void
+	{
+		$sql = "INSERT INTO outbox (id, event_type, payload) VALUES (99001, 'stock.transaction_booked', '{}');
+			INSERT INTO outbox (id, event_type, event_version, payload) VALUES (99002, 'label.print_requested', 1, '{}');";
+		$lines = self::Lines('on', $sql);
+		self::assertCount(1, $lines);
+		self::assertSame('outbox_version_legacy_event', $lines[0]['object']);
+		self::assertSame('enter', $lines[0]['event']);
+		self::assertSame('trace-test', $lines[0]['request_id']);
+		self::assertSame(['id' => 99001, 'op' => 'INSERT', 'table' => 'outbox'], $lines[0]['detail']);
+		self::assertSame([], self::Lines('off', $sql));
+	}
+
 	public function testClosingARetirementNamesItsGuard(): void
 	{
 		$close = "INSERT INTO labels (uid, kind, retired_at, retirement_snapshot) VALUES ('9TRACEG000000', 'stock_entry', now(), '{}');
