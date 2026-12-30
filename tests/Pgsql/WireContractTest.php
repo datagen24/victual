@@ -2301,6 +2301,101 @@ class WireContractTest extends PgsqlSchemaTestCase
 		self::assertSame([], $failures, implode("\n", $failures));
 	}
 
+	/** Battery details and the current list agree on schedule facts while retaining their own row shapes. */
+	public function testBatteryReadHistoryAndCurrentList(): void
+	{
+		self::$db->exec(<<<'SQL'
+			INSERT INTO batteries (id, name, active, charge_interval_days, description, row_created_timestamp) VALUES
+				(19000, 'Z timed battery', 1, 1, 'Schedule fixture', '2026-03-07 21:00:00+00'),
+				(19001, 'A unused battery', 1, 5, NULL, '2026-03-07 21:00:00+00'),
+				(19002, 'No schedule battery', 1, 0, NULL, '2026-03-07 21:00:00+00'),
+				(19003, 'Inactive battery', 0, 0, NULL, '2026-03-07 21:00:00+00');
+			INSERT INTO battery_charge_cycles (battery_id, tracked_time, undone) VALUES
+				(19000, '2026-03-07 20:30:00.123456-05', 0),
+				(19000, '2026-03-06 20:30:00-05', 0),
+				(19000, NULL, 0),
+				(19000, '2026-03-09 20:30:00-04', 1),
+				(19003, '2026-03-07 21:00:00+00', 0);
+			SQL);
+
+		try
+		{
+			$battery = [
+				'id' => 19000,
+				'name' => 'Z timed battery',
+				'description' => 'Schedule fixture',
+				'used_in' => null,
+				'charge_interval_days' => 1,
+				'row_created_timestamp' => '2026-03-07T21:00:00.000000Z',
+				'active' => 1,
+				'import_epoch' => (int)self::$db->query('SELECT epoch FROM label_import_state WHERE id = 1')->fetchColumn(),
+			];
+			$lastCharged = '2026-03-08T01:30:00.123456Z';
+			// One local calendar day across the spring-forward transition is 23 hours.
+			$nextCharge = '2026-03-09T00:30:00.123456Z';
+			$detail = self::send('GET', '/api/batteries/19000', [], null, self::DST_ZONE);
+			self::assertSame(200, $detail['status'], $detail['body']);
+			self::assertSame([
+				'battery' => $battery,
+				'last_charged' => $lastCharged,
+				'charge_cycles_count' => 3,
+				'next_estimated_charge_time' => $nextCharge,
+			], json_decode($detail['body'], true, flags: JSON_THROW_ON_ERROR));
+
+			$neverDue = '2999-12-31T23:59:59.000000Z';
+			foreach ([19001 => [0, null, null], 19002 => [0, null, $neverDue], 19003 => [1, '2026-03-07T21:00:00.000000Z', null]] as $id => [$count, $last, $next])
+			{
+				$detail = self::get('/api/batteries/' . $id);
+				self::assertSame($id, $detail['battery']['id']);
+				self::assertSame($count, $detail['charge_cycles_count']);
+				self::assertSame($last, $detail['last_charged']);
+				self::assertSame($next, $detail['next_estimated_charge_time']);
+			}
+
+			$current = self::send('GET', '/api/batteries', [], null, self::DST_ZONE);
+			self::assertSame(200, $current['status'], $current['body']);
+			$rows = json_decode($current['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame(self::$db->query('SELECT battery_id FROM batteries_current')->fetchAll(PDO::FETCH_COLUMN), array_column($rows, 'battery_id'));
+			$byId = array_column($rows, null, 'battery_id');
+			self::assertSame([
+				'id' => 19000,
+				'battery_id' => 19000,
+				'last_tracked_time' => $lastCharged,
+				'next_estimated_charge_time' => $nextCharge,
+				'battery' => $battery,
+			], $byId[19000]);
+			self::assertNull($byId[19001]['next_estimated_charge_time']);
+			self::assertSame($neverDue, $byId[19002]['next_estimated_charge_time']);
+			self::assertArrayNotHasKey(19003, $byId);
+
+			$page = self::get('/api/batteries?query%5B%5D=battery_id%3E%3D19000&order=battery_id:desc&limit=2');
+			self::assertSame([19002, 19001], array_column($page, 'battery_id'));
+			foreach ($page as $row)
+			{
+				self::assertArrayNotHasKey('battery', $row);
+			}
+		}
+		finally
+		{
+			self::$db->exec('DELETE FROM batteries WHERE id BETWEEN 19000 AND 19003');
+		}
+	}
+
+	/** A missing battery and a caller without BATTERIES_VIEW retain their respective refusals. */
+	public function testBatteryReadRefusals(): void
+	{
+		$missing = self::send('GET', '/api/batteries/19999');
+		self::assertSame(400, $missing['status'], $missing['body']);
+		self::assertSame(['error_message' => 'Battery does not exist'], json_decode($missing['body'], true, flags: JSON_THROW_ON_ERROR));
+
+		foreach (['/api/batteries', '/api/batteries/9500'] as $path)
+		{
+			$refused = self::sendAs(self::$masterDataKey, 'GET', $path);
+			self::assertSame(403, $refused['status'], $refused['body']);
+			self::assertStringNotContainsString('WireBattery', $refused['body']);
+		}
+	}
+
 	// --------------------------------------------------------------------- issue #233
 
 	/**
