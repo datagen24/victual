@@ -617,4 +617,38 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 			self::assertSame(0, self::Number('SELECT count(*) FROM oauth_sessions'));
 		}
 	}
+
+	/** Pause a password login after verification while the administrator disables the account. */
+	public function testDisableDuringPasswordLoginLeavesNoSession(): void
+	{
+		self::makeAdministrator(1);
+		self::session('review-admin', 1);
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		self::$db->exec('LOCK TABLE oauth_login_settings IN ROW EXCLUSIVE MODE');
+		$login = self::start('POST', '/login', body: ['username' => 'token-user', 'password' => self::PASSWORD]);
+		self::waitForBlockedBy($pid);
+		$disable = self::send('POST', '/api/users/9600/disable', cookie: 'review-admin');
+		self::$db->commit();
+		$result = self::finish($login);
+
+		self::assertSame(204, $disable['status']);
+		self::assertSame(1, self::Number('SELECT count(*) FROM users WHERE id = 9600 AND disabled_at IS NOT NULL'));
+		self::assertStringEndsWith('/login?invalid=true', self::location($result));
+		self::assertSame(0, self::Number("SELECT count(*) FROM sessions WHERE user_id = 9600 AND origin = 'login'"));
+	}
+
+	public function testPasswordChangedDuringVerificationCannotOpenASession(): void
+	{
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		self::$db->exec('LOCK TABLE oauth_login_settings IN ROW EXCLUSIVE MODE');
+		$login = self::start('POST', '/login', body: ['username' => 'token-user', 'password' => self::PASSWORD]);
+		self::waitForBlockedBy($pid);
+		self::$db->prepare('UPDATE users SET password = ? WHERE id = 9600')->execute([password_hash('replacement', PASSWORD_ARGON2ID)]);
+		self::$db->commit();
+
+		self::assertStringEndsWith('/login?invalid=true', self::location(self::finish($login)));
+		self::assertSame('/', self::logIn('token-user', 'replacement'));
+	}
 }
