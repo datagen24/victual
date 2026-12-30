@@ -274,7 +274,7 @@ try {
     });
   }
 
-  await kase("medication records need their own scope, whose consent names them, and one scope has both", async () => {
+  await kase("medication records need their own scope, and one scope has both", async () => {
     const seen = {};
     for (const name of ["base", "medications", "all"]) {
       const token = (await login(`victual:read.${name}`)).access_token;

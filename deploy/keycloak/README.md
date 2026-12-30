@@ -218,7 +218,7 @@ Keycloak cannot enforce the rest by configuration:
   ID template keeps Keycloak's default, the OIDC `sub` claim.
 - **Offline tokens for a device-flow client** (ADR-0058 open question 3): refused for every
   client.
-- **Leaf scopes** (ADR-0055 decision 5): only the four bundles are declared. The leaf list
+- **Leaf scopes** (ADR-0055 decision 5): only the bundles are declared. The leaf list
   depends on ADR-0057's catalog ([plan 42](../../docs/plans/42-permission-catalog.md)).
 
 ## Run it from the Helm chart
