@@ -160,20 +160,25 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 
 	public static function namedChains(): array
 	{
-		return ['global' => [false], 'product-specific' => [true]];
+		return [
+			'global' => [false, 'Small scoop', 'Large crate'],
+			'product-specific' => [true, 'Small scoop', 'Large crate'],
+			'global with literal placeholders' => [false, 'Scoop {to_unit}', 'Crate {from_unit}'],
+			'product-specific with literal placeholders' => [true, 'Cuillère "{to_unit}"', 'Crate {product_id}']
+		];
 	}
 
 	#[\PHPUnit\Framework\Attributes\DataProvider('namedChains')]
-	public function testRangeRefusalNamesBothUnitsAndTheProductWhenApplicable(bool $productSpecific): void
+	public function testRangeRefusalNamesBothUnitsAndTheProductWhenApplicable(bool $productSpecific, string $fromName, string $toName): void
 	{
-		$a = self::unit('Small scoop');
+		$a = self::unit($fromName);
 		$b = self::unit('Box');
-		$c = self::unit('Large crate');
+		$c = self::unit($toName);
 		$product = null;
 		if ($productSpecific)
 		{
 			$insert = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-			$insert->execute(['Named range product', self::$locationId, $c, $c, $c, $c]);
+			$insert->execute(["Named range product $a", self::$locationId, $c, $c, $c, $c]);
 			$product = (int)$insert->fetchColumn();
 		}
 		self::conversion($b, $c, 2.0 ** 511, $product);

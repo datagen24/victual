@@ -421,6 +421,44 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		$this->assertSame(0, self::Pdo()->query("SELECT count(*) FROM users WHERE username = 'by-disabled'")->fetchColumn());
 	}
 
+	public function testEstablishingTheSessionTwiceEndsTheRequestWith500(): void
+	{
+		$migrator = self::MigratorPdo();
+		$session = self::SESSION;
+		try
+		{
+			// The first principal row is visible to the second establishment in the same transaction.
+			$migrator->exec("CREATE FUNCTION victual_auth.test_establish_session_again() RETURNS trigger
+				LANGUAGE plpgsql AS \$\$ BEGIN
+					PERFORM victual_auth.establish_session(NEW.credential_id);
+					RETURN NEW;
+				END \$\$;
+				CREATE TRIGGER test_establish_session_again AFTER INSERT ON victual_auth.principal_context
+				FOR EACH ROW WHEN (NEW.principal_type = 'user_session' AND NEW.credential_id = $session)
+				EXECUTE FUNCTION victual_auth.test_establish_session_again()");
+			try
+			{
+				self::Pdo()->query("SELECT victual_auth.establish_session($session)");
+				$this->fail('A second establishment of the session succeeded');
+			}
+			catch (\PDOException $exception)
+			{
+				$this->assertSame('VC002', $exception->errorInfo[0]);
+			}
+
+			$response = self::CreateUser('by-repeated-session', ['cookie' => 'request-session', 'headers' => ['Origin' => 'http://localhost']]);
+			$this->assertSame(500, $response['status'], $response['body']);
+			$this->assertSame(['error_message' => 'The database did not accept who this request acts for'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			$this->assertSame(0, self::Pdo()->query("SELECT count(*) FROM users WHERE username = 'by-repeated-session'")->fetchColumn());
+			$this->assertSame([], self::Principals());
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER IF EXISTS test_establish_session_again ON victual_auth.principal_context;
+				DROP FUNCTION IF EXISTS victual_auth.test_establish_session_again()');
+		}
+	}
+
 	// The login the application connects as ---------------------------------------------------------
 
 	public function testOnlyTheApplicationsOwnLoginIsServedAndMaintenanceRemovesWhatRequestsLeft(): void
