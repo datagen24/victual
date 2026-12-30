@@ -10,9 +10,8 @@ use Victual\Tests\Support\Subprocess;
 /**
  * Issue #869: the generic read of custom-entity rows was open to any authenticated caller.
  *
- * ADR-0035 gates the custom-entity pages on MASTER_DATA_EDIT; GET /api/objects/userobjects
- * returned the same rows to a caller holding no permission. The definitions (userentities,
- * userfields) stay open because ordinary pages need them to render user-field inputs.
+ * USEROBJECTS_READ guards both rows and their custom fields. Definition reads need
+ * their own grants, which the upgrade and user creation supply (plan 42).
  * The userfiles file group follows the records that reference a file (#905), not
  * MASTER_DATA_EDIT: file and image user fields render through /api/files/userfiles/ on pages
  * that need only STOCK_VIEW or EQUIPMENT_VIEW, which the last test guards against a blunt gate.
@@ -33,7 +32,7 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 	private static int $entityId;
 
 	/**
-	 * Creates four callers (no permission, STOCK_VIEW, MASTER_DATA_EDIT, ADMIN) with API keys,
+	 * Creates five callers (no permission, STOCK_VIEW, MASTER_DATA_EDIT, ADMIN and read leaves) with API keys,
 	 * a custom entity with one object, and the user fields and secret value the tests read.
 	 */
 	public static function setUpBeforeClass(): void
@@ -41,12 +40,15 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 		parent::setUpBeforeClass();
 		self::$db = self::Pdo();
 
-		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9600, 'ce-zero', 'fixture'), (9601, 'ce-stock-viewer', 'fixture'), (9602, 'ce-master-data', 'fixture'), (9603, 'ce-admin', 'fixture')");
+		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9600, 'ce-zero', 'fixture'), (9601, 'ce-stock-viewer', 'fixture'), (9602, 'ce-master-data', 'fixture'), (9603, 'ce-admin', 'fixture'), (9604, 'ce-reader', 'fixture')");
 		$grant = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT ?, id FROM permission_hierarchy WHERE name = ?');
 		$grant->execute([9601, 'STOCK_VIEW']);
 		$grant->execute([9602, 'MASTER_DATA_EDIT']);
 		$grant->execute([9603, 'ADMIN']);
-		foreach ([9600 => 'zero', 9601 => 'stock', 9602 => 'editor', 9603 => 'admin'] as $userId => $name)
+		$grant->execute([9604, 'USEROBJECTS_READ']);
+		$grant->execute([9604, 'USERFIELDS_READ']);
+		$grant->execute([9604, 'USERENTITIES_READ']);
+		foreach ([9604 => 'reader', 9600 => 'zero', 9601 => 'stock', 9602 => 'editor', 9603 => 'admin'] as $userId => $name)
 		{
 			self::$keys[$name] = self::issueKey($userId);
 		}
@@ -108,10 +110,10 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Proves that callers without MASTER_DATA_EDIT get 403 for both the userobjects list and a
+	 * Proves that callers without USEROBJECTS_READ get 403 for both the userobjects list and a
 	 * single userobject, with no row data in the body.
 	 */
-	public function testCallerWithoutMasterDataEditCannotReadUserobjects(): void
+	public function testCallerWithoutReadPermissionCannotReadUserobjects(): void
 	{
 		foreach (['zero', 'stock'] as $who)
 		{
@@ -139,10 +141,10 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Proves that the user field values of a custom entity object are refused with 403 without
-	 * MASTER_DATA_EDIT and returned, with the stored value, to the editor and the
+	 * USEROBJECTS_READ and returned, with the stored value, to the reader, editor and
 	 * administrator.
 	 */
-	public function testFieldValuesOfACustomEntityObjectNeedMasterDataEdit(): void
+	public function testFieldValuesOfACustomEntityObjectNeedUserobjectsRead(): void
 	{
 		// The data of a custom entity lives in userfield_values under 'userentity-<name>',
 		// so this route is the other half of the userobjects gate.
@@ -155,7 +157,7 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 		}
 
 		// ADMIN holds MASTER_DATA_EDIT through the hierarchy.
-		foreach (['editor', 'admin'] as $who)
+		foreach (['reader', 'editor', 'admin'] as $who)
 		{
 			$response = self::send('GET', $path, self::$keys[$who]);
 			self::assertSame(200, $response['status'], "$who reads the values");
@@ -163,16 +165,16 @@ class CustomEntityGenericReadsTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	/** Proves that userentities and userfields can be read by a caller with no permissions. */
-	public function testDefinitionsStayReadableByAnyAuthenticatedCaller(): void
+	public function testDefinitionsRequireTheirReadGrants(): void
 	{
-		$entities = self::send('GET', '/api/objects/userentities', self::$keys['zero']);
-		self::assertSame(200, $entities['status']);
-		self::assertContains('ce-garage', array_column($entities['body'], 'name'));
-
-		$fields = self::send('GET', '/api/objects/userfields', self::$keys['zero']);
-		self::assertSame(200, $fields['status']);
-		self::assertContains('ce_manual', array_column($fields['body'], 'name'));
+		foreach (['userentities' => 'ce-garage', 'userfields' => 'ce_manual'] as $entity => $name)
+		{
+			$path = '/api/objects/' . $entity;
+			self::assertSame(403, self::send('GET', $path, self::$keys['zero'])['status']);
+			$response = self::send('GET', $path, self::$keys['reader']);
+			self::assertSame(200, $response['status']);
+			self::assertContains($name, array_column($response['body'], 'name'));
+		}
 	}
 
 	/**

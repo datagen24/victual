@@ -13,7 +13,7 @@ export const createProductGroup: ToolDefinition<typeof inputSchema, typeof outpu
   name: "create_product_group",
   title: "Create product group",
   description: "Create a product group (dairy, canned goods...). Check list_product_groups first: names are unique.",
-  permission: "MASTER_DATA_ADD",
+  permission: "PRODUCT_GROUPS_CREATE",
   write: true,
   inputSchema,
   outputSchema,

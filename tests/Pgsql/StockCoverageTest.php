@@ -4452,7 +4452,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 
 	/**
 	 * A STOCK_VIEW holder can look a barcode up, but asking to add is refused with 403 naming
-	 * MASTER_DATA_ADD, and no product, barcode or conversion is written.
+	 * PRODUCTS_CREATE, and no product, barcode or conversion is written.
 	 */
 	#[Depends('testCreatesTheSubprocessApiKey')]
 	public function testALookupWithoutAddNeedsOnlyStockViewAndAddNeedsMasterDataAdd(): void
@@ -4470,7 +4470,7 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 
 			$add = self::lookupAs(self::viewOnlyKey(), '4000417743001', true);
 			self::assertSame(403, $add['status'], 'but cannot create from it: ' . $add['body']);
-			self::assertStringContainsString('MASTER_DATA_ADD', $add['body'], 'and is told which permission it lacks');
+			self::assertStringContainsString('PRODUCTS_CREATE', $add['body'], 'and is told which permission it lacks');
 
 			self::assertSame($before, self::counts(), 'no product, barcode or conversion was written');
 			self::assertSame($beforeConversions, self::conversionsById());
@@ -4505,8 +4505,8 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 			self::assertSame(1, (int)$barcode->fetchColumn(), 'with its barcode');
 
 			$noView = self::lookupAs(self::lookupKey('add-no-view', 9512, ['MASTER_DATA_ADD']), '4000417743002', false);
-			self::assertSame(403, $noView['status'], 'STOCK_VIEW is still required first: ' . $noView['body']);
-			self::assertStringContainsString('STOCK_VIEW', $noView['body']);
+			self::assertSame(403, $noView['status'], 'PRODUCTS_READ is required first: ' . $noView['body']);
+			self::assertStringContainsString('PRODUCTS_READ', $noView['body']);
 		}
 		finally
 		{

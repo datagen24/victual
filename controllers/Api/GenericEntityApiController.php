@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
+use Victual\Controllers\Users\EntityWritePolicy;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
@@ -21,28 +22,30 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  * Serves the generic CRUD endpoints /api/objects/{entity}[/{objectId}] and the
  * Userfields endpoints /api/userfields/{entity}/{objectId} for all entities
  * exposed through the OpenAPI spec (ExposedEntity* enums also control which
- * entities can be listed, edited, deleted or require admin rights).
- *
- * Write gates (ADR-0043): create of products, product_barcodes, locations,
- * quantity_units, product_groups and shopping_locations needs MASTER_DATA_ADD, which
- * MASTER_DATA_EDIT and ADMIN resolve; edit and delete of those, and create of every
- * other entity without a domain gate, need MASTER_DATA_EDIT. Create and edit of chores
- * need CHORES and of tasks TASKS, whoever created the row; deleting them needs
- * MASTER_DATA_EDIT.
+ * entities can be listed, edited or deleted).
  */
 class GenericEntityApiController extends BaseApiController
 {
+	/** Keep the legacy 403/400 distinction for unknown or read-only entities (issue 1111, inventory 5.5). */
+	private static function CheckWrite(Request $request, string $entity, string $method): bool
+	{
+		$permission = EntityWritePolicy::PERMISSIONS[$entity][$method] ?? null;
+		if ($permission === null)
+		{
+			User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
+			return false;
+		}
+
+		User::CheckPermission($request, $permission);
+		return true;
+	}
+
 	/**
 	 * POST /api/objects/{entity} - creates a new object from the JSON request body.
-	 * Requires an entity-dependent permission, answered with 403 when missing:
-	 * SHOPPINGLIST_ITEMS_ADD (shopping lists), RECIPES, RECIPES_MEALPLAN, EQUIPMENT,
-	 * CHORES (chores), TASKS (tasks), MASTER_DATA_ADD (products, product_barcodes,
-	 * locations, quantity_units, product_groups, shopping_locations; MASTER_DATA_EDIT
-	 * and ADMIN resolve it) and MASTER_DATA_EDIT for everything else, including
-	 * quantity_unit_conversions; some entities additionally ADMIN (ADR-0043).
+	 * Requires the entity's create permission (403 otherwise).
 	 * As a side effect, creating a product may add below-min-stock products to the
 	 * shopping list (per user setting, and only for a caller holding
-	 * SHOPPINGLIST_ITEMS_ADD; the product is created either way).
+	 * both item create and update permissions).
 	 * The columns the server owns (id, row_created_timestamp) are dropped from the body
 	 * before it is written - see WithoutServerOwnedColumns().
 	 * Returns { "created_object_id": int } (200) or a 400 error response
@@ -51,46 +54,9 @@ class GenericEntityApiController extends BaseApiController
 	 */
 	public function AddObject(Request $request, Response $response, array $args)
 	{
-		if ($args['entity'] == 'shopping_list' || $args['entity'] == 'shopping_lists')
+		if (self::CheckWrite($request, $args['entity'], 'POST')
+			&& $this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoEdit($args['entity']))
 		{
-			User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
-		}
-		elseif ($args['entity'] == 'recipes' || $args['entity'] == 'recipes_pos' || $args['entity'] == 'recipes_nestings')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES);
-		}
-		elseif ($args['entity'] == 'meal_plan')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES_MEALPLAN);
-		}
-		elseif ($args['entity'] == 'equipment')
-		{
-			User::CheckPermission($request, User::PERMISSION_EQUIPMENT);
-		}
-		elseif ($args['entity'] == 'chores')
-		{
-			User::CheckPermission($request, User::PERMISSION_CHORES);
-		}
-		elseif ($args['entity'] == 'tasks')
-		{
-			User::CheckPermission($request, User::PERMISSION_TASKS);
-		}
-		elseif (in_array($args['entity'], ['products', 'product_barcodes', 'locations', 'quantity_units', 'product_groups', 'shopping_locations'], true))
-		{
-			User::CheckPermission($request, User::PERMISSION_MASTER_DATA_ADD);
-		}
-		else
-		{
-			User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
-		}
-
-		if ($this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoEdit($args['entity']))
-		{
-			if ($this->IsEntityWithEditRequiresAdmin($args['entity']))
-			{
-				User::CheckPermission($request, User::PERMISSION_ADMIN);
-			}
-
 			$requestBody = $this->GetParsedAndFilteredRequestBody($request, $args['entity']);
 
 			return $this->HandleApiCall($response, function () use ($args, $requestBody, $response, $request)
@@ -191,12 +157,9 @@ class GenericEntityApiController extends BaseApiController
 					// only way here.
 					$newObjectId = $newRow->id;
 
-					// TODO: This should be better done somehow in StockService
-					// Writing shopping_list rows needs SHOPPINGLIST_ITEMS_ADD, which MASTER_DATA_ADD
-					// does not carry (ADR-0043). Without it the product is still created.
-					if ($args['entity'] == 'products' && (new User())->HasPermission(User::PERMISSION_SHOPPINGLIST_ITEMS_ADD) && boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+					if ($args['entity'] === 'products')
 					{
-						StockService::GetInstance()->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
+						$this->AutoAddMissingProducts();
 					}
 
 					// PDO::lastInsertId() - what LessQL's Row::save() reads $newObjectId from,
@@ -221,6 +184,16 @@ class GenericEntityApiController extends BaseApiController
 		}
 	}
 
+	/** The stock service can both insert items and increase quantities on existing ones. */
+	private function AutoAddMissingProducts(): void
+	{
+		if (User::HasPermissions(User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE)
+			&& boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+		{
+			StockService::GetInstance()->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
+		}
+	}
+
 	/**
 	 * DELETE /api/objects/{entity}/{objectId} - deletes the given object.
 	 * Requires an entity-dependent permission (as in AddObject), answered with 403
@@ -232,38 +205,9 @@ class GenericEntityApiController extends BaseApiController
 	 */
 	public function DeleteObject(Request $request, Response $response, array $args)
 	{
-		if ($args['entity'] == 'shopping_list' || $args['entity'] == 'shopping_lists')
+		if (($args['entity'] === 'api_keys' || self::CheckWrite($request, $args['entity'], 'DELETE'))
+			&& $this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoDelete($args['entity']))
 		{
-			User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE);
-		}
-		elseif ($args['entity'] == 'recipes' || $args['entity'] == 'recipes_pos' || $args['entity'] == 'recipes_nestings')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES);
-		}
-		elseif ($args['entity'] == 'meal_plan')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES_MEALPLAN);
-		}
-		elseif ($args['entity'] == 'equipment')
-		{
-			User::CheckPermission($request, User::PERMISSION_EQUIPMENT);
-		}
-		elseif ($args['entity'] == 'api_keys')
-		{
-			// No permission needed, ownership is checked below
-		}
-		else
-		{
-			User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
-		}
-
-		if ($this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoDelete($args['entity']))
-		{
-			if ($this->IsEntityWithEditRequiresAdmin($args['entity']))
-			{
-				User::CheckPermission($request, User::PERMISSION_ADMIN);
-			}
-
 			$row = $this->DB->{$args['entity']}($args['objectId']);
 			if ($row == null)
 			{
@@ -309,7 +253,7 @@ class GenericEntityApiController extends BaseApiController
 			{
 				if ($args['entity'] === 'locations')
 				{
-					$this->DeleteLocation($database, $row->id, fn () => User::HasPermissions(User::PERMISSION_USERS_READ));
+					$this->DeleteLocation($database, $row->id, fn () => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ));
 				}
 				elseif (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
 				{
@@ -351,11 +295,7 @@ class GenericEntityApiController extends BaseApiController
 
 	/**
 	 * PUT /api/objects/{entity}/{objectId} - updates the given object with the JSON
-	 * request body. Requires an entity-dependent permission, answered with 403
-	 * when missing: as in AddObject, except that the six MASTER_DATA_ADD entities
-	 * need MASTER_DATA_EDIT (the new permission gates create only). As a side effect,
-	 * editing a product may add below-min-stock products to the shopping list (per
-	 * user setting).
+	 * request body. Requires the entity's update permission (403 otherwise).
 	 * The columns the server owns (id, row_created_timestamp) are dropped from the body
 	 * before it is written - see WithoutServerOwnedColumns().
 	 * Returns 204 on success, 404 when the object does not exist, or a 400 error
@@ -363,42 +303,9 @@ class GenericEntityApiController extends BaseApiController
 	 */
 	public function EditObject(Request $request, Response $response, array $args)
 	{
-		if ($args['entity'] == 'shopping_list' || $args['entity'] == 'shopping_lists')
+		if (self::CheckWrite($request, $args['entity'], 'PUT')
+			&& $this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoEdit($args['entity']))
 		{
-			User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
-		}
-		elseif ($args['entity'] == 'recipes' || $args['entity'] == 'recipes_pos' || $args['entity'] == 'recipes_nestings')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES);
-		}
-		elseif ($args['entity'] == 'meal_plan')
-		{
-			User::CheckPermission($request, User::PERMISSION_RECIPES_MEALPLAN);
-		}
-		elseif ($args['entity'] == 'equipment')
-		{
-			User::CheckPermission($request, User::PERMISSION_EQUIPMENT);
-		}
-		elseif ($args['entity'] == 'chores')
-		{
-			User::CheckPermission($request, User::PERMISSION_CHORES);
-		}
-		elseif ($args['entity'] == 'tasks')
-		{
-			User::CheckPermission($request, User::PERMISSION_TASKS);
-		}
-		else
-		{
-			User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
-		}
-
-		if ($this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoEdit($args['entity']))
-		{
-			if ($this->IsEntityWithEditRequiresAdmin($args['entity']))
-			{
-				User::CheckPermission($request, User::PERMISSION_ADMIN);
-			}
-
 			$requestBody = $this->GetParsedAndFilteredRequestBody($request, $args['entity']);
 
 			return $this->HandleApiCall($response, function () use ($args, $requestBody, $response, $request)
@@ -441,9 +348,21 @@ class GenericEntityApiController extends BaseApiController
 
 					if ($args['entity'] === 'userfields')
 					{
-						// A definition's entity decides which record each of its values hangs
-						// off, so changing it moves every reference the field holds (#920)
-						UserfileOwnerPolicy::GuardOwnershipChange($request, fn () => $row->update($requestBody));
+						UserfileOwnerPolicy::GuardOwnershipChange($request, function () use ($request, $row, $requestBody)
+						{
+							// Another edit could have moved the definition while we waited for the
+							// ownership lock. Authorize the move against the current source.
+							$field = UserfieldsService::GetInstance()->GetField($row->id);
+							if ($field === null)
+							{
+								throw new EObjectNotFound('Object not found');
+							}
+							if (array_key_exists('entity', $requestBody) && $requestBody['entity'] !== $field->entity)
+							{
+								EntityReadPolicy::CheckFieldMove($request, $field->entity, $requestBody['entity']);
+							}
+							$field->update($requestBody);
+						});
 					}
 					else
 					{
@@ -455,11 +374,9 @@ class GenericEntityApiController extends BaseApiController
 						$this->PropagateFreezerFlagToLocations((int)$row->id);
 					}
 
-					// Not gated on SHOPPINGLIST_ITEMS_ADD like AddObject(): edit already requires MASTER_DATA_EDIT, which ADR-0043 does not widen.
-					// TODO: This should be better done somehow in StockService
-					if ($args['entity'] == 'products' && boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+					if ($args['entity'] === 'products')
 					{
-						StockService::GetInstance()->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
+						$this->AutoAddMissingProducts();
 					}
 
 					return $this->EmptyApiResponse($response);
@@ -622,12 +539,12 @@ class GenericEntityApiController extends BaseApiController
 	/**
 	 * PUT /api/userfields/{entity}/{objectId} - sets the Userfield values of the given
 	 * object from the JSON request body (a key/value map).
-	 * Requires the MASTER_DATA_EDIT permission (403 otherwise).
+	 * Requires the USERFIELD_VALUES_UPDATE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function SetUserfields(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
+		User::CheckPermission($request, User::PERMISSION_USERFIELD_VALUES_UPDATE);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -646,9 +563,6 @@ class GenericEntityApiController extends BaseApiController
 		});
 	}
 
-	/**
-	 * Whether editing the given entity additionally requires the ADMIN permission (per OpenAPI spec enum).
-	 */
 	/**
 	 * The request body with the columns the server owns removed.
 	 *
@@ -956,11 +870,6 @@ class GenericEntityApiController extends BaseApiController
 		{
 			throw new EInvalidApiQuery('qu_id_stock cannot be changed: this product has a measured open container - consume or weigh it first');
 		}
-	}
-
-	private function IsEntityWithEditRequiresAdmin($entity)
-	{
-		return in_array($entity, $this->GetOpenApispec()->components->schemas->ExposedEntityEditRequiresAdmin->enum);
 	}
 
 	/**

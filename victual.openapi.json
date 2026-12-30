@@ -997,11 +997,11 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": " Reads require the corresponding STOCK_VIEW, SHOPPINGLIST_VIEW, CHORES_VIEW, TASKS_VIEW, RECIPES_VIEW, MEALPLAN_VIEW, BATTERIES_VIEW (batteries, battery_charge_cycles) or EQUIPMENT_VIEW (equipment) domain permission. Roles and the permission hierarchy require USERS_READ. Custom-entity rows (userobjects) require MASTER_DATA_EDIT."
+				"description": "Requires the resource's read permission, such as LOCATIONS_READ for locations and locations_resolved. Definition reads require USERFIELDS_READ or USERENTITIES_READ. Custom rows require USEROBJECTS_READ."
 			},
 			"post": {
 				"summary": "Adds a single object of the given entity",
-				"description": "Creating products, product_barcodes, locations, quantity_units, product_groups or shopping_locations requires MASTER_DATA_ADD, which MASTER_DATA_EDIT and ADMIN also satisfy. Chores require CHORES and tasks require TASKS. Shopping lists, recipes, the meal plan and equipment require their own permissions. Every other entity, including quantity_unit_conversions, requires MASTER_DATA_EDIT, and userfields and userentities additionally require ADMIN. A 403 names the missing permission. Creating a product may also add below-minimum-stock products to the shopping list, but only when the caller holds SHOPPINGLIST_ITEMS_ADD; the product is created either way. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
+				"description": "Requires the resource's create permission, such as LOCATIONS_CREATE. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1212,11 +1212,11 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": " Reads require the corresponding STOCK_VIEW, SHOPPINGLIST_VIEW, CHORES_VIEW, TASKS_VIEW, RECIPES_VIEW, MEALPLAN_VIEW, BATTERIES_VIEW (batteries, battery_charge_cycles) or EQUIPMENT_VIEW (equipment) domain permission. Roles and the permission hierarchy require USERS_READ. Custom-entity rows (userobjects) require MASTER_DATA_EDIT."
+				"description": "Requires the resource's read permission, such as LOCATIONS_READ for locations and locations_resolved. Definition reads require USERFIELDS_READ or USERENTITIES_READ. Custom rows require USEROBJECTS_READ."
 			},
 			"put": {
 				"summary": "Edits the given object of the given entity",
-				"description": "Editing chores requires CHORES and editing tasks requires TASKS, whoever created the object. Editing any other entity, including the six that MASTER_DATA_ADD can create (products, product_barcodes, locations, quantity_units, product_groups, shopping_locations), requires MASTER_DATA_EDIT, except for entities with their own permission such as shopping lists, recipes, the meal plan and equipment. Editing userfields and userentities also requires ADMIN. MASTER_DATA_ADD alone does not allow editing. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
+				"description": "Requires the resource's update permission, such as LOCATIONS_UPDATE. Moving a userfield definition requires USERFIELDS_UPDATE and read access to both the original and destination entities. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1305,7 +1305,7 @@
 			},
 			"delete": {
 				"summary": "Deletes a single object of the given entity",
-				"description": "Deleting a location with child locations or any stock is refused with HTTP 400. Move or consume stock before deleting its location. Deleting any object still referenced by another object through an enforced foreign key - for example a product or a location named by a location's minimum stock, or a storage class or quantity unit set on a location - is refused the same way, leaving both objects unchanged. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Deleting a product, battery, chore or userfield definition deletes its userfield values, so it is such a write.",
+				"description": "Requires the resource's delete permission, such as TASKS_DELETE or CHORES_DELETE. API keys use the owner or administrator rule. Deleting a location with child locations or any stock is refused with HTTP 400. Move or consume stock before deleting its location. Deleting any object still referenced by another object through an enforced foreign key - for example a product or a location named by a location's minimum stock, or a storage class or quantity unit set on a location - is refused the same way, leaving both objects unchanged. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Deleting a product, battery, chore or userfield definition deletes its userfield values, so it is such a write.",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1450,7 +1450,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": " Reads require the corresponding STOCK_VIEW, SHOPPINGLIST_VIEW, CHORES_VIEW, TASKS_VIEW, RECIPES_VIEW, MEALPLAN_VIEW, BATTERIES_VIEW (batteries, battery_charge_cycles) or EQUIPMENT_VIEW (equipment) domain permission. Roles and the permission hierarchy require USERS_READ. Custom-entity rows (userobjects) and the field values of custom entities (userentity-*) require MASTER_DATA_EDIT."
+				"description": "Requires the owning resource's read permission. Custom entity values require USEROBJECTS_READ. Users can read their own profile fields."
 			},
 			"put": {
 				"summary": "Edits the given userfields of the given object of the given entity",
@@ -1529,7 +1529,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Clearing, replacing or adding a file value is such a write. A file or image value naming a resized copy (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400."
+				"description": "Requires USERFIELD_VALUES_UPDATE. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Clearing, replacing or adding a file value is such a write. A file or image value naming a resized copy (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400."
 			}
 		},
 		"/files/{group}/{fileName}": {
@@ -7297,7 +7297,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires STOCK_VIEW. With add=true it also requires MASTER_DATA_ADD (403 otherwise); MASTER_DATA_EDIT is not required. A picture the plugin names is stored only when no file of that name exists; if one does, the product is created without a picture and the existing file is left unchanged. A read-only API key is refused on this operation whether or not add is set."
+				"description": "Requires PRODUCTS_READ. With add=true it also requires PRODUCTS_CREATE (403 otherwise). A picture the plugin names is stored only when no file of that name exists; if one does, the product is created without a picture and the existing file is left unchanged. A read-only API key is refused on this operation whether or not add is set."
 			}
 		},
 		"/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist": {
@@ -19458,6 +19458,8 @@
 				]
 			},
 			"ExposedEntityEditRequiresAdmin": {
+				"deprecated": true,
+				"description": "Legacy definition types. Writes now require the corresponding create, update or delete permission.",
 				"type": "string",
 				"enum": [
 					"userfields",

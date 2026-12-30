@@ -975,14 +975,14 @@ class StockApiController extends BaseApiController
 	 * configured external barcode lookup plugin; with query parameter add=true the
 	 * found product is also created (with its barcode and, when the plugin's purchase
 	 * and stock units differ, its purchase to stock conversion).
-	 * Requires the STOCK_VIEW permission, and additionally MASTER_DATA_ADD when add=true
-	 * (403 otherwise; ADR-0043). A picture the plugin names is stored only when no file
+	 * Requires the PRODUCTS_READ permission, and additionally PRODUCTS_CREATE when add=true
+	 * (403 otherwise; plan 42). A picture the plugin names is stored only when no file
 	 * of that name exists; otherwise the product is created without one.
 	 * Returns the lookup result (200) or a 400 error response.
 	 */
 	public function ExternalBarcodeLookup(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -994,7 +994,7 @@ class StockApiController extends BaseApiController
 
 			if ($addFoundProduct)
 			{
-				User::CheckPermission($request, User::PERMISSION_MASTER_DATA_ADD);
+				User::CheckPermission($request, User::PERMISSION_PRODUCTS_CREATE);
 			}
 
 			return $this->ApiResponse($response, StockService::GetInstance()->ExternalBarcodeLookup($args['barcode'], $addFoundProduct));

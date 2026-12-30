@@ -14,7 +14,7 @@ export const createQuantityUnit: ToolDefinition<typeof inputSchema, typeof outpu
   name: "create_quantity_unit",
   title: "Create quantity unit",
   description: "Create a quantity unit (can, jar, bag...). Check list_quantity_units first: names are unique.",
-  permission: "MASTER_DATA_ADD",
+  permission: "QUANTITY_UNITS_CREATE",
   write: true,
   inputSchema,
   outputSchema,

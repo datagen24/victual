@@ -80,8 +80,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 			ApiKeyService::API_KEY_TYPE_DEFAULT
 		]);
 
-		// The ExposedEntityEditRequiresAdmin gate is the difference between MASTER_DATA_EDIT
-		// and ADMIN, so proving it is read needs a caller holding the first and not the second.
+		// MASTER_DATA_EDIT includes task category writes, but no definition writes.
 		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9501, 'wire-contract-master-data', 'fixture')");
 		self::$db->exec('INSERT INTO user_permissions (user_id, permission_id) '
 			. "SELECT 9501, id FROM permission_hierarchy WHERE name = 'MASTER_DATA_EDIT'");
@@ -2440,6 +2439,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 * and it was deleted (testTheDeadJournalSchemasStayDeleted()), as were `ApiKey` and
 	 * `Session` (testTheCredentialSchemasStayDeleted()).
 	 *
+	 *   'legacy'    - deprecated metadata served for compatibility with older clients.
 	 *   'runtime'   - PHP reads the schema out of the document at request time, so the
 	 *                 reference is a property lookup rather than a `$ref` and no walk over
 	 *                 the JSON can see it. Proven by
@@ -2458,7 +2458,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 	private const UNREFERENCED_SCHEMAS = [
 		'Error500' => 'dev-only',
 		'ExposedEntity' => 'runtime',
-		'ExposedEntityEditRequiresAdmin' => 'runtime',
+		'ExposedEntityEditRequiresAdmin' => 'legacy',
 		'ExposedEntityNoDelete' => 'runtime',
 		'ExposedEntityNoEdit' => 'runtime',
 		'ExposedEntityNoListing' => 'runtime',
@@ -2538,11 +2538,8 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 * vocabulary that had been deleted would show up as a wrong enum rather than as a
 	 * missing file.
 	 *
-	 * The sixth, `ExposedEntityEditRequiresAdmin`, is not part of that derivation. It is
-	 * read by `GenericEntityApiController::IsEntityWithEditRequiresAdmin()`, which gates
-	 * writes to the two entities it names behind ADMIN, so it is proven by a request that
-	 * the gate refuses - and by one beside it that it lets through, since a caller refused
-	 * everything would prove nothing about the enum.
+	 * The deprecated definition enum remains on the wire for older clients. The two
+	 * types it names have individual operation permissions under ADMIN (plan 42).
 	 */
 	public function testTheRuntimeVocabulariesAreReadByTheApplication(): void
 	{
@@ -2577,8 +2574,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 		);
 		self::assertNotContains('', $served['ExposedEntity_IncludingUserEntities']['enum']);
 
-		// And the sixth, by the gate it drives. The caller here has ADMIN, so the refusal
-		// has to come from a caller that does not.
+		self::assertTrue($served['ExposedEntityEditRequiresAdmin']['deprecated']);
 		$editRequiresAdmin = $committed['ExposedEntityEditRequiresAdmin']['enum'];
 		self::assertSame(['userfields', 'userentities'], $editRequiresAdmin);
 

@@ -220,7 +220,7 @@ test("a handshake needs no exchange", async () => {
 
 test("tools/list shows what the user could reach with more scope", async () => {
   const { tools } = await result(await list(await idp.mint()));
-  // create_product needs MASTER_DATA_ADD, which this user does not hold
+  // create_product needs PRODUCTS_CREATE, which this user does not hold
   assert.deepEqual(tools.map(({ name }) => name), ["stock_overview", "add_to_shopping_list", "consume_product"]);
 });
 
@@ -439,8 +439,6 @@ test("every permission a tool names has the scope that Victual says confers it",
       [...names.matchAll(/PERMISSION_(\w+)/g)].map(([, name]) => name),
     ]),
   );
-  // MASTER_DATA_ADD is a child of MASTER_DATA_EDIT in permission_hierarchy
-  confers["victual:catalog"].push("MASTER_DATA_ADD");
   const used = new Set(ALL_TOOLS.flatMap(permissionsOf));
   assert.deepEqual(new Set(Object.keys(SCOPE_OF_PERMISSION)), used);
   for (const permission of used) assert.ok(confers[SCOPE_OF_PERMISSION[permission]].includes(permission), permission);

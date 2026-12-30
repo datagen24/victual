@@ -22,16 +22,13 @@ use Victual\Services\FilesService;
  *   what may be sensitive;
  * - a reference on a record that is deliberately not readable (api_keys) admits nobody,
  *   ADMIN included, and so does an entity EntityReadPolicy has no row for (F3);
- * - the definition rows (userfields, userentities) admit ADMIN only, an explicit exception
- *   here that leaves EntityReadPolicy's null - definitions readable by any authenticated
- *   caller - untouched (F3');
+ * - the definition rows (userfields, userentities) admit ADMIN only, even for a caller
+ *   with the definition read permission (F3');
  * - the user's own row admits that user, as GetUserfields does (F4);
  * - a view row is resolved by the key GetObject uses and admits whoever the view's read
  *   permission admits; one that no longer exists is unresolved. label_printer_status is
  *   looked up by printer_id, as GetObject reads it; the other label_* and print_* entities
- *   are not looked up, so they are unresolved, which is ADMIN only. Every one of them,
- *   label_printer_status included, has ADMIN as its EntityReadPolicy permission, so the
- *   outcome is ADMIN only either way.
+ *   are not looked up, so they are unresolved. ADMIN alone reads unresolved files.
  *
  * The check runs on the original file's name before anything is read or a picture
  * derivative is created, and every refusal is the same exception: it must not tell a
@@ -86,8 +83,7 @@ class UserfileOwnerPolicy
 	];
 
 	/**
-	 * Entities whose references admit ADMIN only: the definition rows, which EntityReadPolicy
-	 * leaves open as metadata but whose attached files are not metadata (F3').
+	 * Files on definition rows remain restricted to ADMIN (F3').
 	 */
 	const ADMIN_ONLY_ENTITIES = ['userfields', 'userentities'];
 
@@ -341,14 +337,14 @@ class UserfileOwnerPolicy
 		{
 			// F1: a reference nobody can resolve is an orphan. That includes an entity with a
 			// read policy but no lookup (the label and print tables other than
-			// label_printer_status, all ADMIN) whose record this class does not look for, so
-			// only ADMIN, who may read all of them, passes
+			// label_printer_status, unresolved) whose record this class does not look for, so
+			// only ADMIN passes
 			return User::HasPermissions(User::PERMISSION_ADMIN);
 		}
 
 		if (str_starts_with($entity, 'userentity-'))
 		{
-			return User::HasPermissions(User::PERMISSION_MASTER_DATA_EDIT);
+			return User::HasPermissions(User::PERMISSION_USEROBJECTS_READ);
 		}
 
 		if ($entity === 'users' && $objectId === (string)VICTUAL_USER_ID)
