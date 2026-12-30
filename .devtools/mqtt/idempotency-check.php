@@ -73,8 +73,8 @@ function Check(string $what, bool $ok, string $detail = '')
 }
 
 /**
- * The product's current stock amount, read the way CaptureEvent() reads it - the whole view,
- * filtered in PHP. A bound "WHERE product_id = ?" does not match here: PDO binds the value
+ * Read the whole view here as the SQLite side of CaptureEvent() does. On SQLite, a bound
+ * "WHERE product_id = ?" does not match because PDO binds the value
  * as a string by default and stock_current's product_id carries no column affinity to
  * coerce it back, so the comparison quietly returns nothing.
  */
@@ -116,6 +116,9 @@ $engine = DatabaseService::GetInstance()->GetDialect()->GetName();
 
 // ---------------------------------------------------------------------------------------
 echo 'engine=' . $engine . PHP_EOL . PHP_EOL;
+$empty = (new BookingEventPublisher())->CaptureEvent('mqtt-absent-transaction');
+Check('a missing transaction has no bookings or stock snapshot', $empty['bookings'] === [] && $empty['stock'] === []);
+
 echo 'A. Rebuilding an event across a second boundary' . PHP_EOL;
 
 $stock->AddProduct($productId, 2, date('Y-m-d', strtotime('+1 year')), StockService::TRANSACTION_TYPE_PURCHASE, date('Y-m-d'), 1.50);

@@ -5,6 +5,7 @@ namespace Victual\Tests\Pgsql;
 use PDO;
 use Victual\Services\ApiKeyService;
 use Victual\Services\ChoresService;
+use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\RecipesService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -421,6 +422,82 @@ class ComposedOperationAtomicityTest extends PgsqlSchemaTestCase
 		self::assertSame(StockService::TRANSACTION_TYPE_CONSUME, $payload['bookings'][0]['transaction_type']);
 		self::assertSame(-1, $payload['bookings'][0]['amount']);
 		self::assertSame([['product_id' => $productId, 'amount' => 4, 'value' => 4]], $payload['stock']);
+	}
+
+	public function testBookingEventCapturesEachTouchedProductAndItsUndo(): void
+	{
+		$lastEmpty = self::insertProduct('Booking event last empty');
+		$remaining = self::insertProduct('Booking event still on hand');
+		$firstEmpty = self::insertProduct('Booking event first empty');
+		self::stockUp($remaining, 2.5);
+
+		$transactionId = StockService::NewTransactionId();
+		$purchases = [[$firstEmpty, 2.25, null], [$lastEmpty, 1, 0], [$remaining, 1.5, 1.875], [$remaining, 1, 0]];
+		foreach ($purchases as [$product, $amount, $price])
+		{
+			self::$stock->AddProduct($product, $amount, '2035-06-30', 'purchase', '2026-04-01', $price, null, null, $transactionId);
+		}
+
+		// Imported bookings can have a zero marked unknown and a fractional timestamp.
+		$stamp = self::$db->prepare("UPDATE stock_log SET row_created_timestamp = '2026-04-01 06:00:00.123456+05:45',
+			legacy_zero_price = CASE WHEN product_id = ? AND price = 0 THEN 1 ELSE 0 END WHERE transaction_id = ?");
+		$stamp->execute([$remaining, $transactionId]);
+		$ids = self::$db->prepare('SELECT id FROM stock_log WHERE transaction_id = ? ORDER BY id');
+		$ids->execute([$transactionId]);
+		$bookingIds = array_map('intval', $ids->fetchAll(PDO::FETCH_COLUMN));
+
+		$publisher = new BookingEventPublisher();
+		$captured = $publisher->CaptureEvent($transactionId);
+		self::assertSame(1.0, $captured['bookings'][1]['amount']);
+		self::assertSame(0.0, $captured['bookings'][1]['price']);
+		$capturedByProduct = array_column($captured['stock'], null, 'product_id');
+		self::assertSame(1.0, $capturedByProduct[$lastEmpty]['amount']);
+		self::assertSame(0.0, $capturedByProduct[$lastEmpty]['value']);
+		$purchase = json_decode(json_encode($captured, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+		$outboxBefore = self::outboxCount();
+		$response = self::requestWithInfluxEnabled('POST', '/api/stock/transactions/' . $transactionId . '/undo');
+		self::assertSame(204, $response['status'], $response['body']);
+		$rows = self::$db->query('SELECT event_type, event_version, payload FROM outbox ORDER BY id OFFSET ' . $outboxBefore)->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(1, $rows);
+		self::assertSame('stock.transaction_booked', $rows[0]['event_type']);
+		self::assertSame(1, $rows[0]['event_version']);
+		$undo = json_decode($rows[0]['payload'], true, 512, JSON_THROW_ON_ERROR);
+
+		self::assertNotSame($purchase['event_id'], $undo['event_id']);
+		foreach ([$purchase, $undo] as $undone => $event)
+		{
+			self::assertSame(2, $event['payload_version']);
+			self::assertSame($transactionId, $event['transaction_id']);
+			self::assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.000000Z$/D', $event['occurred_at']);
+			self::assertMatchesRegularExpression('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $event['event_id']);
+			self::assertSame($bookingIds, array_column($event['bookings'], 'booking_id'));
+			self::assertSame([$firstEmpty, $lastEmpty, $remaining, $remaining], array_column($event['bookings'], 'product_id'));
+			self::assertSame([2.25, 1, 1.5, 1], array_column($event['bookings'], 'amount'));
+			self::assertSame([null, 0, 1.875, null], array_column($event['bookings'], 'price'));
+			self::assertSame(array_fill(0, 4, 'purchase'), array_column($event['bookings'], 'transaction_type'));
+			self::assertSame(array_fill(0, 4, $undone), array_column($event['bookings'], 'undone'));
+			self::assertSame(array_fill(0, 4, '2026-04-01T00:15:00.123456Z'), array_column($event['bookings'], 'row_created_timestamp'));
+		}
+
+		// stock_current supplies no order among present products. The PHP producer
+		// appends the products that left stock in order of their first booking.
+		self::assertCount(3, $purchase['stock']);
+		$byProduct = array_column($purchase['stock'], null, 'product_id');
+		self::assertSame(['product_id' => $remaining, 'amount' => 5, 'value' => 5.31], $byProduct[$remaining]);
+		self::assertSame(['product_id' => $firstEmpty, 'amount' => 2.25, 'value' => 0], $byProduct[$firstEmpty]);
+		self::assertSame(['product_id' => $lastEmpty, 'amount' => 1, 'value' => 0], $byProduct[$lastEmpty]);
+		self::assertSame([
+			['product_id' => $remaining, 'amount' => 2.5, 'value' => 2.5],
+			['product_id' => $firstEmpty, 'amount' => 0, 'value' => 0],
+			['product_id' => $lastEmpty, 'amount' => 0, 'value' => 0],
+		], $undo['stock']);
+	}
+
+	public function testBookingEventForAnUnknownTransactionHasEmptyArrays(): void
+	{
+		$event = (new BookingEventPublisher())->CaptureEvent('no-bookings-for-this-transaction');
+		self::assertSame([], $event['bookings']);
+		self::assertSame([], $event['stock']);
 	}
 
 	// ------------------------------------------------------------------------------

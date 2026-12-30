@@ -284,6 +284,7 @@ its plan, a function by the tuples it reads (see the next section).
 | `products_last_purchased` | view | the `stock_log` triggers refresh its cache | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
 | `products_price_history` | view | `products_last_purchased` reads it | `scaling/001-stock-ledger.sql` |
 | `stock_edited_entries` | view | the price caches read it | `028-stock-edited-entries-scaling.sql`, `scaling/001-stock-ledger.sql` |
+| `stock_booking_event_facts` | function | Stock booking and undo events | `scaling/017-stock-booking-event.sql` |
 | `trg_stock_log_ins` | trigger function | every booking | `scaling/001-stock-ledger.sql` |
 | `trg_stock_log_upd` | trigger function | every undo and edit | `scaling/001-stock-ledger.sql` |
 | `trg_stock_log_del` | trigger function | a deleted booking | `scaling/001-stock-ledger.sql` |
@@ -494,6 +495,7 @@ that is new or changed since 0322 names the issue instead.
 | `trg_consumption_refill_order_closed_final` (trigger `consumption_refill_order_closed_final`) | function + trigger | 0307 | `033-consumption-refill.sql` |
 | `trg_consumption_event_transaction_roles` (trigger `consumption_event_transaction_roles`) | function + trigger | 0310 | `035-consumption-event-transaction-roles.sql` |
 | `chores_consume_product_on_execution_check` | check constraint | 0312 | `036-chores-consume-flag.sql` |
+| `stock_booking_event_facts` | function | #1171 | `068-stock-booking-event.sql`, `scaling/017-stock-booking-event.sql` |
 | `stock_booking_idempotency_keys` primary key and checks, `stock_log_transaction_id_idx` | table, constraints, indexes | 0314 | `037-stock-booking-idempotency-keys.sql` |
 | `mark_legacy_zero_prices` | function | 0315 | `038-legacy-zero-price.sql` |
 | `trg_stock_next_use_INS`, `trg_stock_next_use_UPD` (carry `legacy_zero_price`) | function | redefined 0315 | `038-legacy-zero-price.sql` |
