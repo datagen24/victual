@@ -66,6 +66,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'049-trace-points.sql',
 			'064-delete-location.sql',
 			'073-stock-addition.sql',
+			'074-stock-transfer-destination.sql',
 			'067-refill-order.sql',
 			'070-refill-date.sql',
 			'072-refill-states.sql',

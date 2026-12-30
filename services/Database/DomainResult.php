@@ -12,7 +12,7 @@ final class DomainResult
 	{
 	}
 
-	public static function ForStockAddition(PDO $database): self
+	public static function ForStockLocation(PDO $database): self
 	{
 		return self::ForFixedRefusal($database, 'VQ001', 'location.missing', 400, null);
 	}
@@ -67,6 +67,15 @@ final class DomainResult
 		{
 			throw new \Error('The database returned an invalid domain operation result');
 		}
+	}
+
+	public function RequireExistingStockRowId(array $rows, int $expected): int
+	{
+		if ($this->Payload($rows) !== (string)$expected)
+		{
+			throw new \Error('The database returned an invalid domain operation result');
+		}
+		return $expected;
 	}
 
 	public function RequireStockRowId(array $rows): int

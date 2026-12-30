@@ -545,7 +545,7 @@ class StockService extends BaseService
 		}
 
 		$pdo = $database->GetDbConnectionRaw();
-		$locationMapping ??= DomainResult::ForStockAddition($pdo);
+		$locationMapping ??= DomainResult::ForStockLocation($pdo);
 		$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.insert_stock_addition(
 			:product_id, :amount, :best_before_date, :purchased_date, :stock_id, :price, :location_id, :shopping_location_id, :note)');
 		// Match LessQL's scalar spelling (including a false note) and its date formatting.
@@ -3041,6 +3041,7 @@ class StockService extends BaseService
 				throw new \Exception('Amount to be transferred cannot be > current stock amount at the source location');
 			}
 
+			$locationMapping = null;
 			foreach ($potentialStockEntriesAtFromLocation as $stockEntry)
 			{
 				// Compared within the shared tolerance rather than by exact equality (CodeRabbit
@@ -3049,42 +3050,6 @@ class StockService extends BaseService
 				if (self::CompareAmounts($amount, 0) == 0)
 				{
 					break;
-				}
-
-				$newBestBeforeDate = $stockEntry->best_before_date;
-				if (VICTUAL_FEATURE_FLAG_STOCK_PRODUCT_FREEZING)
-				{
-					$locationFrom = $this->DB->locations()->where('id', $locationIdFrom)->fetch();
-					$locationTo = $this->DB->locations()->where('id', $locationIdTo)->fetch();
-
-					// Product was moved from a non-freezer to freezer location -> freeze
-					if ($locationFrom->is_freezer == 0 && $locationTo->is_freezer == 1 && ($productDetails->product->default_best_before_days_after_freezing > 0 || $productDetails->product->default_best_before_days_after_freezing == -1))
-					{
-						if ($productDetails->product->default_best_before_days_after_freezing == -1)
-						{
-							$newBestBeforeDate = date('2999-12-31');
-						}
-						else
-						{
-							$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_freezing . ' days'));
-						}
-					}
-
-					// Product was moved from a freezer to non-freezer location -> thaw
-					if ($locationFrom->is_freezer == 1 && $locationTo->is_freezer == 0 && $productDetails->product->default_best_before_days_after_thawing > 0)
-					{
-						$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_thawing . ' days'));
-					}
-
-					// Deferred until after the row that actually receives $newBestBeforeDate is
-					// written below (issue #523; same reasoning as OpenProduct()'s own fix):
-					// capturing here read the due date the entry still had, before the write
-					// that changes it.
-					$shouldReviseStockEntryLabel = VICTUAL_FEATURE_FLAG_LABELS && $productDetails->product->auto_reprint_stock_label == 1 && $stockEntry->best_before_date != $newBestBeforeDate;
-				}
-				else
-				{
-					$shouldReviseStockEntryLabel = false;
 				}
 
 				$takeWholeEntry = self::CompareAmounts($stockEntry->amount, $amount) <= 0;
@@ -3100,6 +3065,42 @@ class StockService extends BaseService
 				if (!$takeWholeEntry && $stockEntry->opened_amount !== null)
 				{
 					continue;
+				}
+
+				$newBestBeforeDate = $stockEntry->best_before_date;
+				if (VICTUAL_FEATURE_FLAG_STOCK_PRODUCT_FREEZING)
+				{
+					$locationFrom = $this->DB->locations()->where('id', $locationIdFrom)->fetch();
+					$locationTo = $this->DB->locations()->where('id', $locationIdTo)->fetch();
+
+					// Product was moved from a non-freezer to freezer location -> freeze
+					if ($locationTo !== null && $locationFrom->is_freezer == 0 && $locationTo->is_freezer == 1 && ($productDetails->product->default_best_before_days_after_freezing > 0 || $productDetails->product->default_best_before_days_after_freezing == -1))
+					{
+						if ($productDetails->product->default_best_before_days_after_freezing == -1)
+						{
+							$newBestBeforeDate = date('2999-12-31');
+						}
+						else
+						{
+							$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_freezing . ' days'));
+						}
+					}
+
+					// Product was moved from a freezer to non-freezer location -> thaw
+					if ($locationTo !== null && $locationFrom->is_freezer == 1 && $locationTo->is_freezer == 0 && $productDetails->product->default_best_before_days_after_thawing > 0)
+					{
+						$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_thawing . ' days'));
+					}
+
+					// Deferred until after the row that actually receives $newBestBeforeDate is
+					// written below (issue #523; same reasoning as OpenProduct()'s own fix):
+					// capturing here read the due date the entry still had, before the write
+					// that changes it.
+					$shouldReviseStockEntryLabel = VICTUAL_FEATURE_FLAG_LABELS && $productDetails->product->auto_reprint_stock_label == 1 && $stockEntry->best_before_date != $newBestBeforeDate;
+				}
+				else
+				{
+					$shouldReviseStockEntryLabel = false;
 				}
 
 				// ADR-0036: before this entry's units move and before the bookings are written.
@@ -3176,10 +3177,7 @@ class StockService extends BaseService
 					$lineage->Allocate((int)$logRowForLocationFrom->id, $movedLots, -1);
 					$lineage->Allocate((int)$logRowForLocationTo->id, $movedLots);
 
-					$stockEntry->update([
-						'location_id' => $locationIdTo,
-						'best_before_date' => $newBestBeforeDate
-					]);
+					$this->WriteStockTransferDestination($stockEntry, $locationIdTo, $newBestBeforeDate, null, $locationMapping);
 
 					// Now that the write above has actually put $newBestBeforeDate on this row
 					// (issue #523): the whole-entry transfer relocates $stockEntry in place, so
@@ -3205,7 +3203,7 @@ class StockService extends BaseService
 					// No reprint call here even when $shouldReviseStockEntryLabel is true: a split
 					// transfer leaves $stockEntry (the only row that could already carry a live
 					// label) at the source with its ORIGINAL due date - only the brand new
-					// $stockEntryNew below gets $newBestBeforeDate, and a row created this instant
+					// destination row gets $newBestBeforeDate, and a row created this instant
 					// cannot yet have a live label of its own (ReviseStockEntryLabelIfLive() would
 					// no-op for it regardless). There is no row here where "reprint the live label
 					// with the new due date" is a coherent action.
@@ -3250,22 +3248,8 @@ class StockService extends BaseService
 					// entry cannot reach here: the defer just above this loop's own top skips it
 					// before any write, so this new row's own opened_* columns are correctly left
 					// null.
-					$stockEntryNew = $this->DB->stock()->createRow([
-						'product_id' => $stockEntry->product_id,
-						'amount' => $amount,
-						'best_before_date' => $newBestBeforeDate,
-						'purchased_date' => $stockEntry->purchased_date,
-						'stock_id' => $stockEntry->stock_id,
-						'price' => $stockEntry->price,
-						'legacy_zero_price' => (int)($stockEntry->legacy_zero_price ?? 0),
-						'location_id' => $locationIdTo,
-						'shopping_location_id' => $stockEntry->shopping_location_id,
-						'open' => $stockEntry->open,
-						'opened_date' => $stockEntry->opened_date,
-						'note' => $stockEntry->note
-					]);
-					$stockEntryNew->save();
-					$lineage->SetLots((int)$stockEntryNew->id, $movedLots);
+					$destinationRowId = $this->WriteStockTransferDestination($stockEntry, $locationIdTo, $newBestBeforeDate, $amount, $locationMapping);
+					$lineage->SetLots($destinationRowId, $movedLots);
 
 					$logRowForLocationTo = $this->DB->stock_log()->createRow([
 						'product_id' => $stockEntry->product_id,
@@ -3273,7 +3257,7 @@ class StockService extends BaseService
 						'best_before_date' => $newBestBeforeDate,
 						'purchased_date' => $stockEntry->purchased_date,
 						'stock_id' => $stockEntry->stock_id,
-						'stock_row_id' => $stockEntryNew->id,
+						'stock_row_id' => $destinationRowId,
 						'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_TO,
 						'price' => $stockEntry->price,
 						'legacy_zero_price' => (int)($stockEntry->legacy_zero_price ?? 0),
@@ -3284,10 +3268,10 @@ class StockService extends BaseService
 						'transaction_id' => $transactionId,
 						'user_id' => VICTUAL_USER_ID,
 						'note' => $stockEntry->note,
-						'opened_amount' => $stockEntryNew->opened_amount,
-						'opened_qu_id' => $stockEntryNew->opened_qu_id,
-						'opened_tare' => $stockEntryNew->opened_tare,
-						'opened_measured_at' => $stockEntryNew->opened_measured_at
+						'opened_amount' => null,
+						'opened_qu_id' => null,
+						'opened_tare' => null,
+						'opened_measured_at' => null
 					]);
 					$logRowForLocationTo->save();
 					$lineage->Allocate((int)$logRowForLocationTo->id, $movedLots);
@@ -3315,6 +3299,60 @@ class StockService extends BaseService
 		});
 
 		return $transactionId;
+	}
+
+	/** A whole entry keeps its id. A split creates a new row using the source entry's fields. */
+	private function WriteStockTransferDestination($source, int $locationId, ?string $bestBeforeDate, ?float $splitAmount, ?DomainResult &$locationMapping): int
+	{
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() === 'sqlite')
+		{
+			// Preserve the frozen differential harness's original writes.
+			if ($splitAmount === null)
+			{
+				$source->update(['location_id' => $locationId, 'best_before_date' => $bestBeforeDate]);
+				return (int)$source->id;
+			}
+			$row = $this->DB->stock()->createRow([
+				'product_id' => $source->product_id,
+				'amount' => $splitAmount,
+				'best_before_date' => $bestBeforeDate,
+				'purchased_date' => $source->purchased_date,
+				'stock_id' => $source->stock_id,
+				'price' => $source->price,
+				'legacy_zero_price' => (int)($source->legacy_zero_price ?? 0),
+				'location_id' => $locationId,
+				'shopping_location_id' => $source->shopping_location_id,
+				'open' => $source->open,
+				'opened_date' => $source->opened_date,
+				'note' => $source->note
+			]);
+			$row->save();
+			return (int)$row->id;
+		}
+
+		$pdo = $database->GetDbConnectionRaw();
+		$locationMapping ??= DomainResult::ForStockLocation($pdo);
+		$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.write_stock_transfer_destination(?, ?, ?, ?)');
+		try
+		{
+			$statement->execute([$source->id, $locationId, $bestBeforeDate, $splitAmount]);
+		}
+		catch (\PDOException $exception)
+		{
+			if (($exception->errorInfo[0] ?? null) === 'P0002')
+			{
+				throw new \Error('The transfer destination write did not return a stock row', 0, $exception);
+			}
+			throw $exception;
+		}
+
+		$rows = $statement->fetchAll(\PDO::FETCH_ASSOC);
+		if ($splitAmount === null)
+		{
+			return $locationMapping->RequireExistingStockRowId($rows, (int)$source->id);
+		}
+		return $locationMapping->RequireStockRowId($rows);
 	}
 
 	/**

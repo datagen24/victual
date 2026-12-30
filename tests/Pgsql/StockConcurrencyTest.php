@@ -1130,31 +1130,150 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public function testTransferRollsBackWhenItsDestinationIsDeleted(): void
+	private static function stockWriteState(): array
 	{
-		$product = self::insertProduct('Transfer destination race');
-		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Transfer destination race') RETURNING id")->fetchColumn();
+		$state = [];
+		foreach (['stock', 'stock_log', 'stock_row_lots', 'stock_booking_lots', 'outbox'] as $table)
+		{
+			$state[$table] = self::$db->query("SELECT * FROM $table ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+		}
+		return $state;
+	}
+
+	public static function destinationWrites(): array
+	{
+		return ['split transfer' => ['transfer', 1], 'whole transfer' => ['transfer', 2], 'entry edit' => ['edit', 2]];
+	}
+
+	#[DataProvider('destinationWrites')]
+	public function testStockWriteRollsBackWhenItsDestinationIsDeleted(string $operation, int $amount): void
+	{
+		$product = self::insertProduct("Destination deletion $operation $amount");
+		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Disappearing destination') RETURNING id")->fetchColumn();
 		$purchase = self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE]), new Response(), ['productId' => $product]);
 		self::assertSame(200, $purchase->getStatusCode(), (string)$purchase->getBody());
-		$rows = fn (string $table) => self::$db->query("SELECT * FROM $table WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
-		$stock = $rows('stock');
-		$ledger = $rows('stock_log');
+		$before = self::stockWriteState();
 
-		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $destination)
+		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $destination, $operation, $amount)
 		{
 			self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$destination]);
-			$request = self::startSubprocess('POST', '/api/stock/products/' . $product . '/transfer', [
-				'amount' => 1, 'location_id_from' => self::$locationId, 'location_id_to' => $destination,
-			]);
+			if ($operation === 'transfer')
+			{
+				$request = self::startSubprocess('POST', "/api/stock/products/$product/transfer", [
+					'amount' => $amount, 'location_id_from' => self::$locationId, 'location_id_to' => $destination,
+				], ['Idempotency-Key' => 'transfer-destination-deletion']);
+			}
+			else
+			{
+				$entryId = self::$db->query("SELECT id FROM stock WHERE product_id = $product")->fetchColumn();
+				$request = self::startSubprocess('PUT', "/api/stock/entry/$entryId", ['amount' => $amount, 'location_id' => $destination]);
+			}
 			self::waitForBlockedBy((int)self::$db->query('SELECT pg_backend_pid()')->fetchColumn());
 			return $request;
 		});
 
 		$result = self::finishSubprocess($subprocess);
-		self::assertSame(400, $result['status']);
+		self::assertSame(400, $result['status'], $result['body']);
+		self::assertSame($before, self::stockWriteState());
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock_booking_idempotency_keys WHERE idempotency_key = 'transfer-destination-deletion'")->fetchColumn());
 		self::assertSame(['error_message' => 'Location does not exist'], json_decode($result['body'], true));
-		self::assertSame($stock, $rows('stock'), 'The two units remain at the source and no destination row survives');
-		self::assertSame($ledger, $rows('stock_log'), 'The purchase remains the only booking');
+	}
+
+	public static function transferDestinationChanges(): array
+	{
+		return [
+			'insufficient stock and deleted destination' => [2, true, 'Amount to be transferred cannot be > current stock amount at the source location'],
+			'measured fraction and deleted destination' => [0.5, true, 'Cannot transfer a fraction of a measured container: weigh it instead (the working container flow), or transfer the whole container'],
+			'whole measured entry and deactivated destination' => [1, false, null],
+		];
+	}
+
+	#[DataProvider('transferDestinationChanges')]
+	public function testTransferKeepsItsValidationOrderAfterTheActiveCheck(float $amount, bool $delete, ?string $expectedError): void
+	{
+		$product = self::insertProduct("Transfer after active check $amount");
+		$location = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
+		$location->execute(["Transfer destination $amount"]);
+		$destination = (int)$location->fetchColumn();
+		$purchase = self::$stock->AddProduct(self::request('POST', ['amount' => 1, 'best_before_date' => self::FAR_FUTURE_DATE]), new Response(), ['productId' => $product]);
+		self::assertSame(200, $purchase->getStatusCode(), (string)$purchase->getBody());
+		self::$db->prepare('UPDATE stock SET open = 1, opened_amount = 0.5, opened_qu_id = 2, opened_measured_at = now() WHERE product_id = ?')->execute([$product]);
+		$before = self::stockWriteState();
+
+		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $amount, $destination, $delete)
+		{
+			DatabaseService::GetInstance()->LockProductStock($product);
+			$request = self::startSubprocess('POST', "/api/stock/products/$product/transfer", [
+				'amount' => $amount, 'location_id_from' => self::$locationId, 'location_id_to' => $destination,
+			]);
+			self::waitForAdvisoryWaiter($product);
+			$sql = $delete ? 'DELETE FROM locations WHERE id = ?' : 'UPDATE locations SET active = 0 WHERE id = ?';
+			self::$db->prepare($sql)->execute([$destination]);
+			return $request;
+		});
+
+		$result = self::finishSubprocess($subprocess);
+		if ($expectedError !== null)
+		{
+			self::assertSame(400, $result['status'], $result['body']);
+			self::assertSame(['error_message' => $expectedError], json_decode($result['body'], true));
+			self::assertSame($before, self::stockWriteState());
+			return;
+		}
+
+		self::assertSame(200, $result['status'], $result['body']);
+		self::assertSame([$destination], self::$db->query("SELECT location_id FROM stock WHERE product_id = $product")->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	public function testTransferHoldsOnlyAKeyShareLockUntilItsTransactionCommits(): void
+	{
+		$product = self::insertProduct('Transfer key share');
+		$source = self::$db->prepare("INSERT INTO stock (product_id, amount, stock_id, location_id) VALUES (?, 1, 'transfer-key-share', ?) RETURNING id");
+		$source->execute([$product, self::$locationId]);
+		$sourceId = (int)$source->fetchColumn();
+		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Transfer key share') RETURNING id")->fetchColumn();
+		$peer = self::secondConnection();
+		$takeExclusive = $peer->prepare('SELECT id FROM locations WHERE id = ? FOR UPDATE NOWAIT');
+
+		DatabaseService::GetInstance()->InTransaction(function () use ($sourceId, $destination, $peer, $takeExclusive)
+		{
+			$move = self::$db->prepare('SELECT payload FROM public.write_stock_transfer_destination(?, ?, NULL, NULL)');
+			$move->execute([$sourceId, $destination]);
+			self::assertSame((string)$sourceId, $move->fetchColumn());
+
+			$peer->beginTransaction();
+			try
+			{
+				$nonKeyUpdate = $peer->prepare('SELECT id FROM locations WHERE id = ? FOR NO KEY UPDATE NOWAIT');
+				$nonKeyUpdate->execute([$destination]);
+				self::assertSame($destination, (int)$nonKeyUpdate->fetchColumn());
+
+				try
+				{
+					$takeExclusive->execute([$destination]);
+					self::fail('The peer acquired the destination for deletion during the transfer transaction');
+				}
+				catch (\PDOException $exception)
+				{
+					self::assertSame('55P03', $exception->errorInfo[0]);
+				}
+			}
+			finally
+			{
+				$peer->rollBack();
+			}
+		});
+
+		$peer->beginTransaction();
+		try
+		{
+			$takeExclusive->execute([$destination]);
+			self::assertSame($destination, (int)$takeExclusive->fetchColumn());
+		}
+		finally
+		{
+			$peer->rollBack();
+		}
 	}
 
 	public static function purchaseLabelModes(): array

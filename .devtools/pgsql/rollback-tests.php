@@ -13,10 +13,10 @@
 // nothing enforces that except the write paths being transactional — so this is the only
 // check that would notice if they stopped being.
 //
-// How the failure is provoked matters. It is a trigger that aborts the second write of an
+// How the failure is provoked matters. It is a trigger that aborts a later write of an
 // operation, not a debug `throw` added to the source, so the code under test is the code
 // that ships. Each case then snapshots `stock` and `stock_log` in full, runs an operation
-// that will fail on its second iteration, and compares the snapshots row for row.
+// that will fail after one or more writes, and compares the snapshots row for row.
 //
 // A case that does not throw is reported as a failure even if the ledger is unchanged: it
 // means the provocation missed and the result proves nothing. That is the failure mode
@@ -49,6 +49,7 @@ use Victual\Services\StockService;
 use Victual\Tests\Support\SuiteConnection;
 
 const INJECTOR = 'probe_fail_after_first_write';
+const INJECTED_FAILURE = 'injected stock ledger failure';
 
 $db = DatabaseService::GetInstance();
 $pdo = $db->GetDbConnectionRaw();
@@ -69,7 +70,7 @@ function SchemaConnection(PDO $pdo, string $engine): PDO
 }
 
 /**
- * Installs the trigger that aborts the second write of an operation.
+ * Installs the trigger that aborts a later write of an operation.
  *
  * Two shapes, because the entrypoints write in two different ways. The booking paths
  * INSERT into stock_log, so rejecting the second insert of a transaction stops them after
@@ -77,17 +78,17 @@ function SchemaConnection(PDO $pdo, string $engine): PDO
  * flag and adjusts stock — so an insert trigger never fires for it and the undo cases need
  * their own.
  */
-function InstallInjector(PDO $pdo, string $engine, string $kind): void
+function InstallInjector(PDO $pdo, string $engine, string $kind, int $priorWrites): void
 {
 	RemoveInjector($pdo, $engine);
 	$pdo = SchemaConnection($pdo, $engine);
 
 	$condition = $kind === 'insert'
-		? '(SELECT COUNT(*) FROM stock_log WHERE transaction_id = NEW.transaction_id) >= 1'
+		? '(SELECT COUNT(*) FROM stock_log WHERE transaction_id = NEW.transaction_id) >= ' . $priorWrites
 		: 'NEW.undone = 1 AND OLD.undone = 0 AND (SELECT COUNT(*) FROM stock_log WHERE undone = 1) >= 1';
 
 	$event = $kind === 'insert' ? 'INSERT' : 'UPDATE';
-	$message = 'injected failure after the first write';
+	$message = INJECTED_FAILURE;
 
 	if ($engine === 'sqlite')
 	{
@@ -155,15 +156,15 @@ function Snapshot(PDO $pdo): string
  * One case: set the product up, snapshot, provoke a failure partway, snapshot again.
  *
  * @param callable $setup Puts the product into the state the case needs
- * @param callable $act   The operation expected to fail on its second iteration
+ * @param callable $act   The operation expected to fail after one or more writes
  */
-function Probe(string $label, callable $setup, callable $act, string $kind = 'insert'): void
+function Probe(string $label, callable $setup, callable $act, string $kind = 'insert', int $priorWrites = 1): void
 {
 	global $pdo, $engine, $failures;
 
 	$setup();
 
-	InstallInjector($pdo, $engine, $kind);
+	InstallInjector($pdo, $engine, $kind, $priorWrites);
 	$before = Snapshot($pdo);
 
 	$threw = false;
@@ -174,6 +175,10 @@ function Probe(string $label, callable $setup, callable $act, string $kind = 'in
 	}
 	catch (\Throwable $ex)
 	{
+		if (!str_contains($ex->getMessage(), INJECTED_FAILURE))
+		{
+			throw $ex;
+		}
 		$threw = true;
 	}
 
@@ -231,6 +236,13 @@ Probe('ConsumeProduct',
 Probe('TransferProduct',
 	function () use ($stock) { GiveTwoEntries($stock, 4); },
 	function () use ($stock) { $t = null; $stock->TransferProduct(4, 8, 1, 3, 'default', $t); });
+
+// Reuse the two entries the first probe left untouched. The fourth booking follows the whole move of five units and the split of three.
+// Fail here to prove both destination writes roll back with their bookings.
+Probe('TransferProduct late',
+	function () {},
+	function () use ($stock) { $t = null; $stock->TransferProduct(4, 8, 1, 3, 'default', $t); },
+	priorWrites: 3);
 
 Probe('InventoryProduct',
 	function () use ($stock) { GiveTwoEntries($stock, 5); },
