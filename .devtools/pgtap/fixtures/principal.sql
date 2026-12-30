@@ -12,7 +12,7 @@
 --   fixture_notes             a table whose direct writes were revoked (issue 1182)
 --   fixture_read_policy()     the read-policy function (issue 1180)
 --   fixture_as_<area>()       a function of that area, with a flaw that runs any SQL it is given
---   fixture.* event types     the events issues 1171 and 1178 will register
+--   fixture.* event types     additional versions for testing the area and version checks
 \set ON_ERROR_STOP on
 SELECT :'role_prefix' || 'app' AS app, :'role_prefix' || 'auth_owner' AS auth_owner, :'role_prefix' || 'stock_owner' AS stock_owner \gset
 

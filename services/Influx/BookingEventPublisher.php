@@ -151,7 +151,8 @@ class BookingEventPublisher
 			{
 				(new OutboxService())->Enqueue(
 					OutboxService::EVENT_STOCK_TRANSACTION_BOOKED,
-					(new self())->CaptureEvent($transactionId)
+					(new self())->CaptureEvent($transactionId),
+					1
 				);
 			}
 		);

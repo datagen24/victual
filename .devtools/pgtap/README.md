@@ -103,6 +103,9 @@ transaction-mode PgBouncer. Their fixtures stand in for writers, tokens and serv
 do not exist yet, and say so. What needs a second connection or the host's own rules is PHP, in
 `tests/Pgsql/PrincipalTest.php` and `tests/Pgsql/PrincipalPgBouncerTest.php`.
 
+[Migration 0332 tests](060-outbox-event-versions.sql) cover the registered stock and label
+contracts, the backfill, print references and inserts by hosts that omit the version.
+
 The [trace point tests](049-trace-points.sql) cover the two helpers of
 [ADR-0062](../../docs/adr/0062-database-logic-is-traced-per-request-behind-an-operator-switch.md)
 decision 3 and the trace points in the triggers of a stock booking (issue #1158). They run as the
@@ -520,6 +523,7 @@ that is new or changed since 0322 names the issue instead.
 | `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0325 | `044-oauth-tables.sql` |
 | `oauth_link_requests` constraints | table, constraints | 0328 | `044-oauth-tables.sql` |
 | `oauth_sessions` (with `oauth_sessions_identity_idx`) and `oauth_login_settings` constraints | tables, constraints, index | 0331 | `044-oauth-tables.sql` |
+| `version_legacy_outbox_event` (trigger `outbox_version_legacy_event`) | function and trigger | managed files, migration 0332 | `060-outbox-event-versions.sql` |
 | `record_integration_event_core` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_auth_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_access_event` | function | managed file, tables 0326 | `047-integration-events.sql` |

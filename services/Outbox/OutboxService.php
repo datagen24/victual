@@ -85,23 +85,28 @@ class OutboxService extends BaseService
 	 * @param string $eventType One of the EVENT_* constants
 	 * @param array $payload Encoded as JSON; keep it small
 	 */
-	public function Enqueue(string $eventType, array $payload): int
+	public function Enqueue(string $eventType, array $payload, ?int $eventVersion = null): int
 	{
 		$row = $this->DB->outbox()->createRow([
 			'event_type' => $eventType,
 			'payload' => json_encode($payload),
 			'attempts' => 0
 		]);
+		// The frozen SQLite comparison schema predates event_version.
+		if ($eventVersion !== null && DatabaseService::GetInstance()->GetDialect()->GetName() === 'pgsql')
+		{
+			$row->event_version = $eventVersion;
+		}
 		$row->save();
 		return (int)$row->id;
 	}
 
 	/** Append on an explicitly supplied transaction, returning the inserted event identity. */
-	public static function EnqueueInTransaction(\PDO $db, string $eventType, array $payload): int
+	public static function EnqueueInTransaction(\PDO $db, string $eventType, array $payload, ?int $eventVersion = null): int
 	{
 		if (!$db->inTransaction()) throw new \LogicException('Outbox enqueue requires a transaction');
-		$query = $db->prepare('INSERT INTO outbox(event_type, payload, attempts) VALUES (?, ?, 0) RETURNING id');
-		$query->execute([$eventType, json_encode($payload, JSON_THROW_ON_ERROR)]);
+		$query = $db->prepare('INSERT INTO outbox(event_type, event_version, payload, attempts) VALUES (?, ?, ?, 0) RETURNING id');
+		$query->execute([$eventType, $eventVersion, json_encode($payload, JSON_THROW_ON_ERROR)]);
 		return (int)$query->fetchColumn();
 	}
 

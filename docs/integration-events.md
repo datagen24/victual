@@ -1,8 +1,8 @@
 # Integration event contracts
 
-The outbox identifies each event by its integer `id`. Consumers select a contract by
+Under [ADR-0059 decision 3e](adr/0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md), the outbox identifies each event by its integer `id`. Consumers select a contract by
 `event_type` and `event_version`. The two contracts below accept version 1 and rows
-whose version is NULL. The PHP producers write NULL. Both contracts keep the integer
+whose version is NULL. The PHP producers write event version 1. Both contracts keep the integer
 `payload_version` at 2 inside the JSON object.
 
 ## Stock bookings
@@ -50,6 +50,14 @@ fetches the bytes using its claim.
 Consumers check the event version before decoding its payload. An unsupported version
 sets `dead_lettered_at` and records the reason in `last_error`. For a print request,
 the application also sets the job outcome to `dead_lettered` before issuing a new attempt.
+
+Migration 0332 registers `stock.transaction_booked` for `stock` and `label.print_requested`
+for `labels` in `victual_auth.event_types`. It fills NULL versions on existing rows of
+these two types, including delivered and dead-lettered events. The migration waits for transactions that
+write or lock outbox rows. New writes and claims wait until the backfill commits.
+Plain reads can continue. By then, an insert trigger assigns version 1 to these two types
+when an older host omits the version.
+The job, attempt and payload retain their original identifiers.
 
 Older hosts ignore `event_version`. Keep producers on the existing payload and version
 while those hosts can process render results, issue print claims or drain stock events.
