@@ -12,11 +12,13 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100 m-1 mt-md-0 mb-md-0 float-right"
 				id="related-links">
+				@if($mayCreate)
 				<a id="new-userfield-button"
 					class="btn btn-primary responsive-button show-as-dialog-link"
 					href="{{ $U('/userfield/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
+				@endif
 			</div>
 		</div>
 	</div>
@@ -86,12 +88,15 @@
 				@foreach($userfields as $userfield)
 				<tr>
 					<td class="fit-content border-right">
+						@if($mayUpdate)
 						<a class="btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/userfield/') }}{{ $userfield->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
+						@endif
+						@if($mayDelete)
 						<a class="btn btn-danger btn-sm userfield-delete-button"
 							href="#"
 							data-userfield-id="{{ $userfield->id }}"
@@ -100,6 +105,7 @@
 							title="{{ $__t('Delete this item') }}">
 							<i class="fa-solid fa-trash"></i>
 						</a>
+						@endif
 					</td>
 					<td>
 						{{ $userfield->entity }}

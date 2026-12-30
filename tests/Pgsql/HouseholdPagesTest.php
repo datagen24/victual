@@ -993,6 +993,19 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertOmitsRow($html, 'task-' . self::$ids['Task already done'] . '-row', 'a completed task is off the list');
 	}
 
+	public function testTaskDeleteControlFollowsTheTaskDeleteLeaf(): void
+	{
+		$tasks = fn () => self::$tasks->Overview(self::request(), self::response(), []);
+		self::grant(['TASKS_VIEW', 'MASTER_DATA_EDIT']);
+		$without = self::render($tasks, 'master data editor without task delete');
+		self::assertListsRow($without, 'task-' . self::$ids['Task overdue'] . '-row', 'the task is visible');
+		self::assertStringNotContainsString('delete-task-button', $without);
+		self::grant(['TASKS_VIEW', 'TASKS_DELETE']);
+		self::assertStringContainsString('delete-task-button', self::render($tasks, 'task delete leaf'));
+		self::grantRole('ADULT');
+		self::assertStringContainsString('delete-task-button', self::render($tasks, 'adult'));
+	}
+
 	/** The task list adds done tasks, and keeps open ones, when include_done is present. */
 	public function testTaskListIncludesDoneTasksWhenAsked(): void
 	{
@@ -1226,35 +1239,37 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('Book page', $create);
 	}
 
-	/**
-	 * ADR-0035: these pages require the same permission(s) their matching
-	 * GenericEntityApiController write path already requires for the same entity -
-	 * MASTER_DATA_EDIT, plus ADMIN for userentities/userfields
-	 * (victual.openapi.json's ExposedEntityEditRequiresAdmin) - rather than a new
-	 * *_VIEW leaf, since EntityReadPolicy maps all three entities to no read policy at
-	 * all. See testBatteryPagesRequireBatteriesView's comment for the superseded policy
-	 * this replaces.
-	 */
-	public function testUserentityPagesRequireTheMatchingWritePermission(): void
+	public function testCustomListsHideActionsThatTheReaderCannotUse(): void
 	{
 		self::grant([]);
 		$before = self::stateSnapshot();
-
-		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), self::response(), []), 403, 'GET /userentities without MASTER_DATA_EDIT/ADMIN');
-		$this->expectStatus(fn () => self::$generic->UserfieldsList(self::request(), self::response(), []), 403, 'GET /userfields without MASTER_DATA_EDIT/ADMIN');
-		$this->expectStatus(fn () => self::$generic->UserobjectsList(self::request(), self::response(), ['userentityName' => 'householdbook']), 403, 'GET /userobjects without MASTER_DATA_EDIT');
-
+		$objects = fn () => self::$generic->UserobjectsList(self::request(), self::response(), ['userentityName' => 'householdbook']);
+		$entities = fn () => self::$generic->UserentitiesList(self::request(), self::response(), []);
+		$fields = fn () => self::$generic->UserfieldsList(self::request(), self::response(), []);
+		foreach ([$objects, $entities, $fields] as $list)
+		{
+			$this->expectStatus($list, 403, 'no read grant');
+		}
 		self::assertSame($before, self::stateSnapshot());
 
-		// MASTER_DATA_EDIT alone is not enough for userentities/userfields: ADMIN is also required.
-		self::grant(['MASTER_DATA_EDIT']);
-		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), self::response(), []), 403, 'GET /userentities refuses MASTER_DATA_EDIT alone');
-		$this->expectStatus(fn () => self::$generic->UserfieldsList(self::request(), self::response(), []), 403, 'GET /userfields refuses MASTER_DATA_EDIT alone');
-		self::render(fn () => self::$generic->UserobjectsList(self::request(), self::response(), ['userentityName' => 'householdbook']), 'GET /userobjects with MASTER_DATA_EDIT alone');
+		$reads = ['USERENTITIES_READ', 'USERFIELDS_READ', 'USEROBJECTS_READ'];
+		self::grant($reads);
+		foreach (['userobject' => $objects, 'userentity' => $entities, 'userfield' => $fields] as $kind => $list)
+		{
+			$html = self::render($list, $kind);
+			self::assertStringNotContainsString('/' . $kind . '/', $html, 'no edit or create link');
+			self::assertStringNotContainsString($kind . '-delete-button', $html);
+		}
 
-		self::grant(['MASTER_DATA_EDIT', 'ADMIN']);
-		self::render(fn () => self::$generic->UserentitiesList(self::request(), self::response(), []), 'GET /userentities with MASTER_DATA_EDIT and ADMIN');
-		self::render(fn () => self::$generic->UserfieldsList(self::request(), self::response(), []), 'GET /userfields with MASTER_DATA_EDIT and ADMIN');
+		self::grant([...$reads, 'USERENTITIES_CREATE', 'USERFIELDS_DELETE', 'USEROBJECTS_UPDATE']);
+		self::assertStringContainsString('/userentity/new?embedded', self::render($entities, 'create definition'));
+		self::assertStringContainsString('userfield-delete-button', self::render($fields, 'delete field'));
+		self::assertStringNotContainsString('/userobject/householdbook/', self::render($objects, 'cannot save values'));
+		self::grant([...$reads, 'USEROBJECTS_UPDATE', 'USERFIELD_VALUES_UPDATE']);
+		$html = self::render($objects, 'update object and values');
+		self::assertStringContainsString('/userobject/householdbook/' . self::$ids['userobject listed'], $html);
+		self::assertStringNotContainsString('/userobject/householdbook/new', $html);
+		self::assertStringNotContainsString('userobject-delete-button', $html);
 	}
 
 	/**
@@ -1274,9 +1289,9 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertStringNotContainsString('/batteries"', $html, 'no BATTERIES_VIEW: batteries master-data-list link is hidden');
 		self::assertStringNotContainsString('/equipment"', $html, 'no EQUIPMENT_VIEW: equipment link is hidden');
 		self::assertStringNotContainsString('/calendar"', $html, 'no CALENDAR_VIEW: calendar link is hidden');
-		self::assertStringNotContainsString('/userobjects/householdbook"', $html, 'no MASTER_DATA_EDIT: the sidebar userobjects link is hidden');
-		self::assertStringNotContainsString('/userfields"', $html, 'no MASTER_DATA_EDIT+ADMIN: userfields link is hidden');
-		self::assertStringNotContainsString('/userentities"', $html, 'no MASTER_DATA_EDIT+ADMIN: userentities link is hidden');
+		self::assertStringNotContainsString('/userobjects/householdbook"', $html, 'no object read: the sidebar userobjects link is hidden');
+		self::assertStringNotContainsString('/userfields"', $html, 'no definition reads: userfields link is hidden');
+		self::assertStringNotContainsString('/userentities"', $html, 'no definition reads: userentities link is hidden');
 
 		self::grant(['BATTERIES_VIEW', 'EQUIPMENT_VIEW', 'CALENDAR_VIEW']);
 		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about with BATTERIES_VIEW, EQUIPMENT_VIEW, CALENDAR_VIEW');
@@ -1284,20 +1299,24 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('/batteries"', $html, 'BATTERIES_VIEW: batteries master-data-list link shows');
 		self::assertStringContainsString('/equipment"', $html, 'EQUIPMENT_VIEW: equipment link shows');
 		self::assertStringContainsString('/calendar"', $html, 'CALENDAR_VIEW: calendar link shows');
-		self::assertStringNotContainsString('/userobjects/householdbook"', $html, 'still no MASTER_DATA_EDIT: userobjects link stays hidden');
-		self::assertStringNotContainsString('/userfields"', $html, 'still no MASTER_DATA_EDIT+ADMIN: userfields link stays hidden');
-		self::assertStringNotContainsString('/userentities"', $html, 'still no MASTER_DATA_EDIT+ADMIN: userentities link stays hidden');
+		self::assertStringNotContainsString('/userobjects/householdbook"', $html, 'still no object read: userobjects link stays hidden');
+		self::assertStringNotContainsString('/userfields"', $html, 'still no definition reads: userfields link stays hidden');
+		self::assertStringNotContainsString('/userentities"', $html, 'still no definition reads: userentities link stays hidden');
 
-		self::grant(['MASTER_DATA_EDIT']);
-		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about with MASTER_DATA_EDIT alone');
-		self::assertStringContainsString('/userobjects/householdbook"', $html, 'MASTER_DATA_EDIT alone: sidebar userobjects link shows');
-		self::assertStringNotContainsString('/userfields"', $html, 'MASTER_DATA_EDIT alone is not enough for userfields');
-		self::assertStringNotContainsString('/userentities"', $html, 'MASTER_DATA_EDIT alone is not enough for userentities');
+		self::grant(['USERENTITIES_READ']);
+		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'entity definitions only');
+		self::assertStringContainsString('/userentities"', $html);
+		self::assertStringNotContainsString('/userfields"', $html);
+		self::assertStringNotContainsString('/userobjects/householdbook"', $html);
 
-		self::grant(['MASTER_DATA_EDIT', 'ADMIN']);
-		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about with MASTER_DATA_EDIT and ADMIN');
-		self::assertStringContainsString('/userfields"', $html, 'MASTER_DATA_EDIT and ADMIN: userfields link shows');
-		self::assertStringContainsString('/userentities"', $html, 'MASTER_DATA_EDIT and ADMIN: userentities link shows');
+		self::grant(['USERENTITIES_READ', 'USERFIELDS_READ']);
+		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'both definitions');
+		self::assertStringContainsString('/userfields"', $html);
+		self::assertStringNotContainsString('/userobjects/householdbook"', $html);
+
+		self::grant(['USERENTITIES_READ', 'USERFIELDS_READ', 'USEROBJECTS_READ']);
+		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'all custom reads');
+		self::assertStringContainsString('/userobjects/householdbook"', $html);
 	}
 
 	// ------------------------------------------------------------------------ users

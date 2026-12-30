@@ -5,6 +5,7 @@
 @section('title', $__t('Tasks'))
 
 @section('content')
+@php $mayDeleteTask = \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_TASKS_DELETE); @endphp
 <div class="row">
 	<div class="col">
 		<div class="title-related-links">
@@ -182,6 +183,7 @@
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
+						@if($mayDeleteTask)
 						<a class="btn btn-sm btn-danger delete-task-button"
 							href="#"
 							data-task-id="{{ $task->id }}"
@@ -190,6 +192,7 @@
 							title="{{ $__t('Delete this item') }}">
 							<i class="fa-solid fa-trash"></i>
 						</a>
+						@endif
 					</td>
 					<td id="task-{{ $task->id }}-name"
 						class="@if($task->done == 1) text-strike-through @endif">
