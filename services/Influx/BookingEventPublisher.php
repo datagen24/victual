@@ -175,63 +175,34 @@ class BookingEventPublisher
 	 */
 	public function CaptureEvent(string $transactionId): array
 	{
+		$db = DatabaseService::GetInstance();
+		$rows = $db->GetDialect()->GetName() === 'pgsql'
+			? $db->ExecuteDbQuery('SELECT * FROM public.stock_booking_event_facts(?)', [$transactionId])->fetchAll(\PDO::FETCH_ASSOC)
+			: $this->CaptureSqliteFacts($transactionId);
+
 		$bookings = [];
-		$productIds = [];
-
-		foreach (DatabaseService::GetInstance()->ExecuteDbQuery(
-			'SELECT id, product_id, amount, price, legacy_zero_price, transaction_type, undone, row_created_timestamp'
-				. ' FROM stock_log WHERE transaction_id = ? ORDER BY id',
-			[$transactionId]
-		)->fetchAll(\PDO::FETCH_ASSOC) as $row)
-		{
-			$productId = (int)$row['product_id'];
-			$productIds[$productId] = true;
-
-			$bookings[] = [
-				'booking_id' => (int)$row['id'],
-				'product_id' => $productId,
-				'amount' => (float)$row['amount'],
-				// Kept null rather than coerced to 0.0: a booking with no price is not a
-				// booking at a price of nothing, and the difference decides whether a
-				// price_paid point exists at all. A 0 marked as never entered
-				// (legacy_zero_price, ADR-0045) is unknown too, so it writes no point (#990)
-				'price' => $row['price'] === null || (int)$row['legacy_zero_price'] === 1 ? null : (float)$row['price'],
-				'transaction_type' => (string)$row['transaction_type'],
-				'undone' => (int)$row['undone'],
-				'row_created_timestamp' => (string)$row['row_created_timestamp']
-			];
-		}
-
 		$snapshot = [];
-
-		if (count($productIds) > 0)
+		foreach ($rows as $row)
 		{
-			// Raw SQL because stock_current has no id column and LessQL wants one. Read
-			// whole rather than once per product: the view is a handful of rows at
-			// household scale, and one query beats one per product.
-			foreach (DatabaseService::GetInstance()
-				->ExecuteDbQuery('SELECT product_id, amount, value FROM stock_current')
-				->fetchAll(\PDO::FETCH_ASSOC) as $row)
+			if (isset($row['booking_id']))
 			{
-				$productId = (int)$row['product_id'];
-
-				if (isset($productIds[$productId]))
-				{
-					$snapshot[] = [
-						'product_id' => $productId,
-						'amount' => (float)$row['amount'],
-						'value' => (float)$row['value']
-					];
-					unset($productIds[$productId]);
-				}
+				$bookings[] = [
+					'booking_id' => (int)$row['booking_id'],
+					'product_id' => (int)$row['product_id'],
+					'amount' => (float)$row['amount'],
+					'price' => $row['price'] === null ? null : (float)$row['price'],
+					'transaction_type' => (string)$row['transaction_type'],
+					'undone' => (int)$row['undone'],
+					'row_created_timestamp' => (string)$row['row_created_timestamp']
+				];
 			}
-
-			// A product consumed down to nothing drops out of stock_current entirely, and
-			// its series has to say zero rather than simply stop - a gap would read as "no
-			// data" where the truth is "none left"
-			foreach (array_keys($productIds) as $productId)
+			else
 			{
-				$snapshot[] = ['product_id' => $productId, 'amount' => 0.0, 'value' => 0.0];
+				$snapshot[] = [
+					'product_id' => (int)$row['product_id'],
+					'amount' => (float)$row['amount'],
+					'value' => (float)$row['value']
+				];
 			}
 		}
 
@@ -251,6 +222,42 @@ class BookingEventPublisher
 			'bookings' => $bookings,
 			'stock' => $snapshot
 		];
+	}
+
+	/** Preserves the frozen SQLite side of the MQTT differential probes. */
+	private function CaptureSqliteFacts(string $transactionId): iterable
+	{
+		$db = DatabaseService::GetInstance();
+		$productIds = [];
+		$bookings = $db->ExecuteDbQuery(
+			'SELECT id AS booking_id, product_id, amount, CASE WHEN legacy_zero_price = 1 THEN NULL ELSE price END AS price,'
+				. ' transaction_type, undone, row_created_timestamp FROM stock_log WHERE transaction_id = ? ORDER BY id',
+			[$transactionId]
+		);
+		foreach ($bookings->fetchAll(\PDO::FETCH_ASSOC) as $row)
+		{
+			$productIds[(int)$row['product_id']] = true;
+			yield $row;
+		}
+
+		if (empty($productIds))
+		{
+			return;
+		}
+
+		foreach ($db->ExecuteDbQuery('SELECT product_id, amount, value FROM stock_current')->fetchAll(\PDO::FETCH_ASSOC) as $row)
+		{
+			$productId = (int)$row['product_id'];
+			if (isset($productIds[$productId]))
+			{
+				yield $row;
+				unset($productIds[$productId]);
+			}
+		}
+		foreach (array_keys($productIds) as $productId)
+		{
+			yield ['product_id' => $productId, 'amount' => 0.0, 'value' => 0.0];
+		}
 	}
 
 	/**
