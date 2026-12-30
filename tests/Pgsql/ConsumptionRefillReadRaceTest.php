@@ -230,6 +230,35 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		self::assertSame('2026-02-27', $state[0]['open_order']['ordered_on'], 'the order recorded in the same transaction is seen with the fill');
 	}
 
+	public function testListsOnlyReportTheirOriginalCandidatesUsingTheNameAfterTheLock(): void
+	{
+		foreach (['ListRefills' => 'refills', 'Notices' => 'notices'] as $method => $key)
+		{
+			[$locked] = self::fixture();
+			[$other] = self::fixture();
+			[$newShare, $privateName] = self::fixture();
+			self::$recipes->RemoveShare($newShare, self::READER, self::OWNER);
+			$rename = self::$db->prepare('UPDATE consumption_recipes SET name = ? WHERE id = ?');
+			$rename->execute(['A first before the lock ' . $locked, $locked]);
+			$rename->execute(['B second before the lock ' . $other, $other]);
+			$newName = 'Z last after the lock ' . $locked;
+
+			$result = $this->readAcross($method, $locked, function (PDO $db) use ($locked, $newName, $newShare): void
+			{
+				$db->prepare('UPDATE consumption_recipes SET name = ? WHERE id = ?')->execute([$newName, $locked]);
+				$db->prepare('INSERT INTO consumption_recipe_shares (recipe_id, user_id) VALUES (?, ?)')->execute([$newShare, self::READER]);
+			});
+
+			self::assertTrue($result['ok'], json_encode($result));
+			$rows = array_column($result['result'][$key], null, 'recipe_id');
+			self::assertArrayNotHasKey($newShare, $rows, 'the grant after candidate selection enters the next read');
+			self::assertStringNotContainsString($privateName, json_encode($result['result']));
+			self::assertSame($newName, $rows[$locked]['recipe_name']);
+			self::assertSame([$locked, $other], array_values(array_intersect(array_keys($rows), [$locked, $other])), 'list uses the candidate order and notices with the same reorder date use recipe id');
+			self::assertContains($newShare, self::recipeIds(self::$service->$method(self::AS_OF, self::READER), $key));
+		}
+	}
+
 	/** A Notices read paused while a fill that clears the due date is committed raises no notice for the recipe. */
 	public function testNoticesPausedAcrossAFillThatClearsTheDueDateRaiseNothing(): void
 	{
