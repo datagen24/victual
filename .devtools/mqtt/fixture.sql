@@ -12,7 +12,7 @@
 --   * a shopping list item with a note, for the same reason
 --   * an expired product (due type 2, date in the past) and one due soon, for the two count
 --     sensors
---   * a chore, a battery and a task with due dates, plus a chore with period type "manually"
+--   * a chore, a battery and two tasks with due dates, plus a chore with period type "manually"
 --     which has no next execution and must be left out rather than published as null
 --   * two opted-in per-product entities, one of them for the product with no stock
 --
@@ -70,6 +70,10 @@ INSERT INTO tasks (id, name, description, due_date, done, assigned_to_user_id)
 	VALUES (1, 'Renew the insurance', 'Has a due date', '2026-10-01', 0, 1);
 INSERT INTO tasks (id, name, description, due_date, done, assigned_to_user_id)
 	VALUES (2, 'Sort the shed', 'No due date', NULL, 0, 1);
+
+-- This task comes first on the topic even though its id is higher.
+INSERT INTO tasks (id, name, description, due_date, done, assigned_to_user_id)
+	VALUES (3, 'Check the pantry', 'Earlier due date', '2026-09-01', 0, 1);
 
 -- Per-product opt-in: one product with stock, one without, so the "flagged but not in stock
 -- reads zero rather than disappearing" path is exercised
