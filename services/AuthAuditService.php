@@ -47,6 +47,19 @@ class AuthAuditService extends BaseService
 	}
 
 	/**
+	 * Records that somebody signed in to the browser through the issuer, or was refused.
+	 *
+	 * @param int|null $userId Null when the subject is linked to nobody, which is a refusal
+	 * @param string|null $refusal Why, or null when they were let in
+	 */
+	public function RecordProviderLogin(?int $userId, string $issuer, string $subject, ?string $refusal, ?string $remoteAddress): void
+	{
+		$this->Run('INSERT INTO victual_auth.auth_audit (event, user_id, issuer, subject, reason, remote_address) VALUES (?, ?, ?, ?, ?, ?)', [
+			$refusal === null ? 'provider_login' : 'provider_login_refused', $userId, $issuer, $subject, $refusal, filter_var($remoteAddress, FILTER_VALIDATE_IP) ?: null
+		]);
+	}
+
+	/**
 	 * Rows newest first.
 	 *
 	 * @param mixed $limit How many, 1 to MAX_LIMIT, or null for the default

@@ -513,6 +513,7 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.sweep` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `user_identities`, `oauth_clients` (with `oauth_clients_live_slot_idx`), `oauth_grants`, `oauth_signing_keys` constraints | tables, constraints, index | 0325 | `044-oauth-tables.sql` |
 | `oauth_link_requests` constraints | table, constraints | 0328 | `044-oauth-tables.sql` |
+| `oauth_sessions` (with `oauth_sessions_identity_idx`) and `oauth_login_settings` constraints | tables, constraints, index | 0331 | `044-oauth-tables.sql` |
 | `record_integration_event_core` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_auth_event` | function | managed file, tables 0326 | `047-integration-events.sql` |
 | `record_access_event` | function | managed file, tables 0326 | `047-integration-events.sql` |

@@ -4,6 +4,7 @@ namespace Victual\Middleware\Auth;
 
 use Victual\Services\DatabaseService;
 use Victual\Services\LoginThrottleService;
+use Victual\Services\OAuth\LoginRequirement;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
 
@@ -35,6 +36,7 @@ class PasswordLogin
 	/**
 	 * @param array $postParams The login form POST parameters (username, password, stay_logged_in)
 	 * @return bool True when the credentials were valid
+	 * @throws ProviderLoginRequiredException When they were, and this account has to sign in through Keycloak
 	 */
 	public static function Process(array $postParams): bool
 	{
@@ -90,6 +92,7 @@ class PasswordLogin
 		}
 
 		$throttle->ClearAttempts($username);
+
 		UsersService::GetInstance()->RecordPasswordUsedAtLogin((int)$user->id, $inputPassword);
 
 		// Every session this login supersedes and every expired one, cleared while there
@@ -97,7 +100,8 @@ class PasswordLogin
 		// before, so it grew for the life of the installation (sweep finding S19).
 		SessionService::GetInstance()->RemoveExpiredSessions();
 
-		$sessionKey = SessionService::GetInstance()->CreateSession($user->id, $stayLoggedInPermanently);
+		$sessionKey = LoginRequirement::GetInstance()->OpenPasswordSession((int)$user->id, $stayLoggedInPermanently)
+			?? throw new ProviderLoginRequiredException();
 		SessionCookie::Set($sessionKey, $stayLoggedInPermanently);
 
 		if (password_needs_rehash($user->password, PASSWORD_ARGON2ID))

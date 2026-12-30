@@ -2609,6 +2609,139 @@
 				}
 			}
 		},
+		"/oauth/login-requirement": {
+			"get": {
+				"summary": "Returns whether everyone has to sign in through Keycloak",
+				"description": "Also lists the enabled users who have no linked Keycloak account. Requires ADMIN. Not available to an OAuth access token.",
+				"tags": [
+					"User management"
+				],
+				"responses": {
+					"200": {
+						"description": "The setting",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LoginRequirement"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"description": "No OAuth issuer is configured",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			},
+			"put": {
+				"summary": "Turns the requirement to sign in through Keycloak on or off",
+				"description": "While it is on, a Victual password logs in the bootstrap administrator and users who hold ADMIN, and nobody else. Turning it on ends the sessions that a password opened for anyone else. Requires ADMIN. Not available to an OAuth access token.",
+				"tags": [
+					"User management"
+				],
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"required"
+								],
+								"properties": {
+									"required": {
+										"type": "boolean"
+									},
+									"confirmed": {
+										"type": "boolean",
+										"description": "Needed to turn it on while enabled users without a linked account would lose access"
+									}
+								}
+							}
+						}
+					}
+				},
+				"responses": {
+					"204": {
+						"description": "The operation was successful"
+					},
+					"400": {
+						"description": "The operation was not successful",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/Error400"
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "The request carried no valid API key or session",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"403": {
+						"$ref": "#/components/responses/Forbidden"
+					},
+					"404": {
+						"description": "No OAuth issuer is configured",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ApiError"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/user/connected-apps": {
 			"get": {
 				"summary": "Returns the apps that act for the calling user",
@@ -17639,6 +17772,64 @@
 							"null"
 						],
 						"description": "Who made the link, null when that user was deleted"
+					}
+				}
+			},
+			"LoginRequirement": {
+				"type": "object",
+				"description": "Whether everyone has to sign in through Keycloak",
+				"required": [
+					"required",
+					"available",
+					"changed_at",
+					"changed_by_user_id",
+					"unlinked_users"
+				],
+				"properties": {
+					"required": {
+						"type": "boolean"
+					},
+					"available": {
+						"type": "boolean",
+						"description": "Whether signing in through Keycloak is set up. Without it the requirement has no effect."
+					},
+					"changed_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"changed_by_user_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"unlinked_users": {
+						"type": "array",
+						"description": "The enabled users who have no link to the configured issuer",
+						"items": {
+							"type": "object",
+							"required": [
+								"id",
+								"username",
+								"keeps_password"
+							],
+							"properties": {
+								"id": {
+									"type": "integer"
+								},
+								"username": {
+									"type": "string"
+								},
+								"keeps_password": {
+									"type": "boolean",
+									"description": "Whether the password still logs in while the requirement is on"
+								}
+							}
+						}
 					}
 				}
 			},

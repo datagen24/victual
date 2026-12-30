@@ -440,6 +440,22 @@
             "content_type": "application/pdf"
         }
     },
+    "GET /api/oauth/login-requirement": {
+        "status": 200,
+        "shape": {
+            "available": "boolean",
+            "changed_at": "string(date-time)",
+            "changed_by_user_id": "integer",
+            "required": "boolean",
+            "unlinked_users": [
+                {
+                    "id": "integer",
+                    "keeps_password": "boolean",
+                    "username": "string"
+                }
+            ]
+        }
+    },
     "GET /api/objects/{entity} (api_keys)": {
         "status": 400,
         "shape": {
@@ -4075,6 +4091,10 @@
         "shape": "empty"
     },
     "PUT /api/files/{group}/{fileName}": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "PUT /api/oauth/login-requirement": {
         "status": 204,
         "shape": "empty"
     },

@@ -3921,7 +3921,7 @@ msgstr ""
 msgid "The Keycloak account could not be linked. The server log has the reason."
 msgstr ""
 
-msgid "An app that signs in with a linked Keycloak account acts as this user. Linking does not change the password or the permissions."
+msgid "Whoever signs in with a linked Keycloak account is this user here, and so is an app they connect. Linking does not change the password or the permissions."
 msgstr ""
 
 msgid "No Keycloak account is linked."
@@ -3960,7 +3960,7 @@ msgstr ""
 msgid "Only an administrator can link your account on this installation."
 msgstr ""
 
-msgid "Are you sure you want to unlink this Keycloak account? Apps that use it lose access at once."
+msgid "Are you sure you want to unlink this Keycloak account? Nobody can sign in here with it any more, and apps that use it lose access at once."
 msgstr ""
 
 msgid "Linked Keycloak accounts"
@@ -4004,3 +4004,92 @@ msgstr ""
 
 msgid "The app was not disconnected"
 msgstr ""
+
+msgid "This Keycloak account is not linked to a user here."
+msgstr ""
+
+msgid "Ask an administrator to link it."
+msgstr ""
+
+msgid "Log in with your Victual password and link it under Linked Keycloak accounts, or ask an administrator."
+msgstr ""
+
+msgid "This account is disabled."
+msgstr ""
+
+msgid "The sign-in was cancelled."
+msgstr ""
+
+msgid "This sign-in is no longer valid. Start it again."
+msgstr ""
+
+msgid "The sign-in failed. The server log has the reason."
+msgstr ""
+
+msgid "Keycloak could not be reached. Administrators can log in with their password."
+msgstr ""
+
+msgid "Keycloak could not be reached. You can log in with your Victual password."
+msgstr ""
+
+msgid "This account cannot log in with a password. Sign in with Keycloak."
+msgstr ""
+
+msgid "You are logged out of Victual. Keycloak could not be reached, so this browser may still be signed in there."
+msgstr ""
+
+msgid "Sign in with Keycloak"
+msgstr ""
+
+msgid "Only administrators can log in with a password here."
+msgstr ""
+
+msgid "Sign-in through Keycloak"
+msgstr ""
+
+msgid "Everyone has to sign in through Keycloak. Only administrators can log in with a Victual password."
+msgstr ""
+
+msgid "Everyone would have to sign in through Keycloak, but signing in through it is not set up. All passwords work."
+msgstr ""
+
+msgid "Everyone can log in with a Victual password. Signing in through Keycloak is optional."
+msgstr ""
+
+msgid "Administrators keep their password login, so that somebody can log in while Keycloak is down."
+msgstr ""
+
+msgid "Users without a linked Keycloak account"
+msgstr ""
+
+msgid "When Keycloak is required"
+msgstr ""
+
+msgid "Keeps the password login"
+msgstr ""
+
+msgid "Cannot log in"
+msgstr ""
+
+msgid "Every enabled user has a linked Keycloak account."
+msgstr ""
+
+msgid "Allow all passwords again"
+msgstr ""
+
+msgid "Require Keycloak"
+msgstr ""
+
+msgid "To require Keycloak, set up signing in through it first."
+msgstr ""
+
+msgid "Are you sure you want to require Keycloak? Users who logged in with a Victual password are logged out, except administrators."
+msgstr ""
+
+msgid "The setting was not changed"
+msgstr ""
+
+msgid "%s user without a linked Keycloak account cannot log in until an administrator links one. Continue?"
+msgid_plural "%s users without a linked Keycloak account cannot log in until an administrator links one. Continue?"
+msgstr[0] ""
+msgstr[1] ""

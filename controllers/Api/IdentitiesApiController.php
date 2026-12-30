@@ -79,7 +79,7 @@ class IdentitiesApiController extends BaseApiController
 
 		return $this->HandleApiCall($response, function () use ($request, $response, $userId, $args)
 		{
-			$unlink = fn () => IdentityLinks::GetInstance()->Unlink($userId, (int)$args['identityId'], (int)VICTUAL_USER_ID, self::RemoteAddress($request));
+			$unlink = fn () => IdentityLinks::GetInstance()->Unlink($userId, (int)$args['identityId'], (int)VICTUAL_USER_ID, self::RemoteAddress($request), self::OwnSessionKey($request));
 
 			if ($userId === (int)VICTUAL_USER_ID)
 			{

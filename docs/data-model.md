@@ -44,7 +44,7 @@ step. They render at 1100px or wider and scroll horizontally below that.
 | Diagram | Shows |
 |---|---|
 | [Data access · from request to engine](diagrams/orm-stack.html) | How a request reaches the database: controllers and services, LessQL, `DatabaseService`, the dialect, and the work deferred to commit. |
-| [Schema map](diagrams/schema-map.html) | All 89 tables as eight clusters, and the columns by which one cluster names another's rows. |
+| [Schema map](diagrams/schema-map.html) | All 92 tables as eight clusters, and the columns by which one cluster names another's rows. |
 | [Stock & products](diagrams/erd-stock.html) | The hub cluster: `products` and the seven tables around it, including `product_substitutions`. |
 | [Places](diagrams/erd-locations.html) | Locations and their tree, storage classes, stores, shopping lists, and per-location minimums. |
 | [Recipes & meal plan](diagrams/erd-recipes.html) | Recipes, their line items, recipe nesting, and the meal plan. |
@@ -259,10 +259,11 @@ special case, since `product_group_id` and `parent_product_group_id` are indepen
 (ADR-0023 decision 6) — `Garlic` can be both a product's group and a subgroup's parent in the
 same row.
 
-**Identity & access (17)** — `users`, `user_settings`, `user_settings_defaults`,
+**Identity & access (19)** — `users`, `user_settings`, `user_settings_defaults`,
 `sessions`, `api_keys`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
 `roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
-`oauth_grants`, `oauth_signing_keys`, `oauth_link_requests`.
+`oauth_grants`, `oauth_signing_keys`, `oauth_link_requests`,
+`oauth_sessions`, `oauth_login_settings`.
 
 `sessions.origin` is `login` for a session somebody logged in to. The other values are for sessions
 the host keeps for a user no login page asked, one per user and origin: `reverse_proxy` and
@@ -292,9 +293,16 @@ Migration 0328 (piece 3) adds `oauth_link_requests`, the account link a browser 
 and not finished. A session has at most one, which ends with the session, when it is used, or after
 ten minutes. It holds the hash of `state`, the nonce and the PKCE verifier.
 
-An import clears `user_identities`, `oauth_grants` and `oauth_link_requests`, because it replaces the
-users and sessions they name. It keeps the other two, which describe this installation's own identity
-provider.
+Migration 0331 (piece 8) adds two tables:
+
+- `oauth_sessions` marks the sessions that signing in through Keycloak opened. It holds the issuer,
+  the subject and the ID token, which logging out sends to Keycloak. A row ends with its session.
+- `oauth_login_settings` holds one row, or none until an administrator changes the setting: whether
+  everyone but administrators has to sign in through Keycloak.
+
+An import clears both, and `user_identities`, `oauth_grants` and `oauth_link_requests`, because it
+replaces the users and sessions they name. It keeps `oauth_clients` and `oauth_signing_keys`, which
+describe this installation's own identity provider.
 
 **Schema `victual_auth` (6, outside `public`)** — `role_binding`, `principal_context`,
 `api_key_types`, `package_versions`, `event_types`, `auth_audit`. `principal_context` holds who each running transaction acts for,

@@ -16,6 +16,7 @@ use Victual\Controllers\Api\ConsumptionRefillsApiController;
 use Victual\Controllers\Api\FilesApiController;
 use Victual\Controllers\Api\GenericEntityApiController;
 use Victual\Controllers\Api\IdentitiesApiController;
+use Victual\Controllers\Api\LoginRequirementApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
@@ -897,6 +898,10 @@ class ContractTest extends PgsqlSchemaTestCase
 		$connected = self::invokeAdmin('GET /api/user/connected-apps', fn() => $apps->ListConnectedApps(self::request(), new Response(), []));
 		self::invokeAdmin('POST /api/user/connected-apps/{grantId}/revoke', fn() => $apps->RevokeConnectedApp(self::request('POST'), new Response(), ['grantId' => $connected[0]['id']]));
 
+		$requirement = new LoginRequirementApiController(self::$container);
+		self::invokeAdmin('PUT /api/oauth/login-requirement', fn() => $requirement->SetRequirement(self::request('PUT', ['required' => true, 'confirmed' => true]), new Response(), []));
+		self::invokeAdmin('GET /api/oauth/login-requirement', fn() => $requirement->GetRequirement(self::request(), new Response(), []));
+
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
 		self::invokeAdmin('GET /api/users/{userId}/roles', fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]));
@@ -1128,6 +1133,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/auth-audit' => fn() => $users->ListAuthAudit(self::request(), new Response(), []),
 			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/user/connected-apps' => fn() => (new ConnectedAppsApiController(self::$container))->ListConnectedApps(self::request(), new Response(), []),
+			$key === 'GET /api/oauth/login-requirement' => fn() => (new LoginRequirementApiController(self::$container))->GetRequirement(self::request(), new Response(), []),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
 			$key === 'GET /api/roles/{roleId}/permissions' => fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]),
 			$key === 'GET /api/users/{userId}/roles' => fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]),

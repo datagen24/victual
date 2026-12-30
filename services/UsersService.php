@@ -212,6 +212,12 @@ class UsersService extends BaseService
 	const SEEDED_DEFAULT_PASSWORD = 'admin';
 
 	/**
+	 * The administrator the first migration creates. It is the first row of users, in the baseline
+	 * and in migration 0027 alike, and ids are not given out twice.
+	 */
+	const BOOTSTRAP_ADMIN_ID = 1;
+
+	/**
 	 * Raises the must-change flag when the password just used to log in is the publicly
 	 * known default, so that MustChangePassword() can answer without hashing anything.
 	 *
@@ -340,7 +346,7 @@ class UsersService extends BaseService
 	 *
 	 * @return int[]
 	 */
-	private function GetEnabledPasswordAdministratorIds(): array
+	public function GetEnabledPasswordAdministratorIds(): array
 	{
 		$ids = [];
 
@@ -437,9 +443,10 @@ class UsersService extends BaseService
 
 		if ($isSelf && $wasFlagged)
 		{
-			$sessionService->RemoveOtherSessions($userId, null);
+			$newSessionKey = $actingSessionKey === null ? null : $sessionService->CreateSessionInPlaceOf($userId, $actingSessionKey);
+			$sessionService->RemoveOtherSessions($userId, $newSessionKey);
 
-			return $actingSessionKey !== null ? $sessionService->CreateSession($userId) : null;
+			return $newSessionKey;
 		}
 
 		$sessionService->RemoveOtherSessions($userId, $actingSessionKey);

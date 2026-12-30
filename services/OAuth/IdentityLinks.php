@@ -7,6 +7,7 @@ use Victual\Controllers\Api\EObjectNotFound;
 use Victual\Services\AuthAuditService;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
+use Victual\Services\SessionService;
 
 /**
  * Which identities of the authorization server are which Victual user (ADR-0067 decision 2).
@@ -74,12 +75,14 @@ class IdentityLinks extends BaseService
 
 	/**
 	 * Removes a link. A token is resolved through it on every request, so the next one is refused.
+	 * The sessions opened by signing in with it end too, except the one that makes the change.
 	 *
+	 * @param string|null $exceptSessionKey The caller's own session
 	 * @throws EObjectNotFound When the user has no such link
 	 */
-	public function Unlink(int $userId, int $identityId, int $actorUserId, ?string $remoteAddress): void
+	public function Unlink(int $userId, int $identityId, int $actorUserId, ?string $remoteAddress, #[\SensitiveParameter] ?string $exceptSessionKey = null): void
 	{
-		DatabaseService::GetInstance()->InTransaction(function () use ($userId, $identityId, $actorUserId, $remoteAddress)
+		DatabaseService::GetInstance()->InTransaction(function () use ($userId, $identityId, $actorUserId, $remoteAddress, $exceptSessionKey)
 		{
 			$removed = $this->Run('DELETE FROM user_identities WHERE id = ? AND user_id = ? RETURNING issuer, subject', [$identityId, $userId])->fetch(\PDO::FETCH_ASSOC);
 
@@ -88,6 +91,8 @@ class IdentityLinks extends BaseService
 				throw new EObjectNotFound('The user has no such link');
 			}
 
+			$this->Run('DELETE FROM sessions s USING oauth_sessions o WHERE o.session_id = s.id AND s.user_id = ? AND o.issuer = ? AND o.subject = ? AND s.session_key <> ?',
+				[$userId, $removed['issuer'], $removed['subject'], $exceptSessionKey === null ? '' : SessionService::HashKey($exceptSessionKey)]);
 			AuthAuditService::GetInstance()->RecordLinkChange('unlink', $userId, $removed['issuer'], $removed['subject'], $actorUserId, $remoteAddress);
 		});
 	}

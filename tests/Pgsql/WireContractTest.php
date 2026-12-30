@@ -475,6 +475,11 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'CurrentStockResponse.is_aggregated_amount' => 'stock_current',
 		'CurrentStockResponse.value_incomplete' => 'stock_current',
 		'CurrentUserCapabilities.read_only' => 'php',
+		// ADR-0067: LoginRequirement::State() computes two of them in PHP. The third is a BOOLEAN column,
+		// not a 0/1 one, and the driver returns it as a bool.
+		'LoginRequirement.available' => 'php',
+		'LoginRequirement.keeps_password' => 'php',
+		'LoginRequirement.required' => 'php',
 		'ProductDetailsResponse.has_childs' => 'php',
 		'ProductDetailsResponse.is_aggregated_amount' => 'product_details',
 		'ProductDetailsResponse.stock_value_incomplete' => 'product_details',

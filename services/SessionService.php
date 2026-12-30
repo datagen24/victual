@@ -78,6 +78,19 @@ class SessionService extends BaseService
 	}
 
 	/**
+	 * Creates a session that takes the place of another of the user's, which the caller removes.
+	 * How the person signed in at Keycloak goes with them, so that logging out still ends it there.
+	 */
+	public function CreateSessionInPlaceOf(int $userId, #[\SensitiveParameter] string $sessionKey): string
+	{
+		$newSessionKey = $this->CreateSession($userId);
+		DatabaseService::GetInstance()->ExecuteCredentialStatement('UPDATE oauth_sessions SET session_id = (SELECT id FROM sessions WHERE session_key = ?)
+			WHERE session_id = (SELECT id FROM sessions WHERE session_key = ? AND user_id = ?)', [self::HashKey($newSessionKey), self::HashKey($sessionKey), $userId]);
+
+		return $newSessionKey;
+	}
+
+	/**
 	 * The user with the lowest id (normally the initially created admin), used as the
 	 * acting user in modes without authentication (dev/demo/prerelease, embedded
 	 * installs, VICTUAL_DISABLE_AUTH).

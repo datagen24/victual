@@ -10,6 +10,7 @@ use Victual\Controllers\Api\ConsumptionRefillsApiController;
 use Victual\Controllers\Api\FilesApiController;
 use Victual\Controllers\Api\GenericEntityApiController;
 use Victual\Controllers\Api\IdentitiesApiController;
+use Victual\Controllers\Api\LoginRequirementApiController;
 use Victual\Controllers\Api\OpenApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
@@ -35,6 +36,7 @@ use Victual\Controllers\ChoresController;
 use Victual\Controllers\EquipmentController;
 use Victual\Controllers\GenericEntityController;
 use Victual\Controllers\IdentitiesController;
+use Victual\Controllers\LoginRequirementController;
 use Victual\Controllers\LoginController;
 use Victual\Controllers\RecipesController;
 use Victual\Controllers\StockController;
@@ -58,6 +60,7 @@ $app->group('', function (RouteCollectorProxy $group)
 	// Login routes
 	$group->get('/login', [LoginController::class, 'LoginPage'])->setName('login');
 	$group->post('/login', [LoginController::class, 'ProcessLogin'])->setName('login');
+	$group->post('/oauth/login', [LoginController::class, 'StartProviderLogin'])->setName('oauth-login');
 	// POST rather than GET: logging out changes state, and a state-changing GET is
 	// reachable by an <img> tag on any page the browser loads. Sweep finding S8.
 	$group->post('/logout', [LoginController::class, 'Logout']);
@@ -78,7 +81,10 @@ $app->group('', function (RouteCollectorProxy $group)
 
 	// Account links (404 while no OAuth issuer is configured)
 	$group->get('/user/{userId}/identities', [IdentitiesController::class, 'IdentitiesPage']);
-	$group->get('/oauth/callback', [IdentitiesController::class, 'Callback']);
+	$group->get('/oauth/callback', [IdentitiesController::class, 'Callback'])->setName('oauth-callback');
+
+	// Whether everyone has to sign in through Keycloak (404 while no OAuth issuer is configured)
+	$group->get('/signinsettings', [LoginRequirementController::class, 'SettingsPage']);
 
 	// Connected apps and their registration (404 while they are not configured)
 	$group->get('/connectedapps', [ConnectedAppsController::class, 'ConnectedAppsPage']);
@@ -236,6 +242,10 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/users/{userId}/identities', [IdentitiesApiController::class, 'LinkIdentity']);
 	$group->post('/users/{userId}/identities/{identityId}/unlink', [IdentitiesApiController::class, 'UnlinkIdentity']);
 	$group->post('/user/identities/start-link', [IdentitiesApiController::class, 'StartLink']);
+
+	// Whether everyone has to sign in through Keycloak (404 while no OAuth issuer is configured)
+	$group->get('/oauth/login-requirement', [LoginRequirementApiController::class, 'GetRequirement']);
+	$group->put('/oauth/login-requirement', [LoginRequirementApiController::class, 'SetRequirement']);
 
 	// Connected apps (404 while no OAuth issuer is configured)
 	$group->get('/user/connected-apps', [ConnectedAppsApiController::class, 'ListConnectedApps']);

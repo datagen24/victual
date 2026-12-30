@@ -15,6 +15,10 @@
 # services/OAuth/OAuthScopes.php (plan 47 piece 2) makes no check of its own. It is the ceiling an
 # access token's scopes put on a user and a mirror of what each controller checks today, so it
 # names the same bundles. Its lines go when the controllers' checks move to leaves.
+#
+# LoginRequirement and its controller (plan 47 piece 8) mean ADMIN itself. ADR-0067 decision 3 lets
+# the holders of ADMIN keep their password login, and whoever may change that setting has to be one
+# of them, or they could lock themselves out.
 controllers/Api/BatteriesApiController.php	BatteriesApiController::BatteryDetails	BATTERIES_VIEW	1
 controllers/Api/BatteriesApiController.php	BatteriesApiController::Current	BATTERIES_VIEW	1
 controllers/Api/BatteriesApiController.php	BatteriesApiController::TrackChargeCycle	BATTERIES_VIEW	1
@@ -81,6 +85,8 @@ controllers/Api/LabelTemplatesApiController.php	LabelTemplatesApiController::Dis
 controllers/Api/LabelTemplatesApiController.php	LabelTemplatesApiController::PreviewImage	ADMIN	1
 controllers/Api/LabelsApiController.php	LabelsApiController::LocationContext	STOCK_VIEW	1
 controllers/Api/LabelsApiController.php	LabelsApiController::Operate	MASTER_DATA_EDIT	1
+controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::CheckAccess	ADMIN	1
+controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::SetRequirement	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RenderApiKeysPage	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RotateApiKey	ADMIN	1
 controllers/Api/PrintApiController.php	PrintApiController::PrintShoppingListThermal	SHOPPINGLIST	1
@@ -336,6 +342,7 @@ services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	BATTERIES_VI
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	CHORES_VIEW	1
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	RECIPES_VIEW	1
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	STOCK_VIEW	1
+services/OAuth/LoginRequirement.php	LoginRequirement::PasswordKeepers	ADMIN	1
 services/OAuth/OAuthScopes.php	OAuthScopes::CATALOG_ADD	MASTER_DATA_ADD	1
 services/OAuth/OAuthScopes.php	OAuthScopes::CATALOG_EDIT	MASTER_DATA_EDIT	1
 services/OAuth/OAuthScopes.php	OAuthScopes::CONSUME	STOCK_CONSUME	1
@@ -368,7 +375,7 @@ views/batteriesoverview.blade.php	(template)	MASTER_DATA_EDIT	2
 views/choresoverview.blade.php	(template)	CHORES	1
 views/choresoverview.blade.php	(template)	MASTER_DATA_EDIT	1
 views/components/label_print_widget.blade.php	(template)	MASTER_DATA_EDIT	1
-views/layout/default.blade.php	(template)	ADMIN	2
+views/layout/default.blade.php	(template)	ADMIN	3
 views/layout/default.blade.php	(template)	BATTERIES	1
 views/layout/default.blade.php	(template)	BATTERIES_VIEW	4
 views/layout/default.blade.php	(template)	CHORES	1
