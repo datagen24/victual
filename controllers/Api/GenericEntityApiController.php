@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
+use Victual\Services\Database\NativeOperationBackstop;
 use Victual\Services\DatabaseService;
 use Victual\Services\FieldPolicy;
 use Victual\Services\WireBooleans;
@@ -338,6 +339,8 @@ class GenericEntityApiController extends BaseApiController
 				}
 			}
 
+			$database = DatabaseService::GetInstance();
+			$mapping = NativeOperationBackstop::ForObjectDelete($database->GetDbConnectionRaw());
 			try
 			{
 				if (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
@@ -348,7 +351,6 @@ class GenericEntityApiController extends BaseApiController
 				}
 				elseif ($args['entity'] == 'api_keys')
 				{
-					$database = DatabaseService::GetInstance();
 					$database->InTransaction(fn () => $database->RunCredentialWork(fn () => $row->delete()));
 				}
 				else
@@ -363,29 +365,10 @@ class GenericEntityApiController extends BaseApiController
 					return $this->GenericErrorResponse($response, \Victual\Services\Database\StockLocationConstraint::DELETE_MESSAGE);
 				}
 
-				// Any other foreign key violation is an ordinary reference refusal - some
-				// other row still points at the one being deleted - and is a client error
-				// like the named case above, not a server fault. Audit finding M15 / issue
-				// #515: DELETE /api/objects/products/{id} for a product still named by
-				// product_location_min_stock.product_id (migrations/0276.pgsql.sql, no
-				// ON DELETE clause) reached here uncaught and answered 500.
-				//
-				// REFERENCE_REFUSAL_MESSAGE, not $ex->getMessage() run through
-				// GenericErrorResponse()'s usual WithoutDriverText() sanitisation: that
-				// fallback ("check that every value it carries suits the field it is for")
-				// was written for a request body, and a DELETE carries none. Review round 2
-				// found that exact text reaching the entity-list delete dialog verbatim -
-				// ShowApiError() (public/js/victual.js) shows error_message for every 4xx -
-				// and sending an operator looking for a value problem that does not exist.
-				//
-				// This catch has to stay outside the transaction the delete runs in, which is
-				// $row->delete()'s own or GuardOwnershipChange()'s: a transaction that saw this
-				// method return a normal GenericErrorResponse() rather than a thrown exception
-				// would commit right through the refusal, the same failure mode audit
-				// correction 8 describes for AddObject()/EditObject().
-				if (($ex->errorInfo[0] ?? $ex->getCode()) === '23503')
+				$backstop = $mapping->ForException($ex);
+				if ($backstop !== null)
 				{
-					return $this->GenericErrorResponse($response, self::REFERENCE_REFUSAL_MESSAGE);
+					return $this->GenericErrorResponse($response, $backstop['message'], $backstop['status']);
 				}
 
 				throw $ex;
@@ -753,16 +736,6 @@ class GenericEntityApiController extends BaseApiController
 
 	/** DeleteObject()'s answer to a location that a consumption mapping names (migration 0306); %d is the mapping count and %s the owners' usernames. */
 	private const MAPPING_LOCATION_REFUSAL_MESSAGE = 'Location is the fixed location of %d consumption mapping(s), owned by: %s; ask the owner to change or delete them before deleting the location';
-
-	/**
-	 * DeleteObject()'s answer to an ordinary foreign-key delete refusal (audit finding M15 /
-	 * issue #515) that is not the named stock-location case. Deliberately generic - it names
-	 * no table or column, the way StockLocationConstraint::DELETE_MESSAGE names "Location"
-	 * because it is only ever raised for one - and deliberately not the driver's own message:
-	 * see DeleteObject()'s catch block for why a DELETE's refusal cannot reuse
-	 * WithoutDriverText()'s usual "check that every value it carries" fallback.
-	 */
-	private const REFERENCE_REFUSAL_MESSAGE = 'Object is still referenced by other objects; remove those references before deleting it';
 
 	/**
 	 * Plan 23 questions 1 and 2: is_freezer is derived from the chosen storage class, and

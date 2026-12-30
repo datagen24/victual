@@ -3,6 +3,7 @@
 namespace Victual\Services;
 
 use Victual\Controllers\Users\User;
+use Victual\Services\Database\NativeOperationBackstop;
 
 /**
  * External consumption events (ADR-0041): an event a client reports for the authenticated user, the
@@ -1527,6 +1528,7 @@ class ConsumptionEventService extends BaseService
 
 		$eventId = (int)$row['id'];
 
+		$mapping = NativeOperationBackstop::ForConsumptionLink($this->Db());
 		try
 		{
 			$this->Db()->prepare("UPDATE consumption_events SET state = 'linked', reason = NULL, linked_transaction_id = ?, candidate_location_ids = NULL, stock_error_message = NULL, updated_at = now() WHERE id = ?")
@@ -1534,12 +1536,10 @@ class ConsumptionEventService extends BaseService
 		}
 		catch (\PDOException $exception)
 		{
-			// A concurrent link or booking took the transaction after the checks above: the unique indexes and
-			// the transaction-roles trigger (migration 0310) raise 23505. It is the same refusal as finding the
-			// holder first; the whole link, including the undo of the event's own booking, rolls back.
-			if (($exception->errorInfo[0] ?? $exception->getCode()) === '23505')
+			$backstop = $mapping->ForException($exception);
+			if ($backstop !== null)
 			{
-				throw $refuse('That transaction cannot be linked');
+				throw new ConsumptionException($backstop['status'], $backstop['error'], $backstop['message']);
 			}
 
 			throw $exception;
