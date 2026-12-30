@@ -65,6 +65,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'047-integration-events.sql',
 			'049-trace-points.sql',
 			'064-delete-location.sql',
+			'067-refill-order.sql',
 			'domain-error-registry-access.sql',
 		], array_map('basename', $files));
 

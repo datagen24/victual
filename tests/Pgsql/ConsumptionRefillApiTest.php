@@ -7,6 +7,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\ApiKeyService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\ServerLog;
 use Victual\Tests\Support\Subprocess;
 
 /**
@@ -71,7 +72,7 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 	}
 
 	/** @return array{status: int, body: mixed, headers: array} */
-	private static function send(string $method, string $path, ?string $as, mixed $body = null, ?string $rawBody = null, string $contentType = 'application/json', ?string $clientEncoding = null): array
+	private static function send(string $method, string $path, ?string $as, mixed $body = null, ?string $rawBody = null, string $contentType = 'application/json', ?string $clientEncoding = null, ?callable $whileRunning = null): array
 	{
 		$spec = ['method' => $method, 'path' => $path];
 		if ($rawBody !== null)
@@ -92,12 +93,25 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		$env = array_merge($inherited, [
 			'RBAC_TEST_SCHEMA' => self::Schema(), 'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'), 'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
 			'PGHOST' => getenv('PGHOST'), 'PGPORT' => getenv('PGPORT'), 'PGUSER' => getenv('PGUSER'), 'PGPASSWORD' => getenv('PGPASSWORD'), 'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
+			'VICTUAL_DB_TRACE' => 'off',
 		]);
 		if ($clientEncoding !== null)
 		{
 			$env['PGCLIENTENCODING'] = $clientEncoding;
 		}
-		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env));
+		$process = Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env);
+		try
+		{
+			if ($whileRunning !== null)
+			{
+				$whileRunning();
+			}
+			$finished = Subprocess::Completed($process->finish());
+		}
+		finally
+		{
+			$process->abort();
+		}
 		$output = $finished['stdout'];
 		$errors = $finished['stderr'];
 
@@ -268,7 +282,20 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 			SQL);
 		try
 		{
-			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			$request = fn () => self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			if (ServerLog::IsReadable())
+			{
+				[$response, $log] = ServerLog::During($request);
+				preg_match_all('/Database integrity backstop fired (\{.*\})$/m', $log, $matches);
+				$messages = array_map(fn (string $json) => json_decode($json, true, flags: JSON_THROW_ON_ERROR), $matches[1]);
+				$requestId = $response['headers']['X-Request-Id'][0];
+				self::assertSame([['operation' => 'record_refill_order', 'code' => 'VQ004', 'request_id' => $requestId]],
+					array_values(array_filter($messages, fn (array $entry) => $entry['request_id'] === $requestId)));
+			}
+			else
+			{
+				$response = $request();
+			}
 			self::assertSame(409, $response['status']);
 			self::assertSame(['error_message' => 'This prescription already has an open order', 'error' => 'order_open'], $response['body']);
 			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
@@ -277,6 +304,121 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		{
 			$db->exec('DROP TRIGGER competing_order ON consumption_refill_orders; DROP FUNCTION competing_order()');
 		}
+	}
+
+	public static function competingOrderStates(): array
+	{
+		return ['order stays open' => [true], 'order closes before the lock is released' => [false]];
+	}
+
+	public function testAnIncompatibleRefillOrderMappingFailsBeforeTheInsert(): void
+	{
+		$id = self::recipe();
+		$db = self::MigratorPdo();
+		$path = "/api/consumption/recipes/$id/refill/orders";
+		$input = ['ordered_on' => '2026-03-13'];
+		$sequence = 'SELECT last_value, is_called FROM consumption_refill_orders_id_seq';
+		$before = $db->query($sequence)->fetch(PDO::FETCH_ASSOC);
+		$db->exec("UPDATE victual_auth.error_registry SET wire_error = NULL WHERE version = 1 AND code = 'VQ004'");
+		try
+		{
+			self::assertSame(403, self::send('POST', $path, 'reader', $input)['status']);
+			$response = self::send('POST', $path, 'owner', $input);
+			self::assertSame(500, $response['status']);
+			self::assertSame('The database error registry is incompatible with this host', $response['body']['error_message']);
+			// Sequence increments survive rollback, so this also rules out an attempted insert.
+			self::assertSame($before, $db->query($sequence)->fetch(PDO::FETCH_ASSOC));
+		}
+		finally
+		{
+			$db->exec("UPDATE victual_auth.error_registry SET wire_error = 'order_open' WHERE version = 1 AND code = 'VQ004'");
+		}
+	}
+
+	public function testARefillOrderWriteRollsBackOnARefusalOrInvalidResult(): void
+	{
+		$id = self::recipe();
+		$db = self::MigratorPdo();
+		$signature = 'public.record_refill_order(integer,date)';
+		$original = $db->query("SELECT pg_get_functiondef('$signature'::regprocedure)")->fetchColumn();
+		$invalid = ['error_message' => 'The database returned an invalid domain operation result'];
+		$cases = [
+			'known refusal' => ["(false, 'VQ004', '{}'::jsonb, NULL)", 409, ['error_message' => 'This prescription already has an open order', 'error' => 'order_open']],
+			'other refill refusal' => ["(false, 'VQ005', '{}'::jsonb, NULL)", 500, $invalid],
+			'wrong context' => ["(false, 'VQ004', '[]'::jsonb, NULL)", 500, $invalid],
+			'malformed success' => ["(true, NULL, '{}'::jsonb, 'false'::jsonb)", 500, $invalid],
+		];
+		try
+		{
+			foreach ($cases as $case => [$result, $status, $body])
+			{
+				$db->exec("CREATE OR REPLACE FUNCTION public.record_refill_order(p_recipe_id integer, p_ordered_on date)
+					RETURNS victual_auth.domain_result LANGUAGE plpgsql SECURITY INVOKER AS \$\$
+					BEGIN
+						INSERT INTO public.consumption_refill_orders (recipe_id, ordered_on) VALUES (p_recipe_id, p_ordered_on);
+						RETURN $result::victual_auth.domain_result;
+					END; \$\$");
+				$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+				self::assertSame($status, $response['status'], $case);
+				self::assertSame($body, $response['body'], $case);
+				self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn(), $case);
+			}
+		}
+		finally
+		{
+			$db->exec($original);
+		}
+	}
+
+	#[DataProvider('competingOrderStates')]
+	public function testOrderRequestUsesTheCommittedStateAfterWaitingForTheRecipe(bool $open): void
+	{
+		$id = self::recipe();
+		$db = self::$db;
+		$db->beginTransaction();
+		try
+		{
+			$db->prepare('SELECT id FROM consumption_recipes WHERE id = ? FOR UPDATE')->execute([$id]);
+			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders?as_of=2026-03-13", 'editor',
+				['ordered_on' => '2026-03-13'], whileRunning: function () use ($db, $id, $open)
+				{
+					$deadline = microtime(true) + 10;
+					while (!$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+					{
+						if (microtime(true) >= $deadline)
+						{
+							self::fail('The order request did not queue behind the held recipe');
+						}
+						usleep(20000);
+					}
+					$db->prepare("INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, '2026-03-12')")->execute([$id]);
+					if (!$open)
+					{
+						$db->prepare("UPDATE consumption_refill_orders SET state = 'cancelled', closed_at = now() WHERE recipe_id = ?")->execute([$id]);
+					}
+					$db->commit();
+				});
+		}
+		finally
+		{
+			if ($db->inTransaction())
+			{
+				$db->rollBack();
+			}
+		}
+
+		if ($open)
+		{
+			self::assertSame(409, $response['status']);
+			self::assertSame(['error_message' => 'This prescription already has an open order', 'error' => 'order_open'], $response['body']);
+		}
+		else
+		{
+			self::assertSame(201, $response['status']);
+			self::assertSame('2026-03-13', $response['body']['open_order']['ordered_on']);
+		}
+		self::assertSame($open ? [['2026-03-12', 'open']] : [['2026-03-12', 'cancelled'], ['2026-03-13', 'open']],
+			$db->query("SELECT ordered_on, state FROM consumption_refill_orders WHERE recipe_id = $id ORDER BY id")->fetchAll(PDO::FETCH_NUM));
 	}
 
 	public function testAnOpenOrderIsDisclosedOnlyAfterCheckingRecipeRights(): void
@@ -309,13 +451,22 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 
 	public static function constraintTimings(): array
 	{
-		return ['insert' => ['IMMEDIATE'], 'commit' => ['DEFERRED']];
+		return ['insert' => ['INSERT', 'IMMEDIATE'], 'commit' => ['INSERT', 'DEFERRED'], 'cancel' => ['UPDATE', 'IMMEDIATE']];
 	}
 
 	#[DataProvider('constraintTimings')]
-	public function testAnUnrelatedUniqueViolationRollsBackTheOrder(string $timing): void
+	public function testAnUnrelatedUniqueViolationRollsBackTheOrder(string $event, string $timing): void
 	{
 		$id = self::recipe();
+		$path = "/api/consumption/recipes/$id/refill/orders";
+		$input = ['ordered_on' => '2026-03-13'];
+		if ($event === 'UPDATE')
+		{
+			$order = self::send('POST', $path, 'owner', $input);
+			self::assertSame(201, $order['status']);
+			$path .= '/' . $order['body']['open_order']['id'] . '/cancel';
+			$input = null;
+		}
 		$db = self::MigratorPdo();
 		// A cancelled row lies outside the open-order index. Only the primary key collides.
 		$db->exec("CREATE FUNCTION duplicate_refill_order_id() RETURNS trigger LANGUAGE plpgsql AS \$\$
@@ -324,14 +475,15 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 				VALUES (NEW.id, NEW.recipe_id, NEW.ordered_on, 'cancelled', now());
 				RETURN NULL;
 			END \$\$;
-			CREATE CONSTRAINT TRIGGER duplicate_refill_order_id AFTER INSERT ON consumption_refill_orders
+			CREATE CONSTRAINT TRIGGER duplicate_refill_order_id AFTER $event ON consumption_refill_orders
 			DEFERRABLE INITIALLY $timing FOR EACH ROW EXECUTE FUNCTION duplicate_refill_order_id()");
 		try
 		{
-			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			$response = self::send('POST', $path, 'owner', $input);
 			self::assertSame(400, $response['status']);
 			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
-			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+			self::assertSame($event === 'UPDATE' ? ['open'] : [],
+				self::$db->query("SELECT state FROM consumption_refill_orders WHERE recipe_id = $id")->fetchAll(PDO::FETCH_COLUMN));
 		}
 		finally
 		{

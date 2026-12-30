@@ -148,18 +148,48 @@ class RequestTraceTest extends PgsqlSchemaTestCase
 			[[$response], $log] = ServerLog::During(fn () => self::Send($mode, 'DELETE', "/api/objects/locations/$id", ['headers' => $headers]));
 			self::assertSame($status, $response['status'], $response['body']);
 			$requestId = $response['headers']['X-Request-Id'][0];
-			preg_match_all('/victual_trace (\{.*\})$/m', $log, $matches);
-			$events = [];
-			foreach ($matches[1] as $json)
-			{
-				$line = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
-				if ($line['request_id'] === $requestId && $line['object'] === 'delete_location')
-				{
-					$events[] = [$line['event'], $line['detail']];
-				}
-			}
+			$events = self::OperationEvents($log, $requestId, 'delete_location');
 			self::assertSame($mode === 'off' ? [] : [['enter', ['id' => $id]], ['exit', ['id' => $id, 'ok' => $status === 204]]], $events);
 		}
+	}
+
+	public function testRefillOrderTracesOnlyTheRequestedOperationWithItsRequestId(): void
+	{
+		if (!ServerLog::IsReadable())
+		{
+			self::markTestSkipped('SUITE_SERVER_LOG is required to read the SQL trace');
+		}
+
+		$id = (int)self::Pdo()->query('INSERT INTO consumption_recipes (owner_user_id, name) VALUES ('
+			. self::ADMIN . ", 'Private trace fixture') RETURNING id")->fetchColumn();
+		foreach ([['request', 201], ['all', 409], ['off', 409]] as [$mode, $status])
+		{
+			$headers = ['VICTUAL-API-KEY' => 'trace-admin-key'];
+			if ($mode === 'request')
+			{
+				$headers['X-Victual-Trace'] = 'on';
+			}
+			[[$response], $log] = ServerLog::During(fn () => self::Send($mode, 'POST', "/api/consumption/recipes/$id/refill/orders",
+				['headers' => $headers, 'body' => ['ordered_on' => '2026-03-13']]));
+			self::assertSame($status, $response['status'], $response['body']);
+			$events = self::OperationEvents($log, $response['headers']['X-Request-Id'][0], 'record_refill_order');
+			self::assertSame($mode === 'off' ? [] : [['enter', ['id' => $id]], ['exit', ['id' => $id, 'ok' => $status === 201]]], $events);
+		}
+	}
+
+	private static function OperationEvents(string $log, string $requestId, string $object): array
+	{
+		preg_match_all('/victual_trace (\{.*\})$/m', $log, $matches);
+		$events = [];
+		foreach ($matches[1] as $json)
+		{
+			$line = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+			if ($line['request_id'] === $requestId && $line['object'] === $object)
+			{
+				$events[] = [$line['event'], $line['detail']];
+			}
+		}
+		return $events;
 	}
 
 	public function testAllTracesEverybodyAndCapturesNoPlans(): void

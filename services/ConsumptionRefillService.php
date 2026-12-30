@@ -2,6 +2,9 @@
 
 namespace Victual\Services;
 
+use Victual\Services\Database\DomainRefusal;
+use Victual\Services\Database\DomainResult;
+
 /**
  * Refill history, reorder estimates, orders and notices for a private consumption recipe
  * (ADR-0042, issue 701).
@@ -58,11 +61,7 @@ class ConsumptionRefillService extends BaseService
 		return ConsumptionRecipeService::GetInstance();
 	}
 
-	/**
-	 * Runs the work in a transaction and names the two uniqueness conflicts the database can still
-	 * report after the checks made under the recipe lock (a writer outside this service, or a lock
-	 * that was not held).
-	 */
+	/** Maps a competing explicit reorder date written outside the recipe lock. */
 	private function Transact(callable $work)
 	{
 		try
@@ -71,11 +70,6 @@ class ConsumptionRefillService extends BaseService
 		}
 		catch (\PDOException $exception)
 		{
-			if ($exception->getCode() === '23505' && str_contains($exception->getMessage(), 'ux_consumption_refill_orders_open'))
-			{
-				throw new ConsumptionException(409, 'order_open', 'This prescription already has an open order');
-			}
-
 			if ($exception->getCode() === '23505' && str_contains($exception->getMessage(), 'ux_consumption_refill_dates_live'))
 			{
 				throw new ConsumptionException(409, 'conflict', 'The explicit reorder date was changed by another request; try again');
@@ -582,18 +576,21 @@ class ConsumptionRefillService extends BaseService
 		self::OnlyFields($input, ['ordered_on']);
 		$orderedOn = self::RequiredDate($input, 'ordered_on');
 
-		return $this->Transact(function () use ($recipeId, $userId, $orderedOn, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $orderedOn, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
-
-			$statement = $this->Db()->prepare('SELECT 1 FROM consumption_refill_orders WHERE recipe_id = ? AND state = \'open\'');
-			$statement->execute([$recipeId]);
-			if ($statement->fetchColumn() !== false)
+			$db = $this->Db();
+			$mapping = DomainResult::ForRefillOrder($db);
+			$statement = $db->prepare('SELECT ok, code, context, payload FROM public.record_refill_order(?, ?)');
+			$statement->execute([$recipeId, $orderedOn]);
+			try
 			{
-				throw new ConsumptionException(409, 'order_open', 'This prescription already has an open order');
+				$mapping->RequireBooleanPayload($statement->fetchAll(\PDO::FETCH_ASSOC), true);
 			}
-
-			$this->Db()->prepare('INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, ?)')->execute([$recipeId, $orderedOn]);
+			catch (DomainRefusal $refusal)
+			{
+				throw new ConsumptionException($refusal->getCode(), $refusal->wireError, $refusal->getMessage());
+			}
 
 			return $this->Detail($recipe, $userId, $date, $source);
 		});
