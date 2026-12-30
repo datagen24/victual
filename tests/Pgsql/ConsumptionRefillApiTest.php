@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\ApiKeyService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -70,7 +71,7 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 	}
 
 	/** @return array{status: int, body: mixed, headers: array} */
-	private static function send(string $method, string $path, ?string $as, mixed $body = null, ?string $rawBody = null, string $contentType = 'application/json'): array
+	private static function send(string $method, string $path, ?string $as, mixed $body = null, ?string $rawBody = null, string $contentType = 'application/json', ?string $clientEncoding = null): array
 	{
 		$spec = ['method' => $method, 'path' => $path];
 		if ($rawBody !== null)
@@ -92,6 +93,10 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 			'RBAC_TEST_SCHEMA' => self::Schema(), 'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'), 'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
 			'PGHOST' => getenv('PGHOST'), 'PGPORT' => getenv('PGPORT'), 'PGUSER' => getenv('PGUSER'), 'PGPASSWORD' => getenv('PGPASSWORD'), 'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
 		]);
+		if ($clientEncoding !== null)
+		{
+			$env['PGCLIENTENCODING'] = $clientEncoding;
+		}
 		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env));
 		$output = $finished['stdout'];
 		$errors = $finished['stderr'];
@@ -271,6 +276,66 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		finally
 		{
 			$db->exec('DROP TRIGGER competing_order ON consumption_refill_orders; DROP FUNCTION competing_order()');
+		}
+	}
+
+	public function testAnOpenOrderIsDisclosedOnlyAfterCheckingRecipeRights(): void
+	{
+		$id = self::recipe();
+		$path = "/api/consumption/recipes/$id/refill/orders";
+		$order = ['ordered_on' => '2026-03-13'];
+		self::assertSame(201, self::send('POST', $path, 'editor', $order)['status']);
+
+		$reader = self::send('POST', $path, 'reader', $order);
+		self::assertSame(403, $reader['status']);
+		self::assertSame(['error_message' => 'You do not hold the edit right on this consumption recipe', 'error' => 'right_missing'], $reader['body']);
+
+		$stranger = self::send('POST', $path, 'stranger', $order);
+		self::assertSame(404, $stranger['status']);
+		self::assertSame(['error_message' => 'Consumption recipe does not exist', 'error' => 'not_found'], $stranger['body']);
+		self::assertSame(1, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+	}
+
+	public function testAnUnencodableRefillDetailRollsBackTheOrder(): void
+	{
+		$id = self::recipe();
+		self::$db->prepare('UPDATE consumption_recipes SET name = ? WHERE id = ?')->execute(['Café', $id]);
+		// libpq delivers the recipe name in Latin-1 to this request. JSON requires UTF-8.
+		$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13'], clientEncoding: 'LATIN1');
+		self::assertSame(500, $response['status']);
+		self::assertSame(['error_message' => 'The response could not be encoded as JSON'], $response['body']);
+		self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+	}
+
+	public static function constraintTimings(): array
+	{
+		return ['insert' => ['IMMEDIATE'], 'commit' => ['DEFERRED']];
+	}
+
+	#[DataProvider('constraintTimings')]
+	public function testAnUnrelatedUniqueViolationRollsBackTheOrder(string $timing): void
+	{
+		$id = self::recipe();
+		$db = self::MigratorPdo();
+		// A cancelled row lies outside the open-order index. Only the primary key collides.
+		$db->exec("CREATE FUNCTION duplicate_refill_order_id() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				INSERT INTO consumption_refill_orders (id, recipe_id, ordered_on, state, closed_at)
+				VALUES (NEW.id, NEW.recipe_id, NEW.ordered_on, 'cancelled', now());
+				RETURN NULL;
+			END \$\$;
+			CREATE CONSTRAINT TRIGGER duplicate_refill_order_id AFTER INSERT ON consumption_refill_orders
+			DEFERRABLE INITIALLY $timing FOR EACH ROW EXECUTE FUNCTION duplicate_refill_order_id()");
+		try
+		{
+			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER duplicate_refill_order_id ON consumption_refill_orders; DROP FUNCTION duplicate_refill_order_id()');
 		}
 	}
 
