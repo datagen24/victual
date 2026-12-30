@@ -4083,7 +4083,7 @@ msgstr ""
 msgid "To require Keycloak, set up signing in through it first."
 msgstr ""
 
-msgid "Are you sure you want to require Keycloak? Everyone but administrators who logged in with a password is logged out."
+msgid "Are you sure you want to require Keycloak? Users who logged in with a Victual password are logged out, except administrators."
 msgstr ""
 
 msgid "The setting was not changed"

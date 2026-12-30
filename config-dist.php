@@ -276,7 +276,8 @@ Setting('OAUTH_API_AUDIENCE', '');
 // Where to read the issuer's discovery document when its public address cannot be reached
 // from here, e.g. 'http://keycloak:8080/realms/victual/.well-known/openid-configuration'.
 // Empty means the issuer's own address. Use http only on a network you trust: whoever can
-// change the answer can sign tokens for any linked user
+// change the answer can sign tokens for any linked user, and whoever can read the traffic sees
+// OAUTH_CLIENT_SECRET
 Setting('OAUTH_DISCOVERY_URL', '');
 // The secret of the realm's client "victual". Users need it to sign in to the browser through
 // Keycloak and to link their own account. Without it, only an administrator can link one, by its

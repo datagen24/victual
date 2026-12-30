@@ -6,6 +6,7 @@ use Victual\Controllers\Api\EInvalidApiQuery;
 use Victual\Controllers\Users\User;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
+use Victual\Services\SessionService;
 use Victual\Services\UsersService;
 
 /**
@@ -25,10 +26,30 @@ class LoginRequirement extends BaseService
 		return OAuthSettings::OffersLogin() && $this->Setting()['required'];
 	}
 
-	/** Whether the user's password may open a session at the moment. */
-	public function AllowsPassword(int $userId): bool
+	/**
+	 * Opens the session of a user whose password was right, unless passwords are limited for them.
+	 *
+	 * The lock makes Set() wait until the session is there to be ended, and this wait for Set(), so
+	 * that no session slips in while the requirement is being turned on. Logins do not block each other.
+	 *
+	 * @return string|null The session key, or null when the password may not open one
+	 */
+	public function OpenPasswordSession(int $userId, bool $stayLoggedIn): ?string
 	{
-		return !$this->IsInForce() || in_array($userId, self::PasswordKeepers(), true);
+		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $stayLoggedIn)
+		{
+			if (OAuthSettings::OffersLogin())
+			{
+				$this->Run('LOCK TABLE oauth_login_settings IN SHARE MODE', []);
+
+				if ($this->IsInForce() && !in_array($userId, self::PasswordKeepers(), true))
+				{
+					return null;
+				}
+			}
+
+			return SessionService::GetInstance()->CreateSession($userId, $stayLoggedIn);
+		});
 	}
 
 	/**

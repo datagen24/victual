@@ -93,11 +93,6 @@ class PasswordLogin
 
 		$throttle->ClearAttempts($username);
 
-		if (!LoginRequirement::GetInstance()->AllowsPassword((int)$user->id))
-		{
-			throw new ProviderLoginRequiredException();
-		}
-
 		UsersService::GetInstance()->RecordPasswordUsedAtLogin((int)$user->id, $inputPassword);
 
 		// Every session this login supersedes and every expired one, cleared while there
@@ -105,7 +100,8 @@ class PasswordLogin
 		// before, so it grew for the life of the installation (sweep finding S19).
 		SessionService::GetInstance()->RemoveExpiredSessions();
 
-		$sessionKey = SessionService::GetInstance()->CreateSession($user->id, $stayLoggedInPermanently);
+		$sessionKey = LoginRequirement::GetInstance()->OpenPasswordSession((int)$user->id, $stayLoggedInPermanently)
+			?? throw new ProviderLoginRequiredException();
 		SessionCookie::Set($sessionKey, $stayLoggedInPermanently);
 
 		if (password_needs_rehash($user->password, PASSWORD_ARGON2ID))

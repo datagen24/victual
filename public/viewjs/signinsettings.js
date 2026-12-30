@@ -44,7 +44,7 @@ $('#login-requirement-button').on('click', function ()
 		return;
 	}
 
-	Confirm(__t('Are you sure you want to require Keycloak? Everyone but administrators who logged in with a password is logged out.'), function ()
+	Confirm(__t('Are you sure you want to require Keycloak? Users who logged in with a Victual password are logged out, except administrators.'), function ()
 	{
 		if (losingAccess === 0)
 		{

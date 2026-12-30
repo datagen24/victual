@@ -371,6 +371,46 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 		self::assertSame('/login?invalid=true', self::logIn('token-user'));
 	}
 
+	/** A login and turning the requirement on wait for each other, whichever comes first. */
+	public function testNoPasswordSessionSlipsInWhileItIsTurnedOn(): void
+	{
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		self::$db->exec('INSERT INTO oauth_login_settings (required) VALUES (true)');
+		$login = self::start('POST', '/login', body: ['username' => 'token-user', 'password' => self::PASSWORD]);
+		self::waitForBlockedBy($pid);
+		self::$db->commit();
+		self::assertStringEndsWith('/login?signin=required', self::location(self::finish($login)));
+
+		self::$db->exec('DELETE FROM oauth_login_settings');
+		self::makeAdministrator(1);
+		self::session('admin-session', 1);
+		self::$db->beginTransaction();
+		self::$db->exec('LOCK TABLE oauth_login_settings IN SHARE MODE');
+		self::session('late-session', self::OTHER);
+		$setting = self::start('PUT', self::REQUIREMENT, body: ['required' => true, 'confirmed' => true], cookie: 'admin-session');
+		self::waitForBlockedBy($pid);
+		self::$db->commit();
+		$response = self::finish($setting);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame(401, self::send('GET', '/api/user', cookie: 'late-session')['status']);
+	}
+
+	private static function waitForBlockedBy(int $pid): void
+	{
+		$waiting = self::$db->prepare('SELECT count(*) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
+		for ($i = 0; $i < 500; $i++)
+		{
+			$waiting->execute([$pid]);
+			if ((int)$waiting->fetchColumn() > 0)
+			{
+				return;
+			}
+			usleep(20000);
+		}
+		self::fail('the request did not wait for the open transaction');
+	}
+
 	/** The setting has no effect without a provider to sign in through, or nobody could log in. */
 	public function testItHasNoEffectWithoutAProvider(): void
 	{

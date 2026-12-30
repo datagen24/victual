@@ -210,8 +210,8 @@ Keycloak cannot enforce the rest by configuration:
 
 - **Back-channel logout** (ADR-0058 open question 4) is not configured: Victual's client
   declares an empty `backchannel.logout.url`, so a URL set by hand is reported as drift and
-  removed. Victual has no endpoint for it. Logging out in Victual does end the Keycloak session,
-  through the browser.
+  removed. Victual has no endpoint for it. Logging out of a Victual session that
+  Keycloak opened does end the Keycloak session, through the browser.
 - **The upstream claim that keys the federated identity** (ADR-0058 open question 1): the Entra
   ID template keeps Keycloak's default, the OIDC `sub` claim.
 - **Offline tokens for a device-flow client** (ADR-0058 open question 3): refused for every

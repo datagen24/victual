@@ -442,31 +442,31 @@ imitated by cutting a pod's network.
 
 Settled while building it:
 
-- **An attempt is kept in a cookie, not in a row.** Anyone can press the button, so a row per attempt
+- An attempt is kept in a cookie, not in a row. Anyone can press the button, so a row per attempt
   would let anyone fill a table. The cookie holds a random secret, and the state, nonce and PKCE
   verifier are derived from it. It lasts 10 minutes and goes only to the callback address.
-- **Signing in and linking share one callback address.** The realm registers one. A callback counts
+- Signing in and linking share one callback address. The realm registers one. A callback counts
   as a sign-in only if the browser's cookie matches its `state`.
-- **After a refusal Keycloak asks again.** Its session would otherwise return the same refused account
+- After a refusal Keycloak asks again. Its session would otherwise return the same refused account
   each time. Keycloak keeps that account's name in its form, with a button beside it to use another.
-- **Victual keeps the ID token of a session Keycloak opened,** because Keycloak's logout asks for it.
+- Victual keeps the ID token of a session Keycloak opened, because Keycloak's logout asks for it.
   If Keycloak cannot be reached, logging out ends the Victual session and says that the browser may
   still be signed in at Keycloak.
-- **A password session never signs out of Keycloak.** Victual did not open that session.
-- **Unlinking an account ends the sessions it opened,** except the one making the change.
-- **The requirement is a row, not a setting in the environment.** ADR-0067 has an administrator turn it
+- A password session never signs out of Keycloak. Victual did not open that session.
+- Unlinking an account ends the sessions it opened, except the one making the change.
+- The requirement is a row, not a setting in the environment. ADR-0067 has an administrator turn it
   on and confirm it. An import turns it off, because it replaces the users the check was made for.
-- **The page lists every unlinked user and asks again only for those who would lose access.**
+- The page lists every unlinked user and asks again only for those who would lose access.
   Administrators keep their password.
-- **Turning it on needs an enabled administrator with a usable password.** It also ends the password
+- Turning it on needs an enabled administrator with a usable password. It also ends the password
   sessions of everyone who loses that login.
-- **It has no effect without a provider.** An operator who removes the client secret gets all password
+- It has no effect without a provider. An operator who removes the client secret gets all password
   logins back.
-- **The bootstrap administrator is the user with the ID 1.** The first migration creates it, and an ID
+- The bootstrap administrator is the user with the ID 1. The first migration creates it, and an ID
   is never given out again.
-- **API keys are not limited.** ADR-0067 decision 3 is about passwords.
-- **Nothing is offered behind an authenticating reverse proxy.** The proxy decides who is logged in.
-- **Two routes and a page check `ADMIN` itself.** ADR-0057 decision 2 asks for a leaf. The decision
+- API keys are not limited. ADR-0067 decision 3 is about passwords.
+- Nothing is offered behind an authenticating reverse proxy. The proxy decides who is logged in.
+- Two routes and a page check `ADMIN` itself. ADR-0057 decision 2 asks for a leaf. The decision
   names the holders of `ADMIN`, and a leaf granted alone would let someone turn the requirement on and
   lose their own login.
 

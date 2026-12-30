@@ -325,13 +325,13 @@ An administrator can limit password login under **Sign-in through Keycloak** in 
 password then logs in only the administrator that the installation started with (the user with the
 ID 1) and users who hold `ADMIN`. Everyone else is told to sign in with Keycloak.
 
-- **Users without a link cannot log in.** The page lists every enabled user who has none. If any of
+- Users without a link cannot log in. The page lists every enabled user who has none. If any of
   them would lose access, you have to confirm a second time. Link their accounts first. They cannot do
   it themselves once they are locked out.
-- **Sessions end.** Turning it on logs out everyone who logged in with a password and may no longer
+- Sessions end. Turning it on logs out everyone who logged in with a password and may no longer
   use it.
-- **API keys keep working**, and so do tokens. The setting is about the browser.
-- **At least one enabled administrator needs a usable password**, or it cannot be turned on.
+- API keys keep working, and so do tokens. The setting is about the browser.
+- At least one enabled administrator needs a usable password, or it cannot be turned on.
 
 This is off until somebody turns it on, and an administrator can turn it off again at any time. It has
 no effect while `OAUTH_ISSUER` or `OAUTH_CLIENT_SECRET` is empty, or while a reverse proxy
