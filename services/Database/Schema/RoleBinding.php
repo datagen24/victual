@@ -184,11 +184,6 @@ class RoleBinding
 				UNION ALL
 				SELECT a.grantee, format('%s (%I)', a.privilege_type, t.attname), format('TABLE %I.%I', s.nspname, c.relname)
 				FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN schemas s ON s.oid = c.relnamespace, aclexplode(t.attacl) AS a WHERE c.relkind IN ('r', 'p')
-				UNION ALL
-				SELECT a.grantee, a.privilege_type, format('%s %I.%I', CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, s.nspname, t.typname)
-				FROM pg_type t JOIN schemas s ON s.oid = t.typnamespace, aclexplode(t.typacl) AS a
-				WHERE (t.typrelid = 0 OR EXISTS (SELECT 1 FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c'))
-					AND NOT EXISTS (SELECT 1 FROM pg_type element WHERE element.typarray = t.oid)
 			)
 			SELECT privilege || ' ON ' || target FROM granted WHERE grantee = (SELECT oid FROM pg_roles WHERE rolname = ?) ORDER BY 1
 			SQL);
@@ -201,16 +196,72 @@ class RoleBinding
 				continue;
 			}
 
+			$retire = in_array($purpose, RoleNames::OWNER_PURPOSES, true);
 			$find->execute([$before]);
 
 			foreach ($find->fetchAll(\PDO::FETCH_COLUMN) as $privilege)
 			{
 				$pdo->exec('GRANT ' . $privilege . ' TO ' . $roles->Quoted($purpose));
 
-				if (in_array($purpose, RoleNames::OWNER_PURPOSES, true))
+				if ($retire)
 				{
 					$pdo->exec('REVOKE ' . $privilege . ' FROM ' . RoleNames::Quote($before));
 				}
+			}
+
+			self::MoveTypePrivileges($pdo, $before, $roles->Get($purpose), $retire);
+		}
+	}
+
+	private static function MoveTypePrivileges(\PDO $pdo, string $before, string $after, bool $retire): void
+	{
+		$types = $pdo->prepare(<<<'SQL'
+			SELECT t.oid, format('%s %I.%I', CASE t.typtype WHEN 'd' THEN 'DOMAIN' ELSE 'TYPE' END, s.nspname, t.typname) AS target,
+				pg_get_userbyid(t.typowner) AS owner, has_type_privilege(t.oid, 'USAGE WITH GRANT OPTION') AS can_grant,
+				EXISTS (SELECT FROM aclexplode(t.typacl) a WHERE a.grantee = (SELECT oid FROM pg_roles WHERE rolname = :after)) AS already_granted
+			FROM pg_type t JOIN pg_namespace s ON s.oid = t.typnamespace
+			WHERE s.nspname IN (current_schema(), 'victual_auth')
+				AND (t.typrelid = 0 OR EXISTS (SELECT FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c'))
+				AND NOT EXISTS (SELECT FROM pg_type element WHERE element.typarray = t.oid)
+				AND EXISTS (SELECT FROM aclexplode(t.typacl) a WHERE a.grantee = (SELECT oid FROM pg_roles WHERE rolname = :before))
+			ORDER BY target
+			SQL);
+		$types->execute(['before' => $before, 'after' => $after]);
+		$check = $pdo->prepare(<<<'SQL'
+			SELECT COALESCE(bool_or(r.rolname = ?), false) AS granted,
+				string_agg(quote_ident(pg_get_userbyid(a.grantor)), ', ' ORDER BY a.grantor) FILTER (WHERE r.rolname = ?) AS old_grantors
+			FROM pg_type t CROSS JOIN LATERAL aclexplode(t.typacl) a JOIN pg_roles r ON r.oid = a.grantee
+			WHERE t.oid = ?
+			SQL);
+
+		foreach ($types->fetchAll(\PDO::FETCH_ASSOC) as $type)
+		{
+			$grant = 'GRANT USAGE ON ' . $type['target'] . ' TO ' . RoleNames::Quote($after);
+			$revoke = 'REVOKE USAGE ON ' . $type['target'] . ' FROM ' . RoleNames::Quote($before);
+			if ($type['can_grant'])
+			{
+				if (!$type['already_granted'])
+				{
+					$pdo->exec($grant);
+				}
+				if ($retire)
+				{
+					$pdo->exec($revoke);
+				}
+			}
+
+			// GRANT and REVOKE can issue only a warning, and REVOKE affects one grantor's ACL.
+			$check->execute([$after, $before, $type['oid']]);
+			$acl = $check->fetch(\PDO::FETCH_ASSOC);
+			if (!$acl['granted'] || ($retire && $acl['old_grantors'] !== null))
+			{
+				$owner = RoleNames::Quote($type['owner']);
+				$remedy = $type['already_granted'] && $acl['granted'] ? '' : ' Have the type owner run ' . $grant . '.';
+				if ($retire && $acl['old_grantors'] !== null)
+				{
+					$remedy .= ' Have the remaining grantors (' . $acl['old_grantors'] . ') run ' . $revoke . '.';
+				}
+				throw new SchemaReleaseException('Cannot rebind ' . $type['target'] . ' owned by ' . $owner . '.' . $remedy . ' Retry --rebind-roles.');
 			}
 		}
 	}

@@ -369,6 +369,10 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$roles = $this->Database->Roles;
 		$admin = $this->Database->AsAdmin();
 		$settings = $new = $before = [];
+		$admin->exec('CREATE DOMAIN public.rebind_domain AS text');
+		$admin->exec('REVOKE USAGE ON DOMAIN public.rebind_domain FROM PUBLIC');
+		$admin->exec('GRANT USAGE ON DOMAIN public.rebind_domain TO ' . $roles->Quoted('app'));
+		$admin->exec('GRANT USAGE ON DOMAIN public.rebind_domain TO ' . $roles->Quoted('migrate') . ' WITH GRANT OPTION');
 
 		foreach (['auth_owner', 'events_owner', 'app'] as $purpose)
 		{
@@ -406,6 +410,7 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		}
 		finally
 		{
+			$admin->exec('DROP DOMAIN public.rebind_domain');
 			// The functions first, back to the roles the other tests use.
 			$this->Database->Migrate('--rebind-roles');
 
@@ -413,6 +418,78 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			{
 				$admin->exec('DROP OWNED BY ' . RoleNames::Quote($name) . '; DROP ROLE ' . RoleNames::Quote($name));
 			}
+		}
+	}
+
+	public static function ExternalTypeGrants(): array
+	{
+		return [
+			'migrator has no access' => ['app', null],
+			'migrator has usage only' => ['app', ''],
+			'old owner has grants from both the type owner and the migrator' => ['events_owner', ' WITH GRANT OPTION']
+		];
+	}
+
+	#[DataProvider('ExternalTypeGrants')]
+	public function testRebindingAnExternalTypeIdentifiesTheGrantItsOwnerMustChange(string $purpose, ?string $grantOption): void
+	{
+		$roles = $this->Database->Roles;
+		$admin = $this->Database->AsAdmin();
+		$owner = $admin->query('SELECT current_user')->fetchColumn();
+		$new = $roles->Get($purpose) . '_2';
+		$replacement = RoleNames::Quote($new);
+		$old = $roles->Quoted($purpose);
+		$grant = 'USAGE ON TYPE public.rebind_probe';
+		$command = [VICTUAL_ROOT_PATH . '/bin/victual-migrate', '--rebind-roles'];
+		$settings = ['VICTUAL_DB_ROLE_' . strtoupper($purpose) => $new];
+
+		$admin->exec('CREATE ROLE ' . $replacement . ($purpose === 'app' ? ' LOGIN' : ' NOLOGIN') . ' NOINHERIT');
+		try
+		{
+			$admin->exec("CREATE TYPE public.rebind_probe AS ENUM ('probe')");
+			$admin->exec("REVOKE $grant FROM PUBLIC");
+			$admin->exec("GRANT $grant TO $old");
+			if ($grantOption !== null)
+			{
+				$admin->exec("GRANT $grant TO " . $roles->Quoted('migrate') . $grantOption);
+			}
+			if ($purpose !== 'app')
+			{
+				$admin->exec('GRANT ' . $replacement . ' TO ' . $roles->Quoted('migrate'));
+				$this->Pdo->exec("GRANT $grant TO $old");
+			}
+
+			$before = $this->PrivilegesOf($roles->Get($purpose));
+			$binding = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = '$purpose'";
+			[$exit, $output] = $this->Database->Run($command, 'migrate', $settings);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('owned by ' . RoleNames::Quote($owner), $output);
+			$this->assertStringContainsString("GRANT $grant TO $replacement", $output);
+			if ($purpose !== 'app')
+			{
+				$grantor = $admin->query('SELECT quote_ident(current_user)')->fetchColumn();
+				$this->assertStringContainsString("remaining grantors ($grantor) run REVOKE $grant FROM $old", $output);
+			}
+			$this->assertSame($roles->Get($purpose), $this->Scalar($binding));
+			$this->assertSame($before, $this->PrivilegesOf($roles->Get($purpose)));
+			$this->assertSame([], $this->PrivilegesOf($new));
+
+			$admin->exec("GRANT $grant TO $replacement");
+			if ($purpose !== 'app')
+			{
+				$admin->exec("REVOKE $grant FROM $old");
+			}
+			[$exit, $output] = $this->Database->Run($command, 'migrate', $settings);
+			$this->assertSame(0, $exit, $output);
+			$this->assertSame($new, $this->Scalar($binding));
+			$this->assertTrue($this->Scalar("SELECT has_type_privilege('$new', 'public.rebind_probe', 'USAGE')"));
+			$this->assertSame($purpose === 'app', $this->Scalar("SELECT has_type_privilege('{$roles->Get($purpose)}', 'public.rebind_probe', 'USAGE')"));
+		}
+		finally
+		{
+			$admin->exec('DROP TYPE IF EXISTS public.rebind_probe');
+			$this->Database->Migrate('--rebind-roles');
+			$admin->exec("DROP OWNED BY $replacement; DROP ROLE $replacement");
 		}
 	}
 
