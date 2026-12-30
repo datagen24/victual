@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Victual\Controllers\Users\User;
+use Victual\Helpers\JsonBody;
 use Victual\Services\ConsumptionException;
 use Victual\Services\ConsumptionRefillService;
 
@@ -30,20 +31,23 @@ class ConsumptionRefillsApiController extends BaseApiController
 		return ConsumptionRefillService::GetInstance();
 	}
 
-	/** Runs a handler in a request transaction and turns a ConsumptionException into its status. */
-	private function Run(Request $request, Response $response, callable $work): Response
+	/** Encode before commit so an encoding failure rolls back. Write the success body only after commit. */
+	private function Run(Request $request, Response $response, callable $work, int $status = 200): Response
 	{
-		return $this->HandleApiCall($response, function () use ($request, $response, $work)
+		return $this->HandleApiCall($response, function () use ($request, $response, $work, $status)
 		{
 			try
 			{
-				return $this->InRequestTransaction($request, $work);
+				$encoded = $this->InRequestTransaction($request, fn() => JsonBody::Encode($work()));
 			}
 			catch (ConsumptionException $exception)
 			{
 				$response = $response->withStatus($exception->status);
 				return $this->ApiResponse($response, ['error_message' => self::WithoutDriverText($exception->getMessage()), 'error' => $exception->errorCode]);
 			}
+
+			$response->getBody()->write($encoded);
+			return $response->withStatus($status);
 		});
 	}
 
@@ -107,30 +111,30 @@ class ConsumptionRefillsApiController extends BaseApiController
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->GetRefill(self::RecipeId($args), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() => $this->Service()->GetRefill(self::RecipeId($args), self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function SetSettings(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response,
-			$this->Service()->SetSettings(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() =>
+			$this->Service()->SetSettings(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function RecordFill(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response->withStatus(201),
-			$this->Service()->RecordFill(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() =>
+			$this->Service()->RecordFill(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID), 201);
 	}
 
 	public function VoidFill(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, function () use ($request, $response, $args)
+		return $this->Run($request, $response, function () use ($request, $args)
 		{
 			$body = $this->Body($request);
 			if (array_diff(array_keys($body), ['reason']) !== [])
@@ -138,7 +142,7 @@ class ConsumptionRefillsApiController extends BaseApiController
 				throw new ConsumptionException(422, 'unknown_field', 'Unknown field: ' . (string)array_values(array_diff(array_keys($body), ['reason']))[0]);
 			}
 
-			return $this->ApiResponse($response, $this->Service()->VoidFill(self::RecipeId($args), self::Id($args, 'fillId'), $body['reason'] ?? null, self::AsOf($request), (int)VICTUAL_USER_ID));
+			return $this->Service()->VoidFill(self::RecipeId($args), self::Id($args, 'fillId'), $body['reason'] ?? null, self::AsOf($request), (int)VICTUAL_USER_ID);
 		});
 	}
 
@@ -146,24 +150,24 @@ class ConsumptionRefillsApiController extends BaseApiController
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response->withStatus(201),
-			$this->Service()->RecordOrder(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() =>
+			$this->Service()->RecordOrder(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID), 201);
 	}
 
 	public function ReceiveOrder(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response,
-			$this->Service()->ReceiveOrder(self::RecipeId($args), self::Id($args, 'orderId'), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() =>
+			$this->Service()->ReceiveOrder(self::RecipeId($args), self::Id($args, 'orderId'), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function CancelOrder(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response,
-			$this->Service()->CancelOrder(self::RecipeId($args), self::Id($args, 'orderId'), self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() =>
+			$this->Service()->CancelOrder(self::RecipeId($args), self::Id($args, 'orderId'), self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	// --- Every recipe the caller can read ----------------------------------------------------
@@ -172,21 +176,21 @@ class ConsumptionRefillsApiController extends BaseApiController
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->ListRefills(self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() => $this->Service()->ListRefills(self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function ListNotices(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->Notices(self::AsOf($request), (int)VICTUAL_USER_ID)));
+		return $this->Run($request, $response, fn() => $this->Service()->Notices(self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function AcknowledgeNotice(Request $request, Response $response, array $args)
 	{
 		self::Read($request);
 
-		return $this->Run($request, $response, function () use ($request, $response)
+		return $this->Run($request, $response, function () use ($request)
 		{
 			$body = $this->Body($request);
 			if (array_diff(array_keys($body), ['notice_key']) !== [])
@@ -194,7 +198,7 @@ class ConsumptionRefillsApiController extends BaseApiController
 				throw new ConsumptionException(422, 'unknown_field', 'Unknown field: ' . (string)array_values(array_diff(array_keys($body), ['notice_key']))[0]);
 			}
 
-			return $this->ApiResponse($response, $this->Service()->Acknowledge($body['notice_key'] ?? null, (int)VICTUAL_USER_ID));
+			return $this->Service()->Acknowledge($body['notice_key'] ?? null, (int)VICTUAL_USER_ID);
 		});
 	}
 }
