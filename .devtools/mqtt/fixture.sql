@@ -79,3 +79,7 @@ INSERT INTO tasks (id, name, description, due_date, done, assigned_to_user_id)
 -- reads zero rather than disappearing" path is exercised
 INSERT INTO mqtt_product_entities (id, product_id) VALUES (1, 1);
 INSERT INTO mqtt_product_entities (id, product_id) VALUES (2, 3);
+
+-- Flags for deleted products stay until their topics have been retracted.
+INSERT INTO mqtt_product_entities (id, product_id) VALUES (3, 9409);
+INSERT INTO mqtt_product_entities (id, product_id) VALUES (4, 9405);

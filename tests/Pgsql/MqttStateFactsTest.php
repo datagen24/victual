@@ -65,6 +65,52 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testOrphanedFlagIdsFollowFlagOrderAndLeaveOptInsForThePublisher(): void
+	{
+		$pdo = self::Pdo();
+		$pdo->beginTransaction();
+		try
+		{
+			$pdo->exec('DELETE FROM mqtt_product_entities');
+			$assembler = new StateSnapshotAssembler();
+			self::assertSame([], $assembler->GetOrphanedFlagProductIds());
+
+			$pdo->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, active, hide_on_stock_overview) VALUES
+				(9401, 'Hidden', 2, 2, 2, 1, 1), (9402, 'Empty', 2, 2, 2, 1, 0),
+				(9403, 'Inactive', 2, 2, 2, 0, 0), (9404, 'Inactive without opt-in', 2, 2, 2, 0, 0);
+				INSERT INTO stock (product_id, location_id, amount, stock_id, price) VALUES
+				(9401, 2, 3, 'hidden', 12.25), (9403, 2, 4, 'inactive', 8.75);
+				INSERT INTO mqtt_product_entities (id, product_id) VALUES
+				(9414, 9499), (9415, 9401), (9411, 9403), (9413, 9498), (9412, 9402)");
+
+			// The differential CLI emits a JSON array in flag encounter order.
+			// The original flag scan has no ORDER BY on either ID.
+			$database = DatabaseService::GetInstance()->GetDbConnection();
+			foreach (['on', 'off'] as $hashJoin)
+			{
+				$pdo->exec("SET LOCAL enable_hashjoin = $hashJoin");
+				$expected = [];
+				foreach ($database->mqtt_product_entities() as $flag)
+				{
+					$id = (int)$flag['product_id'];
+					if (in_array($id, [9403, 9498, 9499], true))
+					{
+						$expected[] = $id;
+					}
+				}
+				self::assertCount(3, $expected);
+				self::assertSame($expected, $assembler->GetOrphanedFlagProductIds(), "enable_hashjoin=$hashJoin");
+			}
+
+			self::assertSame([9401, 9402, 9403, 9498, 9499], array_map('intval',
+				$pdo->query('SELECT product_id FROM mqtt_product_entities ORDER BY product_id')->fetchAll(\PDO::FETCH_COLUMN)));
+		}
+		finally
+		{
+			$pdo->rollBack();
+		}
+	}
+
 	public function testShoppingTopicPreservesAllListsCompletedItemsAnonymousNotesAndNameOrder(): void
 	{
 		$pdo = self::Pdo();

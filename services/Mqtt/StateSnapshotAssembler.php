@@ -490,6 +490,15 @@ class StateSnapshotAssembler extends BaseService
 	 */
 	public function GetOrphanedFlagProductIds(): array
 	{
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() === 'pgsql')
+		{
+			$flags = $database->ExecuteDbQuery('SELECT product_id FROM mqtt_state_orphaned_flags');
+
+			return array_map('intval', $flags->fetchAll(\PDO::FETCH_COLUMN));
+		}
+
+		// The SQLite differential probe reads its frozen tables.
 		$live = [];
 		foreach ($this->DB->products()->where('active = 1') as $product)
 		{

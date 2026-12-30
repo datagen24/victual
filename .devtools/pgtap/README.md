@@ -323,6 +323,9 @@ Views the paths read that are not on the list read no growth table: `products_re
 `uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
 permission views every request reads.
 
+[MQTT flag checks](scaling/020-mqtt-orphaned-flags.sql) measure how much work the publisher
+does to find flags for inactive or missing products as the catalogue grows.
+
 [MQTT shopping list checks](scaling/018-mqtt-publisher-facts.sql) measure the ordered projection as
 the working list grows.
 
@@ -459,6 +462,7 @@ that is new or changed since 0322 names the issue instead.
 | `victual_local_to_instant` | function | 0301 (in `services/Database/TimestampMigration.php`) | `027-timestamptz-conversion.sql` |
 | `trg_default_start_date_when_empty_ins`, `trg_default_start_date_when_empty_upd` | function | baseline, redefined 0301 | `027-timestamptz-conversion.sql` |
 | `stock_current` (opened aggregate, mixed conversion factors) | view | 0289 | `018-audit-view-corrections.sql` |
+| `mqtt_state_orphaned_flags` | view | #1163 | `071-mqtt-orphaned-flags.sql`, `scaling/020-mqtt-orphaned-flags.sql` |
 | `mqtt_state_products` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_shopping_list` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_earliest` | view | #1163 | `066-mqtt-state-earliest.sql`, `scaling/014-mqtt-state-earliest.sql` |
