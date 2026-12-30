@@ -68,17 +68,27 @@ entry.
 
 ## Catalog tools (ADR-0052)
 
-`create_product`, `update_product`, `create_location`, `create_quantity_unit`,
-`create_product_group` and `add_barcode`, off by default: enable them by name or with
-`catalog-write`. They need `MASTER_DATA_ADD` (`update_product`: `MASTER_DATA_EDIT`). The
-reads they take ids from (`list_locations`, `list_quantity_units`, `list_product_groups`,
-`lookup_barcode`) are part of `all-read`. `list_locations` takes `query` and `limit` (default 50), as
-`find_product` does.
+Catalog writes are off by default. Enable tools by name or use `catalog-write` for all six.
+Grant the permissions needed for the tools you enable.
 
-`create_product` refuses a taken name before it posts, with the id of the product that holds
-it, because Victual reports the `UNIQUE` violation only as "The database rejected this
-request". Its description asks for a shelf life (`default_best_before_days`): without one,
-Victual's default is 0, and every count is due the day it is recorded.
+| Tool | Write permission |
+|---|---|
+| `create_product` | `PRODUCTS_CREATE` and, to attach a barcode, `PRODUCT_BARCODES_CREATE` |
+| `update_product` | `PRODUCTS_UPDATE` |
+| `create_location` | `LOCATIONS_CREATE` |
+| `create_quantity_unit` | `QUANTITY_UNITS_CREATE` |
+| `create_product_group` | `PRODUCT_GROUPS_CREATE` |
+| `add_barcode` | `PRODUCT_BARCODES_CREATE` |
+
+With `PRODUCTS_READ`, `create_product` checks for a duplicate name and returns the existing
+product ID if it finds one. Without that permission, Victual checks uniqueness on creation.
+If the barcode step fails, the product still exists. Retry only `add_barcode`.
+Set `default_best_before_days` to specify the shelf life. The default of 0 makes each
+count due on the day you record it.
+
+The `all-read` group includes `list_locations`, `list_quantity_units`, `list_product_groups`
+and `lookup_barcode`. Like `find_product`, `list_locations` takes `query` and `limit` (default 50).
+
 - Not done: contract tests against plan 14's fixtures for the POST routes.
 
 ## Real-client runs (ADR-0052 prerequisite 3)

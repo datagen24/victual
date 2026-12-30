@@ -32,7 +32,14 @@ class OpenApiGateTests(unittest.TestCase):
         self.assertEqual(gate.check_document(load("valid-minimal")), [])
 
     def test_the_committed_document_passes(self):
-        document = json.loads((ROOT / "victual.openapi.json").read_text())
+        def unique_keys(pairs):
+            result = {}
+            for key, value in pairs:
+                self.assertNotIn(key, result, f"duplicate OpenAPI key: {key}")
+                result[key] = value
+            return result
+
+        document = json.loads((ROOT / "victual.openapi.json").read_text(), object_pairs_hook=unique_keys)
         self.assertEqual(gate.check_document(document), [])
 
     def test_every_negative_control_fails_at_its_pointer(self):

@@ -1216,7 +1216,7 @@
 			},
 			"put": {
 				"summary": "Edits the given object of the given entity",
-				"description": "Requires the resource's update permission, such as LOCATIONS_UPDATE. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
+				"description": "Requires the resource's update permission, such as LOCATIONS_UPDATE. Moving a userfield definition requires USERFIELDS_UPDATE and read access to both the original and destination entities. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1454,7 +1454,6 @@
 			},
 			"put": {
 				"summary": "Edits the given userfields of the given object of the given entity",
-				"description": "Requires USERFIELD_VALUES_UPDATE. Changes to file references also require read access to each affected owner.",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1530,7 +1529,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Clearing, replacing or adding a file value is such a write. A file or image value naming a resized copy (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400."
+				"description": "Requires USERFIELD_VALUES_UPDATE. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Clearing, replacing or adding a file value is such a write. A file or image value naming a resized copy (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400."
 			}
 		},
 		"/files/{group}/{fileName}": {

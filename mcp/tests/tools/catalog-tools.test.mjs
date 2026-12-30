@@ -3,6 +3,7 @@
 // capability filter's per-operation permissions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createProduct } from "../../dist/tools/create-product.js";
 import { updateProduct } from "../../dist/tools/update-product.js";
 import { createLocation } from "../../dist/tools/create-location.js";
@@ -181,6 +182,18 @@ test("create_quantity_unit, create_product_group and add_barcode map to their en
   assert.deepEqual(c.posts.map((p) => p.path), ["/api/objects/quantity_units", "/api/objects/product_groups", "/api/objects/product_barcodes"]);
   assert.deepEqual([unit.data.unit_id, group.data.product_group_id, barcode.data.barcode_id], [40, 41, 42]);
   assert.deepEqual(c.posts[2].body, { product_id: 7, barcode: "4006381333931" });
+});
+
+test("both catalog guides list each tool's write grant and the separate barcode grant", () => {
+  for (const path of ["../../README.md", "../../../docs/mcp-interface-spec.md"]) {
+    const lines = readFileSync(new URL(path, import.meta.url), "utf8").split("\n");
+    for (const name of CATALOG_WRITE_TOOLS) {
+      const tool = ALL_TOOLS.find((candidate) => candidate.name === name);
+      const row = lines.find((line) => line.startsWith(`| \`${name}\` |`) && line.includes(`\`${tool.permission}\``));
+      assert.ok(row, `${path} should list ${tool.permission} for ${name}`);
+      if (name === "create_product") assert.ok(row.includes(addBarcode.permission), path);
+    }
+  }
 });
 
 test("each catalog tool needs its own write permission and stays outside all-read", () => {

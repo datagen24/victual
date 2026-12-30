@@ -136,6 +136,14 @@ class OpenApiDocumentTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testUserfieldWritesDescribeBothTheGrantAndTheFileRules(): void
+	{
+		$description = self::$served['paths']['/userfields/{entity}/{objectId}']['put']['description'];
+		self::assertStringContainsString('USERFIELD_VALUES_UPDATE', $description);
+		self::assertStringContainsString('USERFILE_OWNER_READ', $description);
+		self::assertStringContainsString('__downscaledto', $description);
+	}
+
 	public function testTheInstallationMetadataIsStamped(): void
 	{
 		$installed = json_decode(file_get_contents(VICTUAL_ROOT_PATH . '/version.json'), true, flags: JSON_THROW_ON_ERROR);

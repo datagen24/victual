@@ -348,9 +348,21 @@ class GenericEntityApiController extends BaseApiController
 
 					if ($args['entity'] === 'userfields')
 					{
-						// A definition's entity decides which record each of its values hangs
-						// off, so changing it moves every reference the field holds (#920)
-						UserfileOwnerPolicy::GuardOwnershipChange($request, fn () => $row->update($requestBody));
+						UserfileOwnerPolicy::GuardOwnershipChange($request, function () use ($request, $row, $requestBody)
+						{
+							// Another edit could have moved the definition while we waited for the
+							// ownership lock. Authorize the move against the current source.
+							$field = UserfieldsService::GetInstance()->GetField($row->id);
+							if ($field === null)
+							{
+								throw new EObjectNotFound('Object not found');
+							}
+							if (array_key_exists('entity', $requestBody) && $requestBody['entity'] !== $field->entity)
+							{
+								EntityReadPolicy::CheckFieldMove($request, $field->entity, $requestBody['entity']);
+							}
+							$field->update($requestBody);
+						});
 					}
 					else
 					{

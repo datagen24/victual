@@ -63,6 +63,8 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 			9720 => ['task-delete', ['TASKS_DELETE'], []],
 			9721 => ['field-create', ['USERFIELDS_CREATE'], []],
 			9722 => ['values', ['USERFIELD_VALUES_UPDATE'], []],
+			9723 => ['field-editor', ['USERFIELDS_UPDATE', 'LOCATIONS_READ'], []],
+			9724 => ['field-mover', ['USERFIELDS_UPDATE', 'USEROBJECTS_READ', 'PRODUCTS_READ', 'LOCATIONS_READ'], []],
 		];
 		foreach ($callers as $id => [$name, $permissions, $roles])
 		{
@@ -519,6 +521,43 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 		self::assertSame(204, self::send('PUT', $path, 'values', ['piece3_note' => 'visible'])['status']);
 		self::assertRefused(self::send('GET', $path, 'values'), 'LOCATIONS_READ', 'write only');
 		self::assertSame('visible', self::send('GET', $path, 'leaves')['body']['piece3_note']);
+	}
+
+	public function testMovingAFieldRequiresReadAccessToItsOriginalValues(): void
+	{
+		$entityId = self::insertRow('userentities', ['name' => 'gate', 'caption' => 'Gate']);
+		$objectId = self::insertRow('userobjects', ['userentity_id' => $entityId]);
+		$productId = self::insertProduct('Field move source');
+		foreach (['userentity-gate' => [$objectId, 'USEROBJECTS_READ'], 'products' => [$productId, 'PRODUCTS_READ']] as $source => [$id, $permission])
+		{
+			$name = 'move_note_' . $id . '_' . strtolower($permission);
+			$field = self::insertRow('userfields', ['entity' => $source, 'name' => $name, 'caption' => 'Note', 'type' => 'text-single-line']);
+			self::insertRow('userfield_values', ['field_id' => $field, 'object_id' => $id, 'value' => 'Private note']);
+			$path = '/api/objects/userfields/' . $field;
+			$target = '/api/userfields/locations/' . $id;
+			// A form may submit the unchanged entity with a caption edit.
+			self::assertSame(204, self::send('PUT', $path, 'field-editor', ['entity' => $source, 'caption' => 'Edited'])['status']);
+			self::assertRefused(self::send('PUT', $path, 'field-editor', ['entity' => 'locations', 'caption' => 'Moved']), $permission, $source);
+			self::assertSame([$source, 'Edited'], self::$db->query("SELECT entity, caption FROM userfields WHERE id = $field")->fetch(PDO::FETCH_NUM));
+			self::assertSame('Private note', self::send('GET', "/api/userfields/$source/$id", 'field-mover')['body'][$name]);
+			$before = self::send('GET', $target, 'field-editor');
+			self::assertSame(200, $before['status']);
+			self::assertArrayNotHasKey($name, $before['body']);
+
+			self::assertSame(204, self::send('PUT', $path, 'field-mover', ['entity' => 'locations'])['status']);
+			self::assertSame('Private note', self::send('GET', $target, 'field-editor')['body'][$name]);
+		}
+	}
+
+	public function testMovingAFieldAlsoRequiresAReadableTarget(): void
+	{
+		$field = self::insertRow('userfields', ['entity' => 'locations', 'name' => 'move_target', 'caption' => 'Note', 'type' => 'text-single-line']);
+		$path = '/api/objects/userfields/' . $field;
+		self::assertRefused(self::send('PUT', $path, 'field-editor', ['entity' => 'products']), 'PRODUCTS_READ', 'destination');
+		self::assertSame(403, self::send('PUT', $path, 'admin', ['entity' => 'api_keys'])['status']);
+		self::assertSame(400, self::send('PUT', $path, 'admin', ['entity' => 'unknown_entity'])['status']);
+		self::assertSame(400, self::send('PUT', $path, 'admin', ['entity' => null])['status']);
+		self::assertSame('locations', self::$db->query("SELECT entity FROM userfields WHERE id = $field")->fetchColumn());
 	}
 
 	public function testLocationAndProductLeavesWorkWithoutTheirParents(): void

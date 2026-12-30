@@ -485,18 +485,16 @@ Write-tool rules, fixed now:
 
 ### 6.1 Catalog writes (ADR-0052)
 
-Off by default. Each is enabled by name or with the `catalog-write` keyword. They need
-`MASTER_DATA_ADD` ([ADR-0043](adr/0043-creating-shared-master-data-is-a-right-below-master-data-edit.md)),
-except `update_product`, which needs `MASTER_DATA_EDIT`.
+Catalog writes are off by default. Enable tools by name or use `catalog-write` for all six.
 
-| Tool | Input | Backed by |
-|---|---|---|
-| `create_product` | `name`, `location_id`, `unit_id` (req) · `product_group_id?` · `min_stock_amount?` · `default_best_before_days?` (`-1` never expires) · `barcode?` | `GET /api/objects/products` (name check), `POST /api/objects/products`, then `POST /api/objects/product_barcodes` |
-| `update_product` | `product_id` (req) and at least one of `name`, `location_id`, `product_group_id` (`null` clears it), `min_stock_amount`, `default_best_before_days` | `PUT /api/objects/products/{id}` |
-| `create_location` | `name` (req) · `parent_location_id?` · `is_freezer?` · `description?` | `POST /api/objects/locations` |
-| `create_quantity_unit` | `name` (req) · `name_plural?` | `POST /api/objects/quantity_units` |
-| `create_product_group` | `name` (req) | `POST /api/objects/product_groups` |
-| `add_barcode` | `product_id`, `barcode` (req) · `note?` | `POST /api/objects/product_barcodes` |
+| Tool | Write permission | Input | Backed by |
+|---|---|---|---|
+| `create_product` | `PRODUCTS_CREATE` and, to attach a barcode, `PRODUCT_BARCODES_CREATE` | `name`, `location_id`, `unit_id` (req) · `product_group_id?` · `min_stock_amount?` · `default_best_before_days?` (`-1` never expires) · `barcode?` | `GET /api/objects/products` (name check), `POST /api/objects/products`, then `POST /api/objects/product_barcodes` |
+| `update_product` | `PRODUCTS_UPDATE` | `product_id` (req) and at least one of `name`, `location_id`, `product_group_id` (`null` clears it), `min_stock_amount`, `default_best_before_days` | `PUT /api/objects/products/{id}` |
+| `create_location` | `LOCATIONS_CREATE` | `name` (req) · `parent_location_id?` · `is_freezer?` · `description?` | `POST /api/objects/locations` |
+| `create_quantity_unit` | `QUANTITY_UNITS_CREATE` | `name` (req) · `name_plural?` | `POST /api/objects/quantity_units` |
+| `create_product_group` | `PRODUCT_GROUPS_CREATE` | `name` (req) | `POST /api/objects/product_groups` |
+| `add_barcode` | `PRODUCT_BARCODES_CREATE` | `product_id`, `barcode` (req) · `note?` | `POST /api/objects/product_barcodes` |
 
 - `create_product` sets `qu_id_stock`, `qu_id_purchase`, `qu_id_consume` and
   `qu_id_price` from its one `unit_id`, as the product form does by default. A barcode
@@ -509,8 +507,7 @@ except `update_product`, which needs `MASTER_DATA_EDIT`.
   does: "rice" does not hold "Rice". A taken name is refused as `invalid_request` with the
   holder's id ("the name … is taken by product N; use product_id N"). A create that
   Victual refuses is checked again, for a name another client took in between. A key
-  without `STOCK_VIEW` cannot read products, so it skips the check and Victual's refusal
-  stands.
+  without `PRODUCTS_READ` skips the check and receives Victual's refusal if the name is taken.
 - `create_product`'s description asks for a shelf life. Without
   `default_best_before_days`, Victual's default is 0, so every count of the new product is
   due the day it is recorded.

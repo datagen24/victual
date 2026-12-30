@@ -2,6 +2,7 @@
 
 namespace Victual\Controllers\Users;
 
+use Slim\Exception\HttpForbiddenException;
 use Victual\Controllers\Api\EInvalidApiQuery;
 
 /** Read policy for generic objects and their separately addressable userfields. */
@@ -78,6 +79,24 @@ class EntityReadPolicy
 	public static function Covers(string $entity): bool
 	{
 		return str_starts_with($entity, 'userentity-') || array_key_exists($entity, self::PERMISSIONS);
+	}
+
+	/** Moving the definition moves every value, including plain text that has no file owner. */
+	public static function CheckFieldMove($request, string $source, mixed $target): void
+	{
+		if (!is_string($target))
+		{
+			throw new EInvalidApiQuery('The target entity must be a string');
+		}
+		foreach ([$source, $target] as $entity)
+		{
+			// A null policy (api_keys) has no general read grant for the whole entity.
+			if (array_key_exists($entity, self::PERMISSIONS) && self::PERMISSIONS[$entity] === null)
+			{
+				throw new HttpForbiddenException($request, 'Cannot move a userfield to or from this entity');
+			}
+			self::Check($request, $entity);
+		}
 	}
 
 	public static function Check($request, string $entity): void
