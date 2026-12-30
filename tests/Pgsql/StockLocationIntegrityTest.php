@@ -609,6 +609,28 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame(2, (int)self::$db->query('SELECT count(*) FROM stock_log WHERE undone=1')->fetchColumn());
 	}
 
+	public function testOpeningPartOfANullLocationEntryDefaultsOnlyTheInsertedRemainder(): void
+	{
+		$id = self::insertStock(501, 3);
+		self::$db->exec("UPDATE stock SET location_id = NULL WHERE id = $id");
+		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 502');
+		StockService::GetInstance()->OpenProduct(501, 1);
+		self::assertSame([[1.0, 1, null], [2.0, 0, 502]],
+			self::$db->query('SELECT amount, open, location_id FROM stock ORDER BY open DESC')->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([], self::$db->query('SELECT * FROM stock_lineage_violations(501)')->fetchAll());
+	}
+
+	public function testUndoWithNullHistoryUsesTheCurrentSignedDefault(): void
+	{
+		$id = self::log('consume', -2, 501);
+		self::$db->exec("UPDATE stock_log SET location_id = NULL WHERE id = $id");
+		self::$db->exec("INSERT INTO locations (id, name, active) VALUES (-17, 'Imported', 0)");
+		self::$db->exec('UPDATE products SET location_id = -17 WHERE id = 501');
+		StockService::GetInstance()->UndoBooking($id);
+		self::assertSame(-17, self::$db->query('SELECT location_id FROM stock')->fetchColumn());
+		self::assertNull(self::$db->query("SELECT location_id FROM stock_log WHERE id = $id")->fetchColumn());
+	}
+
 	public function testNullAndInactiveHistoricalLocationsRemainRestorable(): void
 	{
 		$id = self::log('consume', -2, 501);

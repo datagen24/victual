@@ -255,11 +255,11 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 	 *         from compact-stock-subprocess-helper.php on a thrown exception - the two
 	 *         helpers this method services, never both at once.
 	 */
-	private static function finishSubprocess(Subprocess $subprocess): array
+	private static function finishSubprocess(Subprocess $subprocess, string $received = ''): array
 	{
 		$finished = $subprocess->finish();
 		self::assertFalse($finished['timedOut'], 'the subprocess outlived its bound: ' . Subprocess::Describe($finished));
-		$output = $finished['stdout'];
+		$output = $received . $finished['stdout'];
 		$errors = $finished['stderr'];
 
 		$start = strrpos($output, '{"status"');
@@ -1156,6 +1156,116 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 			$state[$table] = self::$db->query("SELECT * FROM $table ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
 		}
 		return $state;
+	}
+
+	public static function defaultLocationDeletionCases(): array
+	{
+		return [
+			'split a null-location entry' => ['open', true, 'Location does not exist'],
+			'restore null history' => ['undo', true, 'Location does not exist'],
+			'restore the deleted historical location' => ['undo', false, 'Cannot undo booking: original location no longer exists'],
+		];
+	}
+
+	#[DataProvider('defaultLocationDeletionCases')]
+	public function testDefaultLocationDeletionDuringStockWrite(string $operation, bool $nullLocation, string $expectedMessage): void
+	{
+		$product = self::insertProduct("Default deletion $operation " . (int)$nullLocation);
+		$oldDefault = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Former default') RETURNING id")->fetchColumn();
+		self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([$oldDefault, $product]);
+		$purchase = self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE]), new Response(), ['productId' => $product]);
+		self::assertSame(200, $purchase->getStatusCode(), (string)$purchase->getBody());
+
+		if ($operation === 'open')
+		{
+			// Imported stock can retain a null location. Opening one unit inserts the unopened remainder.
+			self::$db->prepare('UPDATE stock SET location_id = NULL WHERE product_id = ?')->execute([$product]);
+			$path = "/api/stock/products/$product/open";
+			$body = ['amount' => 1];
+			$headers = ['Idempotency-Key' => 'open-default-deletion'];
+		}
+		else
+		{
+			$consume = self::$stock->ConsumeProduct(self::request('POST', ['amount' => 2]), new Response(), ['productId' => $product]);
+			self::assertSame(200, $consume->getStatusCode(), (string)$consume->getBody());
+			$booking = (int)json_decode((string)$consume->getBody(), true)[0]['id'];
+			if ($nullLocation)
+			{
+				self::$db->prepare('UPDATE stock_log SET location_id = NULL, stock_row_id = NULL WHERE id = ?')->execute([$booking]);
+			}
+			$path = "/api/stock/bookings/$booking/undo";
+			$body = null;
+			$headers = [];
+		}
+
+		$before = self::stockWriteState();
+		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $oldDefault, $path, $body, $headers)
+		{
+			// The request sees the former default until this transaction commits.
+			self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([self::$locationId, $product]);
+			self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$oldDefault]);
+			$request = self::startSubprocess('POST', $path, $body, $headers);
+			self::waitForBlockedBy((int)self::$db->query('SELECT pg_backend_pid()')->fetchColumn());
+			return $request;
+		});
+
+		$result = self::finishSubprocess($subprocess);
+		self::assertSame(400, $result['status'], $result['body']);
+		self::assertSame($before, self::stockWriteState());
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock_booking_idempotency_keys WHERE idempotency_key = 'open-default-deletion'")->fetchColumn());
+		self::assertSame(['error_message' => $expectedMessage], json_decode($result['body'], true));
+	}
+
+	public static function invalidUndoSnapshots(): array
+	{
+		return [
+			'positive consume' => [1, null, null, null],
+			'opened amount without unit' => [-1, 0.5, null, self::PAST_DATE],
+			'unit without opened amount' => [-1, null, 2, self::PAST_DATE],
+			'measured but unopened' => [-1, 0.5, 2, null],
+			'measured amount within tolerance but not one' => [-1.00000000001, 0.5, 2, self::PAST_DATE],
+		];
+	}
+
+	#[DataProvider('invalidUndoSnapshots')]
+	public function testDefaultLocationDeletionDoesNotMaskInvalidUndoSnapshot(float $amount, ?float $openedAmount, ?int $openedUnit, ?string $openedDate): void
+	{
+		$product = self::insertProduct('Historical consume ' . $this->dataName());
+		$oldDefault = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Invalid restore default') RETURNING id")->fetchColumn();
+		self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([$oldDefault, $product]);
+		$history = self::$db->prepare("INSERT INTO stock_log
+			(product_id, stock_id, transaction_type, amount, opened_amount, opened_qu_id, opened_date, user_id)
+			VALUES (?, 'invalid-restore', 'consume', ?, ?, ?, ?, 9000) RETURNING id");
+		$history->execute([$product, $amount, $openedAmount, $openedUnit, $openedDate]);
+		$booking = (int)$history->fetchColumn();
+		self::$db->prepare('UPDATE stock_log SET location_id = NULL, stock_row_id = NULL WHERE id = ?')->execute([$booking]);
+		$before = self::stockWriteState();
+
+		$received = '';
+		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $oldDefault, $booking, &$received)
+		{
+			self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([self::$locationId, $product]);
+			self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$oldDefault]);
+			$request = self::startSubprocess('POST', "/api/stock/bookings/$booking/undo");
+			$blocked = self::$db->prepare('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))');
+			$deadline = microtime(true) + 10;
+			do
+			{
+				// A CHECK can reject the row before its location FK waits. Commit only after
+				// the request has returned that error or reached the competing location lock.
+				$received .= (string)$request->readLine(0.05);
+				if (str_contains($received, '{"status"')) { return $request; }
+				$blocked->execute();
+				if ($blocked->fetchColumn()) { return $request; }
+			} while (microtime(true) < $deadline);
+			$request->abort();
+			self::fail('The undo request neither completed nor waited for the default deletion');
+		});
+
+		$result = self::finishSubprocess($subprocess, $received);
+		self::assertSame(400, $result['status'], $result['body']);
+		self::assertSame($before, self::stockWriteState());
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], json_decode($result['body'], true));
 	}
 
 	public static function destinationWrites(): array

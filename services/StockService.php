@@ -2772,7 +2772,7 @@ class StockService extends BaseService
 					$restStockAmount = $stockEntry->amount - $amount;
 					$restStockId = uniqid();
 
-					$newStockRow = $this->DB->stock()->createRow([
+					$remainderId = $this->InsertSplitOrRestoredStock([
 						'product_id' => $stockEntry->product_id,
 						'amount' => $restStockAmount,
 						'best_before_date' => $stockEntry->best_before_date,
@@ -2784,7 +2784,6 @@ class StockService extends BaseService
 						'legacy_zero_price' => (int)($stockEntry->legacy_zero_price ?? 0),
 						'note' => $stockEntry->note
 					]);
-					$newStockRow->save();
 
 					// The remainder gets a stock_id of its own and no booking of its own -
 					// the "product-opened" row below keeps the original one - so nothing in
@@ -2819,7 +2818,7 @@ class StockService extends BaseService
 					// the remainder row takes the rest.
 					$lineage = StockLineageService::GetInstance();
 					$openedLots = $lineage->TakeFifo((int)$stockEntry->id, (float)$amount);
-					$lineage->SetLots((int)$newStockRow->id, $lineage->RowLots((int)$stockEntry->id));
+					$lineage->SetLots($remainderId, $lineage->RowLots((int)$stockEntry->id));
 					$lineage->SetLots((int)$stockEntry->id, $openedLots);
 					$lineage->Allocate((int)$logRow->id, $openedLots);
 
@@ -4006,9 +4005,7 @@ class StockService extends BaseService
 				}
 				else
 				{
-					$stockRow = $this->DB->stock()->createRow($rebuiltStockRow);
-					$stockRow->save();
-					$restoredRowId = (int)$stockRow->id;
+					$restoredRowId = $this->InsertSplitOrRestoredStock($rebuiltStockRow);
 				}
 
 				// ADR-0037: revive the label this booking's whole-row take retired, if any.
@@ -4292,8 +4289,7 @@ class StockService extends BaseService
 							throw new \Exception('Booking cannot be undone: its measured container amount is inconsistent with a single stock unit and cannot be safely restored');
 						}
 
-						$stockRow = $this->DB->stock()->createRow($rebuiltStockRow);
-						$stockRow->save();
+						$this->InsertSplitOrRestoredStock($rebuiltStockRow);
 					}
 					else
 					{
@@ -4697,7 +4693,7 @@ class StockService extends BaseService
 		{
 			$template = $this->DB->stock()->where('id = :1', $rowId)->fetch();
 			$lots = $this->DetachLots($plan);
-			$restored = $this->DB->stock()->createRow([
+			$restoredId = $this->InsertSplitOrRestoredStock([
 				'product_id' => $logRow->product_id,
 				'amount' => array_sum(array_column($lots, 1)),
 				'best_before_date' => $logRow->best_before_date,
@@ -4710,8 +4706,7 @@ class StockService extends BaseService
 				'shopping_location_id' => $template->shopping_location_id,
 				'note' => $template->note
 			]);
-			$restored->save();
-			$lineage->SetLots((int)$restored->id, $lots);
+			$lineage->SetLots($restoredId, $lots);
 		}
 
 		$this->MarkBookingUndone($logRow);
@@ -4927,10 +4922,7 @@ class StockService extends BaseService
 			}
 		}
 
-		$row = $this->DB->stock()->createRow($columns);
-		$row->save();
-
-		return (int)$row->id;
+		return $this->InsertSplitOrRestoredStock($columns);
 	}
 
 	/**
@@ -5903,6 +5895,40 @@ class StockService extends BaseService
 		{
 			LabelIdentityService::LockImport($pdo);
 		}
+	}
+
+	/**
+	 * Only fresh ids reach this insert. The preferred-id attempt must arbitrate
+	 * ON CONFLICT before any location lock. A retry samples its own default.
+	 */
+	private function InsertSplitOrRestoredStock(array $values): int
+	{
+		$database = DatabaseService::GetInstance();
+		if ($values['location_id'] !== null || $database->GetDialect()->GetName() === 'sqlite')
+		{
+			$row = $this->DB->stock()->createRow($values);
+			$row->save();
+			return (int)$row->id;
+		}
+
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForStockLocation($pdo);
+		$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.insert_stock_at_default(
+			?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		$statement->execute([
+			$values['product_id'], $values['amount'], $values['best_before_date'], $values['purchased_date'],
+			$values['stock_id'], $values['price'], $values['legacy_zero_price'], $values['shopping_location_id'],
+			$values['note'], (int)($values['open'] ?? 0), $values['opened_date'] ?? null,
+			$values['opened_amount'] ?? null, $values['opened_qu_id'] ?? null, $values['opened_tare'] ?? null,
+			$values['opened_measured_at'] ?? null,
+		]);
+		$id = $mapping->RequireStockRowId($statement->fetchAll(\PDO::FETCH_ASSOC));
+		$database->MarkDbChanged();
+		if (!$database->IsBookkeeping())
+		{
+			$database->MarkDataChanged();
+		}
+		return $id;
 	}
 
 	/** Protects a historical restore location until the outer undo transaction ends. */
