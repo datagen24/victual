@@ -34,9 +34,12 @@ the start of each run. No credential is in the repository or in `results/`.
 `sidecar.mjs` starts the MCP sidecar between this Keycloak and a Victual, signs a person in, and
 runs the cases of [plan 47](../../docs/plans/47-oauth-implementation.md)'s gates A, C and D that need
 all three. The clients register at Victual, and one of them is the real Claude Code, with a stub in
-place of its model. It takes about 40 seconds. It needs:
+place of its model. It takes about two minutes, one of them waiting until the sides may read the
+realm's keys again. For the tokens Keycloak would not issue, it adds a signing key to the realm and
+removes it at the end. It needs:
 
 - Keycloak up, with the realm applied: `. ./env.sh && node ../../deploy/keycloak/reconcile.mjs`.
+  `run.sh` turns on its access log, where the script counts how often the keys are read.
 - A throwaway Victual on `localhost:8080` with `OAUTH_ISSUER` set to
   `http://localhost:8180/realms/victual`, `OAUTH_API_AUDIENCE` to `http://localhost:8080/api`,
   `OAUTH_REGISTRATION_KEY` to any 32 characters and `OAUTH_ASSERTION_FILE` to a file the script
@@ -79,6 +82,34 @@ node signin.mjs                       # one line per case; exit 1 when one fails
 SCREENSHOTS=/tmp/signin node signin.mjs   # the same, with pictures of the pages
 ```
 
+## Against the images
+
+`images.sh` serves Victual from its images on `localhost:8080`, with a read-only root and the image's
+own user, and starts the sidecar's image for `sidecar.mjs`. This is gate A of
+[plan 47](../../docs/plans/47-oauth-implementation.md). It needs Docker, and Linux, because the
+containers share the host's network.
+
+```sh
+cd ../..
+for image in app web migrate mcp; do
+  "$(nix build ".#image-$image" --no-link --print-out-paths)" | docker load
+done
+cd .devtools/keycloak-config
+./run.sh up
+. ./env.sh
+export VICTUAL_REDIRECT_URI=http://localhost:8080/oauth/callback
+export VICTUAL_POST_LOGOUT_REDIRECT_URI=http://localhost:8080/
+node ../../deploy/keycloak/reconcile.mjs
+./images.sh up               # prints the images' digests
+. .work/images/env.sh        # the database, the assertion file and SIDECAR_COMMAND
+node sidecar.mjs
+node signin.mjs              # after the other: it stops Keycloak
+./images.sh down
+```
+
+On a machine without IPv6, `images.sh` takes the IPv6 listener out of the web image's nginx
+configuration and says so.
+
 ## Two replicas on kind
 
 `cluster.mjs` is ADR-0055's gate E: two Keycloak pods behind the chart's Service, with one or both
@@ -114,6 +145,7 @@ its network goes first, as when a node loses power, and the other pod has to not
 | `env.sh` | The reconciler's environment for this instance |
 | `lib.mjs` | Admin calls, the reconciler CLI, the scripted browser, SCIM calls, the service-account issuer stub |
 | `test.mjs` | The cases, in phases U, M, D, N, G, W, F and I |
+| `images.sh` | Victual and the sidecar from their images, for `sidecar.mjs` and `signin.mjs` |
 | `sidecar.mjs`, `claude.mjs` | The MCP sidecar end to end, and Claude Code for it |
 | `cluster.mjs` | Two replicas on kind, and the restore of a backup |
 | `discovery.json` | What `run.sh` has Keycloak's discovery documents say, so that clients find Victual's registration endpoint |

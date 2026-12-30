@@ -333,8 +333,8 @@ Evidence, 2026-12-29:
 | C | A stand-in issuer returns a wider token, and ones for another user, grant, audience and client; a recording of the requests to Victual | Each is refused, and no user's token is in the recording (`oauth.test.mjs`) |
 | A, C | `.devtools/keycloak-config/sidecar.mjs`: Keycloak 26.8.1 with this realm, Victual from source, and the sidecar as `nix build .#mcp` makes it, on its image's Node | 12 of 12 cases pass |
 
-Gate A is still open. It asks for the images themselves, and this run used the application's source
-and the sidecar's package.
+This run left gate A open. It asks for the images themselves, and this run used the application's
+source and the sidecar's package. [Gate A](#gate-a) has the later run.
 
 ### Piece 5 progress
 
@@ -512,6 +512,45 @@ Evidence, 2026-12-29:
 | F | The sources and patches that Nix records for the 109 store paths of the eight images, compared with the bundle | All of them are in it. Two patches are inside its copy of nixpkgs |
 | - | The publishing steps of `release.yml`, run twice against a local registry with stand-in images | The second run left Keycloak's image and chart alone |
 | - | The refusals of the licence scripts | `.devtools/ci/test_licences.py` |
+
+### Gate A
+
+Passed, 2026-12-30, with the images Nix built from `100cf324` on amd64 and Keycloak 26.8.1 with the
+versioned realm installed by `deploy/keycloak/reconcile.mjs`.
+
+| Check | Result |
+|---|---|
+| `sidecar.mjs`: `/api` and the sidecar each accept a token for their own audience, also in a list with others | Accepted |
+| No audience, an empty one, an empty list, another service's, the other side's, and one that only starts like its own | Both answer 401 |
+| An expired token, one without `exp`, one of another issuer, an ID token, `none`, and an HMAC with the public key | Both answer 401 |
+| A disabled user, and a person without a link | `/api` answers 401. The sidecar returns no data: listing the tools answers 401, and a tool call fails |
+| 30 tokens to each side, each with a new unknown `kid` | All get 401, and each side read the keys once |
+| All of `sidecar.mjs`, with the cases of gates C and D | 32 of 32 cases pass |
+| All of `signin.mjs`, gate B in the browser | 17 of 17 cases pass |
+
+The tokens with a wrong claim differ from an accepted one in that claim only. The harness signs them
+with a second key it adds to the realm, because Keycloak would not issue them. The same key signs an
+unchanged token, which both sides accept.
+
+The sidecar does not know who is disabled or unlinked. It asks Victual, which refuses each request.
+Listing the tools answers 401. A tool call answers 200 with a failed tool that says
+`Victual answered 401`, also for a token the sidecar had not seen before. An assistant that only
+calls tools therefore sees an error, and is not asked to sign in again.
+
+To reproduce it, follow "Against the images" in the
+[harness's README](https://github.com/datagen24/victual/blob/master/.devtools/keycloak-config/README.md).
+The images' ids:
+
+| Image | Id |
+|---|---|
+| `victual-app:0.5.5` | `sha256:267795f52cf8551c06f15a7126550ec74679c94200667b2805dadf9f8182ee76` |
+| `victual-web:0.5.5` | `sha256:7e7f276d650bfe86b5cb91722fbdff5d6d40ab7f197341151cc2db364e76f6eb` |
+| `victual-mcp:0.5.5` | `sha256:dbd64e81d854804e6d2ecd67cc3ae9644ba4530fb1e915e37bcb2efa32f1ac70` |
+| `victual-migrate:0.5.5` | `sha256:83b4c2524bffbc3f2ed9d7392421a5608447b158b3c00bda5b57648ea20316d6` |
+
+Three things differ from an installation. The machine has no IPv6, so the web image's nginx ran
+without its IPv6 listener. The containers shared the host's network. Keycloak ran from its own
+distribution, not from `victual-keycloak`, which gate F tests.
 
 ## Verification
 
