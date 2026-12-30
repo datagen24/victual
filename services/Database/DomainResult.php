@@ -8,20 +8,32 @@ use PDOException;
 /** Validates the shared result inside the transaction, using the operation's pinned registry entry. */
 final class DomainResult
 {
-	private function __construct(private readonly string $code, private readonly string $message, private readonly int $status)
+	private function __construct(private readonly string $code, private readonly string $message, private readonly int $status, private readonly ?string $wireError)
 	{
 	}
 
 	public static function ForLocationDelete(PDO $database): self
 	{
-		// This v1 operation accepts an empty JSON object and no message substitutions.
+		return self::ForFixedRefusal($database, 'VQ002', 'location.has_stock', 400, null);
+	}
+
+	public static function ForRefillOrder(PDO $database): self
+	{
+		return self::ForFixedRefusal($database, 'VQ004', 'refill.order_open', 409, 'order_open');
+	}
+
+	/** These v1 operations use an empty context and have no message substitutions. */
+	private static function ForFixedRefusal(PDO $database, string $code, string $key, int $status, ?string $wireError): self
+	{
 		try
 		{
-			$entry = $database->query("SELECT code, message_template, http_status FROM victual_auth.error_registry
-				WHERE version = 1 AND code = 'VQ002' AND error_key = 'location.has_stock' AND http_status = 400
-				AND category = 'validation' AND wire_error IS NULL AND backstop_message IS NULL
+			$statement = $database->prepare("SELECT code, message_template, http_status, wire_error FROM victual_auth.error_registry
+				WHERE version = 1 AND code = ? AND error_key = ? AND http_status = ?
+				AND category = 'validation' AND wire_error IS NOT DISTINCT FROM ? AND backstop_message IS NULL
 				AND context_schema = '{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}'::jsonb
-				AND message_template ~ '[^[:space:]]' AND message_template !~ '[{}]'")->fetch(PDO::FETCH_ASSOC);
+				AND message_template ~ '[^[:space:]]' AND message_template !~ '[{}]'");
+			$statement->execute([$code, $key, $status, $wireError]);
+			$entry = $statement->fetch(PDO::FETCH_ASSOC);
 		}
 		catch (PDOException $exception)
 		{
@@ -36,7 +48,7 @@ final class DomainResult
 			throw new \Error('The database error registry is incompatible with this host');
 		}
 
-		return new self($entry['code'], $entry['message_template'], (int)$entry['http_status']);
+		return new self($entry['code'], $entry['message_template'], (int)$entry['http_status'], $entry['wire_error']);
 	}
 
 	/** The SELECT projects the composite fields, retaining the difference between SQL NULL and JSON null. */
@@ -52,7 +64,7 @@ final class DomainResult
 
 			if ($row['ok'] === false && $row['code'] === $this->code && $row['payload'] === null)
 			{
-				throw new DomainRefusal($this->message, $this->status);
+				throw new DomainRefusal($this->message, $this->status, $this->wireError);
 			}
 		}
 
