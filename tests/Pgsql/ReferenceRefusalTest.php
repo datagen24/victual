@@ -341,13 +341,17 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		try
 		{
 			// The shared DELETE handler must authorize the entity before looking up either registry.
-			// This caller may edit locations. That grant must not authorize other kinds of deletion.
-			foreach (['shopping_lists' => 'SHOPPINGLIST_ITEMS_DELETE', 'recipes' => 'RECIPES',
-				'meal_plan' => 'RECIPES_MEALPLAN', 'equipment' => 'EQUIPMENT'] as $entity => $permission)
+			// This caller may delete locations. That grant must not authorize other kinds of deletion.
+			foreach ([
+				'shopping_lists' => 'SHOPPING_LISTS_DELETE',
+				'recipes' => 'RECIPES_DELETE',
+				'meal_plan' => 'MEAL_PLAN_ENTRIES_DELETE',
+				'equipment' => 'EQUIPMENT_DELETE',
+			] as $entity => $permission)
 			{
 				$denied = self::delete($entity, $class);
 				self::assertSame(403, $denied['status'], $entity);
-				self::assertSame(['error_message' => 'Permission missing: ' . $permission], json_decode($denied['body'], true));
+				self::assertSame(['error_message' => 'Permission missing: ' . $permission], json_decode($denied['body'], true), $entity);
 			}
 
 			$missing = self::delete('locations', 2147483647);
