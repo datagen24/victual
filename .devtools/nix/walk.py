@@ -50,6 +50,8 @@ EXPECTED_API_STATUS = {
     "/print/shoppinglist/thermal": {400, 404},
     # There are no connected apps without an OAuth issuer, and a fresh instance has none.
     "/user/connected-apps": {404},
+    # The same without an issuer: there is no Keycloak login to require.
+    "/oauth/login-requirement": {404},
 }
 
 
