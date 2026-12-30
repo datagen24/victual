@@ -123,6 +123,11 @@ class ConsumptionRecipeService extends BaseService
 		return [$recipe, $rights];
 	}
 
+	private function RequireRefillPermission(int $userId): void
+	{
+		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+	}
+
 	/**
 	 * Locks a recipe and requires a right on it, for the refill records that belong to it
 	 * (ADR-0042 section 1): `read` for reading a recipe's refill data, `edit` for recording or
@@ -135,7 +140,7 @@ class ConsumptionRecipeService extends BaseService
 	 */
 	public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate): array
 	{
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireRefillPermission($userId);
 
 		return $this->Authorise($recipeId, $userId, $right, $forUpdate);
 	}
@@ -150,7 +155,7 @@ class ConsumptionRecipeService extends BaseService
 	 */
 	public function LockReadableRefillRecipeIds(int $userId): array
 	{
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireRefillPermission($userId);
 		$db = $this->Db();
 		$candidates = $db->prepare('SELECT r.id FROM consumption_recipes r
 			JOIN consumption_recipe_rights rights ON rights.recipe_id = r.id
@@ -162,14 +167,14 @@ class ConsumptionRecipeService extends BaseService
 			return [];
 		}
 
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireRefillPermission($userId);
 		$locks = $db->prepare('SELECT id FROM consumption_recipes WHERE id = ANY(?::integer[]) ORDER BY id FOR SHARE');
 		$locks->execute(['{' . implode(',', $ids) . '}']);
 		$lockedIds = $locks->fetchAll(\PDO::FETCH_COLUMN);
 
 		// A lock wait can outlive either grant. Check both in fresh statements and restrict
 		// the rights query to rows this transaction actually locked.
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireRefillPermission($userId);
 		$rights = $db->prepare('SELECT recipe_id FROM consumption_recipe_rights WHERE user_id = ? AND recipe_id = ANY(?::integer[])');
 		$rights->execute([$userId, '{' . implode(',', $lockedIds) . '}']);
 

@@ -170,7 +170,6 @@ services/ConsumptionEventService.php	ConsumptionEventService::RequireConsume	STO
 services/ConsumptionEventService.php	ConsumptionEventService::RequireStockView	STOCK_VIEW	2
 services/ConsumptionMappingService.php	ConsumptionMappingService::Put	STOCK_CONSUME	1
 services/ConsumptionMappingService.php	ConsumptionMappingService::Put	STOCK_VIEW	1
-services/ConsumptionRecipeService.php	ConsumptionRecipeService::AuthoriseRefill	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::Consume	STOCK_CONSUME	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::Consume	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::CreateRecipe	STOCK_CONSUME	1
@@ -183,6 +182,7 @@ services/ConsumptionRecipeService.php	ConsumptionRecipeService::ListEvents	STOCK
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::ListRecipes	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::ListShares	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::RemoveShare	STOCK_VIEW	1
+services/ConsumptionRecipeService.php	ConsumptionRecipeService::RequireRefillPermission	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::SetShare	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::TransferOwnership	STOCK_VIEW	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::UndoConsumption	STOCK_EDIT	1
