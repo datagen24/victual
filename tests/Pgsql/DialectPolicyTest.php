@@ -11,6 +11,8 @@ use Victual\Services\Database\PostgresDialect;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Victual\Tests\Support\Subprocess;
+use Victual\Tests\Support\SuiteConnection;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Two small things nothing else asks: which entity a caller may read at all, and what a
@@ -178,6 +180,107 @@ class DialectPolicyTest extends PgsqlSchemaTestCase
 
 		self::grant([User::PERMISSION_EQUIPMENT_VIEW]);
 		EntityReadPolicy::Check(self::request(), 'equipment');
+	}
+
+	// ----- PostgresDialect::OnConnected ----------------------------------------------
+
+	public function testChangeTimeCreationRecoversWhenTwoMigratorsOpenAnEmptyDatabase(): void
+	{
+		$database = SuiteConnection::CreateEmptyDatabase();
+		$child = null;
+		try
+		{
+			$winner = SuiteConnection::AsMigrator($database);
+			$winner->beginTransaction();
+			(new PostgresDialect())->OnConnected($winner);
+			// Leave the table empty so only the losing connection can seed the row.
+			$winner->exec('DELETE FROM system_db_changed_time');
+
+			$child = Subprocess::start([PHP_BINARY, __DIR__ . '/dialect-subprocess-helper.php', 'change-time', $database]);
+			$loserPid = (int)$child->readLine(10);
+			self::assertGreaterThan(0, $loserPid);
+			$waiting = $winner->prepare('SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))');
+			$deadline = microtime(true) + 10;
+			do
+			{
+				$waiting->execute([$loserPid]);
+				$blocked = $waiting->fetchColumn();
+				if (!$blocked)
+				{
+					usleep(10000);
+				}
+			} while (!$blocked && microtime(true) < $deadline);
+
+			self::assertTrue($blocked, 'The second migrator must block on the uncommitted CREATE.');
+			$winner->commit();
+
+			$result = Subprocess::Completed($child->finish(30));
+			self::assertSame(0, $result['exit'], $result['stderr']);
+			self::assertSame([1], $winner->query('SELECT id FROM system_db_changed_time')->fetchAll(PDO::FETCH_COLUMN));
+		}
+		finally
+		{
+			$child?->abort();
+			SuiteConnection::DropDatabase($database);
+		}
+	}
+
+	public static function changeTimeRaceCodes(): array
+	{
+		return [['42P07'], ['23505'], ['23P01']];
+	}
+
+	#[DataProvider('changeTimeRaceCodes')]
+	public function testChangeTimeCreationSeedsTheRowAfterEachToleratedSqlstate(string $code): void
+	{
+		$database = SuiteConnection::CreateEmptyDatabase();
+		try
+		{
+			// A single server need not emit every catalog error. Install the winner's DDL
+			// at the losing CREATE and have PostgreSQL raise the selected code on the loser.
+			$loser = new class($database, $code, SuiteConnection::AsMigrator($database)) extends PDO {
+				public bool $injected = false;
+
+				public function __construct(string $database, private string $code, private PDO $winner)
+				{
+					parent::__construct('pgsql:host=' . getenv('PGHOST') . ';port=' . getenv('PGPORT') . ';dbname=' . $database,
+						getenv('SUITE_MIGRATE_USER'), getenv('SUITE_MIGRATE_PASSWORD'), [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+				}
+
+				public function exec(string $statement): int|false
+				{
+					if (str_starts_with($statement, 'CREATE TABLE '))
+					{
+						$this->winner->exec($statement);
+						$this->injected = true;
+						return parent::exec("DO \$\$ BEGIN RAISE EXCEPTION 'catalog conflict' USING ERRCODE = " . $this->quote($this->code) . "; END \$\$");
+					}
+					return parent::exec($statement);
+				}
+			};
+			(new PostgresDialect())->OnConnected($loser);
+			self::assertTrue($loser->injected);
+			self::assertSame([1], $loser->query('SELECT id FROM system_db_changed_time')->fetchAll(PDO::FETCH_COLUMN));
+		}
+		finally
+		{
+			SuiteConnection::DropDatabase($database);
+		}
+	}
+
+	public function testChangeTimeCreationPropagatesInsufficientPrivilegeOnAnEmptyDatabase(): void
+	{
+		$database = SuiteConnection::CreateEmptyDatabase();
+		try
+		{
+			$this->expectException(\PDOException::class);
+			$this->expectExceptionCode('42501');
+			(new PostgresDialect())->OnConnected(SuiteConnection::AsApplication($database));
+		}
+		finally
+		{
+			SuiteConnection::DropDatabase($database);
+		}
 	}
 
 	// ----- ADR-0008: SQLite is not a runtime engine ----------------------------------
