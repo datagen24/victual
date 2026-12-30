@@ -215,8 +215,15 @@ class OAuthScopes
 	 * @param string[] $scopes
 	 * @return string[] Permission names, for User::LimitCredentialTo()
 	 */
-	public static function PermissionsOf(array $scopes): array
+	public static function PermissionsOf(array $scopes, string $pattern = ''): array
 	{
+		// STOCK_VIEW also grants stock entry reads. A medication scope must never
+		// supply those to a catalog write that can trigger automatic shopping updates.
+		if (preg_match(self::MEDICATION_ROUTES, $pattern) !== 1)
+		{
+			$scopes = array_diff($scopes, [self::READ_MEDICATIONS]);
+		}
+
 		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
 	}
 

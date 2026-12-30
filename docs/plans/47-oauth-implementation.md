@@ -149,6 +149,9 @@ A booking or correction needs `victual:read.base` to return its rows. Undo needs
 `victual:stock`. Neither scope permits thermal printing or product merges.
 `STOCK_PURCHASE` and `STOCK_CONSUME` remain the booking actions even though the hierarchy
 also puts other permissions below them. The operation list still excludes medication writes.
+Only medication routes use the `STOCK_VIEW` grant from `victual:read.medications`.
+A catalog edit can trigger automatic shopping list updates only when the token also
+covers stock reads and shopping list writes.
 
 ### The sidecar
 

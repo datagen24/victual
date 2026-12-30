@@ -371,16 +371,50 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$path = '/api/stock/transactions/' . $receipt['json'][0]['transaction_id'];
 		self::assertSame(403, self::withToken($stock, 'GET', $path)['status']);
 		self::assertSame(403, self::withToken($stock, 'POST', "$path/undo")['status']);
-		self::$db->exec("UPDATE products SET min_stock_amount = 5 WHERE id = 9650");
+		self::$db->exec("UPDATE products SET min_stock_amount = 20 WHERE id = 9650");
 		self::$db->exec("INSERT INTO user_settings (user_id, key, value) VALUES (" . self::USER . ", 'shopping_list_auto_add_below_min_stock_amount', '1')");
-		self::assertSame(200, $post('consume')['status']);
-		self::assertSame(0, self::Number('SELECT count(*) FROM shopping_list WHERE product_id = 9650'));
+		try
+		{
+			self::assertSame(200, $post('consume')['status']);
+			self::assertSame(0, self::Number('SELECT count(*) FROM shopping_list WHERE product_id = 9650'));
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_settings WHERE user_id = " . self::USER . " AND key = 'shopping_list_auto_add_below_min_stock_amount'");
+			self::$db->exec('UPDATE products SET min_stock_amount = 0 WHERE id = 9650');
+		}
 		$body = ['product_id' => 9650];
 		$list = '/api/stock/shoppinglist/add-product';
 		self::assertSame(403, self::withToken($stock, 'POST', $list, $body)['status']);
 		$shopping = self::token([OAuthScopes::READ_BASE, OAuthScopes::SHOPPING]);
 		self::assertSame(204, self::withToken($shopping, 'POST', $list, $body)['status']);
 		self::assertSame(403, self::withToken($shopping, 'POST', '/api/objects/shopping_lists', ['name' => 'header'])['status']);
+	}
+
+	public function testMedicationScopeCannotSupplyStockReadsForAutomaticShoppingUpdates(): void
+	{
+		self::createStockProduct();
+		self::grant('PRODUCTS_UPDATE');
+		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+			VALUES (9651, 'token-shortfall', 9650, 9650, 9650, 9650, 9650)");
+		self::$db->exec("INSERT INTO user_settings (user_id, key, value) VALUES (" . self::USER . ", 'shopping_list_auto_add_below_min_stock_amount', '1')");
+		try
+		{
+			$save = fn ($read) => self::withToken(self::token([$read, OAuthScopes::CATALOG, OAuthScopes::SHOPPING]),
+				'PUT', '/api/objects/products/9651', ['min_stock_amount' => 5]);
+			$items = fn () => self::Number('SELECT count(*) FROM shopping_list WHERE product_id = 9651');
+			$response = $save(OAuthScopes::READ_MEDICATIONS);
+			self::assertSame(204, $response['status'], $response['body']);
+			self::assertSame(0, $items(), 'Reading medications does not allow deriving a list from stock');
+			self::assertSame(204, $save(OAuthScopes::READ_BASE)['status']);
+			self::assertSame(1, $items(), 'The same update with stock read access adds the missing product');
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_settings WHERE user_id = " . self::USER . " AND key = 'shopping_list_auto_add_below_min_stock_amount'");
+			self::$db->exec('DELETE FROM shopping_list WHERE product_id = 9651');
+			self::$db->exec('DELETE FROM products WHERE id = 9651');
+		}
 	}
 
 	public function testCatalogScopeConfersOnlyTheAllowedCreateAndUpdateLeaves(): void

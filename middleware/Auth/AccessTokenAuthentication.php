@@ -97,7 +97,7 @@ class AccessTokenAuthentication
 	 */
 	public function Authorize(string $method, ?RouteInterface $route): ?Response
 	{
-		User::LimitCredentialTo(OAuthScopes::PermissionsOf($this->Grant->Scopes));
+		User::LimitCredentialTo(OAuthScopes::PermissionsOf($this->Grant->Scopes, $route?->getPattern() ?? ''));
 		AccessTokenGrants::GetInstance()->SetActing($this->Grant);
 
 		if ($route === null)
