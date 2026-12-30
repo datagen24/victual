@@ -29,7 +29,8 @@ export const expiringSoon: ToolDefinition<typeof inputSchema, typeof outputSchem
   title: "Expiring soon",
   description:
     "Products due within the next few days, already overdue (best before passed), or expired (use-by passed), in three sections.",
-  permission: "STOCK_VIEW",
+  permission: "STOCK_ENTRIES_READ",
+  alsoRequires: ["PRODUCTS_READ", "QUANTITY_UNITS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

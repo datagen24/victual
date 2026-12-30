@@ -265,7 +265,7 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	public function testNewlyDocumentedPermissionGatesAnswer403(): void
 	{
 		$cases = [
-			['/api/stock', '/stock', User::PERMISSION_STOCK_VIEW],
+			['/api/stock', '/stock', User::PERMISSION_STOCK_ENTRIES_READ],
 			['/api/labels/templates', '/labels/templates', User::PERMISSION_ADMIN],
 			['/api/calendar/ical', '/calendar/ical', User::PERMISSION_CALENDAR_VIEW],
 		];

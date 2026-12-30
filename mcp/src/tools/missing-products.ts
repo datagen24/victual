@@ -23,7 +23,8 @@ export const missingProducts: ToolDefinition<typeof inputSchema, typeof outputSc
   name: "missing_products",
   title: "Missing products",
   description: "Products below their minimum stock amount, with how much is missing.",
-  permission: "STOCK_VIEW",
+  permission: "STOCK_ENTRIES_READ",
+  alsoRequires: ["PRODUCTS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

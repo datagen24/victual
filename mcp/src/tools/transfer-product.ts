@@ -30,7 +30,7 @@ export const transferProduct: ToolDefinition<typeof inputSchema, typeof outputSc
   title: "Move product",
   description: "Move an amount of a product that is in stock from one location to another.",
   permission: "STOCK_TRANSFER",
-  alsoRequires: ["STOCK_VIEW"],
+  alsoRequires: ["STOCK_ENTRIES_READ"],
   write: true,
   inputSchema,
   outputSchema,

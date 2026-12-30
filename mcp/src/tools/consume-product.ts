@@ -27,7 +27,7 @@ export const consumeProduct: ToolDefinition<typeof inputSchema, typeof outputSch
   description:
     "Book an amount of a product as used up (or spoiled), taking it out of stock. Fails if there is not enough in stock.",
   permission: "STOCK_CONSUME",
-  alsoRequires: ["STOCK_VIEW"],
+  alsoRequires: ["STOCK_ENTRIES_READ"],
   write: true,
   destructive: true,
   inputSchema,

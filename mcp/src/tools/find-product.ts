@@ -37,7 +37,8 @@ export const findProduct: ToolDefinition<typeof inputSchema, typeof outputSchema
   title: "Find product",
   description:
     "Resolve a product name to its id (the other tools take ids), with its unit and how much is in stock. Substring match.",
-  permission: "STOCK_VIEW",
+  permission: "PRODUCTS_READ",
+  alsoRequires: ["STOCK_ENTRIES_READ", "QUANTITY_UNITS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

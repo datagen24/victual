@@ -38,9 +38,10 @@ chart, set `mcp.enabledTools` in the values file rather than editing the ConfigM
 the next upgrade would revert.
 
 - Listed only to a key that is not `read_only` and whose user holds the tool's permission
-  (`SHOPPINGLIST_ITEMS_ADD`, `STOCK_CONSUME`, `STOCK_PURCHASE`). `consume_product` and
-  `purchase_product` also need `STOCK_VIEW`, because Victual answers their POST with the
-  booked `stock_log` rows. Hiding is UX; Victual enforces on every forwarded call.
+  (`SHOPPING_LIST_ITEMS_CREATE`, `STOCK_CONSUME`, `STOCK_PURCHASE`). `consume_product` and
+  `purchase_product` also need `STOCK_ENTRIES_READ`, because Victual answers their POST with the
+  booked `stock_log` rows. Increasing an existing list item also requires
+  `SHOPPING_LIST_ITEMS_UPDATE`. Victual checks each forwarded call.
 - The tool fields differ from the REST fields: `amount` -> `product_amount` and
   `shopping_list_id` -> `list_id` on the shopping-list route, `due_date` ->
   `best_before_date` on purchase. `shopping_location_id` keeps its name.
@@ -56,14 +57,19 @@ the next upgrade would revert.
 
 `inventory_product` (set an absolute amount; an unchanged amount books nothing),
 `open_product`, `transfer_product`, `undo_transaction` and `check_off_shopping_list_item`
-join the three above in `stock-write`. A pantry walk is `find_product` or
+join the three above in `stock-write`. Undo needs `STOCK_BOOKINGS_UNDO`.
+Checking off an item needs `SHOPPING_LIST_ITEMS_UPDATE`. See the
+[permission map](../docs/mcp-interface-spec.md#57-master-data-and-barcode-reads-adr-0052)
+for the reads that inventory needs.
+
+A pantry walk is `find_product` or
 `create_product`, then `inventory_product`, and `undo_transaction` takes back a wrong
 count by the `transaction_id` it returned. In a later conversation, `recent_transactions`
 (a read in `all-read`) lists a product's newest stock journal rows with their
 `transaction_id`, so an undo does not depend on the conversation that booked. It returns
 no price. `set_due_date`, also in `stock-write`, sets the due date of stock already on
-hand, for a product counted before it had a shelf life. It needs `STOCK_EDIT` and
-`STOCK_VIEW`, changes nothing else on the entry, and makes one undoable transaction per
+hand, for a product counted before it had a shelf life. It needs `STOCK_ENTRIES_UPDATE` and
+`STOCK_ENTRIES_READ`, changes nothing else on the entry, and makes one undoable transaction per
 entry.
 
 ## Catalog tools (ADR-0052)

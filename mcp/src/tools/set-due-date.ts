@@ -36,8 +36,8 @@ export const setDueDate: ToolDefinition<typeof inputSchema, typeof outputSchema>
   title: "Set due date of stock on hand",
   description:
     "Set the due date of a product's stock already on hand, for example after counting a product created without a shelf life. Only the date changes. Narrow it with location_id or current_due_date; stock bought at different times usually has different dates. To change the date for future stock, use update_product's default_best_before_days.",
-  permission: "STOCK_EDIT",
-  alsoRequires: ["STOCK_VIEW"],
+  permission: "STOCK_ENTRIES_UPDATE",
+  alsoRequires: ["STOCK_ENTRIES_READ"],
   write: true,
   destructive: true,
   inputSchema,

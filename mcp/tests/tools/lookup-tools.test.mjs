@@ -131,11 +131,11 @@ test("lookup_barcode: a barcode is path-encoded, and a refusal other than 400 st
   assert.equal(lookupBarcode.inputSchema.safeParse({ barcode: "   " }).success, false);
 });
 
-test("the new reads join all-read, need STOCK_VIEW, and are read-only", () => {
-  for (const tool of [listLocations, listQuantityUnits, listProductGroups, lookupBarcode]) {
+test("catalog reads require their resource permission and stay read-only", () => {
+  for (const [tool, permission] of [[listLocations, "LOCATIONS_READ"], [listQuantityUnits, "QUANTITY_UNITS_READ"], [listProductGroups, "PRODUCT_GROUPS_READ"], [lookupBarcode, "PRODUCTS_READ"]]) {
     assert.ok(ALL_READ_TOOLS.includes(tool.name), tool.name);
     assert.ok(ALL_TOOLS.includes(tool), tool.name);
-    assert.equal(tool.permission, "STOCK_VIEW");
+    assert.equal(tool.permission, permission);
     assert.notEqual(tool.write, true);
   }
 });

@@ -260,26 +260,21 @@ Six tools, the plan's table made concrete. Shared conventions first:
 - **`tools/list` reflects what the key can actually do** (Open question 2, adopted).
   Serving the list, the sidecar calls `GET /api/user/capabilities` (§4.2 item 5) with
   the request's credential and filters the config-enabled tools by a static tool →
-  permission map. A tool is listed only when the key's user holds its permission, and
-  write tools (§6) additionally require the key not be `read_only`. The map for this
-  spec's nine tools: `STOCK` for `stock_overview`/`expiring_soon`/`missing_products`/
-  `find_product`, `SHOPPINGLIST` for `shopping_list`, `RECIPES` for
-  `recipes_i_can_cook`, `SHOPPINGLIST_ITEMS_ADD` for `add_to_shopping_list`,
-  `STOCK_CONSUME` for `consume_product`, `STOCK_PURCHASE` for `purchase_product`
-  (constants from `controllers/Users/User.php`). One probe per `tools/list` request —
-  stateless, nothing cached across requests. `tools/call` does *not* probe: Victual
-  enforces on the forwarded call, and a race (permission revoked between list and
-  call) surfaces as an honest `forbidden` (§7).
-  > **Amended 2026-09-19.** The permission names in that map predate
-  > [plan 19](plans/19-rbac.md)'s read/write split. The rule stated first — each tool
-  > checks what "the equivalent REST route" checks — is the one that holds, and those
-  > routes check the `*_VIEW` leaves. The map as built is therefore `STOCK_VIEW`
-  > (`stock_overview`, `expiring_soon`, `missing_products`, `find_product`),
-  > `SHOPPINGLIST_VIEW` (`shopping_list`, which also requires `STOCK_VIEW` because it
-  > reads `products` and `quantity_units` for names) and `RECIPES_VIEW`
-  > (`recipes_i_can_cook`). The
-  > write tools' `SHOPPINGLIST_ITEMS_ADD`, `STOCK_CONSUME` and `STOCK_PURCHASE` are already
-  > leaves and stand as written.
+  permission map. A tool needs every permission for its required REST calls. A write
+  tool also needs a writable credential. The sidecar checks capabilities once per
+  list request. Victual checks permissions when the tool runs, so revocation between
+  listing and calling a tool can still return `forbidden` (§7).
+  - `stock_overview`, `expiring_soon`, `missing_products` and `find_product` need
+    `STOCK_ENTRIES_READ` and `PRODUCTS_READ`. All except `missing_products` also
+    need `QUANTITY_UNITS_READ` for unit names.
+  - `shopping_list` needs `SHOPPING_LIST_ITEMS_READ`, `PRODUCTS_READ` and
+    `QUANTITY_UNITS_READ`. `recipes_i_can_cook` still needs `RECIPES_VIEW`.
+  - `recent_transactions` needs `STOCK_JOURNAL_READ`, `PRODUCTS_READ` and
+    `QUANTITY_UNITS_READ`. Reading the journal and undoing a transaction are separate grants.
+  - `add_to_shopping_list` needs `SHOPPING_LIST_ITEMS_CREATE`. If the product is
+    already on the list, increasing its quantity also needs `SHOPPING_LIST_ITEMS_UPDATE`.
+  - `consume_product` and `purchase_product` need `STOCK_CONSUME` and
+    `STOCK_PURCHASE` respectively. Both need `STOCK_ENTRIES_READ` for the receipt.
 - **`tools/list` order and caching**: fixed, deterministic order; `ttlMs: 300000`,
   `cacheScope: "private"` — the list now varies per key, so it is private by
   necessity, and five minutes bounds how long a revoked permission or flipped
@@ -367,8 +362,11 @@ Appendix A for why nothing may depend on that internal naming convention again).
 
 Added by [ADR-0052](adr/0052-the-mcp-sidecar-builds-the-catalog-and-the-chart-exposes-it.md)
 decision 1 for building a catalog: the catalog tools in §6 take ids, and these lists are
-where a model finds them. Each needs `STOCK_VIEW`, which `EntityReadPolicy` checks for all
-the routes they read, and each is part of `all-read`.
+where a model finds them. All four belong to `all-read`. The three lists need
+`LOCATIONS_READ`, `QUANTITY_UNITS_READ` and `PRODUCT_GROUPS_READ` respectively.
+The product details returned by `lookup_barcode` and used by `inventory_product`
+require `PRODUCTS_READ`, `STOCK_ENTRIES_READ`, `PRODUCT_BARCODES_READ`,
+`QUANTITY_UNITS_READ`, `LOCATIONS_READ` and `PRODUCT_SUBSTITUTIONS_READ`.
 
 | Tool | Input | Backed by | Output row |
 |---|---|---|---|
@@ -423,9 +421,9 @@ takes `request_id` (below). `inventory_product` sets an absolute amount. Victual
 a new amount equal to the current one, so the tool reads the current amount first, and
 an unchanged amount books nothing and answers `changed: false`. `undo_transaction` is
 not one of ADR-0046's bookings and carries no key. Checking an item off is an edit;
-removing one stays in the UI. Each booking needs its permission plus `STOCK_VIEW`
-(`STOCK_INVENTORY`, `STOCK_OPEN`, `STOCK_TRANSFER`), undo needs `STOCK_EDIT`, and
-checking off needs `SHOPPINGLIST_ITEMS_ADD`.
+removing one stays in the UI. Each booking needs its permission plus `STOCK_ENTRIES_READ`
+(`STOCK_INVENTORY`, `STOCK_OPEN`, `STOCK_TRANSFER`), undo needs `STOCK_BOOKINGS_UNDO`, and
+checking off needs `SHOPPING_LIST_ITEMS_UPDATE`.
 
 `set_due_date` was added on 2026-10-23 (ADR-0052 decision 1, as amended) and joins
 `stock-write`. A product created without `default_best_before_days` has every count dated
@@ -441,7 +439,7 @@ due date of stock already on hand and nothing else on the entry.
   not one of ADR-0046's bookings and carries no key.
 - If an edit fails after others succeeded, the error names the entries already changed and
   their transactions.
-- It needs `STOCK_EDIT` plus `STOCK_VIEW` and carries `destructiveHint`. The entries answer
+- It needs `STOCK_ENTRIES_UPDATE` plus `STOCK_ENTRIES_READ` and carries `destructiveHint`. The entries answer
   carries prices, and none of them leaves the tool.
 
 **On `shopping_location_id`, which reads worse than `store_id` and is the right name
@@ -530,7 +528,7 @@ Two layers, never mixed:
   work, shaped so a model can act on them:
 
   ```json
-  { "error": "forbidden", "message": "The API key's user lacks STOCK_EDIT.", "victual_status": 403 }
+  { "error": "forbidden", "message": "The API key's user lacks STOCK_ENTRIES_UPDATE.", "victual_status": 403 }
   ```
 
   `error` is one of `unauthorized` (bad/expired key — the user must fix the client

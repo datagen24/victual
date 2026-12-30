@@ -69,8 +69,8 @@ test("recent_transactions: include_undone false filters server-side, and the lim
   }
 });
 
-test("recent_transactions is a STOCK_VIEW read in all-read, and undo_transaction points to it", () => {
-  assert.equal(recentTransactions.permission, "STOCK_VIEW");
+test("recent_transactions is a STOCK_JOURNAL_READ read in all-read, and undo_transaction points to it", () => {
+  assert.equal(recentTransactions.permission, "STOCK_JOURNAL_READ");
   assert.equal(recentTransactions.write, undefined);
   assert.ok(ALL_READ_TOOLS.includes("recent_transactions"));
   assert.equal(WRITE_TOOLS.includes("recent_transactions"), false);

@@ -15,7 +15,7 @@ export const listQuantityUnits: ToolDefinition<typeof inputSchema, typeof output
   name: "list_quantity_units",
   title: "List quantity units",
   description: "List the quantity units (piece, can, pack, gram...) with their ids, for creating products.",
-  permission: "STOCK_VIEW",
+  permission: "QUANTITY_UNITS_READ",
   inputSchema,
   outputSchema,
   handler: async (_input, ctx) => {

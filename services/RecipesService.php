@@ -28,7 +28,7 @@ class RecipesService extends BaseService
 	 * @param int $recipeId
 	 * @param int[]|null $excludedProductIds Product ids to skip (null means none)
 	 */
-	public function AddNotFulfilledProductsToShoppingList($recipeId, $excludedProductIds = null)
+	public function AddNotFulfilledProductsToShoppingList($recipeId, $excludedProductIds = null, ?callable $authorizeUpdate = null)
 	{
 		$recipe = $this->DB->recipes($recipeId);
 		$recipePositions = $this->GetRecipesPosResolved();
@@ -75,6 +75,10 @@ class RecipesService extends BaseService
 					if ($alreadyExistingEntry)
 					{
 						// Update
+						if ($authorizeUpdate !== null)
+						{
+							$authorizeUpdate();
+						}
 						$alreadyExistingEntry->update([
 							'amount' => $alreadyExistingEntry->amount + $toOrderAmount
 						]);

@@ -12,7 +12,7 @@ import { createLogger } from "../../dist/log.js";
 import { ALL_TOOLS } from "../../dist/tools/index.js";
 import { API_AUDIENCE, GRANT, MCP_AUDIENCE, startIssuer, startVictual } from "../support/issuer.mjs";
 
-const EVERYTHING = ["STOCK_VIEW", "SHOPPINGLIST_VIEW", "RECIPES_VIEW", "SHOPPINGLIST_ITEMS_ADD", "STOCK_CONSUME"];
+const EVERYTHING = ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "SHOPPING_LIST_ITEMS_READ", "RECIPES_VIEW", "SHOPPING_LIST_ITEMS_CREATE", "STOCK_CONSUME"];
 const ASSERTION = "projected.service-account.token";
 
 let idp, victual, sidecar, base, directory, config, logged;
@@ -28,7 +28,7 @@ beforeEach(async () => {
   console.error = console.log = (line) => logged.push(String(line));
   [idp, victual] = await Promise.all([startIssuer(), startVictual()]);
   await writeFile(join(directory, "token"), `${ASSERTION}\n`);
-  victual.state.capabilities = { key_type: null, read_only: true, permissions: ["STOCK_VIEW"], user_permissions: EVERYTHING };
+  victual.state.capabilities = { key_type: null, read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"], user_permissions: EVERYTHING };
   config = {
     VICTUAL_BASE_URL: victual.url,
     MCP_PORT: 0,

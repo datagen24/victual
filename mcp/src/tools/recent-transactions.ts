@@ -35,7 +35,8 @@ export const recentTransactions: ToolDefinition<typeof inputSchema, typeof outpu
   title: "Recent stock transactions",
   description:
     "List a product's newest stock journal rows: purchases, consumes, counts, opens, moves and edits, with the transaction_id undo_transaction takes. Rows that share a transaction_id are one booking, and an undo reverses them together. A row marked undone cannot be undone again.",
-  permission: "STOCK_VIEW",
+  permission: "STOCK_JOURNAL_READ",
+  alsoRequires: ["PRODUCTS_READ", "QUANTITY_UNITS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

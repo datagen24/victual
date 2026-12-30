@@ -140,7 +140,7 @@ class ShoppingListShortfallVisibilityTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString(self::BARCODE, (string)$response->getBody(), 'the picker can find the product by its barcode');
 	}
 
-	/** Adding the products below their minimum needs STOCK_VIEW as well as SHOPPINGLIST_ITEMS_ADD. */
+	/** Adding the products below their minimum needs STOCK_ENTRIES_READ as well as SHOPPING_LIST_ITEMS_CREATE. */
 	public function testAddingTheMissingProductsNeedsStockView(): void
 	{
 		$add = function ()
@@ -151,10 +151,14 @@ class ShoppingListShortfallVisibilityTest extends PgsqlSchemaTestCase
 			return self::$stockApi->AddMissingProductsToShoppingList($request, new Response(), []);
 		};
 
-		self::assumeGrants(['SHOPPINGLIST_ITEMS_ADD']);
-		self::assertSame(403, self::actionStatus($add), 'without STOCK_VIEW the shortfall set is not added');
+		self::assumeGrants(['SHOPPING_LIST_ITEMS_CREATE']);
+		self::assertSame(403, self::actionStatus($add), 'without STOCK_ENTRIES_READ the shortfall set is not added');
 
-		self::assumeGrants(['SHOPPINGLIST_ITEMS_ADD', 'STOCK_VIEW']);
-		self::assertSame(204, self::actionStatus($add), 'with it the missing products are added');
+		self::assumeGrants(['SHOPPING_LIST_ITEMS_CREATE', 'STOCK_ENTRIES_READ']);
+		self::assertSame(403, self::actionStatus($add), 'creating items cannot raise the quantity of an existing item');
+		self::assertSame(1, (int)self::$db->query('SELECT amount FROM shopping_list WHERE id = ' . self::ITEM)->fetchColumn());
+
+		self::assumeGrants(['SHOPPING_LIST_ITEMS_CREATE', 'SHOPPING_LIST_ITEMS_UPDATE', 'STOCK_ENTRIES_READ']);
+		self::assertSame(204, self::actionStatus($add), 'the existing item can be updated');
 	}
 }

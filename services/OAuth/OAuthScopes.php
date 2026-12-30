@@ -33,16 +33,24 @@ class OAuthScopes
 	private const INCLUDES = [self::READ_ALL => [self::READ_BASE, self::READ_MEDICATIONS]];
 
 	/**
-	 * The routes that serve medication records (ADR-0070 decision 2). They check STOCK_VIEW, as
-	 * stock does, so permissions do not tell the two apart and the path has to.
+	 * The routes that serve medication records (ADR-0070 decision 2). They still check
+	 * STOCK_VIEW until plan 42 piece 8, so keep the path check independent of the ceiling.
 	 */
 	private const MEDICATION_ROUTES = '#^/api/(consumption|refills)(/|$)#';
 
 	/** What every read scope but the medications one confers. */
 	private const READS = [
+		// Files, labels and other unmigrated reads still need the parent until pieces 5–8.
 		User::PERMISSION_STOCK_VIEW,
+		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_STOCK_JOURNAL_READ,
+		User::PERMISSION_PRODUCTS_READ, User::PERMISSION_PRODUCT_BARCODES_READ,
+		User::PERMISSION_LOCATIONS_READ, User::PERMISSION_PRODUCT_GROUPS_READ,
+		User::PERMISSION_QUANTITY_UNITS_READ, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ,
+		User::PERMISSION_STORES_READ, User::PERMISSION_STORAGE_CLASSES_READ,
+		User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_READ, User::PERMISSION_PRODUCT_MINIMUM_STOCK_READ,
+		User::PERMISSION_MQTT_PRODUCT_ENTITIES_READ,
 		User::PERMISSION_STOCK_PRICES_VIEW,
-		User::PERMISSION_SHOPPINGLIST_VIEW,
+		User::PERMISSION_SHOPPING_LISTS_READ, User::PERMISSION_SHOPPING_LIST_ITEMS_READ,
 		User::PERMISSION_RECIPES_VIEW,
 		User::PERMISSION_MEALPLAN_VIEW,
 		User::PERMISSION_CHORES_VIEW,
@@ -61,8 +69,8 @@ class OAuthScopes
 		self::READ_MEDICATIONS => [User::PERMISSION_STOCK_VIEW],
 		self::READ_ALL => self::READS,
 		self::SHOPPING => [
-			User::PERMISSION_SHOPPINGLIST_ITEMS_ADD,
-			User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE
+			User::PERMISSION_SHOPPING_LISTS_CREATE, User::PERMISSION_SHOPPING_LISTS_UPDATE, User::PERMISSION_SHOPPING_LISTS_DELETE,
+			User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE, User::PERMISSION_SHOPPING_LIST_ITEMS_DELETE
 		],
 		self::STOCK => [
 			User::PERMISSION_STOCK_PURCHASE,
@@ -70,7 +78,8 @@ class OAuthScopes
 			User::PERMISSION_STOCK_TRANSFER,
 			User::PERMISSION_STOCK_INVENTORY,
 			User::PERMISSION_STOCK_OPEN,
-			User::PERMISSION_STOCK_EDIT
+			User::PERMISSION_STOCK_ENTRIES_UPDATE,
+			User::PERMISSION_STOCK_BOOKINGS_UNDO
 		],
 		self::CATALOG => [
 			User::PERMISSION_PRODUCTS_CREATE, User::PERMISSION_PRODUCTS_UPDATE,
@@ -88,15 +97,17 @@ class OAuthScopes
 		]
 	];
 
-	private const LIST_ADD = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
-	private const LIST_ADD_FROM_STOCK = [[self::SHOPPING, self::READ_BASE], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
-	private const LIST_REMOVE = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE]];
-	private const PURCHASE = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_PURCHASE]];
-	private const CONSUME = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_CONSUME]];
-	private const TRANSFER = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_TRANSFER]];
-	private const INVENTORY = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_INVENTORY]];
-	private const OPEN = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_OPEN]];
-	private const CORRECT = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_EDIT]];
+	private const LIST_ADD = [[self::SHOPPING], [User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE]];
+	private const LIST_ADD_FROM_STOCK = [[self::SHOPPING, self::READ_BASE], [User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const LIST_ADD_FROM_RECIPE = [[self::SHOPPING, self::READ_BASE], [User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_RECIPES_READ]];
+	private const LIST_REMOVE = [[self::SHOPPING], [User::PERMISSION_SHOPPING_LIST_ITEMS_DELETE]];
+	private const PURCHASE = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_PURCHASE, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const CONSUME = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_CONSUME, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const TRANSFER = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_TRANSFER, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const INVENTORY = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_INVENTORY, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const OPEN = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_OPEN, User::PERMISSION_STOCK_ENTRIES_READ]];
+	private const UNDO = [[self::STOCK], [User::PERMISSION_STOCK_BOOKINGS_UNDO]];
+	private const CORRECT = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_ENTRIES_UPDATE, User::PERMISSION_STOCK_ENTRIES_READ]];
 
 	/**
 	 * Operation => the scopes it needs, all of them, and the permissions its controller checks for
@@ -112,7 +123,7 @@ class OAuthScopes
 		'POST /api/stock/shoppinglist/add-expired-products' => self::LIST_ADD,
 		'POST /api/stock/shoppinglist/clear' => self::LIST_REMOVE,
 		'POST /api/stock/shoppinglist/remove-product' => self::LIST_REMOVE,
-		'POST /api/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist' => self::LIST_ADD_FROM_STOCK,
+		'POST /api/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist' => self::LIST_ADD_FROM_RECIPE,
 		'POST /api/stock/products/{productId}/add' => self::PURCHASE,
 		'POST /api/stock/products/by-barcode/{barcode}/add' => self::PURCHASE,
 		'POST /api/stock/products/{productId}/consume' => self::CONSUME,
@@ -124,8 +135,8 @@ class OAuthScopes
 		'POST /api/stock/products/{productId}/open' => self::OPEN,
 		'POST /api/stock/products/by-barcode/{barcode}/open' => self::OPEN,
 		'PUT /api/stock/entry/{entryId}' => self::CORRECT,
-		'POST /api/stock/bookings/{bookingId}/undo' => self::CORRECT,
-		'POST /api/stock/transactions/{transactionId}/undo' => self::CORRECT,
+		'POST /api/stock/bookings/{bookingId}/undo' => self::UNDO,
+		'POST /api/stock/transactions/{transactionId}/undo' => self::UNDO,
 		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ_BASE], [User::PERMISSION_PRODUCTS_READ]]
 	];
 
@@ -204,8 +215,15 @@ class OAuthScopes
 	 * @param string[] $scopes
 	 * @return string[] Permission names, for User::LimitCredentialTo()
 	 */
-	public static function PermissionsOf(array $scopes): array
+	public static function PermissionsOf(array $scopes, string $pattern = ''): array
 	{
+		// STOCK_VIEW also grants stock entry reads. A medication scope must never
+		// supply those to a catalog write that can trigger automatic shopping updates.
+		if (preg_match(self::MEDICATION_ROUTES, $pattern) !== 1)
+		{
+			$scopes = array_diff($scopes, [self::READ_MEDICATIONS]);
+		}
+
 		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
 	}
 

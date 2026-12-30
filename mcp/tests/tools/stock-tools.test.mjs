@@ -105,13 +105,13 @@ test("check_off_shopping_list_item edits done and never deletes", async () => {
   ]);
 });
 
-test("the stock writes are in stock-write, need their booking permission and STOCK_VIEW, and none deletes", () => {
+test("the stock writes are in stock-write, need their booking permission and STOCK_ENTRIES_READ, and none deletes", () => {
   const expected = {
-    inventory_product: ["STOCK_INVENTORY", ["STOCK_VIEW"]],
-    open_product: ["STOCK_OPEN", ["STOCK_VIEW"]],
-    transfer_product: ["STOCK_TRANSFER", ["STOCK_VIEW"]],
-    undo_transaction: ["STOCK_EDIT", []],
-    check_off_shopping_list_item: ["SHOPPINGLIST_ITEMS_ADD", []],
+    inventory_product: ["STOCK_INVENTORY", ["PRODUCTS_READ", "STOCK_ENTRIES_READ", "PRODUCT_BARCODES_READ", "QUANTITY_UNITS_READ", "LOCATIONS_READ", "PRODUCT_SUBSTITUTIONS_READ"]],
+    open_product: ["STOCK_OPEN", ["STOCK_ENTRIES_READ"]],
+    transfer_product: ["STOCK_TRANSFER", ["STOCK_ENTRIES_READ"]],
+    undo_transaction: ["STOCK_BOOKINGS_UNDO", []],
+    check_off_shopping_list_item: ["SHOPPING_LIST_ITEMS_UPDATE", []],
   };
   for (const tool of [inventoryProduct, openProduct, transferProduct, undoTransaction, checkOffShoppingListItem]) {
     assert.ok(WRITE_TOOLS.includes(tool.name), tool.name);

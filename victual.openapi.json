@@ -1001,7 +1001,7 @@
 			},
 			"post": {
 				"summary": "Adds a single object of the given entity",
-				"description": "Requires the resource's create permission, such as LOCATIONS_CREATE. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
+				"description": "Requires the resource's create permission, such as LOCATIONS_CREATE. A 403 names the missing permission. Automatic shopping list changes require STOCK_ENTRIES_READ, SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1216,7 +1216,7 @@
 			},
 			"put": {
 				"summary": "Edits the given object of the given entity",
-				"description": "Requires the resource's update permission, such as LOCATIONS_UPDATE. Moving a userfield definition requires USERFIELDS_UPDATE and read access to both the original and destination entities. A 403 names the missing permission. Automatic shopping list changes require both SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
+				"description": "Requires the resource's update permission, such as LOCATIONS_UPDATE. Moving a userfield definition requires USERFIELDS_UPDATE and read access to both the original and destination entities. A 403 names the missing permission. Automatic shopping list changes require STOCK_ENTRIES_READ, SHOPPING_LIST_ITEMS_CREATE and SHOPPING_LIST_ITEMS_UPDATE. A number field given NaN or an infinity (the strings \"NaN\", \"Infinity\", \"-Infinity\" or \"inf\", or a JSON number outside the range of a double) is refused with 400 \"The <field> must be a finite number\" and nothing is written (issue #916).",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -3550,7 +3550,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ and PRODUCTS_READ."
 			}
 		},
 		"/stock/entry/{entryId}": {
@@ -3611,9 +3611,10 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ."
 			},
 			"put": {
+				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ.",
 				"summary": "Edits the stock entry",
 				"tags": [
 					"Stock"
@@ -3796,7 +3797,7 @@
 		"/stock/entry/{entryId}/measure": {
 			"post": {
 				"summary": "Records a new measurement of an already-open, single-unit stock entry",
-				"description": "Requires STOCK_EDIT. Records a reversible measurement (ADR-0022, docs/plans/landed/28-open-container-measurement.md) rather than a consumption - stock.amount, the container count, never changes. The entry must already be a coherent single opened container (open, amount = 1); a fresh measurement on a container being opened for the first time is taken through the measurement field of POST /stock/products/{productId}/open instead.",
+				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ. Records a reversible measurement (ADR-0022, docs/plans/landed/28-open-container-measurement.md) rather than a consumption - stock.amount, the container count, never changes. The entry must already be a coherent single opened container (open, amount = 1); a fresh measurement on a container being opened for the first time is taken through the measurement field of POST /stock/products/{productId}/open instead.",
 				"tags": [
 					"Stock"
 				],
@@ -3974,7 +3975,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ and PRODUCTS_READ."
 			}
 		},
 		"/stock/products/{productId}": {
@@ -4035,7 +4036,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires PRODUCTS_READ, STOCK_ENTRIES_READ, PRODUCT_BARCODES_READ, QUANTITY_UNITS_READ, LOCATIONS_READ and PRODUCT_SUBSTITUTIONS_READ."
 			}
 		},
 		"/stock/products/{productId}/locations": {
@@ -4120,7 +4121,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ."
 			}
 		},
 		"/stock/products/{productId}/entries": {
@@ -4218,13 +4219,13 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ."
 			}
 		},
 		"/stock/products/{productId}/price-history": {
 			"get": {
 				"summary": "Returns the price history of the given product",
-				"description": "Requires STOCK_VIEW. ",
+				"description": "Requires STOCK_JOURNAL_READ, STORES_READ and STOCK_PRICES_VIEW.",
 				"tags": [
 					"Stock"
 				],
@@ -4288,7 +4289,7 @@
 		"/stock/products/{productId}/add": {
 			"post": {
 				"summary": "Adds the given amount of the given product to stock",
-				"description": "A non-null stock location must exist, including one selected from the product default. A concurrent location deletion causes a readable HTTP 400 refusal and rolls back the booking.",
+				"description": "Requires STOCK_PURCHASE and STOCK_ENTRIES_READ. A non-null stock location must exist, including one selected from the product default. A concurrent location deletion causes a readable HTTP 400 refusal and rolls back the booking.",
 				"tags": [
 					"Stock"
 				],
@@ -4483,6 +4484,7 @@
 		},
 		"/stock/products/{productId}/consume": {
 			"post": {
+				"description": "Requires STOCK_CONSUME and STOCK_ENTRIES_READ.",
 				"summary": "Removes the given amount of the given product from stock",
 				"tags": [
 					"Stock"
@@ -4662,6 +4664,7 @@
 		},
 		"/stock/products/{productId}/transfer": {
 			"post": {
+				"description": "Requires STOCK_TRANSFER and STOCK_ENTRIES_READ.",
 				"summary": "Transfers the given amount of the given product from one location to another (this is currently not supported for tare weight handling enabled products)",
 				"tags": [
 					"Stock"
@@ -4828,6 +4831,7 @@
 		},
 		"/stock/products/{productId}/inventory": {
 			"post": {
+				"description": "Requires STOCK_INVENTORY and STOCK_ENTRIES_READ.",
 				"summary": "Inventories the given product (adds/removes based on the given new amount)",
 				"tags": [
 					"Stock"
@@ -5014,6 +5018,7 @@
 		},
 		"/stock/products/{productId}/open": {
 			"post": {
+				"description": "Requires STOCK_OPEN and STOCK_ENTRIES_READ.",
 				"summary": "Marks the given amount of the given product as opened",
 				"tags": [
 					"Stock"
@@ -5278,7 +5283,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). The removed product's userfield values are deleted with it."
+				"description": "Requires STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). The removed product's userfield values are deleted with it."
 			}
 		},
 		"/stock/products/by-barcode/{barcode}": {
@@ -5339,11 +5344,12 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires PRODUCTS_READ, STOCK_ENTRIES_READ, PRODUCT_BARCODES_READ, QUANTITY_UNITS_READ, LOCATIONS_READ and PRODUCT_SUBSTITUTIONS_READ."
 			}
 		},
 		"/stock/products/by-barcode/{barcode}/add": {
 			"post": {
+				"description": "Requires STOCK_PURCHASE and STOCK_ENTRIES_READ.",
 				"summary": "Adds the given amount of the by its barcode given product to stock",
 				"tags": [
 					"Stock \"by-barcode\""
@@ -5520,6 +5526,7 @@
 		},
 		"/stock/products/by-barcode/{barcode}/consume": {
 			"post": {
+				"description": "Requires STOCK_CONSUME and STOCK_ENTRIES_READ.",
 				"summary": "Removes the given amount of the by its barcode given product from stock",
 				"tags": [
 					"Stock \"by-barcode\""
@@ -5692,6 +5699,7 @@
 		},
 		"/stock/products/by-barcode/{barcode}/transfer": {
 			"post": {
+				"description": "Requires STOCK_TRANSFER and STOCK_ENTRIES_READ.",
 				"summary": "Transfers the given amount of the by its barcode given product from one location to another (this is currently not supported for tare weight handling enabled products)",
 				"tags": [
 					"Stock \"by-barcode\""
@@ -5851,6 +5859,7 @@
 		},
 		"/stock/products/by-barcode/{barcode}/inventory": {
 			"post": {
+				"description": "Requires STOCK_INVENTORY and STOCK_ENTRIES_READ.",
 				"summary": "Inventories the by its barcode given product (adds/removes based on the given new amount)",
 				"tags": [
 					"Stock \"by-barcode\""
@@ -6018,6 +6027,7 @@
 		},
 		"/stock/products/by-barcode/{barcode}/open": {
 			"post": {
+				"description": "Requires STOCK_OPEN and STOCK_ENTRIES_READ.",
 				"summary": "Marks the given amount of the by its barcode given product as opened",
 				"tags": [
 					"Stock \"by-barcode\""
@@ -6281,7 +6291,7 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_ENTRIES_READ."
 			}
 		},
 		"/stock/locations/{locationId}/weigh": {
@@ -6391,7 +6401,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires STOCK_EDIT. "
+				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ."
 			}
 		},
 		"/stock/locations/by-label/{code}/weigh": {
@@ -6501,7 +6511,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires STOCK_EDIT. "
+				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ."
 			}
 		},
 		"/stock/shoppinglist/add-missing-products": {
@@ -6554,7 +6564,7 @@
 						}
 					},
 					"403": {
-						"description": "The authenticated user lacks SHOPPINGLIST_ITEMS_ADD or STOCK_VIEW",
+						"description": "The authenticated user lacks SHOPPING_LIST_ITEMS_CREATE or STOCK_ENTRIES_READ",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -6570,11 +6580,12 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires SHOPPINGLIST_ITEMS_ADD and STOCK_VIEW. The items this adds are exactly the products below their minimum stock amount, which is stock information a caller without STOCK_VIEW may not read (issue #933, ADR-0050)."
+				"description": "Requires SHOPPING_LIST_ITEMS_CREATE and STOCK_ENTRIES_READ. Changing an existing item also requires SHOPPING_LIST_ITEMS_UPDATE. The items this adds are exactly the products below their minimum stock amount, which is stock information a caller without STOCK_ENTRIES_READ may not read (issue #933, ADR-0050)."
 			}
 		},
 		"/stock/shoppinglist/add-overdue-products": {
 			"post": {
+				"description": "Requires SHOPPING_LIST_ITEMS_CREATE.",
 				"summary": "Adds overdue products to the given shopping list",
 				"tags": [
 					"Stock"
@@ -6643,6 +6654,7 @@
 		},
 		"/stock/shoppinglist/add-expired-products": {
 			"post": {
+				"description": "Requires SHOPPING_LIST_ITEMS_CREATE.",
 				"summary": "Adds expired products to the given shopping list",
 				"tags": [
 					"Stock"
@@ -6711,6 +6723,7 @@
 		},
 		"/stock/shoppinglist/clear": {
 			"post": {
+				"description": "Requires SHOPPING_LIST_ITEMS_DELETE.",
 				"summary": "Removes all items from the given shopping list",
 				"tags": [
 					"Stock"
@@ -6785,7 +6798,7 @@
 		"/stock/shoppinglist/add-product": {
 			"post": {
 				"summary": "Adds the given amount of the given product to the given shopping list",
-				"description": "If the product is already on the shopping list, the given amount will increase the amount of the already existing item, otherwise a new item will be added",
+				"description": "Requires SHOPPING_LIST_ITEMS_CREATE. Changing an existing item also requires SHOPPING_LIST_ITEMS_UPDATE. If the product is already on the shopping list, the given amount will increase the amount of the already existing item, otherwise a new item will be added",
 				"tags": [
 					"Stock"
 				],
@@ -6876,7 +6889,7 @@
 		"/stock/shoppinglist/remove-product": {
 			"post": {
 				"summary": "Removes the given amount of the given product from the given shopping list, if it is on it",
-				"description": "If the resulting amount is <= 0, the item will be completely removed from the given list, otherwise the given amount will reduce the amount of the existing item",
+				"description": "Requires SHOPPING_LIST_ITEMS_DELETE. If the resulting amount is <= 0, the item will be completely removed from the given list, otherwise the given amount will reduce the amount of the existing item",
 				"tags": [
 					"Stock"
 				],
@@ -7013,13 +7026,13 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_JOURNAL_READ."
 			}
 		},
 		"/stock/bookings/{bookingId}/undo": {
 			"post": {
 				"summary": "Undoes a booking",
-				"description": "Returns HTTP 400 if undo would restore stock to a deleted non-null historical location. The complete undo, including correlated bookings, is rolled back.",
+				"description": "Requires STOCK_BOOKINGS_UNDO. Returns HTTP 400 if undo would restore stock to a deleted non-null historical location. The complete undo, including correlated bookings, is rolled back.",
 				"tags": [
 					"Stock"
 				],
@@ -7148,13 +7161,13 @@
 						"$ref": "#/components/responses/Forbidden"
 					}
 				},
-				"description": "Requires STOCK_VIEW. "
+				"description": "Requires STOCK_JOURNAL_READ."
 			}
 		},
 		"/stock/transactions/{transactionId}/undo": {
 			"post": {
 				"summary": "Undoes a transaction",
-				"description": "Returns HTTP 400 if any booking would restore stock to a deleted non-null historical location. All bookings and side effects in the transaction undo are rolled back.",
+				"description": "Requires STOCK_BOOKINGS_UNDO. Returns HTTP 400 if any booking would restore stock to a deleted non-null historical location. All bookings and side effects in the transaction undo are rolled back.",
 				"tags": [
 					"Stock"
 				],
@@ -7371,7 +7384,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires RECIPES_VIEW to read the recipe and SHOPPINGLIST_ITEMS_ADD to add its missing ingredients to the shopping list."
+				"description": "Requires SHOPPING_LIST_ITEMS_CREATE and RECIPES_READ. Changing an existing item also requires SHOPPING_LIST_ITEMS_UPDATE."
 			}
 		},
 		"/recipes/{recipeId}/fulfillment": {
@@ -8699,7 +8712,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires SHOPPINGLIST_VIEW. "
+				"description": "Requires SHOPPING_LIST_ITEMS_READ and SHOPPING_LISTS_PRINT."
 			}
 		},
 		"/roles": {

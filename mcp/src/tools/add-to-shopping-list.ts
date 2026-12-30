@@ -22,7 +22,7 @@ export const addToShoppingList: ToolDefinition<typeof inputSchema, typeof output
   title: "Add to shopping list",
   description:
     "Add an existing product to a shopping list. If it is already on the list, the amount is added to the existing item. Does not create products.",
-  permission: "SHOPPINGLIST_ITEMS_ADD",
+  permission: "SHOPPING_LIST_ITEMS_CREATE",
   write: true,
   inputSchema,
   outputSchema,

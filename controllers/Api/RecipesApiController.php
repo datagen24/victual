@@ -20,19 +20,19 @@ class RecipesApiController extends BaseApiController
 	 * POST /api/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist - puts all
 	 * ingredients not currently in stock onto the shopping list; the optional body field
 	 * excludedProductIds (array of product ids) skips the given products.
-	 * Requires RECIPES_VIEW to read the recipe and SHOPPINGLIST_ITEMS_ADD to write the
-	 * shopping list (403 otherwise; checked in that order, so a caller without RECIPES_VIEW
+	 * Requires RECIPES_READ to read the recipe and SHOPPING_LIST_ITEMS_CREATE to write the
+	 * shopping list (403 otherwise; checked in that order, so a caller without RECIPES_READ
 	 * cannot learn whether the recipe exists - issue #532).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function AddNotFulfilledProductsToShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_READ);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
-		return $this->HandleApiCall($response, function () use ($args, $requestBody, $response)
+		return $this->HandleApiCall($response, function () use ($args, $requestBody, $response, $request)
 		{
 			$excludedProductIds = null;
 
@@ -41,7 +41,9 @@ class RecipesApiController extends BaseApiController
 				$excludedProductIds = $requestBody['excludedProductIds'];
 			}
 
-			DatabaseService::GetInstance()->InTransaction(fn () => RecipesService::GetInstance()->AddNotFulfilledProductsToShoppingList($args['recipeId'], $excludedProductIds));
+			DatabaseService::GetInstance()->InTransaction(fn () => RecipesService::GetInstance()->AddNotFulfilledProductsToShoppingList(
+				$args['recipeId'], $excludedProductIds, fn () => User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE)
+			));
 			return $this->EmptyApiResponse($response);
 		});
 	}

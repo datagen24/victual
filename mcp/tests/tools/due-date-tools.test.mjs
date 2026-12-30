@@ -109,14 +109,14 @@ test("set_due_date: a PUT answered without a transaction row is outcome_unknown"
   await assert.rejects(run(setDueDate, { product_id: 7, due_date: "2027-04-30" }, c), (e) => e.category === "outcome_unknown");
 });
 
-test("set_due_date never returns a price, refuses a malformed date, and is a STOCK_EDIT write in stock-write", async () => {
+test("set_due_date never returns a price, refuses a malformed date, and is a STOCK_ENTRIES_UPDATE write in stock-write", async () => {
   const { data } = await run(setDueDate, { product_id: 7, due_date: "2027-04-30" }, ctx());
   assert.doesNotMatch(JSON.stringify(data), /price/);
   for (const bad of [{ product_id: 7 }, { product_id: 7, due_date: "30/04/2027" }, { product_id: 0, due_date: null }, { product_id: 7, due_date: null, current_due_date: "soon" }]) {
     assert.equal(setDueDate.inputSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
-  assert.equal(setDueDate.permission, "STOCK_EDIT");
-  assert.deepEqual(setDueDate.alsoRequires, ["STOCK_VIEW"]);
+  assert.equal(setDueDate.permission, "STOCK_ENTRIES_UPDATE");
+  assert.deepEqual(setDueDate.alsoRequires, ["STOCK_ENTRIES_READ"]);
   assert.equal(setDueDate.write, true);
   assert.equal(setDueDate.destructive, true);
   assert.ok(WRITE_TOOLS.includes("set_due_date"));

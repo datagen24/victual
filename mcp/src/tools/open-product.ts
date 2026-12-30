@@ -24,7 +24,7 @@ export const openProduct: ToolDefinition<typeof inputSchema, typeof outputSchema
   title: "Open product",
   description: "Mark an amount of a product as opened (a jar, a carton), which shortens how long it keeps.",
   permission: "STOCK_OPEN",
-  alsoRequires: ["STOCK_VIEW"],
+  alsoRequires: ["STOCK_ENTRIES_READ"],
   write: true,
   inputSchema,
   outputSchema,
