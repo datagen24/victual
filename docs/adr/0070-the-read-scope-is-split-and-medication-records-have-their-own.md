@@ -101,5 +101,5 @@ explain the difference.
 ## Acceptance prerequisites
 
 1. **The maintainer confirms decisions 5 to 7**, which go beyond the three names.
-2. **The maintainer accepts that medication products stay visible as stock**, as
-   [described above](#what-the-base-scope-still-shows).
+2. **The maintainer accepts that medication products stay visible as stock.** The reason is under
+   [What the base scope still shows](#what-the-base-scope-still-shows).
