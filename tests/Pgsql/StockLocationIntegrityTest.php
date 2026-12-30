@@ -105,6 +105,36 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::state());
 	}
 
+	public function testDeleteLocationOrdersVisibleStockMappingAndMinimumRefusals(): void
+	{
+		$db = self::$db;
+		$db->exec("INSERT INTO product_location_min_stock (product_id, location_id) VALUES (501, 501)");
+		$db->exec("INSERT INTO consumption_mappings (user_id, source_system, medication_ref, target_type, product_id,
+			location_mode, location_id, effective_from) VALUES (9000, 'fixture', 'private-ref', 'product', 501, 'fixed', 501, now())");
+		self::insertStock(501, 0);
+		$delete = fn () => self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 501]);
+		$database = \Victual\Services\DatabaseService::GetInstance();
+		$database->SetDbChangedTime('2020-01-01T00:00:00Z');
+		$before = $database->GetDbChangedTime();
+
+		self::assertError($delete(), 'Location has stock; move or consume it before deleting the location');
+		$db->exec('DELETE FROM stock WHERE location_id = 501');
+		self::assertError($delete(), 'Location is the fixed location of 1 consumption mapping(s), owned by: location-test; ask the owner to change or delete them before deleting the location');
+		$db->exec('DELETE FROM consumption_mappings WHERE location_id = 501');
+		self::assertError($delete(), 'Object is still referenced by other objects; remove those references before deleting it');
+		self::assertFalse($database->HasDataChanged());
+		self::assertSame($before, $database->GetDbChangedTime());
+		self::assertSame(1, (int)$db->query('SELECT count(*) FROM locations WHERE id = 501')->fetchColumn());
+
+		$db->exec('DELETE FROM product_location_min_stock WHERE location_id = 501');
+		$response = $delete();
+		self::assertSame(204, $response->getStatusCode());
+		self::assertSame('', (string)$response->getBody());
+		self::assertSame(0, (int)$db->query('SELECT count(*) FROM locations WHERE id = 501')->fetchColumn());
+		self::assertTrue($database->HasDataChanged());
+		self::assertNotSame($before, $database->GetDbChangedTime());
+	}
+
 	public function testForeignKeyAndNullableDefaultBehavior(): void
 	{
 		$id = self::insertStock(null);
