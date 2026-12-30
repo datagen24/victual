@@ -232,7 +232,7 @@ trait OAuthFixtures
 
 	private static function client(string $slot, array $scopes): void
 	{
-		self::$db->prepare("INSERT INTO oauth_clients (client_id, slot, name, redirect_uris, scopes) VALUES (?, ?, 'Test', ARRAY['http://127.0.0.1/cb'], ?)")
+		self::$db->prepare("INSERT INTO oauth_clients (client_id, slot, name, redirect_uris, scopes, registration_token) VALUES (?, ?, 'Test', ARRAY['http://127.0.0.1/cb'], ?, 'registered')")
 			->execute(['client-' . bin2hex(random_bytes(4)), $slot, '{' . implode(',', array_map(fn ($s) => '"' . $s . '"', $scopes)) . '}']);
 	}
 

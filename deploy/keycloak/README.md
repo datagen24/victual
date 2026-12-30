@@ -111,6 +111,15 @@ Victual's own adapter is `services/OAuth/KeycloakClients.php` and `ClientRegistr
 - leave a freed slot unused for the recipe's `slotQuarantineSeconds`, and refuse a registration
   when no slot is free (cases G12, G13).
 
+If Keycloak may have created a client but Victual could not save its registration token,
+Victual holds the slot and refuses tokens for it. After one hour, registration requests
+can check whether the client still exists. If it does, find the client ID in the failure
+log and delete that client in Keycloak. A later registration verifies removal before
+starting the slot's quarantine.
+
+The reconciler refuses duplicate slot assignments and lists the client IDs. Compare those
+IDs with the live registration in `oauth_clients` before removing an orphan in Keycloak.
+
 To allow more registrations, raise `slots` in the recipe and in `KeycloakClients.php`, which a test
 compares, and apply. An installation cannot change it by itself. Lowering it is refused while a
 client holds a slot that would go (case G9).

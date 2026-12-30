@@ -46,7 +46,29 @@ class KeycloakClients
 	 */
 	public function Create(string $clientId, array $redirectUris, string $slot): string
 	{
-		$created = $this->Http->Send('POST', self::RegistrationUrl(), $this->AdapterToken(), 201, self::Representation($clientId, $redirectUris, $slot));
+		try
+		{
+			$credential = $this->AdapterToken();
+		}
+		catch (\Exception $ex)
+		{
+			throw new ClientNotCreatedException($ex->getMessage(), $ex->getCode(), $ex);
+		}
+
+		try
+		{
+			$created = $this->Http->Send('POST', self::RegistrationUrl(), $credential, 201, self::Representation($clientId, $redirectUris, $slot));
+		}
+		catch (\RuntimeException $ex)
+		{
+			if (in_array($ex->getCode(), [400, 401, 403], true))
+			{
+				throw new ClientNotCreatedException($ex->getMessage(), $ex->getCode(), $ex);
+			}
+
+			throw $ex;
+		}
+
 		$token = $created['registrationAccessToken'] ?? null;
 
 		return is_string($token) && $token !== '' ? $token : throw new \RuntimeException('Keycloak registered a client without returning its registration token');

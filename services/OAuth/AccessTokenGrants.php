@@ -42,7 +42,10 @@ class AccessTokenGrants extends BaseService
 			throw new InvalidAccessTokenException('The access token is for an account that is not linked to an enabled Victual user');
 		}
 
-		$client = $this->Run('SELECT id, client_id FROM oauth_clients WHERE slot = ? AND freed_at IS NULL', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
+		// Cleanup takes FOR UPDATE. Wait for it and recheck the live registration, or
+		// keep it until the grant commits. Concurrent first uses can still share the lock.
+		$client = $this->Run('SELECT id, client_id FROM oauth_clients
+			WHERE slot = ? AND freed_at IS NULL AND registration_token IS NOT NULL FOR KEY SHARE', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
 
 		if ($client === false)
 		{

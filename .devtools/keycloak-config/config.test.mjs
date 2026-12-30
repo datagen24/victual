@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { loadRecipe, pickSlot, registrableScopes, slotNames } from "../../deploy/keycloak/adapter.mjs";
+import { loadRecipe, OWNER, OWNER_ATTR, pickSlot, reconcileAdapter, registrableScopes, SLOT_ATTR, slotNames } from "../../deploy/keycloak/adapter.mjs";
 import { ConfigError, FORMAT, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
 
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
@@ -122,6 +122,22 @@ test("the registration adapter can create clients and nothing else, and may regi
   const known = new Set([...BUILT_IN, ...config.clientScopes.map((s) => s.name), ...slotNames(recipe).map((n) => `${recipe.grantScopePrefix}${n}`)]);
   for (const n of registrableScopes(recipe)) assert.ok(known.has(n), `the recipe lists ${n}`);
   assert.ok(!registrableScopes(recipe).includes("victual-api-audience"));
+});
+
+test("a duplicate registration slot refuses both check and apply before any write", async () => {
+  const recipe = loadRecipe(resolve(ROOT, "deploy/keycloak/adapter-recipe.json"));
+  const kc = {
+    async call(method, path) {
+      assert.equal(method, "GET");
+      assert.equal(path, "/clients?max=10000");
+      return ["first", "second"].map((clientId) => ({
+        clientId, attributes: { [OWNER_ATTR]: OWNER, [SLOT_ATTR]: "slot-01" },
+      }));
+    },
+  };
+  for (const check of [true, false]) {
+    await assert.rejects(reconcileAdapter(kc, recipe, { check }), /slot-01: first, second/);
+  }
 });
 
 test("a slot is offered once, stays quarantined after release, and an exhausted pool offers none", () => {
