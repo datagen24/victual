@@ -199,6 +199,104 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame($destination['id'], $rowIds['transfer_to']);
 	}
 
+	public static function entryEdits(): array
+	{
+		return [
+			'kept fields on an inactive location' => [['amount' => 1], []],
+			'changed dates, note, price and location' => [[
+				'amount' => 1, 'location_id' => 502, 'price' => '7.123456789012345',
+				'purchased_date' => '2025-06-07', 'best_before_date' => '2032-01-01', 'note' => 'On the new shelf',
+			], [
+				'location_id' => 502, 'price' => 7.123456789012345, 'legacy_zero_price' => 0,
+				'purchased_date' => '2025-06-07', 'best_before_date' => '2032-01-01', 'note' => 'On the new shelf',
+			]],
+			'closed entry and cleared fields' => [[
+				'amount' => '0.7531234567890123', 'open' => false, 'price' => null, 'shopping_location_id' => null, 'note' => null,
+			], [
+				'amount' => 0.7531234567890123, 'open' => 0, 'opened_date' => null, 'legacy_zero_price' => 0,
+				'price' => null, 'shopping_location_id' => null, 'note' => null,
+				'opened_amount' => null, 'opened_qu_id' => null, 'opened_tare' => null, 'opened_measured_at' => null,
+			]],
+		];
+	}
+
+	#[DataProvider('entryEdits')]
+	public function testEditPreservesTheEntryAndBothBookingSnapshots(array $fields, array $changes): void
+	{
+		$store = self::$db->prepare('INSERT INTO shopping_locations (name) VALUES (?) RETURNING id');
+		$store->execute(['Edit store ' . $this->dataName()]);
+		$insert = self::$db->prepare("INSERT INTO stock(id, product_id, stock_id, amount, price, legacy_zero_price, location_id,
+			shopping_location_id, best_before_date, purchased_date, note, open, opened_date,
+			opened_amount, opened_qu_id, opened_tare, opened_measured_at)
+			VALUES (-7, 501, 'imported-edit', 1, 0, 1, 501, ?, '2030-01-01', '2025-04-01', 'Measured', 1, '2025-04-02',
+			0.7543210987654321, 2, 0.12345678901234568, '2025-04-02 11:30:12.123456')");
+		$insert->execute([$store->fetchColumn()]);
+		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 501');
+		$before = self::$db->query('SELECT * FROM stock WHERE id = -7')->fetch(PDO::FETCH_ASSOC);
+
+		$response = self::$api->EditStockEntry(self::request('PUT', $fields), new Response(), ['entryId' => -7]);
+		self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+		$after = array_replace($before, $changes);
+		self::assertSame($after, self::$db->query('SELECT * FROM stock WHERE id = -7')->fetch(PDO::FETCH_ASSOC));
+
+		$wire = json_decode((string)$response->getBody(), true);
+		self::assertCount(2, $wire);
+		self::assertSame([-7, -7], array_column($wire, 'stock_row_id'));
+		self::assertNotEmpty($wire[0]['transaction_id']);
+		self::assertSame($wire[0]['transaction_id'], $wire[1]['transaction_id']);
+		self::assertNotEmpty($wire[0]['correlation_id']);
+		self::assertSame($wire[0]['correlation_id'], $wire[1]['correlation_id']);
+		$logs = self::$db->query('SELECT * FROM stock_log ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+		self::assertSame(['stock-edit-old', 'stock-edit-new'], array_column($logs, 'transaction_type'));
+		self::assertSame(array_column($logs, 'id'), array_column($wire, 'id'));
+		foreach ([$before, $after] as $index => $snapshot)
+		{
+			unset($snapshot['id'], $snapshot['open'], $snapshot['row_created_timestamp'], $snapshot['import_epoch']);
+			foreach ($snapshot as $field => $value)
+			{
+				self::assertSame($value, $logs[$index][$field], $logs[$index]['transaction_type'] . '.' . $field);
+			}
+		}
+	}
+
+	public function testEditChecksTheSuppliedLocationBeforeLoadingTheEntry(): void
+	{
+		$id = self::insertStock(501);
+		$before = self::state();
+		$put = fn (int $entryId, array $fields) => self::$api->EditStockEntry(self::request('PUT', $fields), new Response(), ['entryId' => $entryId]);
+		self::assertError($put($id, ['amount' => 1, 'location_id' => null]), 'The location id must be an integer');
+		self::assertError($put(99999, ['amount' => 1, 'location_id' => 99999, 'shopping_location_id' => 99999]), 'Location does not exist');
+		self::assertError($put(99999, ['amount' => 1, 'location_id' => 502]), 'Stock does not exist');
+		self::assertSame($before, self::state());
+	}
+
+	public function testServiceEditCanClearALocationAndTheBookingUsesTheProductDefault(): void
+	{
+		$id = self::insertStock(501);
+		$keep = StockService::KeepStoredValue();
+		StockService::GetInstance()->EditStockEntry($id, 2, $keep, null, $keep, $keep, $keep, new \DateTime('2025-04-03'), false);
+
+		self::assertSame([null, '2025-04-03', '0'], self::$db->query("SELECT location_id, purchased_date, note FROM stock WHERE id = $id")->fetch(PDO::FETCH_NUM));
+		self::assertSame([501, 502], self::$db->query('SELECT location_id FROM stock_log ORDER BY id')->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	public function testEditRejectsANonfinitePriceBeforeAMissingLocation(): void
+	{
+		$id = self::insertStock(501);
+		$before = self::state();
+		$keep = StockService::KeepStoredValue();
+		try
+		{
+			StockService::GetInstance()->EditStockEntry($id, 2, $keep, 99999, $keep, 'Infinity', $keep, $keep);
+			self::fail('The stock price check should refuse the edit');
+		}
+		catch (\PDOException $error)
+		{
+			self::assertSame('23514', $error->errorInfo[0]);
+		}
+		self::assertSame($before, self::state());
+	}
+
 	public function testPurchaseUsesAnInactiveDefaultOnlyWhenTheLocationIsOmitted(): void
 	{
 		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 502');
@@ -314,9 +412,18 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public function testTransferRollsBackWhenTheDestinationWriteProducesNoStockRow(): void
+	public static function suppressedStockWrites(): array
 	{
-		self::insertStock(501);
+		return [
+			'transfer' => ['transfer', 'The transfer destination write did not return a stock row'],
+			'edit' => ['edit', 'The stock edit did not return its stock row'],
+		];
+	}
+
+	#[DataProvider('suppressedStockWrites')]
+	public function testStockWriteRollsBackWhenTheUpdateProducesNoStockRow(string $operation, string $message): void
+	{
+		$id = self::insertStock(501);
 		$before = self::state();
 		$migrator = self::MigratorPdo();
 		$migrator->exec('CREATE FUNCTION fixture_skip_transfer_write() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -327,12 +434,20 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		{
 			try
 			{
-				StockService::GetInstance()->TransferProduct(501, 2, 501, 502);
-				self::fail('The transfer completed without moving its stock row');
+				if ($operation === 'edit')
+				{
+					$keep = StockService::KeepStoredValue();
+					StockService::GetInstance()->EditStockEntry($id, 2, $keep, 502, $keep, $keep, $keep, $keep);
+				}
+				else
+				{
+					StockService::GetInstance()->TransferProduct(501, 2, 501, 502);
+				}
+				self::fail("The $operation completed without updating its stock row");
 			}
 			catch (\Error $error)
 			{
-				self::assertSame('The transfer destination write did not return a stock row', $error->getMessage());
+				self::assertSame($message, $error->getMessage());
 				self::assertInstanceOf(\PDOException::class, $error->getPrevious());
 				self::assertSame('P0002', $error->getPrevious()->errorInfo[0]);
 			}

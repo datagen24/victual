@@ -1158,9 +1158,20 @@ class StockService extends BaseService
 			// Locked, then re-read (issue #458): the row fetched above this transaction can
 			// have been changed, or the entry removed outright, by a concurrent booking
 			// before this lock was taken.
-			DatabaseService::GetInstance()->LockProductStock($productId);
+			$database = DatabaseService::GetInstance();
+			$database->LockProductStock($productId);
 
-			$stockRow = $this->DB->stock()->where('id = :1', $stockRowId)->fetch();
+			// Changing the stock unit rescales prices and lots outside the booking lock.
+			// Wait for that update before resolving omitted fields or taking the old snapshot.
+			if ($database->GetDialect()->GetName() === 'pgsql')
+			{
+				$stockRow = $database->ExecuteDbQuery('SELECT * FROM public.stock WHERE id = ? FOR NO KEY UPDATE', [$stockRowId])
+					->fetch(\PDO::FETCH_OBJ) ?: null;
+			}
+			else
+			{
+				$stockRow = $this->DB->stock()->where('id = :1', $stockRowId)->fetch();
+			}
 			if ($stockRow === null)
 			{
 				throw new \Exception('Stock does not exist');
@@ -1235,7 +1246,7 @@ class StockService extends BaseService
 				$openedDate = null;
 			}
 
-			$stockRow->update(array_merge([
+			$this->WriteStockEdit($stockRow, array_merge([
 				'amount' => $amount,
 				'price' => $price,
 				'legacy_zero_price' => $legacyZeroPrice,
@@ -1252,19 +1263,19 @@ class StockService extends BaseService
 				'product_id' => $stockRow->product_id,
 				'amount' => $amount,
 				'best_before_date' => $bestBeforeDate,
-				'purchased_date' => $stockRow->purchased_date,
+				'purchased_date' => $purchasedDate,
 				'stock_id' => $stockRow->stock_id,
 				'transaction_type' => self::TRANSACTION_TYPE_STOCK_EDIT_NEW,
 				'price' => $price,
 				'legacy_zero_price' => $legacyZeroPrice,
-				'opened_date' => $stockRow->opened_date,
+				'opened_date' => $openedDate,
 				'location_id' => $locationId,
 				'shopping_location_id' => $shoppingLocationId,
 				'correlation_id' => $correlationId,
 				'transaction_id' => $transactionId,
 				'stock_row_id' => $stockRow->id,
 				'user_id' => VICTUAL_USER_ID,
-				'note' => $stockRow->note
+				'note' => $note
 			], $measurementAfter));
 			$logNewRowForStockUpdate->save();
 			// ADR-0036 section 5: a lower amount leaves in FIFO order; a higher one is a new lot,
@@ -1287,6 +1298,43 @@ class StockService extends BaseService
 		});
 
 		return $transactionId;
+	}
+
+	private function WriteStockEdit($stockRow, array $values): void
+	{
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() === 'sqlite')
+		{
+			$stockRow->update($values);
+			return;
+		}
+
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForStockLocation($pdo);
+		$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.write_stock_edit(
+			:stock_row_id, :amount, :price, :legacy_zero_price, :best_before_date, :location_id,
+			:shopping_location_id, :opened_date, :open, :purchased_date, :note,
+			:opened_amount, :opened_qu_id, :opened_tare, :opened_measured_at)');
+		// Direct service callers can supply booleans and DateTime values to LessQL.
+		foreach ($values as $field => $value)
+		{
+			$values[$field] = is_bool($value) ? (int)$value : $this->DB->format($value);
+		}
+		$values['stock_row_id'] = (int)$stockRow->id;
+		try
+		{
+			$statement->execute($values);
+		}
+		catch (\PDOException $exception)
+		{
+			if (($exception->errorInfo[0] ?? null) === 'P0002')
+			{
+				throw new \Error('The stock edit did not return its stock row', 0, $exception);
+			}
+			throw $exception;
+		}
+
+		$mapping->RequireExistingStockRowId($statement->fetchAll(\PDO::FETCH_ASSOC), (int)$stockRow->id);
 	}
 
 	/**
