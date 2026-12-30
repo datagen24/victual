@@ -12,6 +12,7 @@
 //
 //   php label-reprint-duedate-subprocess-helper.php <base64 of a JSON spec>
 //
+// A purchase takes productId, amount, labelMode and due in addition to schema and operation.
 // Spec: {"schema": "phpunit_...", "operation": "open", "productId": N, "amount": F,
 // "specificStockEntryId": "..." (optional, default "default")}, or
 // {"schema": "phpunit_...", "operation": "transfer", "productId": N, "amount": F,
@@ -66,6 +67,13 @@ try
 			(int)$spec['productId'],
 			(float)$spec['amount'],
 			$spec['specificStockEntryId'] ?? 'default'
+		);
+	}
+	elseif ($spec['operation'] === 'purchase')
+	{
+		$transactionId = StockService::GetInstance()->AddProduct(
+			$spec['productId'], $spec['amount'], $spec['due'], StockService::TRANSACTION_TYPE_PURCHASE,
+			'2026-03-01', null, stockLabelType: $spec['labelMode']
 		);
 	}
 	elseif ($spec['operation'] === 'transfer')

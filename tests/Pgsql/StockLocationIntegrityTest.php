@@ -8,6 +8,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Victual\Controllers\Api\GenericEntityApiController;
 use Victual\Controllers\Api\StockApiController;
+use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\StockLocationConstraint;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -103,6 +104,111 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		$delete = self::$objects->DeleteObject(self::request('DELETE'), new Response(), ['entity' => 'locations', 'objectId' => 501]);
 		self::assertError($delete, 'Location has child locations');
 		self::assertSame($before, self::state());
+	}
+
+	public function testPurchaseUsesAnInactiveDefaultOnlyWhenTheLocationIsOmitted(): void
+	{
+		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 502');
+		$before = self::state();
+		$purchase = fn (array $body) => self::$api->AddProduct(self::request('POST', $body), new Response(), ['productId' => 501]);
+
+		self::assertError($purchase(['amount' => 2, 'location_id' => 502, 'transaction_type' => 'transfer']), 'Location does not exist');
+		self::assertError($purchase(['amount' => 2, 'transaction_type' => 'transfer']), 'Transaction type transfer is not valid (StockService.AddProduct)');
+		self::assertSame($before, self::state());
+
+		$amount = '2.123456789012345';
+		$price = '3.123456789012345';
+		$response = $purchase(['amount' => $amount, 'price' => $price, 'note' => false]);
+		self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+		foreach (['stock', 'stock_log'] as $table)
+		{
+			$rows = self::$db->query('SELECT location_id, amount, price, note FROM ' . $table)->fetchAll(PDO::FETCH_NUM);
+			self::assertCount(1, $rows, $table);
+			self::assertSame(502, $rows[0][0], $table);
+			self::assertSame([(float)$amount, (float)$price], [(float)$rows[0][1], (float)$rows[0][2]], $table);
+			self::assertSame('0', $rows[0][3], $table);
+		}
+	}
+
+	public function testUnrelatedForeignKeyOnPurchaseRollsBackTheBookingAndIdempotencyKey(): void
+	{
+		// Make a different foreign key on the stock insert fail while its destination (502) exists.
+		self::$db->exec('DELETE FROM locations WHERE id = 501');
+		$migrator = self::MigratorPdo();
+		$migrator->exec('ALTER TABLE stock ADD CONSTRAINT fixture_product_reference FOREIGN KEY (product_id) REFERENCES locations(id)');
+		try
+		{
+			$before = self::state();
+			$request = self::request('POST', ['amount' => 2, 'location_id' => 502])->withHeader('Idempotency-Key', 'purchase-unrelated-foreign-key');
+			$response = self::$api->AddProduct($request, new Response(), ['productId' => 501]);
+			self::assertError($response, 'The database rejected this request - check that every value it carries suits the field it is for');
+			self::assertSame($before, self::state());
+			self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock_booking_idempotency_keys WHERE idempotency_key = 'purchase-unrelated-foreign-key'")->fetchColumn());
+		}
+		finally
+		{
+			$migrator->exec('ALTER TABLE stock DROP CONSTRAINT fixture_product_reference');
+		}
+	}
+
+	public function testServicePurchaseKeepsTheSameDateInTheStockAndBookingRows(): void
+	{
+		StockService::GetInstance()->AddProduct(501, 1, '2035-01-01', StockService::TRANSACTION_TYPE_PURCHASE, new \DateTime('2026-11-12'), null);
+		foreach (['stock', 'stock_log'] as $table)
+		{
+			self::assertSame(['2026-11-12'], self::$db->query('SELECT purchased_date FROM ' . $table)->fetchAll(PDO::FETCH_COLUMN), $table);
+		}
+	}
+
+	public function testStockAdditionRequiresAPositiveIntegerStockRowId(): void
+	{
+		$mapping = DomainResult::ForStockAddition(self::$db);
+		$row = ['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '1'];
+		self::assertSame(1, $mapping->RequireStockRowId([$row]));
+		self::assertSame(2147483647, $mapping->RequireStockRowId([['payload' => '2147483647'] + $row]));
+		$invalidResults = [[], [$row, $row], [['context' => '[]'] + $row], [['code' => 'VQ001'] + $row]];
+		foreach (['0', '-1', '2147483648', '1.5', '"1"', 'true', 'null', null] as $payload)
+		{
+			$invalidResults[] = [['payload' => $payload] + $row];
+		}
+		foreach ($invalidResults as $rows)
+		{
+			try
+			{
+				$mapping->RequireStockRowId($rows);
+				self::fail('Accepted an invalid stock row result: ' . json_encode($rows));
+			}
+			catch (\Error $error)
+			{
+				self::assertSame('The database returned an invalid domain operation result', $error->getMessage());
+			}
+		}
+	}
+
+	public function testInvalidReturnedStockIdRollsBackBothInserts(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION fixture_invalid_stock_id() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN NEW.id := -1; RETURN NEW; END \$\$;
+			CREATE TRIGGER fixture_invalid_stock_id BEFORE INSERT ON stock FOR EACH ROW EXECUTE FUNCTION fixture_invalid_stock_id()");
+		try
+		{
+			$before = self::state();
+			try
+			{
+				self::$api->AddProduct(self::request('POST', ['amount' => 2]), new Response(), ['productId' => 501]);
+				self::fail('Accepted the invalid stock id returned by the insert');
+			}
+			catch (\Error $error)
+			{
+				self::assertSame('The database returned an invalid domain operation result', $error->getMessage());
+			}
+			self::assertSame($before, self::state());
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fixture_invalid_stock_id ON stock; DROP FUNCTION fixture_invalid_stock_id()');
+		}
 	}
 
 	public function testDeleteLocationOrdersVisibleStockMappingAndMinimumRefusals(): void

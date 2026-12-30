@@ -5,6 +5,7 @@ namespace Victual\Services;
 use Victual\Services\Time\Instant;
 
 use Victual\Helpers\Grocycode;
+use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\ProductQuFactor;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Labels\LabelIdentityService;
@@ -410,6 +411,7 @@ class StockService extends BaseService
 				// Serialises against every other booking of this product (issue #458).
 				DatabaseService::GetInstance()->LockProductStock($productId);
 
+				$locationMapping = null;
 				if ($stockLabelType == 2)
 				{
 					// Label per unit => single stock entry per unit
@@ -435,7 +437,7 @@ class StockService extends BaseService
 						]);
 						$logRow->save();
 
-						$stockRow = $this->DB->stock()->createRow([
+						$stockRowId = $this->InsertStockAddition([
 							'product_id' => $productId,
 							'amount' => 1,
 							'best_before_date' => $bestBeforeDate,
@@ -445,9 +447,8 @@ class StockService extends BaseService
 							'location_id' => $locationId,
 							'shopping_location_id' => $shoppingLocationId,
 							'note' => $note
-						]);
-						$stockRow->save();
-						StockLineageService::GetInstance()->RecordAddition((int)$logRow->id, (int)$stockRow->id, 1.0);
+						], $locationMapping);
+						StockLineageService::GetInstance()->RecordAddition((int)$logRow->id, $stockRowId, 1.0);
 
 						if (VICTUAL_FEATURE_FLAG_LABELS)
 						{
@@ -455,7 +456,7 @@ class StockService extends BaseService
 							// capture and the print job commit with the entry or not at all
 							// (plan 32 piece D), unlike the webhook this replaces, which fired
 							// only after commit and could not roll back with a failed purchase.
-							$this->IssueStockEntryLabel((int)$stockRow->id);
+							$this->IssueStockEntryLabel($stockRowId);
 						}
 					}
 				}
@@ -480,7 +481,7 @@ class StockService extends BaseService
 					]);
 					$logRow->save();
 
-					$stockRow = $this->DB->stock()->createRow([
+					$stockRowId = $this->InsertStockAddition([
 						'product_id' => $productId,
 						'amount' => $amount,
 						'best_before_date' => $bestBeforeDate,
@@ -490,14 +491,13 @@ class StockService extends BaseService
 						'location_id' => $locationId,
 						'shopping_location_id' => $shoppingLocationId,
 						'note' => $note
-					]);
-					$stockRow->save();
+					], $locationMapping);
 					// ADR-0036: the booking is a lot, held whole by the row it created.
-					StockLineageService::GetInstance()->RecordAddition((int)$logRow->id, (int)$stockRow->id, (float)$amount);
+					StockLineageService::GetInstance()->RecordAddition((int)$logRow->id, $stockRowId, (float)$amount);
 
 					if ($stockLabelType == 1 && VICTUAL_FEATURE_FLAG_LABELS)
 					{
-						$this->IssueStockEntryLabel((int)$stockRow->id);
+						$this->IssueStockEntryLabel($stockRowId);
 					}
 				}
 
@@ -518,6 +518,39 @@ class StockService extends BaseService
 		{
 			throw new \Exception("Transaction type $transactionType is not valid (StockService.AddProduct)");
 		}
+	}
+
+	/** The registry entry is shared by every unit of this addition, inside the booking transaction. */
+	private function InsertStockAddition(array $values, ?DomainResult &$locationMapping): int
+	{
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() === 'sqlite')
+		{
+			// The differential harness replays purchases against the frozen SQLite schema.
+			$row = $this->DB->stock()->createRow($values);
+			$row->save();
+			return (int)$row->id;
+		}
+
+		$pdo = $database->GetDbConnectionRaw();
+		$locationMapping ??= DomainResult::ForStockAddition($pdo);
+		$statement = $pdo->prepare('SELECT ok, code, context, payload FROM public.insert_stock_addition(
+			:product_id, :amount, :best_before_date, :purchased_date, :stock_id, :price, :location_id, :shopping_location_id, :note)');
+		// Match LessQL's scalar spelling (including a false note) and its date formatting.
+		// InstantStatement serializes float parameters at round-trip precision.
+		foreach ($values as $column => $value)
+		{
+			if (is_bool($value))
+			{
+				$values[$column] = (int)$value;
+			}
+			elseif ($value instanceof \DateTime)
+			{
+				$values[$column] = $this->DB->format($value);
+			}
+		}
+		$statement->execute($values);
+		return $locationMapping->RequireStockRowId($statement->fetchAll(\PDO::FETCH_ASSOC));
 	}
 
 	/**

@@ -12,6 +12,11 @@ final class DomainResult
 	{
 	}
 
+	public static function ForStockAddition(PDO $database): self
+	{
+		return self::ForFixedRefusal($database, 'VQ001', 'location.missing', 400, null);
+	}
+
 	public static function ForLocationDelete(PDO $database): self
 	{
 		return self::ForFixedRefusal($database, 'VQ002', 'location.has_stock', 400, null);
@@ -56,15 +61,33 @@ final class DomainResult
 		return new self($entry['code'], $entry['message_template'], (int)$entry['http_status'], $entry['wire_error']);
 	}
 
-	/** The SELECT projects the composite fields, retaining the difference between SQL NULL and JSON null. */
 	public function RequireBooleanPayload(array $rows, bool $expected): void
+	{
+		if ($this->Payload($rows) !== ($expected ? 'true' : 'false'))
+		{
+			throw new \Error('The database returned an invalid domain operation result');
+		}
+	}
+
+	public function RequireStockRowId(array $rows): int
+	{
+		$id = filter_var($this->Payload($rows), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 2147483647]]);
+		if ($id === false)
+		{
+			throw new \Error('The database returned an invalid domain operation result');
+		}
+		return $id;
+	}
+
+	/** The SELECT projects the composite fields, retaining the difference between SQL NULL and JSON null. */
+	private function Payload(array $rows): string
 	{
 		if (count($rows) === 1 && $rows[0]['context'] === '{}')
 		{
 			$row = $rows[0];
-			if ($row['ok'] === true && $row['code'] === null && $row['payload'] === ($expected ? 'true' : 'false'))
+			if ($row['ok'] === true && $row['code'] === null && is_string($row['payload']))
 			{
-				return;
+				return $row['payload'];
 			}
 
 			if ($row['ok'] === false && $row['code'] === $this->code && $row['payload'] === null)
