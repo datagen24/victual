@@ -2,15 +2,7 @@
 
 namespace Victual\Services;
 
-/**
- * Stock spending reports, aggregated directly from the products price history via raw
- * SQL - moved here from StockReportsController (plan 15-C2) so that every raw-SQL site
- * outside the dialect boundary lives in a service, matching every other controller in
- * the codebase. No SQL change: the queries below are byte-identical to the ones the
- * controller used to run, including COLLATE NOCASE, which looks engine-specific and is
- * not - PostgreSQL's baseline defines a matching NOCASE collation for exactly this
- * cross-engine pattern (hazard 15 in db/pgsql/README.md).
- */
+/** Validates report parameters and returns spending rows from PostgreSQL. */
 class StockReportsService extends BaseService
 {
 	const GROUP_BY_PRODUCT = 'product';
@@ -21,8 +13,8 @@ class StockReportsService extends BaseService
 	 * Sums amount * price from the price history, excluding self-production bookings.
 	 *
 	 * @param string|null $startDate ISO date, inclusive lower bound of the range. Ignored
-	 * unless $endDate is also a valid ISO date, in which case the default below applies.
-	 * @param string|null $endDate ISO date, inclusive upper bound of the range.
+	 * unless both dates are valid. The default starts on the first day of the current month.
+	 * @param string|null $endDate ISO date, inclusive upper bound. The default has no upper bound.
 	 * @param string $groupBy One of 'product', 'productgroup' or 'store'; anything else
 	 * is treated as 'product'.
 	 * @param string|int|null $productGroup A product group id, 'ungrouped' or 'all';
@@ -32,98 +24,25 @@ class StockReportsService extends BaseService
 	 */
 	public function GetSpendings($startDate, $endDate, string $groupBy = self::GROUP_BY_PRODUCT, $productGroup = null): array
 	{
-		$where = "pph.transaction_type != 'self-production'";
-
-		// Everything which would otherwise be interpolated into the SQL below is bound
-		// as a positional parameter instead - the date boundaries especially, because
-		// SQLite's DATE(x, 'start of month') has no PostgreSQL equivalent and date
-		// arithmetic must not leak into the query (see DatabaseDialect). $where is
-		// embedded exactly once in each of the queries below, so the order in which
-		// the values are appended here is the order the placeholders appear in.
-		$whereParams = [];
-
-		if ($startDate !== null && $endDate !== null && IsIsoDate($startDate) && IsIsoDate($endDate))
+		if ($startDate === null || $endDate === null || !IsIsoDate($startDate) || !IsIsoDate($endDate))
 		{
-			$where .= ' AND pph.purchased_date BETWEEN ? AND ?';
-			$whereParams[] = $startDate;
-			$whereParams[] = $endDate;
-		}
-		else
-		{
-			// Default to this month
-			$where .= ' AND pph.purchased_date >= ?';
-			$whereParams[] = date('Y-m-01');
+			$startDate = date('Y-m-01');
+			$endDate = null;
 		}
 
-		if (!in_array($groupBy, [self::GROUP_BY_PRODUCT, self::GROUP_BY_PRODUCTGROUP, self::GROUP_BY_STORE]))
+		if (!in_array($groupBy, [self::GROUP_BY_PRODUCT, self::GROUP_BY_PRODUCTGROUP, self::GROUP_BY_STORE], true))
 		{
 			$groupBy = self::GROUP_BY_PRODUCT;
 		}
 
-		if ($groupBy === self::GROUP_BY_PRODUCT)
-		{
-			if ($productGroup === 'ungrouped')
-			{
-				$where .= ' AND pg.id IS NULL';
-			}
-			elseif ($productGroup !== null && $productGroup !== 'all' && filter_var($productGroup, FILTER_VALIDATE_INT) !== false)
-			{
-				$where .= ' AND pg.id = ?';
-				$whereParams[] = intval($productGroup);
-			}
+		$byProduct = $groupBy === self::GROUP_BY_PRODUCT;
+		$filterByGroup = $byProduct && ($productGroup === 'ungrouped' || filter_var($productGroup, FILTER_VALIDATE_INT) !== false);
+		$productGroupId = $filterByGroup && $productGroup !== 'ungrouped' ? intval($productGroup) : null;
+		$columns = $byProduct ? 'id, name, group_id, group_name, total' : 'id, name, total';
 
-			$sql = "
-			SELECT
-				p.id AS id,
-				p.name AS name,
-				pg.id AS group_id,
-				pg.name AS group_name,
-				SUM(pph.amount * pph.price) AS total
-			FROM products_price_history pph
-			JOIN products p
-				ON pph.product_id = p.id
-			LEFT JOIN product_groups pg
-				ON p.product_group_id = pg.id
-			WHERE $where
-			GROUP BY p.id, p.name, pg.id, pg.name
-			ORDER BY p.name COLLATE NOCASE
-			";
-		}
-		elseif ($groupBy === self::GROUP_BY_PRODUCTGROUP)
-		{
-			$sql = "
-			SELECT
-				pg.id AS id,
-				pg.name AS name,
-				SUM(pph.amount * pph.price) AS total
-			FROM products_price_history pph
-			JOIN products p
-				ON pph.product_id = p.id
-			LEFT JOIN product_groups pg
-				ON p.product_group_id = pg.id
-			WHERE $where
-			GROUP BY pg.id, pg.name
-			ORDER BY pg.name COLLATE NOCASE
-			";
-		}
-		else // GROUP_BY_STORE
-		{
-			$sql = "
-			SELECT
-				sl.id AS id,
-				sl.name AS name,
-				SUM(pph.amount * pph.price) AS total
-			FROM products_price_history pph
-			JOIN products p
-				ON pph.product_id = p.id
-			LEFT JOIN shopping_locations sl
-				ON pph.shopping_location_id = sl.id
-			WHERE $where
-			GROUP BY sl.id, sl.name
-			ORDER BY sl.NAME COLLATE NOCASE
-			";
-		}
-
-		return DatabaseService::GetInstance()->ExecuteDbQuery($sql, $whereParams)->fetchAll(\PDO::FETCH_OBJ);
+		return DatabaseService::GetInstance()->ExecuteDbQuery(
+			"SELECT $columns FROM public.stock_spendings(?, ?, ?, ?, ?) ORDER BY name COLLATE public.nocase",
+			[$startDate, $endDate, $groupBy, (int)$filterByGroup, $productGroupId]
+		)->fetchAll(\PDO::FETCH_OBJ);
 	}
 }

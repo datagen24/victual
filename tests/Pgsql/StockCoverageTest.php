@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
 use Slim\Exception\HttpException;
@@ -10,6 +11,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Victual\Services\Time\Instant;
 use Victual\Controllers\Api\StockApiController;
+use Victual\Controllers\StockReportsController;
 use Victual\Services\ApiKeyService;
 use Victual\Services\DatabaseService;
 use Victual\Services\Labels\LabelIdentityService;
@@ -1993,134 +1995,116 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 	// Spendings report: StockReportsService
 	// ------------------------------------------------------------------------------
 
-	/** name => total, for comparing a report's rows without depending on their order. */
-	private static function totalsByName(array $rows): array
+	private static function spendingsRows(
+		?string $start = '2026-05-01',
+		?string $end = '2026-05-31',
+		string $groupBy = StockReportsService::GROUP_BY_PRODUCT,
+		$productGroup = null
+	): array
 	{
-		$totals = [];
-
-		foreach ($rows as $row)
-		{
-			$totals[$row->name ?? '(none)'] = round((float)$row->total, 2);
-		}
-
-		return $totals;
+		return array_map('get_object_vars', StockReportsService::GetInstance()->GetSpendings($start, $end, $groupBy, $productGroup));
 	}
 
-	/**
-	 * Purchases in a pinned month nothing else in this class books into, so the sums below
-	 * are exact rather than "at least".
-	 */
+	private function bookSpending(int $productId, float $amount, float $price, string $date, ?int $store = null, string $type = StockService::TRANSACTION_TYPE_PURCHASE): void
+	{
+		$this->expectStatus(
+			fn() => self::$stock->AddProduct(self::request('POST', [
+				'amount' => $amount,
+				'price' => $price,
+				'purchased_date' => $date,
+				'best_before_date' => self::FAR_FUTURE_DATE,
+				'shopping_location_id' => $store,
+				'transaction_type' => $type,
+			]), new Response(), ['productId' => $productId]),
+			200,
+			"A $type of product $productId on $date is accepted"
+		);
+	}
+
+	/** Purchases on and around the pinned report range, with different group and store totals. */
 	#[Depends('testCreatesFixtures')]
 	public function testCreatesSpendingsFixture(): void
 	{
-		self::$ids['spend_a'] = self::insertProduct('Coverage Spend A', ['product_group_id' => self::$ids['group']]);
-		self::$ids['spend_b'] = self::insertProduct('Coverage Spend B', ['product_group_id' => self::$ids['other_group']]);
+		self::grantStockAndList();
+		// Each lowercase first name sorts ahead of its uppercase counterpart under NOCASE.
+		self::$ids['spend_group_a'] = self::insertRow('product_groups', ['name' => 'coverage spend Group']);
+		self::$ids['spend_group_b'] = self::insertRow('product_groups', ['name' => 'Coverage Spend Other Group']);
+		self::$ids['spend_grocer'] = self::insertRow('shopping_locations', ['name' => 'coverage spend Grocer']);
+		self::$ids['spend_market'] = self::insertRow('shopping_locations', ['name' => 'Coverage Spend Market']);
+		self::$ids['spend_a'] = self::insertProduct('coverage spend A', ['product_group_id' => self::$ids['spend_group_a']]);
+		self::$ids['spend_b'] = self::insertProduct('Coverage Spend B', ['product_group_id' => self::$ids['spend_group_b']]);
 		self::$ids['spend_c'] = self::insertProduct('Coverage Spend C');
+		self::$ids['spend_d'] = self::insertProduct('Coverage Spend D', ['product_group_id' => self::$ids['spend_group_a']]);
 
-		$purchase = function (int $productId, float $amount, float $price, string $date, int $shoppingLocationId, string $type): void
-		{
-			$this->expectStatus(
-				fn() => self::$stock->AddProduct(self::request('POST', [
-					'amount' => $amount,
-					'price' => $price,
-					'purchased_date' => $date,
-					'best_before_date' => self::FAR_FUTURE_DATE,
-					'shopping_location_id' => $shoppingLocationId,
-					'transaction_type' => $type,
-				]), new Response(), ['productId' => $productId]),
-				200,
-				"A $type of product $productId on $date is accepted"
-			);
-		};
-
-		$purchase(self::$ids['spend_a'], 4, 2.50, '2026-05-10', self::$ids['grocer'], StockService::TRANSACTION_TYPE_PURCHASE);
-		$purchase(self::$ids['spend_b'], 2, 1.25, '2026-05-12', self::$ids['market'], StockService::TRANSACTION_TYPE_PURCHASE);
-		$purchase(self::$ids['spend_c'], 1, 7.00, '2026-05-20', self::$ids['grocer'], StockService::TRANSACTION_TYPE_PURCHASE);
-
-		// Excluded from every spendings figure: nothing was spent on it.
-		$purchase(self::$ids['spend_a'], 3, 9.00, '2026-05-15', self::$ids['grocer'], StockService::TRANSACTION_TYPE_SELF_PRODUCTION);
-
-		self::assertSame(4.0, self::stockAmount(self::$ids['spend_b']) + self::stockAmount(self::$ids['spend_c']) - 1.0 + 2.0, 'The spendings fixture is stocked');
+		$this->bookSpending(self::$ids['spend_a'], 1, 11, '2026-04-30', self::$ids['spend_grocer']);
+		$this->bookSpending(self::$ids['spend_a'], 4, 2.50, '2026-05-01', self::$ids['spend_grocer']);
+		$this->bookSpending(self::$ids['spend_b'], 2, 1.25, '2026-05-12', self::$ids['spend_market']);
+		$this->bookSpending(self::$ids['spend_a'], 3, 9.00, '2026-05-15', self::$ids['spend_grocer'], StockService::TRANSACTION_TYPE_SELF_PRODUCTION);
+		$this->bookSpending(self::$ids['spend_c'], 1, 7.00, '2026-05-20');
+		$this->bookSpending(self::$ids['spend_d'], 2, 1.50, '2026-05-20', self::$ids['spend_grocer']);
+		$this->bookSpending(self::$ids['spend_a'], 0.75, 0.125, '2026-05-31', self::$ids['spend_market']);
+		$this->bookSpending(self::$ids['spend_a'], 1, 13, '2026-06-01', self::$ids['spend_market']);
 	}
 
-	/**
-	 * The spendings report grouped by product sums amount times price for the pinned month, leaves
-	 * out
-	 * self-production bookings, and names each product's group (null for a product in none).
-	 */
+	/** Product records retain their group metadata, unrounded float totals and name order. */
 	#[Depends('testCreatesSpendingsFixture')]
 	public function testSpendingsByProductSumsAmountTimesPriceAndExcludesSelfProduction(): void
 	{
-		$rows = StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCT);
-		$totals = self::totalsByName($rows);
-
-		self::assertSame(10.0, $totals['Coverage Spend A'] ?? null, 'Four at 2.50, and the self-production booking is not spending');
-		self::assertSame(2.5, $totals['Coverage Spend B'] ?? null);
-		self::assertSame(7.0, $totals['Coverage Spend C'] ?? null);
-		self::assertCount(3, $totals, 'Only the three products bought in the pinned month appear');
-
-		$byProduct = [];
-		foreach ($rows as $row)
-		{
-			$byProduct[$row->name] = $row;
-		}
-		self::assertSame('Coverage Group', $byProduct['Coverage Spend A']->group_name, 'Grouping by product still names each product group');
-		self::assertNull($byProduct['Coverage Spend C']->group_id, 'A product in no group carries no group id');
+		self::assertSame([
+			['id' => self::$ids['spend_a'], 'name' => 'coverage spend A', 'group_id' => self::$ids['spend_group_a'], 'group_name' => 'coverage spend Group', 'total' => 10.09375],
+			['id' => self::$ids['spend_b'], 'name' => 'Coverage Spend B', 'group_id' => self::$ids['spend_group_b'], 'group_name' => 'Coverage Spend Other Group', 'total' => 2.5],
+			['id' => self::$ids['spend_c'], 'name' => 'Coverage Spend C', 'group_id' => null, 'group_name' => null, 'total' => 7.0],
+			['id' => self::$ids['spend_d'], 'name' => 'Coverage Spend D', 'group_id' => self::$ids['spend_group_a'], 'group_name' => 'coverage spend Group', 'total' => 3.0],
+		], self::spendingsRows());
 	}
 
-	/**
-	 * The spendings report grouped by product group sums each group's products (with products in no
-	 * group under the null group), and grouped by store sums purchases per shop.
-	 */
+	/** Each aggregate returns only id, name and total, with the unassigned row last. */
 	#[Depends('testCreatesSpendingsFixture')]
 	public function testSpendingsGroupedByProductGroupAndByStore(): void
 	{
-		$byGroup = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCTGROUP));
-		self::assertSame(10.0, $byGroup['Coverage Group'] ?? null, 'The group total is its products summed');
-		self::assertSame(2.5, $byGroup['Coverage Other Group'] ?? null);
-		self::assertSame(7.0, $byGroup['(none)'] ?? null, 'Products in no group are summed under the null group');
+		self::assertSame([
+			['id' => self::$ids['spend_group_a'], 'name' => 'coverage spend Group', 'total' => 13.09375],
+			['id' => self::$ids['spend_group_b'], 'name' => 'Coverage Spend Other Group', 'total' => 2.5],
+			['id' => null, 'name' => null, 'total' => 7.0],
+		], self::spendingsRows(groupBy: StockReportsService::GROUP_BY_PRODUCTGROUP, productGroup: 'ungrouped'));
 
-		$byStore = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_STORE));
-		self::assertSame(17.0, $byStore['Coverage Grocer'] ?? null, 'Both purchases from one store are one row');
-		self::assertSame(2.5, $byStore['Coverage Market'] ?? null);
-		self::assertCount(2, $byStore, 'and no third store appears');
+		self::assertSame([
+			['id' => self::$ids['spend_grocer'], 'name' => 'coverage spend Grocer', 'total' => 13.0],
+			['id' => self::$ids['spend_market'], 'name' => 'Coverage Spend Market', 'total' => 2.59375],
+			['id' => null, 'name' => null, 'total' => 7.0],
+		], self::spendingsRows(groupBy: StockReportsService::GROUP_BY_STORE, productGroup: self::$ids['spend_group_a']));
 	}
 
-	/**
-	 * The group argument narrows the by-product spendings report to one group id, to products in no
-	 * group for 'ungrouped', or applies no filter for 'all'.
-	 */
+	#[Depends('testCreatesSpendingsFixture')]
+	public function testSpendingsIncludesBothDateBoundsAndAcceptsAnEmptyRange(): void
+	{
+		self::assertSame([10.0], array_column(self::spendingsRows('2026-05-01', '2026-05-01'), 'total'));
+		self::assertSame([0.09375], array_column(self::spendingsRows('2026-05-31', '2026-05-31'), 'total'));
+		self::assertSame([], self::spendingsRows('2026-05-31', '2026-05-01'));
+	}
+
 	#[Depends('testCreatesSpendingsFixture')]
 	public function testSpendingsProductGroupFilterNarrowsTheProductReport(): void
 	{
-		$onlyGroup = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCT, self::$ids['group']));
-		self::assertSame(['Coverage Spend A' => 10.0], $onlyGroup, 'A group id filters the report down to that group');
-
-		$ungrouped = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCT, 'ungrouped'));
-		self::assertSame(['Coverage Spend C' => 7.0], $ungrouped, '"ungrouped" filters down to products in no group');
-
-		$all = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCT, 'all'));
-		self::assertCount(3, $all, '"all" applies no group filter');
+		$all = self::spendingsRows();
+		foreach ([self::$ids['spend_group_a'], (string)self::$ids['spend_group_a']] as $groupId)
+		{
+			self::assertSame([$all[0], $all[3]], self::spendingsRows(productGroup: $groupId));
+		}
+		self::assertSame([$all[2]], self::spendingsRows(productGroup: 'ungrouped'));
+		self::assertSame([], self::spendingsRows(productGroup: '987654'));
+		self::assertSame($all, self::spendingsRows(productGroup: 'all'));
+		self::assertSame($all, self::spendingsRows(productGroup: 'not-a-group'));
+		self::assertSame($all, self::spendingsRows(groupBy: 'unknown-grouping'));
 	}
 
-	/**
-	 * An unknown grouping is treated as grouping by product, and a range with a missing or non-ISO
-	 * bound falls back to the current month instead of the whole history.
-	 */
 	#[Depends('testCreatesSpendingsFixture')]
-	public function testSpendingsFallsBackForAnUnknownGroupingAndAnIncompleteRange(): void
+	public function testSpendingsProductGroupFilterPreservesPostgresIntegerRange(): void
 	{
-		$fallback = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', 'by-the-phase-of-the-moon'));
-		$byProduct = self::totalsByName(StockReportsService::GetInstance()->GetSpendings('2026-05-01', '2026-05-31', StockReportsService::GROUP_BY_PRODUCT));
-		self::assertSame($byProduct, $fallback, 'An unknown grouping is treated as grouping by product');
-
-		// Both bounds have to be ISO dates for the range to apply; otherwise the report
-		// defaults to the current month, which the pinned May fixture is never in.
-		foreach ([[null, null], ['2026-05-01', null], ['not a date', '2026-05-31'], ['2026-05-01', 'not a date']] as [$start, $end])
-		{
-			$defaulted = self::totalsByName(StockReportsService::GetInstance()->GetSpendings($start, $end, StockReportsService::GROUP_BY_PRODUCT));
-			self::assertArrayNotHasKey('Coverage Spend A', $defaulted, 'An unusable range falls back to the current month, not to the whole history');
-		}
+		// A PHP-valid integer beyond PostgreSQL's group id range fails at the database.
+		$this->expectException(PDOException::class);
+		$this->expectExceptionCode('22003');
+		self::spendingsRows(productGroup: '2147483648');
 	}
 
 	/** A month in which nothing was bought yields an empty report under every grouping. */
@@ -2129,24 +2113,67 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 	{
 		foreach ([StockReportsService::GROUP_BY_PRODUCT, StockReportsService::GROUP_BY_PRODUCTGROUP, StockReportsService::GROUP_BY_STORE] as $groupBy)
 		{
-			self::assertSame([], StockReportsService::GetInstance()->GetSpendings('2026-01-01', '2026-01-31', $groupBy), "A month nothing was bought in reports nothing, grouped by $groupBy");
+			self::assertSame([], self::spendingsRows('2026-01-01', '2026-01-31', $groupBy));
 		}
 	}
 
-	/** The default range is the current month, which the pinned fixtures are deliberately outside of. */
 	#[Depends('testCreatesSpendingsFixture')]
-	public function testSpendingsDefaultRangeIsTheCurrentMonth(): void
+	public function testSpendingsDefaultRangeStartsAtTheCurrentMonthAndHasNoUpperBound(): void
 	{
-		self::$ids['spend_now'] = self::insertProduct('Coverage Spend This Month');
-		$this->expectStatus(
-			fn() => self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'price' => 3.00, 'purchased_date' => date('Y-m-d'), 'best_before_date' => self::FAR_FUTURE_DATE]), new Response(), ['productId' => self::$ids['spend_now']]),
-			200,
-			'A purchase made today is accepted'
-		);
+		$productId = self::insertProduct('Coverage Spend Current and Future Months');
+		$firstDay = new \DateTimeImmutable(date('Y-m-01'));
+		$this->bookSpending($productId, 1, 20, $firstDay->modify('-1 day')->format('Y-m-d'));
+		$this->bookSpending($productId, 2, 3, $firstDay->format('Y-m-d'));
+		$this->bookSpending($productId, 1, 5, $firstDay->modify('+1 month')->format('Y-m-d'));
 
-		$totals = self::totalsByName(StockReportsService::GetInstance()->GetSpendings(null, null));
-		self::assertSame(6.0, $totals['Coverage Spend This Month'] ?? null, 'Todays purchase is in the default range');
-		self::assertArrayNotHasKey('Coverage Spend A', $totals, 'A purchase from a closed month is not');
+		foreach ([
+			[null, null],
+			['2026-05-01', null],
+			[null, '2026-05-31'],
+			['not a date', '2026-05-31'],
+			['2026-05-01', 'not a date'],
+			['2026-05-01 00:00:00', '2026-05-31'],
+			['2026-05-01', '2026-04-31'],
+		] as [$start, $end])
+		{
+			$totals = array_column(self::spendingsRows($start, $end), 'total', 'id');
+			self::assertSame(11.0, $totals[$productId] ?? null);
+		}
+	}
+
+	#[Depends('testCreatesSpendingsFixture')]
+	public function testSpendingsPageRequiresStockAndPriceVisibilityBeforeRendering(): void
+	{
+		$controller = new StockReportsController(self::$container);
+		$request = self::request()->withQueryParams(['start_date' => '2026-05-01', 'end_date' => '2026-05-31']);
+		$report = fn() => $controller->Spendings($request, new Response(), []);
+
+		try
+		{
+			self::grant([]);
+			$denial = $this->expectStatus($report, 403, 'The spending report requires stock access');
+			self::assertSame('Permission missing: STOCK_VIEW', $denial['error_message']);
+
+			self::grant(['STOCK_VIEW']);
+			$denial = $this->expectStatus($report, 403, 'Stock access alone cannot read the spending report');
+			self::assertSame('Permission missing: STOCK_PRICES_VIEW', $denial['error_message']);
+
+			self::grant(['STOCK_VIEW', 'STOCK_PRICES_VIEW']);
+			$response = $report();
+			self::assertSame(200, $response->getStatusCode());
+			self::assertStringContainsString('coverage spend A', (string)$response->getBody());
+			self::assertStringContainsString('data-chart-value="10.09375"', (string)$response->getBody());
+
+			$storeRequest = $request->withQueryParams($request->getQueryParams() + ['group-by' => 'store']);
+			$byStore = $controller->Spendings($storeRequest, new Response(), []);
+			self::assertSame(200, $byStore->getStatusCode());
+			preg_match_all('/data-chart-value="([^"]+)"/', (string)$byStore->getBody(), $totals);
+			self::assertSame(['13', '2.59375', '7'], $totals[1]);
+		}
+		finally
+		{
+			self::grantStockAndList();
+		}
 	}
 
 	// ------------------------------------------------------------------------------
