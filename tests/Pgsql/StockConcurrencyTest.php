@@ -192,10 +192,10 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 	 *
 	 * @return Subprocess The running child, nothing read yet
 	 */
-	private static function startSubprocess(string $method, string $path, ?array $body = null): Subprocess
+	private static function startSubprocess(string $method, string $path, ?array $body = null, array $headers = []): Subprocess
 	{
 		$spec = array_filter(
-			['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey], 'body' => $body],
+			['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey] + $headers, 'body' => $body],
 			fn ($value) => $value !== null
 		);
 
@@ -1101,30 +1101,67 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::assertSame('Replacement location', self::$db->query('SELECT name FROM locations WHERE id = ' . $location)->fetchColumn());
 	}
 
-	public function testPurchaseRaceWithCommittedDeletionIsReadableAndAtomic(): void
+	public function testPurchaseUsesTheSelectedLocationIfDeactivatedAfterTheActiveCheck(): void
+	{
+		$location = (int)self::$db->query("INSERT INTO locations(name) VALUES ('Deactivated while purchasing') RETURNING id")->fetchColumn();
+		$product = self::insertProduct('Purchase during deactivation');
+		$peer = self::secondConnection();
+		$peer->beginTransaction();
+		try
+		{
+			$peer->prepare('SELECT pg_advisory_xact_lock(?, ?)')->execute([PostgresDialect::STOCK_BOOKING_ADVISORY_LOCK_CLASS, $product]);
+			$subprocess = self::startSubprocess('POST', '/api/stock/products/' . $product . '/add', [
+				'amount' => 2, 'location_id' => $location, 'best_before_date' => self::FAR_FUTURE_DATE, 'stock_label_type' => 2,
+			]);
+			self::waitForAdvisoryWaiter($product);
+			$peer->prepare('UPDATE locations SET active = 0 WHERE id = ?')->execute([$location]);
+			$peer->commit();
+			$result = self::finishSubprocess($subprocess);
+			self::assertSame(200, $result['status'], $result['body']);
+			foreach (['stock', 'stock_log'] as $table)
+			{
+				$entries = self::$db->query('SELECT location_id FROM ' . $table . ' WHERE product_id = ' . $product . ' ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+				self::assertSame([$location, $location], $entries, $table);
+			}
+		}
+		finally
+		{
+			if ($peer->inTransaction()) { $peer->rollBack(); }
+		}
+	}
+
+	public static function purchaseLabelModes(): array
+	{
+		return ['single entry' => [0], 'entry per unit' => [2]];
+	}
+
+	#[DataProvider('purchaseLabelModes')]
+	public function testPurchaseRaceWithCommittedDeletionIsReadableAndAtomic(int $labelType): void
 	{
 		$location = (int)self::$db->query("INSERT INTO locations(name) VALUES('Purchase race') RETURNING id")->fetchColumn();
-		$product = self::insertProduct('Purchase race product');
+		$product = self::insertProduct('Purchase race product ' . $labelType);
 		$peer = self::secondConnection();
 		$peer->beginTransaction();
 		$peer->exec('DELETE FROM locations WHERE id=' . $location);
 		$before = [];
-		foreach (['stock', 'stock_log', 'outbox', 'labels'] as $table)
+		foreach (['stock', 'stock_log', 'outbox', 'labels', 'stock_booking_idempotency_keys'] as $table)
 		{
 			$before[$table] = self::$db->query('SELECT * FROM ' . $table . ' ORDER BY 1')->fetchAll(PDO::FETCH_ASSOC);
 		}
 		try
 		{
-			$subprocess = self::startSubprocess('POST', '/api/stock/products/' . $product . '/add', ['amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE, 'location_id' => $location]);
+			$subprocess = self::startSubprocess('POST', '/api/stock/products/' . $product . '/add', [
+				'amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE, 'location_id' => $location, 'stock_label_type' => $labelType,
+			], $labelType === 2 ? ['Idempotency-Key' => 'purchase-deletion-race'] : []);
 			self::waitForBlockedBy((int)$peer->query('SELECT pg_backend_pid()')->fetchColumn());
 			$peer->commit();
 			$result = self::finishSubprocess($subprocess);
 			self::assertSame(400, $result['status']);
-			self::assertSame(['error_message' => 'Location does not exist'], json_decode($result['body'], true));
 			foreach ($before as $table => $rows)
 			{
 				self::assertSame($rows, self::$db->query('SELECT * FROM ' . $table . ' ORDER BY 1')->fetchAll(PDO::FETCH_ASSOC), $table . ' must not retain partial booking writes');
 			}
+			self::assertSame(['error_message' => 'Location does not exist'], json_decode($result['body'], true));
 		}
 		finally
 		{

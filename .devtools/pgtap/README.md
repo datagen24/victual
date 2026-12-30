@@ -265,6 +265,7 @@ its plan, a function by the tuples it reads (see the next section).
 
 | Name | Kind | Hot because | Scaling test |
 |---|---|---|---|
+| `insert_stock_addition` | function | Purchases check the location and insert a stock entry. | `scaling/022-stock-addition.sql` |
 | `delete_location` | function | Location deletion checks current stock. | `scaling/013-delete-location.sql` |
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
 | `mqtt_state_earliest` | view | MQTT chore, battery and task schedules | `scaling/014-mqtt-state-earliest.sql` |
@@ -516,6 +517,7 @@ that is new or changed since 0322 names the issue instead.
 | `quantity_unit_conversion_factor_in_range` | function | 0318 | `040-conversion-chain-range.sql` |
 | `product_qu_factor` | function | managed file | `050-product-qu-factor.sql`, `scaling/006-product-qu-factor.sql` |
 | `product_qu_factor_raw` | function | managed file | `061-product-qu-factor-raw.sql`, `scaling/006-product-qu-factor.sql` |
+| `insert_stock_addition` | function | #1181 | `073-stock-addition.sql`, `scaling/022-stock-addition.sql` |
 | `delete_location` | function | managed file | `064-delete-location.sql`, `scaling/013-delete-location.sql` |
 | `raise_quantity_unit_conversion_out_of_range` | function | 0318 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |
