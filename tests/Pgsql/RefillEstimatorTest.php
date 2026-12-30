@@ -241,6 +241,15 @@ class RefillEstimatorTest extends TestCase
 		self::assertSame(['2026-03-17', '2026-03-09', 2], array_values($results)[0]);
 	}
 
+	public function testAnOutOfCalendarFillCannotSupplyAnEstimatedDate(): void
+	{
+		$fill = self::fill('10000-01-01', 30);
+		self::assertSame(['reorder_date' => null, 'source' => null, 'reason' => 'no_fill'], RefillEstimator::Estimate($fill, null, null));
+		$this->expectException(\InvalidArgumentException::class);
+		$this->expectExceptionMessage('Not a calendar date: 10000-01-01');
+		RefillEstimator::AddDays('10000-01-01', 1);
+	}
+
 	public function testADateThatDoesNotExistIsNotRolledOver(): void
 	{
 		foreach (['2026-02-30', '2026-13-01', '2026-00-10', '2026-1-1', '2026-01-01T00:00:00Z', '', 'today'] as $value)
