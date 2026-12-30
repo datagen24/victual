@@ -327,8 +327,8 @@ nothing, so it does not appear in the household diagram.
 `outbox`, `mqtt_product_entities`, `mqtt_published_entities`, `price_interpretation_reports`.
 
 The three `cache__*` tables are maintained entirely by triggers, and are read by the views as if they were views themselves. `files` is database
-file storage ([plan 01](plans/landed/01-file-storage.md)); `outbox` carries MQTT and InfluxDB
-events out of the request transaction ([plan 18](plans/18-mqtt-state-publication.md)).
+file storage ([plan 01](plans/landed/01-file-storage.md)). The outbox holds stock booking
+events for InfluxDB and label print requests. See the [integration event contracts](integration-events.md).
 
 **Migration runner (7)** — `schema_objects`, `schema_image`, `schema_drift`, `schema_pins`,
 `schema_post_commit_steps` and `schema_release` in `public`, and `role_binding` in the schema

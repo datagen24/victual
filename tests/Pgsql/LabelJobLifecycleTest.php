@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Labels\DriverRegistryService;
@@ -792,5 +793,102 @@ class LabelJobLifecycleTest extends PgsqlSchemaTestCase
 		$attached = self::tx(static fn () => (new LabelOperationsService(self::$db))->AttachArtifact((int)$job['render_request_id'], (int)$artifact['id']));
 		self::assertSame(0, $attached, 'A job that already has a terminal outcome takes no artifact, the same as a cancelled one');
 		self::assertNull(self::jobRow($jobId)['artifact_id'], 'artifact_id stays null on a dead-lettered job');
+	}
+
+	public function testLegacyAndVersionOnePrintRequestsKeepTheOutboxReferenceThroughDelivery(): void
+	{
+		[$worker, $printer] = self::newPrinter();
+		self::$db->exec("UPDATE label_render_requests SET state = 'failed' WHERE state IN ('pending', 'rendering')");
+		$setVersion = self::$db->prepare('UPDATE outbox SET event_version = ? WHERE id = ?');
+		$loadEvent = self::$db->prepare('SELECT event_type, delivered_at, dead_lettered_at FROM outbox WHERE id = ?');
+		$service = new PrintAttemptService(self::$db);
+
+		foreach ([null, 1] as $version) {
+			$jobId = self::enqueue($printer, 'Label event ' . ($version ?? 'legacy'));
+			$outboxId = (int)self::jobRow($jobId)['outbox_id'];
+			$setVersion->execute([$version, $outboxId]);
+			$artifact = \renderAndAttach(self::$db, $jobId);
+
+			$claims = self::tx(static fn () => $service->Claim($worker));
+			self::assertCount(1, $claims);
+			$claim = $claims[0];
+			self::assertSame($outboxId, (int)$claim['attempt']['outbox_id']);
+			self::assertSame($jobId, (int)$claim['attempt']['job_id']);
+			self::assertSame(2, $claim['payload']['payload_version']);
+			self::assertSame((int)$artifact['id'], $claim['payload']['artifact']['id']);
+
+			self::tx(static fn () => $service->Result($worker, (int)$claim['attempt']['id'], 'printed', []));
+			$loadEvent->execute([$outboxId]);
+			$event = $loadEvent->fetch(PDO::FETCH_ASSOC);
+			self::assertSame('label.print_requested', $event['event_type']);
+			self::assertNotNull($event['delivered_at']);
+			self::assertNull($event['dead_lettered_at']);
+			self::assertSame('printed', self::jobRow($jobId)['outcome']);
+		}
+	}
+
+	public static function unsupportedPrintEvents(): array
+	{
+		return [
+			'unknown version' => ['label.print_requested', 17, 'Unsupported event_version 17'],
+			'wrong type' => ['fixture.other_event', 1, 'Expected a label.print_requested event'],
+		];
+	}
+
+	#[DataProvider('unsupportedPrintEvents')]
+	public function testRendererLeavesUnknownPrintRequestBytesUntouched(string $type, int $version, string $reason): void
+	{
+		[$worker, $printer] = self::newPrinter();
+		self::$db->exec("UPDATE label_render_requests SET state = 'failed' WHERE state IN ('pending', 'rendering')");
+		$jobId = self::enqueue($printer, 'Unknown render contract');
+		$outboxId = (int)self::jobRow($jobId)['outbox_id'];
+		$payload = $type === 'label.print_requested' ? '"future format"'
+			: self::$db->query('SELECT payload FROM outbox WHERE id = ' . $outboxId)->fetchColumn();
+		self::$db->prepare('UPDATE outbox SET event_type = ?, event_version = ?, payload = ? WHERE id = ?')
+			->execute([$type, $version, $payload, $outboxId]);
+		$artifact = \renderPending(self::$db);
+		$attached = self::tx(static fn () => (new LabelOperationsService(self::$db))
+			->AttachArtifact((int)$artifact['render_request_id'], (int)$artifact['id']));
+		self::assertSame(0, $attached);
+
+		$job = self::jobRow($jobId);
+		self::assertSame('dead_lettered', $job['outcome']);
+		self::assertNull($job['artifact_id']);
+		self::assertSame(0, (int)$job['attempts_made']);
+		$event = self::$db->query('SELECT payload, last_error, delivered_at, dead_lettered_at FROM outbox WHERE id = ' . $outboxId)->fetch(PDO::FETCH_ASSOC);
+		self::assertSame($payload, $event['payload']);
+		self::assertSame($reason, $event['last_error']);
+		self::assertNotNull($event['dead_lettered_at']);
+		self::assertNull($event['delivered_at']);
+		self::assertSame([], self::tx(static fn () => (new PrintAttemptService(self::$db))->Claim($worker)));
+	}
+
+	#[DataProvider('unsupportedPrintEvents')]
+	public function testWorkerSkipsAnUnknownPrintRequestAndClaimsTheExactReprint(string $type, int $version, string $reason): void
+	{
+		[$worker, $printer] = self::newPrinter();
+		self::$db->exec("UPDATE label_render_requests SET state = 'failed' WHERE state IN ('pending', 'rendering')");
+		$sourceJob = self::enqueue($printer, 'Reprint event contract');
+		$artifact = \renderAndAttach(self::$db, $sourceJob);
+		$sourceEvent = (int)self::jobRow($sourceJob)['outbox_id'];
+		self::$db->prepare('UPDATE outbox SET event_type = ?, event_version = ? WHERE id = ?')->execute([$type, $version, $sourceEvent]);
+		$reprint = self::tx(static fn () => (new LabelOperationsService(self::$db))->Reprint($sourceJob, $printer));
+		$reprintEvent = (int)$reprint['outbox_id'];
+		self::assertNotSame($sourceEvent, $reprintEvent);
+		self::$db->prepare('UPDATE outbox SET event_version = 1 WHERE id = ?')->execute([$reprintEvent]);
+
+		$claims = self::tx(static fn () => (new PrintAttemptService(self::$db))->Claim($worker));
+		self::assertCount(1, $claims);
+		self::assertSame($reprintEvent, (int)$claims[0]['attempt']['outbox_id']);
+		self::assertSame('reprint', $claims[0]['payload']['operation']);
+		self::assertSame((int)$artifact['id'], $claims[0]['payload']['artifact']['id']);
+
+		$source = self::jobRow($sourceJob);
+		self::assertSame('dead_lettered', $source['outcome']);
+		self::assertSame(0, (int)$source['attempts_made']);
+		$event = self::$db->query('SELECT last_error, delivered_at, dead_lettered_at FROM outbox WHERE id = ' . $sourceEvent)->fetch(PDO::FETCH_ASSOC);
+		self::assertSame($reason, $event['last_error']);
+		self::assertNull($event['delivered_at']);
+		self::assertNotNull($event['dead_lettered_at']);
 	}
 }

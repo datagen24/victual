@@ -2,6 +2,8 @@
 
 namespace Victual\Services\Labels;
 
+use Victual\Services\Outbox\OutboxService;
+
 /**
  * What a print job pins.
  *
@@ -54,6 +56,14 @@ class PrintJobPayload
                 'color_mode' => $artifact['color_mode'],
             ],
         ];
+    }
+
+    public static function DescribeUnsupportedEvent(string $eventType, ?int $version): ?string
+    {
+        if ($eventType !== OutboxService::EVENT_LABEL_PRINT_REQUESTED) {
+            return 'Expected a label.print_requested event';
+        }
+        return OutboxService::DescribeUnsupportedEventVersion($version);
     }
 
     public static function DescribeUnreadable(mixed $payload): ?string

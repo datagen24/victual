@@ -89,7 +89,7 @@ class PrintAttemptService extends LabelService
         // A job that existed when the label retired (id at or below the event's jobs_through_id)
         // stays unclaimable, so an authorized retry from before the consumption does not print
         // by itself. A job requested after the revival has a higher id and is claimable.
-        $jobs = $this->Query("SELECT j.*,o.payload FROM print_jobs j JOIN outbox o ON o.id=j.outbox_id
+        $jobs = $this->Query("SELECT j.*,o.payload,o.event_type,o.event_version FROM print_jobs j JOIN outbox o ON o.id=j.outbox_id
    JOIN label_printers p ON p.id=j.printer_id
    WHERE p.worker_id=? AND p.active=1 AND j.outcome IS NULL AND j.cancelled_at IS NULL AND j.artifact_id IS NOT NULL AND j.attempts_made<j.attempts_authorized
    AND o.delivered_at IS NULL AND o.dead_lettered_at IS NULL
@@ -100,10 +100,15 @@ class PrintAttemptService extends LabelService
         $claimed = [];
         foreach ($jobs as $job) {
             $this->Reap((int)$job['id']);
+            $error = PrintJobPayload::DescribeUnsupportedEvent($job['event_type'], $job['event_version']);
+            if ($error !== null) {
+                $this->DeadLetterPrintJob($job, $error);
+                continue;
+            }
             $payload = json_decode($job['payload'], true);
             $error = PrintJobPayload::DescribeUnreadable($payload);
             if ($error !== null) {
-                $this->DeadLetter($job, $error);
+                $this->DeadLetterPrintJob($job, $error);
                 continue;
             }
             try {
@@ -113,7 +118,7 @@ class PrintAttemptService extends LabelService
                 // p.active predicate would have (ADR-0053 question 1). Every other refusal is
                 // a configuration this job cannot be printed under, and dead-letters it.
                 if ($error->errorCode !== 'inactive_printer') {
-                    $this->DeadLetter($job, $error->getMessage());
+                    $this->DeadLetterPrintJob($job, $error->getMessage());
                 }
                 continue;
             }
@@ -153,14 +158,6 @@ class PrintAttemptService extends LabelService
         return $claimed;
     }
     /**
-     * Marks the job dead-lettered and records $error as the outbox row's last_error.
-     */
-    private function DeadLetter(array $job, string $error): void
-    {
-        $this->Query("UPDATE print_jobs SET outcome='dead_lettered',outcome_at=CURRENT_TIMESTAMP WHERE id=?", [$job['id']]);
-        $this->Query('UPDATE outbox SET dead_lettered_at=CURRENT_TIMESTAMP,last_error=? WHERE id=?', [$error,$job['outbox_id']]);
-    }
-    /**
      * ADR-0019 decision item 4's deleted-printer case, reached from the two places an attempt
      * can end unsuccessfully after its printer is already gone: a worker's own failure report
      * (Result()) and a lease nobody ever reported against (Reap()). DeletePrinter() itself only
@@ -175,7 +172,7 @@ class PrintAttemptService extends LabelService
             return;
         }
         if (!$this->Query('SELECT 1 FROM label_printers WHERE id=?', [$job['printer_id']])->fetchColumn()) {
-            $this->DeadLetter($job, 'Printer deleted');
+            $this->DeadLetterPrintJob($job, 'Printer deleted');
         }
     }
     /**

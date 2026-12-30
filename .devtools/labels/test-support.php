@@ -20,6 +20,9 @@ function fixture(PDO $db): void
  // location.path field catalogue entry reads.
  foreach (['0258','0259','0269','0270','0271','0272','0273'] as $migration) $db->exec(file_get_contents(dirname(__DIR__,2).'/migrations/'.$migration.'.pgsql.sql'));
 
+ // The print pipeline reads the version from 0326. This fixture has no area roles or event registry.
+ $db->exec('ALTER TABLE outbox ADD COLUMN event_version INTEGER CHECK (event_version > 0)');
+
  // Plan 32's five kinds. Minimal stub tables carrying only the columns FieldCatalogue and
  // migration 0283's retirement triggers read - the same reduced-schema approach `locations`
  // above already takes rather than the real baseline.
