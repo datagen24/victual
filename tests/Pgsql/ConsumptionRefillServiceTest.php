@@ -853,6 +853,150 @@ class ConsumptionRefillServiceTest extends PgsqlSchemaTestCase
 		self::assertCount(1, self::state($id)['fills'], 'the owner still sees the history the editor left');
 	}
 
+	public function testListSummariesAndNoticesKeepTheirOrderAndWireTypesAcrossRecipes(): void
+	{
+		$asOf = '2028-02-29';
+		$first = self::recipe('zulu');
+		$second = self::recipe('Bravo');
+		$ordered = self::recipe('alpha');
+		$empty = self::recipe('Charlie');
+		$ids = [$first, $second, $ordered, $empty];
+		$select = static fn(array $rows) => array_values(array_filter($rows, fn(array $row) => in_array($row['recipe_id'], $ids, true)));
+
+		foreach ([$first, $second] as $id)
+		{
+			self::fill($id, '2028-01-02', 100);
+			self::$service->SetSettings($id, ['rule' => ['kind' => 'fraction_elapsed', 'parameter' => 58]], $asOf, self::OWNER);
+		}
+		self::fill($ordered, '2028-02-01', null);
+		self::$service->RecordOrder($ordered, ['ordered_on' => '2028-03-01'], $asOf, self::OWNER);
+
+		$result = self::$service->ListRefills($asOf, self::READER);
+		self::assertSame(['as_of', 'as_of_source', 'refills'], array_keys($result));
+		self::assertSame([$asOf, 'client'], [$result['as_of'], $result['as_of_source']]);
+		$rows = $select($result['refills']);
+		self::assertSame([$ordered, $second, $empty, $first], array_column($rows, 'recipe_id'));
+		$summaryKeys = array_flip(['recipe_id', 'recipe_name', 'as_of', 'as_of_source', 'status', 'days_overdue', 'current_fill', 'estimate', 'open_order']);
+		foreach ($rows as $row)
+		{
+			$detail = self::state($row['recipe_id'], $asOf, self::READER);
+			self::assertSame(array_intersect_key($detail, $summaryKeys), $row);
+		}
+		self::assertSame(['ordered', null, null, 0], [$rows[0]['status'], $rows[0]['days_overdue'], $rows[0]['current_fill']['supplied_days'], $rows[0]['open_order']['age_days']]);
+		self::assertSame(['unknown', 'no_fill', null, null], [$rows[2]['status'], $rows[2]['estimate']['reason'], $rows[2]['current_fill'], $rows[2]['open_order']]);
+
+		$expected = [];
+		foreach ([$rows[3], $rows[1]] as $row)
+		{
+			$expected[] = ['key' => $row['recipe_id'] . ':due:2028-02-29', 'kind' => 'due', 'recipe_id' => $row['recipe_id'],
+				'recipe_name' => $row['recipe_name'], 'reorder_date' => $asOf, 'warning_date' => '2028-02-22', 'days_overdue' => 0,
+				'source' => 'rule:fraction_elapsed', 'text' => 'Reorder date reached: estimated 2028-02-29 (from the rule you set for this prescription)'];
+		}
+		$notices = self::$service->Notices($asOf, self::READER);
+		self::assertSame(['as_of', 'as_of_source', 'notices'], array_keys($notices));
+		self::assertSame([$asOf, 'client', $expected], [$notices['as_of'], $notices['as_of_source'], $select($notices['notices'])]);
+		self::$service->Acknowledge($expected[0]['key'], self::READER);
+		self::assertSame([$expected[1]], $select(self::$service->Notices($asOf, self::READER)['notices']));
+		self::assertSame($expected, $select(self::$service->Notices($asOf, self::OWNER)['notices']));
+		self::assertSame([], self::$service->ListRefills($asOf, self::ADMIN)['refills']);
+		self::assertSame([], self::$service->Notices($asOf, self::ADMIN)['notices']);
+	}
+
+	public function testListAndNoticesUseTheLiveLeadDefaultAndRespectAStoredInvalidOrNullValue(): void
+	{
+		global $VICTUAL_DEFAULT_USER_SETTINGS;
+		$key = 'refill_warning_lead_days';
+		$originalDefault = $VICTUAL_DEFAULT_USER_SETTINGS[$key];
+		$id = self::recipe();
+		self::fill($id, '2026-01-01', 90);
+		$asOf = '2026-03-05';
+		try
+		{
+			$VICTUAL_DEFAULT_USER_SETTINGS[$key] = 14;
+			foreach ([
+				['missing', 14, 'approaching'], [null, 7, 'ok'], ['invalid', 7, 'ok'], [' +20 ', 20, 'approaching'],
+			] as [$stored, $lead, $status])
+			{
+				self::userLead(self::READER, $stored === 'missing' ? null : $stored);
+				if ($stored === null)
+				{
+					self::$db->prepare('INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, NULL)')->execute([self::READER, $key]);
+				}
+				$states = array_column(self::$service->ListRefills($asOf, self::READER)['refills'], null, 'recipe_id');
+				self::assertSame([$lead, $status], [$states[$id]['estimate']['lead_days'], $states[$id]['status']]);
+				self::assertSame($status === 'approaching' ? ['approaching'] : [], array_column(self::noticesFor($id, $asOf, self::READER), 'kind'));
+			}
+			self::$service->SetSettings($id, ['warning_lead_days' => 0], $asOf, self::OWNER);
+			$states = array_column(self::$service->ListRefills($asOf, self::READER)['refills'], null, 'recipe_id');
+			self::assertSame([0, 'ok'], [$states[$id]['estimate']['lead_days'], $states[$id]['status']]);
+			self::assertSame([], self::noticesFor($id, $asOf, self::READER));
+		}
+		finally
+		{
+			self::userLead(self::READER, null);
+			$VICTUAL_DEFAULT_USER_SETTINGS[$key] = $originalDefault;
+		}
+	}
+
+	public function testListAndNoticeDatesFromStoredRowsOutsideTheApiRangeMatchTheSingleRecipeRead(): void
+	{
+		$ancient = self::recipe();
+		$unrepresentable = self::recipe();
+		try
+		{
+			$insert = self::$db->prepare('INSERT INTO consumption_refill_fills (recipe_id, filled_on, supplied_days) VALUES (?, ?, 15)');
+			$insert->execute([$ancient, '0001-01-01']);
+			$insert->execute([$unrepresentable, 'infinity']);
+			self::$db->prepare('INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, ?)')->execute([$unrepresentable, '1800-01-01']);
+			$asOf = '2026-03-01';
+			$list = array_column(self::$service->ListRefills($asOf, self::READER)['refills'], null, 'recipe_id');
+			$notices = array_column(self::$service->Notices($asOf, self::READER)['notices'], null, 'recipe_id');
+			self::assertSame(['0001-01-02', '0000-12-26'], [$list[$ancient]['estimate']['reorder_date'], $list[$ancient]['estimate']['warning_date']]);
+			self::assertSame($list[$ancient]['estimate']['warning_date'], $notices[$ancient]['warning_date']);
+			self::assertSame(self::state($ancient, $asOf, self::READER)['days_overdue'], $notices[$ancient]['days_overdue']);
+			self::assertSame(['ordered', 'infinity', 'no_fill'], [$list[$unrepresentable]['status'], $list[$unrepresentable]['current_fill']['filled_on'], $list[$unrepresentable]['estimate']['reason']]);
+			self::assertSame(self::state($unrepresentable, $asOf, self::READER)['open_order'], $list[$unrepresentable]['open_order']);
+			self::assertArrayNotHasKey($unrepresentable, $notices);
+		}
+		finally
+		{
+			self::$db->prepare('DELETE FROM consumption_recipes WHERE id IN (?, ?)')->execute([$ancient, $unrepresentable]);
+		}
+	}
+
+	public function testAnUnrepresentableRefillDateFailsInCandidateOrderEvenWhenNoNoticeWouldBeRaised(): void
+	{
+		$computed = self::recipe('Z last invalid date');
+		$order = self::recipe('A first invalid date');
+		try
+		{
+			self::$db->prepare('INSERT INTO consumption_refill_fills (recipe_id, filled_on, supplied_days) VALUES (?, ?, 30)')->execute([$computed, '9999-12-31']);
+			self::$db->prepare('INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, ?)')->execute([$order, 'infinity']);
+			foreach (['infinity', '10000-01-16'] as $invalid)
+			{
+				foreach (['ListRefills', 'Notices'] as $method)
+				{
+					try
+					{
+						self::$service->$method('2026-03-01', self::READER);
+						self::fail("$method returned with an invalid calendar date in a visible recipe");
+					}
+					catch (\InvalidArgumentException $exception)
+					{
+						self::assertSame('Not a calendar date: ' . $invalid, $exception->getMessage());
+					}
+				}
+				self::$db->prepare('DELETE FROM consumption_recipes WHERE id = ?')->execute([$order]);
+			}
+			self::assertSame([], self::$service->ListRefills('2026-03-01', self::ADMIN)['refills']);
+			self::assertSame([], self::$service->Notices('2026-03-01', self::ADMIN)['notices']);
+		}
+		finally
+		{
+			self::$db->prepare('DELETE FROM consumption_recipes WHERE id IN (?, ?)')->execute([$computed, $order]);
+		}
+	}
+
 	public function testAShareDowngradedToReadStopsWritingAtOnce(): void
 	{
 		$id = self::recipe();

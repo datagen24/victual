@@ -198,13 +198,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $date, $source)
 		{
-			$refills = [];
-			foreach ($this->LockedCandidates($userId) as $recipe)
-			{
-				$refills[] = $this->Summary($recipe['id'], $recipe['name'], $userId, $date, $source);
-			}
-
-			return ['as_of' => $date, 'as_of_source' => $source, 'refills' => $refills];
+			return ['as_of' => $date, 'as_of_source' => $source, 'refills' => $this->ReadStates($userId, $date, $source, false)];
 		});
 	}
 
@@ -260,6 +254,49 @@ class ConsumptionRefillService extends BaseService
 		}
 
 		return $ordered;
+	}
+
+	/** Read the locked recipes' facts together, in the candidate order retained by LockedCandidates. */
+	private function ReadStates(int $userId, string $asOf, string $asOfSource, bool $noticesOnly): array
+	{
+		$ids = array_column($this->LockedCandidates($userId), 'id');
+		if ($ids === [])
+		{
+			return [];
+		}
+
+		$statement = $this->Db()->prepare('SELECT * FROM public.refill_states(?, ?, ?, ?, ?) ORDER BY candidate_position');
+		$statement->execute([$userId, $asOf, '{' . implode(',', $ids) . '}', $this->LeadDays(null, $userId), $noticesOnly ? 'true' : 'false']);
+		$states = [];
+		while ($row = $statement->fetch(\PDO::FETCH_ASSOC))
+		{
+			$fill = $row['fill_id'] === null ? null : ['id' => (int)$row['fill_id'], 'filled_on' => $row['filled_on'],
+				'supplied_days' => $row['supplied_days'] === null ? null : (int)$row['supplied_days']];
+			$lead = (int)$row['lead_days'];
+			if ($row['check_calendar'])
+			{
+				// A legacy DATE outside the PHP calendar or a calculation crossing its boundary
+				// retains its old representation or exception, even if this notice is suppressed.
+				$rule = $row['rule_kind'] === null ? null : ['kind' => $row['rule_kind'], 'parameter' => (int)$row['rule_parameter']];
+				$estimate = RefillEstimator::Estimate($fill, $rule, $row['explicit_date']);
+				$status = RefillEstimator::Status($estimate, $lead, $asOf, $row['order_id'] !== null);
+				$row['warning_date'] = $status['warning_date'];
+			}
+			$order = $row['order_id'] === null ? null : ['id' => (int)$row['order_id'], 'ordered_on' => $row['ordered_on'],
+				'age_days' => max(0, RefillEstimator::DaysBetween($row['ordered_on'], $asOf))];
+			if (!$row['include_row'])
+			{
+				continue;
+			}
+			$states[] = [
+				'recipe_id' => (int)$row['recipe_id'], 'recipe_name' => $row['recipe_name'], 'as_of' => $asOf, 'as_of_source' => $asOfSource,
+				'status' => $row['status'], 'days_overdue' => $row['days_overdue'] === null ? null : (int)$row['days_overdue'], 'current_fill' => $fill,
+				'estimate' => ['reorder_date' => $row['reorder_date'], 'warning_date' => $row['warning_date'], 'source' => $row['source'],
+					'lead_days' => $lead, 'reason' => $row['reason']],
+				'open_order' => $order,
+			];
+		}
+		return $states;
 	}
 
 	/** The facts the state is calculated from. */
@@ -658,25 +695,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $date, $source)
 		{
-			$raised = [];
-			foreach ($this->LockedCandidates($userId) as $recipe)
-			{
-				$state = $this->Summary($recipe['id'], $recipe['name'], $userId, $date, $source);
-				if ($state['status'] === RefillEstimator::STATUS_APPROACHING || $state['status'] === RefillEstimator::STATUS_DUE)
-				{
-					$raised[] = $this->Notice($state);
-				}
-			}
-
-			$acknowledged = [];
-			$statement = $this->Db()->prepare('SELECT recipe_id, kind, reorder_date FROM consumption_refill_acks WHERE user_id = ?');
-			$statement->execute([$userId]);
-			foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $row)
-			{
-				$acknowledged[$row['recipe_id'] . ':' . $row['kind'] . ':' . $row['reorder_date']] = true;
-			}
-
-			$notices = array_values(array_filter($raised, fn(array $notice) => !isset($acknowledged[$notice['key']])));
+			$notices = array_map(fn(array $state) => $this->Notice($state), $this->ReadStates($userId, $date, $source, true));
 			usort($notices, fn(array $a, array $b) => [$a['reorder_date'], $a['recipe_id']] <=> [$b['reorder_date'], $b['recipe_id']]);
 
 			return ['as_of' => $date, 'as_of_source' => $source, 'notices' => $notices];
