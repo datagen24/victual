@@ -268,6 +268,7 @@ its plan, a function by the tuples it reads (see the next section).
 | `delete_location` | function | Location deletion checks current stock. | `scaling/013-delete-location.sql` |
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
 | `mqtt_state_earliest` | view | MQTT chore, battery and task schedules | `scaling/014-mqtt-state-earliest.sql` |
+| `mqtt_state_products` | view | MQTT stock and per-product topics | `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_stock_dates` | view | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `mqtt_state_due_counts` | function | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `calendar_event_facts` | view | calendar page and iCal feed | `059-calendar-event-facts.sql` |
@@ -318,6 +319,9 @@ an open order as closed orders accumulate.
 Views the paths read that are not on the list read no growth table: `products_resolved`,
 `uihelper_shopping_list` (`shopping_list` is a working list, not a history), and the
 permission views every request reads.
+
+[MQTT shopping list checks](scaling/018-mqtt-publisher-facts.sql) measure the ordered projection as
+the working list grows.
 
 The other triggers a stock booking or its undo fires read none either. Every booking runs them, so
 `scaling/005-stock-booking-triggers.sql` bounds them too, with `labels` and `print_jobs` grown as well.
@@ -452,6 +456,8 @@ that is new or changed since 0322 names the issue instead.
 | `victual_local_to_instant` | function | 0301 (in `services/Database/TimestampMigration.php`) | `027-timestamptz-conversion.sql` |
 | `trg_default_start_date_when_empty_ins`, `trg_default_start_date_when_empty_upd` | function | baseline, redefined 0301 | `027-timestamptz-conversion.sql` |
 | `stock_current` (opened aggregate, mixed conversion factors) | view | 0289 | `018-audit-view-corrections.sql` |
+| `mqtt_state_products` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
+| `mqtt_state_shopping_list` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_earliest` | view | #1163 | `066-mqtt-state-earliest.sql`, `scaling/014-mqtt-state-earliest.sql` |
 | `mqtt_state_stock_dates` | view | #1163 | `063-mqtt-state-due-counts.sql`, `scaling/012-mqtt-state-due-counts.sql` |
 | `mqtt_state_due_counts` | function | #1163 | `063-mqtt-state-due-counts.sql`, `scaling/012-mqtt-state-due-counts.sql` |

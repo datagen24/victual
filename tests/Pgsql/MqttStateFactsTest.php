@@ -8,6 +8,115 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 
 class MqttStateFactsTest extends PgsqlSchemaTestCase
 {
+	public function testStockAndOptedInTopicsPreserveVisibilityOwnAmountsAndFamilyDates(): void
+	{
+		$pdo = self::Pdo();
+		$pdo->beginTransaction();
+		try
+		{
+			$pdo->exec('DELETE FROM stock; DELETE FROM mqtt_product_entities');
+			$assembler = new StateSnapshotAssembler();
+			self::assertSame(['state' => 0, 'attributes' => ['products' => []]], $assembler->Assemble()['stock']);
+			self::assertSame([], $assembler->AssemblePerProductEntities());
+
+			$pdo->exec("INSERT INTO quantity_units (id, name) VALUES (9300, 'Carton');
+				INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price,
+					parent_product_id, hide_on_stock_overview, active, min_stock_amount) VALUES
+				(9301, 'Zucchini', 2, 9300, 9300, 9300, 9300, NULL, 0, 1, 0),
+				(9302, 'Apples',   2, 9300, 9300, 9300, 9300, 9301, 0, 1, 0),
+				(9303, 'Hidden',   2, 9300, 9300, 9300, 9300, NULL, 1, 1, 0),
+				(9304, 'Inactive', 2, 9300, 9300, 9300, 9300, NULL, 0, 0, 0),
+				(9305, 'Undated',  2, 9300, 9300, 9300, 9300, NULL, 0, 1, 0),
+				(9306, 'Below minimum', 2, 9300, 9300, 9300, 9300, NULL, 0, 1, 5),
+				(9307, 'Sentinel', 2, 9300, 9300, 9300, 9300, NULL, 0, 1, 0),
+				(9308, 'Empty parent', 2, 9300, 9300, 9300, 9300, NULL, 0, 1, 0),
+				(9309, 'Beans',    2, 9300, 9300, 9300, 9300, 9308, 0, 1, 0);
+				INSERT INTO stock (product_id, location_id, amount, stock_id, best_before_date, price) VALUES
+				(9301, 2, 1.125, 'z1', '2031-03-01', 8.71), (9301, 2, 2.25, 'z2', NULL, 12.72),
+				(9302, 2, 5.25, 'a', '2030-01-01', 18),
+				(9303, 2, 4, 'h', '2031-01-01', 16), (9304, 2, 5, 'i', '2031-01-01', 20),
+				(9305, 2, 6, 'n', NULL, 24), (9307, 2, 7, 's', '2888-01-01', 28),
+				(9309, 2, 2, 'b', '2030-06-01', 32);
+				INSERT INTO mqtt_product_entities (product_id) VALUES
+				(9308), (9307), (9306), (9305), (9304), (9303), (9301), (9399)");
+
+			$expectedStock = [];
+			foreach ([[9302, 'Apples', 5.25, '2030-01-01'], [9309, 'Beans', 2.0, '2030-06-01'],
+				[9307, 'Sentinel', 7.0, null], [9301, 'Zucchini', 3.375, '2030-01-01']] as [$id, $name, $amount, $date])
+			{
+				$expectedStock[] = ['product_id' => $id, 'product_name' => $name, 'amount' => $amount,
+					'unit' => 'Carton', 'best_before_date' => $date];
+			}
+			self::assertSame(['state' => 4, 'attributes' => ['products' => $expectedStock]], $assembler->Assemble()['stock']);
+
+			$expectedEntities = [];
+			foreach ([[9301, 'Zucchini', 3.375, '2030-01-01'], [9303, 'Hidden', 0.0, null],
+				[9305, 'Undated', 0.0, null], [9306, 'Below minimum', 0.0, null], [9307, 'Sentinel', 7.0, null],
+				[9308, 'Empty parent', 0.0, '2030-06-01']] as [$id, $name, $amount, $date])
+			{
+				$expectedEntities['product_' . $id] = ['product_id' => $id, 'state' => $amount,
+					'attributes' => ['product_id' => $id, 'product_name' => $name, 'unit' => 'Carton', 'best_before_date' => $date]];
+			}
+			self::assertSame($expectedEntities, $assembler->AssemblePerProductEntities());
+		}
+		finally
+		{
+			$pdo->rollBack();
+		}
+	}
+
+	public function testShoppingTopicPreservesAllListsCompletedItemsAnonymousNotesAndNameOrder(): void
+	{
+		$pdo = self::Pdo();
+		$pdo->beginTransaction();
+		try
+		{
+			$pdo->exec('DELETE FROM shopping_list');
+			$assembler = new StateSnapshotAssembler();
+			self::assertSame(['state' => 0, 'attributes' => ['items' => []]], $assembler->Assemble()['shopping_list']);
+
+			$pdo->exec("INSERT INTO quantity_units (id, name) VALUES (9350, 'Bag'), (9351, 'Box');
+				INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock) VALUES
+				(9351, 'Yams', 2, 9350, 9351), (9352, 'Almonds', 2, 9351, 9351);
+				INSERT INTO shopping_lists (id, name) VALUES (9350, 'Weekend');
+				INSERT INTO shopping_list (id, product_id, shopping_list_id, amount, qu_id, done, note) VALUES
+				(9354, 9351, 9350, 2.5, 9350, 1, 'Private done item'), (9351, NULL, 1, 0.5, NULL, 0, 'Private loose item'),
+				(9353, 9352, 1, 1, 9351, 0, NULL), (9352, 9351, 1, 3, 9351, 0, 'Private second list')");
+
+			$expected = [];
+			foreach ([
+				9354 => [9350, 9351, 'Yams', 2.5, 'Bag'], 9352 => [1, 9351, 'Yams', 3.0, 'Box'],
+				9351 => [1, null, null, 0.5, null], 9353 => [1, 9352, 'Almonds', 1.0, 'Box'],
+			] as $id => [$list, $product, $name, $amount, $unit])
+			{
+				$expected[$id] = ['shopping_list_id' => $list, 'product_id' => $product, 'product_name' => $name,
+					'amount' => $amount, 'unit' => $unit];
+			}
+
+			// Two lists carry the same product name. The old query orders by name alone.
+			$database = DatabaseService::GetInstance()->GetDbConnection();
+			foreach (['on', 'off'] as $hashJoin)
+			{
+				$pdo->exec("SET LOCAL enable_hashjoin = $hashJoin");
+				$tied = [];
+				foreach ($database->uihelper_shopping_list()->orderBy('product_name') as $row)
+				{
+					if ($row['product_name'] === 'Yams')
+					{
+						$tied[] = $expected[(int)$row['id']];
+					}
+				}
+				self::assertCount(2, $tied);
+				self::assertSame(['state' => 4, 'attributes' => ['items' => [$expected[9353], ...$tied, $expected[9351]]]],
+					$assembler->Assemble()['shopping_list'], "enable_hashjoin=$hashJoin");
+			}
+		}
+		finally
+		{
+			$pdo->rollBack();
+		}
+	}
+
 	public function testEarliestTopicsKeepTheEligibleRowsInDueOrderAndPreserveSourceTies(): void
 	{
 		$pdo = self::Pdo();
