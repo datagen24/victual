@@ -282,20 +282,9 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 			SQL);
 		try
 		{
-			$request = fn () => self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']);
-			if (ServerLog::IsReadable())
-			{
-				[$response, $log] = ServerLog::During($request);
-				preg_match_all('/Database integrity backstop fired (\{.*\})$/m', $log, $matches);
-				$messages = array_map(fn (string $json) => json_decode($json, true, flags: JSON_THROW_ON_ERROR), $matches[1]);
-				$requestId = $response['headers']['X-Request-Id'][0];
-				self::assertSame([['operation' => 'record_refill_order', 'code' => 'VQ004', 'request_id' => $requestId]],
-					array_values(array_filter($messages, fn (array $entry) => $entry['request_id'] === $requestId)));
-			}
-			else
-			{
-				$response = $request();
-			}
+			$response = self::checkBackstopLog(
+				fn () => self::send('POST', "/api/consumption/recipes/$id/refill/orders", 'owner', ['ordered_on' => '2026-03-13']),
+				['operation' => 'record_refill_order', 'code' => 'VQ004']);
 			self::assertSame(409, $response['status']);
 			self::assertSame(['error_message' => 'This prescription already has an open order', 'error' => 'order_open'], $response['body']);
 			self::assertSame(0, self::$db->query("SELECT count(*) FROM consumption_refill_orders WHERE recipe_id = $id")->fetchColumn());
@@ -304,6 +293,22 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		{
 			$db->exec('DROP TRIGGER competing_order ON consumption_refill_orders; DROP FUNCTION competing_order()');
 		}
+	}
+
+	private static function checkBackstopLog(callable $request, ?array $expected): array
+	{
+		if (!ServerLog::IsReadable())
+		{
+			return $request();
+		}
+		[$response, $log] = ServerLog::During($request);
+		preg_match_all('/Database integrity backstop fired (\{.*\})$/m', $log, $matches);
+		$messages = array_map(fn (string $json) => json_decode($json, true, flags: JSON_THROW_ON_ERROR), $matches[1]);
+		$requestId = $response['headers']['X-Request-Id'][0];
+		self::assertSame($expected === null ? [] : [$expected + ['request_id' => $requestId]],
+			array_values(array_filter($messages, fn (array $entry) => $entry['request_id'] === $requestId)));
+
+		return $response;
 	}
 
 	public static function competingOrderStates(): array
@@ -382,15 +387,7 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 			$response = self::send('POST', "/api/consumption/recipes/$id/refill/orders?as_of=2026-03-13", 'editor',
 				['ordered_on' => '2026-03-13'], whileRunning: function () use ($db, $id, $open)
 				{
-					$deadline = microtime(true) + 10;
-					while (!$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
-					{
-						if (microtime(true) >= $deadline)
-						{
-							self::fail('The order request did not queue behind the held recipe');
-						}
-						usleep(20000);
-					}
+					self::waitForRecipeWaiter($db);
 					$db->prepare("INSERT INTO consumption_refill_orders (recipe_id, ordered_on) VALUES (?, '2026-03-12')")->execute([$id]);
 					if (!$open)
 					{
@@ -491,7 +488,92 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public function testAConflictReplacingAnExplicitDateRollsBackTheSettingsChange(): void
+	public function testReplacingALiveDateThatBelongsToAnOlderFill(): void
+	{
+		$id = self::recipe();
+		$older = self::fill($id)['current_fill']['id'];
+		$current = self::fill($id, '2026-02-01')['current_fill']['id'];
+		$path = "/api/consumption/recipes/$id/refill?as_of=2026-03-01";
+		// A direct writer attached its date to the previous fill after the new fill arrived.
+		self::$db->prepare("INSERT INTO consumption_refill_dates (recipe_id, fill_id, reorder_on) VALUES (?, ?, '2026-03-10')")
+			->execute([$id, $older]);
+		$before = self::send('GET', $path, 'owner');
+		self::assertSame(200, $before['status']);
+		self::assertNull($before['body']['explicit_date']);
+		$response = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-20']);
+		self::assertSame(200, $response['status']);
+		self::assertSame($current, $response['body']['explicit_date']['fill_id']);
+		self::assertSame([[$older, 'replaced'], [$current, null]],
+			self::$db->query("SELECT fill_id, ended_reason FROM consumption_refill_dates WHERE recipe_id = $id ORDER BY id")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	private static function waitForRecipeWaiter(PDO $db): void
+	{
+		$deadline = microtime(true) + 10;
+		while (!$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+		{
+			if (microtime(true) >= $deadline)
+			{
+				self::fail('The request did not queue behind the held recipe');
+			}
+			usleep(20000);
+		}
+	}
+
+	public static function dateEdits(): array
+	{
+		return ['replace' => ['2026-03-20'], 'clear' => [null]];
+	}
+
+	#[DataProvider('dateEdits')]
+	public function testAnExplicitDateEditAppliesToTheWinnerAfterTheRecipeLock(?string $reorderOn): void
+	{
+		$id = self::recipe();
+		$fill = self::fill($id)['current_fill']['id'];
+		$db = self::$db;
+		$db->beginTransaction();
+		try
+		{
+			$db->prepare('SELECT id FROM consumption_recipes WHERE id = ? FOR UPDATE')->execute([$id]);
+			$response = self::send('PUT', "/api/consumption/recipes/$id/refill?as_of=2026-03-01", 'editor',
+				['explicit_reorder_date' => $reorderOn], whileRunning: function () use ($db, $id, $fill)
+				{
+					self::waitForRecipeWaiter($db);
+					$db->prepare("INSERT INTO consumption_refill_dates (recipe_id, fill_id, reorder_on) VALUES (?, ?, '2026-03-10')")
+						->execute([$id, $fill]);
+					$db->commit();
+				});
+		}
+		finally
+		{
+			if ($db->inTransaction())
+			{
+				$db->rollBack();
+			}
+		}
+
+		self::assertSame(200, $response['status']);
+		$history = $db->query("SELECT reorder_on, ended_reason FROM consumption_refill_dates WHERE recipe_id = $id ORDER BY id")->fetchAll(PDO::FETCH_NUM);
+		if ($reorderOn === null)
+		{
+			self::assertNull($response['body']['explicit_date']);
+			self::assertSame([['2026-03-10', 'cleared']], $history);
+		}
+		else
+		{
+			self::assertSame($reorderOn, $response['body']['explicit_date']['reorder_on']);
+			self::assertSame($fill, $response['body']['explicit_date']['fill_id']);
+			self::assertSame([['2026-03-10', 'replaced'], [$reorderOn, null]], $history);
+		}
+	}
+
+	public static function dateConflicts(): array
+	{
+		return ['previous date stays live' => [true], 'competing date arrives during insert' => [false]];
+	}
+
+	#[DataProvider('dateConflicts')]
+	public function testAConflictReplacingAnExplicitDateRollsBackTheSettingsChange(bool $keepOld): void
 	{
 		$id = self::recipe();
 		self::fill($id);
@@ -499,15 +581,30 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		$before = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-10', 'warning_lead_days' => 3]);
 		self::assertSame(200, $before['status']);
 		$db = self::MigratorPdo();
-		// Keep the old date live past the UPDATE. The subsequent INSERT encounters the actual unique index.
-		$db->exec(<<<'SQL'
+		$db->exec($keepOld ? <<<'SQL'
 			CREATE FUNCTION keep_refill_date_live() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$;
 			CREATE TRIGGER keep_refill_date_live BEFORE UPDATE ON consumption_refill_dates
 			FOR EACH ROW EXECUTE FUNCTION keep_refill_date_live();
+			SQL : <<<'SQL'
+			CREATE FUNCTION keep_refill_date_live() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				INSERT INTO consumption_refill_dates (recipe_id, fill_id, reorder_on) VALUES (NEW.recipe_id, NEW.fill_id, NEW.reorder_on);
+				RETURN NEW;
+			END $$;
+			CREATE TRIGGER keep_refill_date_live BEFORE INSERT ON consumption_refill_dates
+			FOR EACH ROW WHEN (pg_trigger_depth() = 0) EXECUTE FUNCTION keep_refill_date_live();
 			SQL);
 		try
 		{
-			$response = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-20', 'warning_lead_days' => 9]);
+			$changes = ['explicit_reorder_date' => '2026-03-20', 'warning_lead_days' => 9];
+			$reader = self::send('PUT', $path, 'reader', $changes);
+			self::assertSame(403, $reader['status']);
+			self::assertSame('right_missing', $reader['body']['error']);
+			$early = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2025-12-31'] + $changes);
+			self::assertSame(422, $early['status']);
+			self::assertSame(['error_message' => 'The explicit reorder date cannot be earlier than the fill it is entered for', 'error' => 'date_before_fill'], $early['body']);
+			$response = self::checkBackstopLog(fn () => self::send('PUT', $path, 'owner', $changes),
+				$keepOld ? null : ['operation' => 'replace_refill_date', 'code' => 'VQ005']);
 			self::assertSame(409, $response['status']);
 			self::assertSame(['error_message' => 'The explicit reorder date was changed by another request; try again', 'error' => 'conflict'], $response['body']);
 			self::assertSame($before['body'], self::send('GET', $path, 'owner')['body']);
@@ -515,6 +612,110 @@ class ConsumptionRefillApiTest extends PgsqlSchemaTestCase
 		finally
 		{
 			$db->exec('DROP TRIGGER keep_refill_date_live ON consumption_refill_dates; DROP FUNCTION keep_refill_date_live()');
+		}
+	}
+
+	public static function dateConstraintTimings(): array
+	{
+		return ['insert' => ['IMMEDIATE'], 'commit' => ['DEFERRED']];
+	}
+
+	public function testARefillDateRejectsAMappingFromAnotherRegistryVersion(): void
+	{
+		$id = self::recipe();
+		self::fill($id);
+		$path = "/api/consumption/recipes/$id/refill?as_of=2026-03-01";
+		$before = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-10', 'warning_lead_days' => 3]);
+		self::assertSame(200, $before['status']);
+		$changes = ['explicit_reorder_date' => '2026-03-20', 'warning_lead_days' => 9];
+		$db = self::MigratorPdo();
+		$sequence = 'SELECT last_value, is_called FROM consumption_refill_dates_id_seq';
+		$beforeSequence = $db->query($sequence)->fetch(PDO::FETCH_ASSOC);
+		$db->exec("INSERT INTO victual_auth.error_registry_versions VALUES (98705);
+			UPDATE victual_auth.error_registry SET version = 98705 WHERE version = 1 AND code = 'VQ005'");
+		try
+		{
+			self::assertSame(403, self::send('PUT', $path, 'reader', $changes)['status']);
+			$response = self::send('PUT', $path, 'owner', $changes);
+			self::assertSame(500, $response['status']);
+			self::assertSame('The database error registry is incompatible with this host', $response['body']['error_message']);
+			self::assertSame($beforeSequence, $db->query($sequence)->fetch(PDO::FETCH_ASSOC));
+			self::assertSame($before['body'], self::send('GET', $path, 'owner')['body']);
+		}
+		finally
+		{
+			$db->exec("UPDATE victual_auth.error_registry SET version = 1 WHERE version = 98705 AND code = 'VQ005';
+				DELETE FROM victual_auth.error_registry_versions WHERE version = 98705");
+		}
+	}
+
+	public function testARefillDateWriteRollsBackOnARefusalOrMalformedResult(): void
+	{
+		$id = self::recipe();
+		self::fill($id);
+		$path = "/api/consumption/recipes/$id/refill?as_of=2026-03-01";
+		$before = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-10', 'warning_lead_days' => 3]);
+		self::assertSame(200, $before['status']);
+		$db = self::MigratorPdo();
+		$original = $db->query("SELECT pg_get_functiondef('public.replace_refill_date(integer,integer,date)'::regprocedure)")->fetchColumn();
+		$invalid = ['error_message' => 'The database returned an invalid domain operation result'];
+		$cases = [
+			'known refusal' => ["(false, 'VQ005', '{}'::jsonb, NULL)", 409, ['error_message' => 'The explicit reorder date was changed by another request; try again', 'error' => 'conflict']],
+			'other refill refusal' => ["(false, 'VQ004', '{}'::jsonb, NULL)", 500, $invalid],
+			'wrong context' => ["(false, 'VQ005', '[]'::jsonb, NULL)", 500, $invalid],
+			'malformed success' => ["(true, NULL, '{}'::jsonb, 'null'::jsonb)", 500, $invalid],
+		];
+		try
+		{
+			foreach ($cases as $case => [$result, $status, $body])
+			{
+				$db->exec("CREATE OR REPLACE FUNCTION public.replace_refill_date(p_recipe_id integer, p_fill_id integer, p_reorder_on date)
+					RETURNS victual_auth.domain_result LANGUAGE plpgsql SECURITY INVOKER AS \$\$
+					BEGIN
+						UPDATE public.consumption_refill_dates SET ended_at = now(), ended_reason = 'cleared' WHERE recipe_id = p_recipe_id AND ended_at IS NULL;
+						RETURN $result::victual_auth.domain_result;
+					END; \$\$");
+				$response = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => null, 'warning_lead_days' => 9]);
+				self::assertSame($status, $response['status'], $case);
+				self::assertSame($body, $response['body'], $case);
+				self::assertSame($before['body'], self::send('GET', $path, 'owner')['body'], $case);
+			}
+		}
+		finally
+		{
+			$db->exec($original);
+		}
+	}
+
+	#[DataProvider('dateConstraintTimings')]
+	public function testAnUnrelatedUniqueViolationRollsBackTheExplicitDateAndLead(string $timing): void
+	{
+		$id = self::recipe();
+		self::fill($id);
+		$path = "/api/consumption/recipes/$id/refill?as_of=2026-03-01";
+		$before = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-10', 'warning_lead_days' => 3]);
+		self::assertSame(200, $before['status']);
+		$db = self::MigratorPdo();
+		// An ended date is outside the live-date index. Only the primary key collides.
+		$db->exec("CREATE FUNCTION duplicate_refill_date_id() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				INSERT INTO consumption_refill_dates (id, recipe_id, fill_id, reorder_on, ended_at, ended_reason)
+				VALUES (NEW.id, NEW.recipe_id, NEW.fill_id, NEW.reorder_on, now(), 'cleared');
+				RETURN NULL;
+			END \$\$;
+			CREATE CONSTRAINT TRIGGER duplicate_refill_date_id AFTER INSERT ON consumption_refill_dates
+			DEFERRABLE INITIALLY $timing FOR EACH ROW EXECUTE FUNCTION duplicate_refill_date_id()");
+		try
+		{
+			$response = self::send('PUT', $path, 'owner', ['explicit_reorder_date' => '2026-03-20', 'warning_lead_days' => 9]);
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+			self::assertSame($before['body'], self::send('GET', $path, 'owner')['body']);
+			self::assertSame(1, $db->query("SELECT count(*) FROM consumption_refill_dates WHERE recipe_id = $id")->fetchColumn());
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER duplicate_refill_date_id ON consumption_refill_dates; DROP FUNCTION duplicate_refill_date_id()');
 		}
 	}
 

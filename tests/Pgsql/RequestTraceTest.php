@@ -177,6 +177,32 @@ class RequestTraceTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testRefillDateTracesDoNotIncludeDatesOrRecipeNames(): void
+	{
+		if (!ServerLog::IsReadable())
+		{
+			self::markTestSkipped('SUITE_SERVER_LOG is required to read the SQL trace');
+		}
+
+		$pdo = self::Pdo();
+		$id = (int)$pdo->query('INSERT INTO consumption_recipes (owner_user_id, name) VALUES ('
+			. self::ADMIN . ", 'Private schedule') RETURNING id")->fetchColumn();
+		$pdo->exec("INSERT INTO consumption_refill_fills (recipe_id, filled_on) VALUES ($id, '2026-03-01')");
+		foreach (['request' => '2026-03-13', 'all' => null, 'off' => '2026-03-14'] as $mode => $date)
+		{
+			$headers = ['VICTUAL-API-KEY' => 'trace-admin-key'];
+			if ($mode === 'request')
+			{
+				$headers['X-Victual-Trace'] = 'on';
+			}
+			[[$response], $log] = ServerLog::During(fn () => self::Send($mode, 'PUT', "/api/consumption/recipes/$id/refill",
+				['headers' => $headers, 'body' => ['explicit_reorder_date' => $date]]));
+			self::assertSame(200, $response['status'], $response['body']);
+			$events = self::OperationEvents($log, $response['headers']['X-Request-Id'][0], 'replace_refill_date');
+			self::assertSame($mode === 'off' ? [] : [['enter', ['id' => $id]], ['exit', ['id' => $id, 'ok' => true]]], $events);
+		}
+	}
+
 	private static function OperationEvents(string $log, string $requestId, string $object): array
 	{
 		preg_match_all('/victual_trace (\{.*\})$/m', $log, $matches);
