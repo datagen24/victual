@@ -18,7 +18,7 @@ BEGIN
 	-- A later statement could see a replacement that reused its id.
 	IF FOUND THEN
 		-- Plan for this location each time. A generic plan can scan stock even for a rare location.
-		EXECUTE 'SELECT EXISTS (SELECT 1 FROM public.stock WHERE location_id = $1)'
+		EXECUTE $sql$SELECT EXISTS (SELECT 1 FROM public.stock WHERE location_id = $1)$sql$
 			INTO has_stock USING p_location_id;
 		IF has_stock THEN
 			result := (false, 'VQ002', '{}'::jsonb, NULL);
