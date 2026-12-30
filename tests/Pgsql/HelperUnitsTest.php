@@ -3112,6 +3112,27 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 		self::assertNotSame('', $battery['start'], 'a battery that has never been charged is still due');
 	}
 
+	public function testCalendarMealPlanNamesNeedTheirOwnReads(): void
+	{
+		$reads = ['MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ'];
+		$note = 'Meal plan note: CalendarBreakfast: CalendarNote';
+		$recipe = 'Meal plan recipe: CalendarRecipe';
+		$product = 'Meal plan product: CalendarCheese';
+
+		foreach ([
+			[[], false, false],
+			[['RECIPES_READ'], true, false],
+			[['PRODUCTS_READ'], false, true]
+		] as [$extra, $showRecipe, $showProduct])
+		{
+			self::grant([...$reads, ...$extra]);
+			$titles = array_column(CalendarService::GetInstance()->GetEvents(), 'title');
+			self::assertContains($note, $titles);
+			self::assertSame($showRecipe, in_array($recipe, $titles, true));
+			self::assertSame($showProduct, in_array($product, $titles, true));
+		}
+	}
+
 	/**
 	 * The meal plan's three row types, and the rule the class documents: an entry in a
 	 * section with no time is an all day event, and one in a section with a time is a timed
@@ -3119,7 +3140,7 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	 */
 	public function testMealPlanEntriesBecomeAllDayOrTimedEventsAccordingToTheirSection()
 	{
-		self::grant(['MEALPLAN_VIEW']);
+		self::grant(['MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'RECIPES_READ', 'PRODUCTS_READ']);
 
 		$events = CalendarService::GetInstance()->GetEvents();
 
