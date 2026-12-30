@@ -1130,6 +1130,33 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testTransferRollsBackWhenItsDestinationIsDeleted(): void
+	{
+		$product = self::insertProduct('Transfer destination race');
+		$destination = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Transfer destination race') RETURNING id")->fetchColumn();
+		$purchase = self::$stock->AddProduct(self::request('POST', ['amount' => 2, 'best_before_date' => self::FAR_FUTURE_DATE]), new Response(), ['productId' => $product]);
+		self::assertSame(200, $purchase->getStatusCode(), (string)$purchase->getBody());
+		$rows = fn (string $table) => self::$db->query("SELECT * FROM $table WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+		$stock = $rows('stock');
+		$ledger = $rows('stock_log');
+
+		$subprocess = DatabaseService::GetInstance()->InTransaction(function () use ($product, $destination)
+		{
+			self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$destination]);
+			$request = self::startSubprocess('POST', '/api/stock/products/' . $product . '/transfer', [
+				'amount' => 1, 'location_id_from' => self::$locationId, 'location_id_to' => $destination,
+			]);
+			self::waitForBlockedBy((int)self::$db->query('SELECT pg_backend_pid()')->fetchColumn());
+			return $request;
+		});
+
+		$result = self::finishSubprocess($subprocess);
+		self::assertSame(400, $result['status']);
+		self::assertSame(['error_message' => 'Location does not exist'], json_decode($result['body'], true));
+		self::assertSame($stock, $rows('stock'), 'The two units remain at the source and no destination row survives');
+		self::assertSame($ledger, $rows('stock_log'), 'The purchase remains the only booking');
+	}
+
 	public static function purchaseLabelModes(): array
 	{
 		return ['single entry' => [0], 'entry per unit' => [2]];

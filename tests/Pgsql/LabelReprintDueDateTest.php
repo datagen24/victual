@@ -255,7 +255,12 @@ class LabelReprintDueDateTest extends PgsqlSchemaTestCase
 	/** @return array{status: int, transaction_id: ?string, error_message: ?string} */
 	private static function openProduct(int $productId, float $amount): array
 	{
-		$spec = ['schema' => self::Schema(), 'operation' => 'open', 'productId' => $productId, 'amount' => $amount];
+		return self::booking(['operation' => 'open', 'productId' => $productId, 'amount' => $amount]);
+	}
+
+	private static function booking(array $spec): array
+	{
+		$spec['schema'] = self::Schema();
 		$env = array_merge(array_filter(array_merge($_SERVER, $_ENV), 'is_scalar'), [
 			'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'),
 			'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
@@ -271,7 +276,7 @@ class LabelReprintDueDateTest extends PgsqlSchemaTestCase
 		$errors = $finished['stderr'];
 
 		$result = json_decode($output, true);
-		self::assertIsArray($result, "the open-product helper printed no JSON. stdout: $output\nstderr: $errors");
+		self::assertIsArray($result, "the booking helper printed no JSON. stdout: $output\nstderr: $errors");
 		return $result;
 	}
 
@@ -297,6 +302,31 @@ class LabelReprintDueDateTest extends PgsqlSchemaTestCase
 		$result = json_decode($output, true);
 		self::assertIsArray($result, "the transfer-product helper printed no JSON. stdout: $output\nstderr: $errors");
 		return $result;
+	}
+
+	public function testPurchaseLabelsCaptureTheNewStockEntries(): void
+	{
+		foreach ([1, 2] as $mode)
+		{
+			[$product, $oldEntry] = self::newLabelledStockEntry('Purchase ' . $mode, 3);
+			$before = self::printJobCount();
+			$result = self::booking(['operation' => 'purchase', 'productId' => $product, 'amount' => 2,
+				'labelMode' => $mode, 'due' => '2032-02-29']);
+			self::assertSame(200, $result['status'], $result['error_message'] ?? '');
+			self::assertSame($before + $mode, self::printJobCount());
+
+			$entries = self::$db->prepare("SELECT s.id, l.uid FROM stock s
+				LEFT JOIN labels l ON l.kind = 'stock_entry' AND l.target_id = s.id AND l.retired_at IS NULL
+				WHERE s.product_id = ? AND s.id <> ?");
+			$entries->execute([$product, $oldEntry]);
+			$rows = $entries->fetchAll(PDO::FETCH_KEY_PAIR);
+			self::assertCount($mode, $rows);
+			foreach ($rows as $uid)
+			{
+				self::assertNotNull($uid);
+				self::assertSame('2032-02-29', self::latestJobForLabel($uid)['due_date']);
+			}
+		}
 	}
 
 	/**
