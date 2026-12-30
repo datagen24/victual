@@ -222,6 +222,7 @@
 		</testsuite>
 		<testsuite name="mqttcoverage">
 			<file>tests/Pgsql/MqttCoverageTest.php</file>
+			<file>tests/Pgsql/MqttStateFactsTest.php</file>
 			<file>tests/Pgsql/RollbackChangeSignalsTest.php</file>
 			<file>tests/Pgsql/OutboxClaimConcurrencyTest.php</file>
 			<file>tests/Pgsql/InfluxWriteRequestTest.php</file>

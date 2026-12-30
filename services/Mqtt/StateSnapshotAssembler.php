@@ -6,6 +6,7 @@ use Victual\Services\Time\Instant;
 
 use Victual\Services\BaseService;
 use Victual\Services\Database\ValueComparison;
+use Victual\Services\DatabaseService;
 use Victual\Services\StockService;
 
 /**
@@ -133,8 +134,7 @@ class StateSnapshotAssembler extends BaseService
 			self::ENTITY_NEXT_CHORE => $this->AssembleNextChore(),
 			self::ENTITY_NEXT_BATTERY => $this->AssembleNextBattery(),
 			self::ENTITY_NEXT_TASK => $this->AssembleNextTask(),
-			self::ENTITY_PRODUCTS_DUE_SOON => $this->AssembleProductsDueSoon(),
-			self::ENTITY_PRODUCTS_EXPIRED => $this->AssembleProductsExpired(),
+			...$this->AssembleDueProductCounts(),
 			self::ENTITY_LAST_PUBLISHED => [
 				'state' => self::ToIso8601($publishedAt ?? Instant::Now()),
 				'attributes' => []
@@ -292,36 +292,33 @@ class StateSnapshotAssembler extends BaseService
 	}
 
 	/**
-	 * How many products in stock come due within the household's "due soon" horizon.
-	 *
-	 * The two count sensors are the one deliberate exception to this class's own
-	 * facts-not-derived-states rule, and question 1's Response makes it knowingly: a count of
-	 * what is due within N days is a function of the clock, so it is a fact at publish time
-	 * and stale afterwards. It is promoted anyway because it is the classic glanceable number
-	 * a wall tablet exists to show. The exception is contained: no per-row derived boolean is
-	 * published anywhere, so the stock summary's attributes still carry the dates a consumer
-	 * needs to re-derive the same number locally whenever it likes, and that derivation
-	 * remains the correct one after midnight.
-	 *
-	 * The semantics are StockService's rather than a second implementation of them -
-	 * GetDueProducts(N, true) is what GET /api/stock/volatile answers with and what the stock
-	 * overview page colours rows by.
+	 * Plan 18 publishes these two counts as of the publication date. The stock topic also
+	 * carries the dates a subscriber needs to recompute them after midnight.
 	 */
-	private function AssembleProductsDueSoon(): array
+	private function AssembleDueProductCounts(): array
 	{
-		$dueProducts = StockService::GetInstance()->GetDueProducts(self::GetDueSoonDays(), true);
+		$days = self::GetDueSoonDays();
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() === 'pgsql')
+		{
+			$now = time();
+			$counts = $database->ExecuteDbQuery('SELECT due_soon, expired FROM mqtt_state_due_counts(?, ?)',
+				[date('Y-m-d', $now), date('Y-m-d', strtotime($days . ' days', $now))])->fetch(\PDO::FETCH_ASSOC);
+			$dueSoon = (int)$counts['due_soon'];
+			$expired = (int)$counts['expired'];
+		}
+		else
+		{
+			// The frozen SQLite side of the MQTT differential probe uses its original reads.
+			$stock = StockService::GetInstance();
+			$dueSoon = count($stock->GetDueProducts($days, true));
+			$expired = count($stock->GetExpiredProducts());
+		}
 
-		return ['state' => count($dueProducts), 'attributes' => ['due_soon_days' => self::GetDueSoonDays()]];
-	}
-
-	/**
-	 * How many products in stock are past an expiration date (due type 2), as opposed to a
-	 * mere best before date. StockService::GetExpiredProducts() draws that line; see
-	 * AssembleProductsDueSoon() for why a count is published despite being clock-dependent.
-	 */
-	private function AssembleProductsExpired(): array
-	{
-		return ['state' => count(StockService::GetInstance()->GetExpiredProducts()), 'attributes' => []];
+		return [
+			self::ENTITY_PRODUCTS_DUE_SOON => ['state' => $dueSoon, 'attributes' => ['due_soon_days' => $days]],
+			self::ENTITY_PRODUCTS_EXPIRED => ['state' => $expired, 'attributes' => []]
+		];
 	}
 
 	/**
