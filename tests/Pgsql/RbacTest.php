@@ -114,16 +114,7 @@ class RbacTest extends PgsqlSchemaTestCase
 		'GenericEntityApiController' => 'Covered by testExposedEntityReadPoliciesRequireGrant(), derived from victual.openapi.json\'s ExposedEntity enum',
 		'FilesApiController' => 'Covered by testFileGroupReadPolicies(), derived from victual.openapi.json\'s FileGroups enum',
 
-		// ADR-0035 (2026-09-29): gated on MASTER_DATA_EDIT, plus ADMIN for userentities/
-		// userfields (GenericEntityController::CheckViewPermission(), mirroring
-		// GenericEntityApiController::AddObject/EditObject/DeleteObject's own write gate for
-		// the same entities exactly), rather than a *_VIEW leaf. Since #869 EntityReadPolicy
-		// requires MASTER_DATA_EDIT for userobjects and userentity-* field values too, and
-		// leaves only the userentities/userfields definitions open (null). Every method still refuses
-		// uniformly without a grant, but on a permission this sweep does not itself
-		// characterise as a *_VIEW leaf, so it stays here rather than in
-		// PROTECTED_CONTROLLERS.
-		'GenericEntityController' => 'ADR-0035: MASTER_DATA_EDIT (plus ADMIN for userentities/userfields) - the matching write path\'s own permission(s), not a new *_VIEW leaf',
+		'GenericEntityController' => 'ViewPermissionGatingTest checks list, create and edit permissions separately (plan 42 piece 3)',
 	];
 
 	private static PDO $db;

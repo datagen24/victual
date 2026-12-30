@@ -384,7 +384,7 @@
 				</li>
 				@endif
 
-				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT))
+				@if(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\GenericEntityController::OBJECT_READS))
 				@php $firstUserentity = true; @endphp
 				@foreach($userentitiesForSidebar as $userentity)
 				@if($firstUserentity)
@@ -493,13 +493,15 @@
 						</li>
 						<li><a class="nav-link discrete-link" href="{{ $U('/labelprintjobs') }}"><span class="nav-link-text">{{ $__t('Label print jobs') }}</span></a></li>
 						@endif
-						@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT, \Victual\Controllers\Users\User::PERMISSION_ADMIN))
+						@if(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\GenericEntityController::FIELD_READS))
 						<li class="@if($viewName == 'userfields') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/userfields') }}">
 								<span class="nav-link-text">{{ $__t('Userfields') }}</span>
 							</a>
 						</li>
+						@endif
+						@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USERENTITIES_READ))
 						<li class="@if($viewName == 'userentities') active-page @endif">
 							<a class="nav-link discrete-link"
 								href="{{ $U('/userentities') }}">

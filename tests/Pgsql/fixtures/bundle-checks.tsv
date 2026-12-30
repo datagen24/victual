@@ -177,8 +177,6 @@ controllers/ConsumptionRecipesController.php	ConsumptionRecipesController::Overv
 controllers/ConsumptionRefillsController.php	ConsumptionRefillsController::Overview	STOCK_VIEW	1
 controllers/EquipmentController.php	EquipmentController::EditForm	EQUIPMENT_VIEW	1
 controllers/EquipmentController.php	EquipmentController::Overview	EQUIPMENT_VIEW	1
-controllers/GenericEntityController.php	GenericEntityController::CheckViewPermission	ADMIN	1
-controllers/GenericEntityController.php	GenericEntityController::CheckViewPermission	MASTER_DATA_EDIT	1
 controllers/LabelPrintJobsController.php	LabelPrintJobsController::Index	ADMIN	1
 controllers/LabelPrintJobsController.php	LabelPrintJobsController::Printers	ADMIN	1
 controllers/LabelTemplatesController.php	LabelTemplatesController::TemplateEditor	ADMIN	1
@@ -376,13 +374,12 @@ views/batteriesoverview.blade.php	(template)	MASTER_DATA_EDIT	2
 views/choresoverview.blade.php	(template)	CHORES	1
 views/choresoverview.blade.php	(template)	MASTER_DATA_EDIT	1
 views/components/label_print_widget.blade.php	(template)	MASTER_DATA_EDIT	1
-views/layout/default.blade.php	(template)	ADMIN	3
+views/layout/default.blade.php	(template)	ADMIN	2
 views/layout/default.blade.php	(template)	BATTERIES	1
 views/layout/default.blade.php	(template)	BATTERIES_VIEW	4
 views/layout/default.blade.php	(template)	CHORES	1
 views/layout/default.blade.php	(template)	CHORES_VIEW	4
 views/layout/default.blade.php	(template)	EQUIPMENT_VIEW	1
-views/layout/default.blade.php	(template)	MASTER_DATA_EDIT	2
 views/layout/default.blade.php	(template)	MEALPLAN_VIEW	1
 views/layout/default.blade.php	(template)	RECIPES	2
 views/layout/default.blade.php	(template)	RECIPES_MEALPLAN	1

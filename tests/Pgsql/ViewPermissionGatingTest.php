@@ -191,14 +191,7 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$this->expectStatus(fn () => self::$calendarApi->Ical(self::request(), new Response(), []), 200, 'Ical allowed via session access with CALENDAR_VIEW');
 	}
 
-	/**
-	 * GenericEntityController's userentities/userfields/userobjects pages, gated on
-	 * exactly the permission(s) GenericEntityApiController::AddObject/EditObject/DeleteObject
-	 * already require for a write to the same entity (MASTER_DATA_EDIT for all three,
-	 * plus ADMIN for userentities/userfields - victual.openapi.json's
-	 * ExposedEntityEditRequiresAdmin enum), rather than a new *_VIEW leaf.
-	 */
-	public function testGenericEntityPagesRequireTheSamePermissionAsTheMatchingWritePath(): void
+	public function testGenericEntityPagesCheckTheirOwnOperationAndReads(): void
 	{
 		self::grant([]);
 		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), new Response(), []), 403, 'UserentitiesList refuses no grants');
@@ -208,11 +201,28 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$this->expectStatus(fn () => self::$generic->UserobjectsList(self::request(), new Response(), ['userentityName' => 'gatingentity']), 403, 'UserobjectsList refuses no grants');
 		$this->expectStatus(fn () => self::$generic->UserobjectEditForm(self::request(), new Response(), ['userentityName' => 'gatingentity', 'userobjectId' => 'new']), 403, 'UserobjectEditForm refuses no grants');
 
-		// MASTER_DATA_EDIT alone is not enough for userentities/userfields: ADMIN is also required.
-		self::grant(['MASTER_DATA_EDIT']);
-		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), new Response(), []), 403, 'UserentitiesList refuses MASTER_DATA_EDIT alone');
-		$this->expectStatus(fn () => self::$generic->UserfieldsList(self::request(), new Response(), []), 403, 'UserfieldsList refuses MASTER_DATA_EDIT alone');
-		$this->expectStatus(fn () => self::$generic->UserobjectsList(self::request(), new Response(), ['userentityName' => 'gatingentity']), 200, 'UserobjectsList allowed with MASTER_DATA_EDIT alone');
+		self::grant(['USERENTITIES_READ']);
+		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), new Response(), []), 200, 'definition reader');
+		$this->expectStatus(fn () => self::$generic->UserfieldsList(self::request(), new Response(), []), 403, 'missing field read');
+		$this->expectStatus(fn () => self::$generic->UserentityEditForm(self::request(), new Response(), ['userentityId' => 'new']), 403, 'missing create');
+		self::grant(['USERENTITIES_CREATE']);
+		$this->expectStatus(fn () => self::$generic->UserentityEditForm(self::request(), new Response(), ['userentityId' => 'new']), 200, 'create only');
+		$this->expectStatus(fn () => self::$generic->UserentityEditForm(self::request(), new Response(), ['userentityId' => 501]), 403, 'create cannot edit');
+		self::grant(['USERENTITIES_UPDATE']);
+		$this->expectStatus(fn () => self::$generic->UserentityEditForm(self::request(), new Response(), ['userentityId' => 501]), 403, 'edit cannot disclose an unreadable row');
+
+		$reads = ['USERENTITIES_READ', 'USERFIELDS_READ'];
+		self::grant([...$reads, 'USERFIELDS_UPDATE']);
+		$this->expectStatus(fn () => self::$generic->UserfieldsList(self::request(), new Response(), []), 200, 'field reader');
+		$this->expectStatus(fn () => self::$generic->UserfieldEditForm(self::request(), new Response(), ['userfieldId' => 501]), 200, 'field editor');
+		$this->expectStatus(fn () => self::$generic->UserfieldEditForm(self::request(), new Response(), ['userfieldId' => 'new']), 403, 'update cannot create');
+
+		$args = ['userentityName' => 'gatingentity', 'userobjectId' => 'new'];
+		self::grant([...$reads, 'USEROBJECTS_CREATE']);
+		$this->expectStatus(fn () => self::$generic->UserobjectsList(self::request(), new Response(), $args), 403, 'missing row read');
+		$this->expectStatus(fn () => self::$generic->UserobjectEditForm(self::request(), new Response(), $args), 403, 'missing field value write');
+		self::grant([...$reads, 'USEROBJECTS_CREATE', 'USERFIELD_VALUES_UPDATE']);
+		$this->expectStatus(fn () => self::$generic->UserobjectEditForm(self::request(), new Response(), $args), 200, 'can write both parts');
 
 		self::grant(['MASTER_DATA_EDIT', 'ADMIN']);
 		$this->expectStatus(fn () => self::$generic->UserentitiesList(self::request(), new Response(), []), 200, 'UserentitiesList allowed with MASTER_DATA_EDIT and ADMIN');
