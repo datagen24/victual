@@ -116,6 +116,9 @@ $engine = DatabaseService::GetInstance()->GetDialect()->GetName();
 
 // ---------------------------------------------------------------------------------------
 echo 'engine=' . $engine . PHP_EOL . PHP_EOL;
+$empty = (new BookingEventPublisher())->CaptureEvent('mqtt-absent-transaction');
+Check('a missing transaction has no bookings or stock snapshot', $empty['bookings'] === [] && $empty['stock'] === []);
+
 echo 'A. Rebuilding an event across a second boundary' . PHP_EOL;
 
 $stock->AddProduct($productId, 2, date('Y-m-d', strtotime('+1 year')), StockService::TRANSACTION_TYPE_PURCHASE, date('Y-m-d'), 1.50);
