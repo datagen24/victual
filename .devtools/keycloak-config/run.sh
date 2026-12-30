@@ -59,6 +59,7 @@ kc_start() {
   kc_env
   # discovery.json makes the discovery documents name Victual's registration endpoint
   nohup "$KC/bin/kc.sh" start-dev --http-host 127.0.0.1 --http-port 8180 --hostname http://localhost:8180 \
+    --http-access-log-enabled=true --http-access-log-pattern='access %m %U "%{i,User-Agent}"' \
     --spi-well-known--openid-configuration--openid-configuration-override="$PWD/discovery.json" \
     --spi-well-known--oauth-authorization-server--openid-configuration-override="$PWD/discovery.json" \
     > "$W/kc.log" 2>&1 &

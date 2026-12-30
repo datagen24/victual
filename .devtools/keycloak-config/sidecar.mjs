@@ -5,10 +5,10 @@
 // It starts the sidecar itself, on port 3000, with a proxy between it and Victual that records
 // what the sidecar sends. The people and their links are seeded with psql, and the clients register
 // at Victual. Everything it touches must be a throwaway.
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as L from "./lib.mjs";
@@ -92,8 +92,32 @@ const wait = async (what, ready) => {
 };
 process.on("exit", () => sidecar.kill());
 
+/** Adds a signing key to the realm and returns a function that signs any claims with it, for tokens Keycloak would not issue. */
+let realmKey;
+async function realmSigner() {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const { id: parentId } = await kc.call("GET", "");
+  const certs = async () => (await (await fetch(`${L.ISSUER}/protocol/openid-connect/certs`)).json()).keys.map((k) => k.kid);
+  const before = await certs(), name = `harness-${RUN}`;
+  // The lowest priority: Keycloak publishes the key and goes on signing with its own
+  await kc.call("POST", "/components", { name, parentId, providerId: "rsa", providerType: "org.keycloak.keys.KeyProvider",
+    config: { priority: ["0"], enabled: ["true"], active: ["true"], algorithm: ["RS256"], privateKey: [privateKey.export({ type: "pkcs8", format: "pem" })] } });
+  [realmKey] = await kc.call("GET", `/components?name=${name}`);
+  const kid = (await certs()).find((k) => !before.includes(k));
+  const encode = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return (payload, header = {}) => {
+    const input = `${encode({ alg: "RS256", typ: "JWT", kid, ...header })}.${encode(payload)}`;
+    return `${input}.${sign("RSA-SHA256", Buffer.from(input), privateKey).toString("base64url")}`;
+  };
+}
+/** The user agents that have read the realm's signing keys, from the access log run.sh turns on. */
+const keyReads = () => [...readFileSync(join(L.HERE, ".work/kc.log"), "utf8").matchAll(/access GET \S*\/realms\/victual\/protocol\/openid-connect\/certs "([^"]*)"/g)].map((m) => m[1]);
+
 try {
   await wait("the sidecar", async () => sidecar.exitCode === null && /listening/.test(log) && (await fetch(new URL("/healthz", SIDECAR))).ok);
+
+  const signed = await realmSigner();
+  psql("DELETE FROM oauth_signing_keys");
 
   // A person with a Keycloak account, linked to Victual's first administrator
   const username = `sidecar-${RUN}`, password = randomBytes(12).toString("hex");
@@ -209,6 +233,53 @@ try {
     return [statuses.every((s) => s === 401), statuses.join(" ")];
   });
 
+  const exchangedRead = recorded.map((entry) => JSON.parse(entry)[2].authorization).find(Boolean).slice("Bearer ".length);
+  /**
+   * What /api and the sidecar answer to a token each. The sidecar cannot know what only Victual
+   * knows, so Victual's refusal of a tool's request arrives as a failed tool: "tool failed" here.
+   */
+  const both = async (forApi, forSidecar) => {
+    const [a, b] = [await api("/user", forApi), await call(forSidecar, "stock_overview")];
+    const failure = b.result?.isError && b.result.content[0].text;
+    return { statuses: `${a.status} ${failure ? "tool failed" : b.status}`, text: `/api ${a.status} ${(await a.json()).error_message ?? ""}; sidecar ${b.status} ${failure || (b.message ?? "")}` };
+  };
+  /** Both sides' answers while a change to the database holds, for a token exchanged before and one that was not, and after it. */
+  const whileChanged = async (change, undo) => {
+    const unexchanged = (await login("victual:read")).access_token;
+    change();
+    const held = await both(exchangedRead, read), fresh = await both(exchangedRead, unexchanged), list = await rpc("tools/list", {}, bearer(read));
+    undo();
+    const after = await both(exchangedRead, read);
+    return [[held, fresh].every((seen) => seen.statuses === "401 tool failed" && /sidecar 200 unauthorized: Victual answered 401/.test(seen.text)) && list.status === 401 && after.statuses === "200 200",
+      `${held.text}; the sidecar with a token it had not exchanged: ${fresh.text.split("; ")[1]}; its tool list ${list.status}; afterwards ${after.statuses}`];
+  };
+  const now = Math.floor(Date.now() / 1000);
+  // Each differs from the accepted token in one claim, and is signed with a key of the realm
+  for (const [name, change, accepted] of [
+    ["a token signed with the realm's key is accepted", (c) => c, true],
+    ["an audience list with others beside its own is accepted", (c) => ({ ...c, aud: [].concat(c.aud, "http://localhost:9999/other") }), true],
+    ["a token without an audience", ({ aud, ...c }) => c],
+    ["an empty audience", (c) => ({ ...c, aud: "" })],
+    ["an empty list of audiences", (c) => ({ ...c, aud: [] })],
+    ["another service's audience", (c) => ({ ...c, aud: "http://localhost:9999/other" })],
+    ["an audience that only starts like its own", (c) => ({ ...c, aud: `${[].concat(c.aud)[0]}/` })],
+    ["the other side's audience", (c) => ({ ...c, aud: [].concat(c.aud).includes(SIDECAR) ? L.ENV.VICTUAL_API_AUDIENCE : SIDECAR })],
+    ["an expired token", (c) => ({ ...c, iat: now - 600, exp: now - 120 })],
+    ["a token without an expiry", ({ exp, ...c }) => c],
+    ["another issuer", (c) => ({ ...c, iss: `${L.KC}/realms/master` })],
+  ]) {
+    await kase(accepted ? name : `both sides refuse: ${name}`, async () => {
+      const seen = await both(...[exchangedRead, read].map((t) => signed(change(L.claims(t)))));
+      return [seen.statuses === (accepted ? "200 200" : "401 401"), seen.text];
+    });
+  }
+
+  await kase("both sides refuse a disabled user, and accept the user again afterwards", () => whileChanged(
+    () => psql(`UPDATE users SET disabled_at = now() WHERE id = ${userId}`), () => psql(`UPDATE users SET disabled_at = NULL WHERE id = ${userId}`)));
+
+  await kase("both sides refuse a person without a link, and accept a linked one", () => whileChanged(
+    () => psql(`DELETE FROM user_identities WHERE subject = '${person.id}'`), link));
+
   await kase("a static MCP key still works, and a key and a token together are refused", async () => {
     const key = randomBytes(25).toString("hex");
     psql(`INSERT INTO api_keys (api_key, user_id, expires, key_type) VALUES ('${createHash("sha256").update(key).digest("hex")}', ${userId}, now() + interval '1 hour', 'mcp')`);
@@ -300,6 +371,22 @@ try {
   });
   claude.close();
 
+  await kase("tokens that name unknown keys make each side read the keys once a minute at most", async () => {
+    // Nothing has read them for a minute now, so each side may, once
+    let last = keyReads().length;
+    for (let quiet = 0; quiet < 62; quiet++) {
+      await L.sleep(1000);
+      const count = keyReads().length;
+      if (count !== last) [last, quiet] = [count, 0];
+    }
+    const forged = (t) => signed(L.claims(t), { kid: randomBytes(8).toString("hex") });
+    const statuses = new Set();
+    for (let i = 0; i < 5; i++) for (const { statuses: s } of await Promise.all(Array.from({ length: 6 }, () => both(forged(exchangedRead), forged(read))))) statuses.add(s);
+    await L.sleep(1000);
+    const reads = keyReads().slice(last);
+    return [[...statuses].join() === "401 401" && reads.length === 2 && new Set(reads).size === 2, `30 tokens each: ${[...statuses]}; keys read by ${reads.map((r) => `"${r}"`).join(" and ")}`];
+  });
+
   await kase("no user's token reached Victual, and no token is in the sidecar's log", async () => {
     const signatures = [read, write].map((t) => t.split(".")[2]);
     const sent = recorded.join("\n");
@@ -311,6 +398,7 @@ try {
   console.error(error);
 } finally {
   if (failed) console.error(log);
+  if (realmKey) await kc.call("DELETE", `/components/${realmKey.id}`).catch(console.error);
   sidecar.kill();
   sa.close();
   proxy.close();
