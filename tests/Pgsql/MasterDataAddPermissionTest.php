@@ -57,7 +57,7 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 			9714 => ['tasks', ['TASKS'], []],
 			9715 => ['child', [], ['CHILD']],
 			9716 => ['adult', [], ['ADULT']],
-			9717 => ['add-and-shopping', ['MASTER_DATA_ADD', 'SHOPPINGLIST_ITEMS_ADD'], []],
+			9717 => ['add-and-shopping', ['MASTER_DATA_ADD', 'SHOPPINGLIST_ITEMS_ADD', 'STOCK_ENTRIES_READ'], []],
 			9718 => ['leaves', ['LOCATIONS_READ', 'LOCATIONS_CREATE', 'PRODUCTS_READ', 'PRODUCTS_CREATE'], []],
 			9719 => ['update', ['PRODUCTS_UPDATE', 'SHOPPING_LIST_ITEMS_CREATE'], []],
 			9720 => ['task-delete', ['TASKS_DELETE'], []],

@@ -12,16 +12,11 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
 /**
- * Issue #785: every stock write route below books through StockService, which commits its own
- * transaction, and then builds its answer with StockApiController::StockTransactions(). That
- * method checks STOCK_VIEW first. A caller holding the booking permission but not STOCK_VIEW
- * was therefore answered 403 "Permission missing: STOCK_VIEW" for a booking that had
- * committed, and could not tell that it had.
+ * Issue #785: check read access before booking. A write followed by a refused
+ * response leaves the caller unaware that the booking committed. The booking
+ * response needs STOCK_ENTRIES_READ, while separate history reads need STOCK_JOURNAL_READ.
  *
- * Maintainer decision, 2026-10-12 (datagen24, on #785): refuse such a caller up front, before
- * anything is booked. Each route checks STOCK_VIEW next to its own permission.
- *
- * Every seeded role holds STOCK_VIEW, so the callers here hold direct grants only, each
+ * The callers here hold direct grants only, each
  * exactly what its name says. Every request is its own process
  * (tests/Pgsql/request-subprocess-helper.php), for the reason RecipeRouteAuthzTest gives.
  * Fixture stock is booked in-process as PgsqlSchemaTestCase's default user (9000).
@@ -46,13 +41,13 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 		'open by barcode' => 'STOCK_OPEN',
 		'inventory' => 'STOCK_INVENTORY',
 		'inventory by barcode' => 'STOCK_INVENTORY',
-		'edit entry' => 'STOCK_EDIT',
-		'measure entry' => 'STOCK_EDIT',
-		'weigh location' => 'STOCK_EDIT',
-		'weigh location by label' => 'STOCK_EDIT',
+		'edit entry' => 'STOCK_ENTRIES_UPDATE',
+		'measure entry' => 'STOCK_ENTRIES_UPDATE',
+		'weigh location' => 'STOCK_ENTRIES_UPDATE',
+		'weigh location by label' => 'STOCK_ENTRIES_UPDATE',
 	];
 
-	/** @var array<string,string> plaintext API keys: "<PERMISSION>" alone, or "<PERMISSION>+view" with STOCK_VIEW */
+	/** @var array<string,string> plaintext API keys: "<PERMISSION>" alone, or "<PERMISSION>+view" with STOCK_ENTRIES_READ */
 	private static array $keys = [];
 
 	private static int $pantry;
@@ -61,7 +56,7 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Creates two locations and, for each booking permission in ROUTES, one user holding it
-	 * alone and one holding it with STOCK_VIEW, plus a STOCK_VIEW-only user, each with an API
+	 * alone and one holding it with STOCK_ENTRIES_READ, plus a STOCK_ENTRIES_READ-only user, each with an API
 	 * key.
 	 */
 	public static function setUpBeforeClass(): void
@@ -80,7 +75,7 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 		$userId = 9800;
 		foreach (array_unique(array_values(self::ROUTES)) as $permission)
 		{
-			foreach (['' => [$permission], '+view' => [$permission, 'STOCK_VIEW']] as $suffix => $permissions)
+			foreach (['' => [$permission], '+view' => [$permission, 'STOCK_ENTRIES_READ']] as $suffix => $permissions)
 			{
 				$insertUser->execute([$userId, 'booking-view-' . strtolower($permission) . $suffix, 'fixture']);
 				foreach ($permissions as $name)
@@ -92,10 +87,28 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 			}
 		}
 
-		// STOCK_VIEW and no booking permission at all.
+		// STOCK_ENTRIES_READ and no booking permission at all.
 		$insertUser->execute([$userId, 'booking-view-view-only', 'fixture']);
-		$grant->execute([$userId, 'STOCK_VIEW']);
-		self::$keys['STOCK_VIEW'] = self::issueKey($userId);
+		$grant->execute([$userId, 'STOCK_ENTRIES_READ']);
+		self::$keys['STOCK_ENTRIES_READ'] = self::issueKey($userId);
+		foreach ([
+			'journal' => ['STOCK_JOURNAL_READ'],
+			'undo' => ['STOCK_BOOKINGS_UNDO'],
+			'list-create' => ['SHOPPING_LIST_ITEMS_CREATE'],
+			'list-change' => ['SHOPPING_LIST_ITEMS_CREATE', 'SHOPPING_LIST_ITEMS_UPDATE'],
+			'list-delete' => ['SHOPPING_LIST_ITEMS_DELETE'],
+			'list-read' => ['SHOPPING_LIST_ITEMS_READ'],
+			'list-print' => ['SHOPPING_LISTS_PRINT'],
+			'printer' => ['SHOPPING_LISTS_PRINT', 'SHOPPING_LIST_ITEMS_READ'],
+		] as $actor => $grants)
+		{
+			$insertUser->execute([++$userId, 'booking-' . $actor, 'fixture']);
+			foreach ($grants as $name)
+			{
+				$grant->execute([$userId, $name]);
+			}
+			self::$keys[$actor] = self::issueKey($userId);
+		}
 	}
 
 	/** Data provider: each route name in ROUTES paired with the booking permission it checks. */
@@ -318,8 +331,8 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 	// ------------------------------------------------------------------------------
 
 	/**
-	 * Proves that a caller holding the route's booking permission but not STOCK_VIEW gets 403
-	 * "Permission missing: STOCK_VIEW" and no stock or stock_log row changes.
+	 * Proves that a caller holding the route's booking permission but not STOCK_ENTRIES_READ gets 403
+	 * "Permission missing: STOCK_ENTRIES_READ" and no stock or stock_log row changes.
 	 */
 	#[DataProvider('routes')]
 	public function testABookingPermissionWithoutStockViewIsRefusedBeforeAnythingIsBooked(string $route, string $permission): void
@@ -330,14 +343,14 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 
 		$response = self::send($method, $path, self::$keys[$permission], $body);
 
-		self::assertSame(403, $response['status'], "$route: $permission without STOCK_VIEW is refused");
-		self::assertSame('Permission missing: STOCK_VIEW', $response['body']['error_message'] ?? null, $route);
+		self::assertSame(403, $response['status'], "$route: $permission without STOCK_ENTRIES_READ is refused");
+		self::assertSame('Permission missing: STOCK_ENTRIES_READ', $response['body']['error_message'] ?? null, $route);
 		self::assertSame($logRows, self::stockLogRows($productId), "$route: a refused booking writes no stock_log row");
 		self::assertSame($digest, self::ledgerDigest($productId), "$route: a refused booking changes no stock");
 	}
 
 	/**
-	 * Proves that a caller holding the booking permission together with STOCK_VIEW gets 200 and
+	 * Proves that a caller holding the booking permission together with STOCK_ENTRIES_READ gets 200 and
 	 * the booking writes stock_log rows.
 	 */
 	#[DataProvider('routes')]
@@ -348,15 +361,59 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 
 		$response = self::send($method, $path, self::$keys[$permission . '+view'], $body);
 
-		self::assertSame(200, $response['status'], "$route: $permission with STOCK_VIEW books: " . json_encode($response['body'] ?? null));
+		self::assertSame(200, $response['status'], "$route: $permission with STOCK_ENTRIES_READ books: " . json_encode($response['body'] ?? null));
 		self::assertIsArray($response['body'], $route);
 		self::assertNotEmpty($response['body'], "$route: the answer lists the booking's stock_log rows");
 		self::assertGreaterThan($logRows, self::stockLogRows($productId), "$route: the booking wrote stock_log rows");
 	}
 
+	public function testBookingReceiptDoesNotGrantJournalOrUndoAccess(): void
+	{
+		foreach (['bookings' => 'id', 'transactions' => 'transaction_id'] as $route => $key)
+		{
+			[$method, $path, $body] = self::fixture('add');
+			$buyer = self::$keys['STOCK_PURCHASE+view'];
+			$receipt = self::send($method, $path, $buyer, $body);
+			self::assertSame(200, $receipt['status']);
+			$lookup = "/api/stock/$route/" . $receipt['body'][0][$key];
+			self::assertSame(403, self::send('GET', $lookup, $buyer, [])['status']);
+			self::assertSame(200, self::send('GET', $lookup, self::$keys['journal'], [])['status']);
+			self::assertSame(403, self::send('POST', "$lookup/undo", self::$keys['STOCK_ENTRIES_UPDATE+view'], [])['status']);
+			self::assertSame(204, self::send('POST', "$lookup/undo", self::$keys['undo'], [])['status']);
+		}
+	}
+
+	public function testListCreationCannotOverwriteAnExistingItemOrClearTheList(): void
+	{
+		$product = self::insertProduct('List grants', self::$pantry);
+		$list = self::insertRow('shopping_lists', ['name' => 'List grants']);
+		$write = fn ($action, $caller) => self::send('POST', '/api/stock/shoppinglist/' . $action, self::$keys[$caller],
+			['product_id' => $product, 'list_id' => $list, 'product_amount' => 1]);
+		$amount = fn () => (float)self::$db->query("SELECT amount FROM shopping_list WHERE shopping_list_id = $list")->fetchColumn();
+		self::assertSame(204, $write('add-product', 'list-create')['status']);
+		self::assertSame(403, $write('add-product', 'list-create')['status']);
+		self::assertSame(1.0, $amount());
+		self::assertSame(204, $write('add-product', 'list-change')['status']);
+		self::assertSame(2.0, $amount());
+		self::assertSame(403, $write('clear', 'list-change')['status']);
+		self::assertSame(204, $write('remove-product', 'list-delete')['status']);
+		self::assertSame(1.0, $amount());
+		self::assertSame(204, $write('clear', 'list-delete')['status']);
+		self::assertSame(0.0, $amount());
+	}
+
+	public function testThermalPrintNeedsItemReadAndPrintBeforeLookingUpTheList(): void
+	{
+		// A nonexistent list stops the permitted request before the printer is opened.
+		$print = fn ($caller) => self::send('GET', '/api/print/shoppinglist/thermal?list=999999', self::$keys[$caller], []);
+		self::assertSame(403, $print('list-read')['status']);
+		self::assertSame(403, $print('list-print')['status']);
+		self::assertSame(400, $print('printer')['status']);
+	}
+
 	/**
 	 * Maintainer decision, 2026-10-12 (later the same day, on #785): a by-barcode wrapper checks
-	 * the booking permission and STOCK_VIEW before it resolves the barcode. An unknown barcode
+	 * the booking permission and STOCK_ENTRIES_READ before it resolves the barcode. An unknown barcode
 	 * used to answer 400 to any caller, so a caller with neither permission could learn
 	 * which barcodes exist.
 	 */
@@ -367,11 +424,11 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 		$digest = self::wholeLedgerDigest();
 
 		$withoutView = self::send('POST', $path, self::$keys[$permission], $body);
-		self::assertSame(403, $withoutView['status'], "$action by barcode: $permission without STOCK_VIEW is refused before the barcode is looked up");
-		self::assertSame('Permission missing: STOCK_VIEW', $withoutView['body']['error_message'] ?? null, $action);
+		self::assertSame(403, $withoutView['status'], "$action by barcode: $permission without STOCK_ENTRIES_READ is refused before the barcode is looked up");
+		self::assertSame('Permission missing: STOCK_ENTRIES_READ', $withoutView['body']['error_message'] ?? null, $action);
 
-		$withoutBooking = self::send('POST', $path, self::$keys['STOCK_VIEW'], $body);
-		self::assertSame(403, $withoutBooking['status'], "$action by barcode: STOCK_VIEW without $permission is refused before the barcode is looked up");
+		$withoutBooking = self::send('POST', $path, self::$keys['STOCK_ENTRIES_READ'], $body);
+		self::assertSame(403, $withoutBooking['status'], "$action by barcode: STOCK_ENTRIES_READ without $permission is refused before the barcode is looked up");
 		self::assertSame('Permission missing: ' . $permission, $withoutBooking['body']['error_message'] ?? null, $action);
 
 		self::assertSame($digest, self::wholeLedgerDigest(), "$action by barcode: a refused request changes no stock and writes no stock_log row");
@@ -383,7 +440,7 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Proves that a STOCK_VIEW-only caller using a by-barcode route for a known barcode gets
+	 * Proves that a STOCK_ENTRIES_READ-only caller using a by-barcode route for a known barcode gets
 	 * 403 naming the missing booking permission and nothing is booked.
 	 */
 	#[DataProvider('barcodeRoutes')]
@@ -392,9 +449,9 @@ class StockBookingNeedsStockViewTest extends PgsqlSchemaTestCase
 		[$method, $path, $fixtureBody, $productId] = self::fixture($action . ' by barcode');
 		$digest = self::ledgerDigest($productId);
 
-		$response = self::send($method, $path, self::$keys['STOCK_VIEW'], $fixtureBody);
+		$response = self::send($method, $path, self::$keys['STOCK_ENTRIES_READ'], $fixtureBody);
 
-		self::assertSame(403, $response['status'], "$action by barcode: STOCK_VIEW without $permission is refused");
+		self::assertSame(403, $response['status'], "$action by barcode: STOCK_ENTRIES_READ without $permission is refused");
 		self::assertSame('Permission missing: ' . $permission, $response['body']['error_message'] ?? null, $action);
 		self::assertSame($digest, self::ledgerDigest($productId), "$action by barcode: a refused booking changes nothing");
 	}

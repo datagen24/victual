@@ -233,14 +233,14 @@ const list = async () => (await result(await rpc({ jsonrpc: "2.0", id: 1, method
 const call = async (name, args) => result(await rpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }));
 
 test("a read_only key never sees a write tool, even holding the permissions", async () => {
-  capabilities = { key_type: "mcp", read_only: true, permissions: ["STOCK_VIEW", "STOCK_CONSUME", "STOCK_PURCHASE", "SHOPPINGLIST_ITEMS_ADD"] };
+  capabilities = { key_type: "mcp", read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "STOCK_CONSUME", "STOCK_PURCHASE", "SHOPPING_LIST_ITEMS_CREATE"] };
   assert.deepEqual((await list()).map((t) => t.name), ["stock_overview"]);
 });
 
-test("a writable key sees exactly the write tools its user may use; consume/purchase also need STOCK_VIEW", async () => {
-  capabilities = { key_type: "mcp", read_only: false, permissions: ["SHOPPINGLIST_ITEMS_ADD", "STOCK_CONSUME", "STOCK_PURCHASE"] };
+test("a writable key sees exactly the write tools its user may use; consume/purchase also need STOCK_ENTRIES_READ", async () => {
+  capabilities = { key_type: "mcp", read_only: false, permissions: ["SHOPPING_LIST_ITEMS_CREATE", "STOCK_CONSUME", "STOCK_PURCHASE"] };
   assert.deepEqual((await list()).map((t) => t.name), ["add_to_shopping_list"]);
-  capabilities = { key_type: "mcp", read_only: false, permissions: ["STOCK_VIEW", "STOCK_CONSUME", "STOCK_PURCHASE", "SHOPPINGLIST_ITEMS_ADD"] };
+  capabilities = { key_type: "mcp", read_only: false, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "STOCK_CONSUME", "STOCK_PURCHASE", "SHOPPING_LIST_ITEMS_CREATE"] };
   const tools = await list();
   assert.deepEqual(tools.map((t) => t.name), ["stock_overview", "add_to_shopping_list", "consume_product", "purchase_product"]);
   const byName = Object.fromEntries(tools.map((t) => [t.name, t.annotations]));
@@ -368,7 +368,7 @@ test("client: a reset after the request was sent is outcome_unknown on POST, vic
   });
 });
 
-test("tools/list: shopping_list needs STOCK_VIEW as well, because it also reads products and units", async () => {
+test("tools/list: shopping_list needs product and unit reads, because it also reads products and units", async () => {
   const lister = buildServer({
     VICTUAL_BASE_URL: `http://127.0.0.1:${victual.address().port}`,
     MCP_PORT: 0,
@@ -387,8 +387,9 @@ test("tools/list: shopping_list needs STOCK_VIEW as well, because it also reads 
     return (await result(response)).tools.map((t) => t.name);
   };
   try {
-    assert.deepEqual(await listWith(["SHOPPINGLIST_VIEW"]), []);
-    assert.deepEqual(await listWith(["SHOPPINGLIST_VIEW", "STOCK_VIEW"]), ["stock_overview", "shopping_list"]);
+    assert.deepEqual(await listWith(["SHOPPING_LIST_ITEMS_READ"]), []);
+    assert.deepEqual(await listWith(["SHOPPING_LIST_ITEMS_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"]), ["shopping_list"]);
+    assert.deepEqual(await listWith(["SHOPPING_LIST_ITEMS_READ", "STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"]), ["stock_overview", "shopping_list"]);
   } finally {
     await lister.close();
   }

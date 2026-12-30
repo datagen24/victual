@@ -36,7 +36,7 @@ export const inventoryProduct: ToolDefinition<typeof inputSchema, typeof outputS
   description:
     "Record how much of a product there is now (an inventory count): sets the amount, it does not add to it. Use it to count a pantry. An unchanged amount books nothing.",
   permission: "STOCK_INVENTORY",
-  alsoRequires: ["STOCK_VIEW"],
+  alsoRequires: ["PRODUCTS_READ", "STOCK_ENTRIES_READ", "PRODUCT_BARCODES_READ", "QUANTITY_UNITS_READ", "LOCATIONS_READ", "PRODUCT_SUBSTITUTIONS_READ"],
   write: true,
   // A lower count takes stock out.
   destructive: true,

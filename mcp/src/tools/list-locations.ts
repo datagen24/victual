@@ -29,7 +29,7 @@ export const listLocations: ToolDefinition<typeof inputSchema, typeof outputSche
   title: "List locations",
   description:
     "List the storage locations (pantry, fridge, a shelf inside one) with their ids. A location can sit inside another (parent_location_id). Pass query to find one by name; a filtered list can leave out a row's parent.",
-  permission: "STOCK_VIEW",
+  permission: "LOCATIONS_READ",
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

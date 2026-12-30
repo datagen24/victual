@@ -86,7 +86,7 @@ class GenericWriteAtomicityTest extends PgsqlSchemaTestCase
 
 		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9000, 'atomicity-caller', 'fixture')");
 		// SHOPPINGLIST_ITEMS_ADD: see the HTTP caller below (ADR-0043 auto-add rule).
-		self::grant(['MASTER_DATA_EDIT', 'SHOPPINGLIST_ITEMS_ADD']);
+		self::grant(['MASTER_DATA_EDIT', 'SHOPPINGLIST_ITEMS_ADD', 'STOCK_ENTRIES_READ']);
 
 		// The separate-connection HTTP case needs its own authenticated identity.
 		self::$db->exec("INSERT INTO users(id, username, password) VALUES (" . self::HTTP_USER_ID . ", 'atomicity-http-caller', 'fixture')");

@@ -35,7 +35,7 @@ class StockApiController extends BaseApiController
 			if (!$request->hasHeader('Idempotency-Key'))
 			{
 				$args['transactionId'] = $book();
-				return $this->StockTransactions($request, $response, $args);
+				return $this->TransactionResponse($response, $args);
 			}
 
 			try
@@ -69,7 +69,7 @@ class StockApiController extends BaseApiController
 			{
 				$args['replayUserId'] = $userId;
 			}
-			$resultResponse = $this->StockTransactions($request, $response, $args);
+			$resultResponse = $this->TransactionResponse($response, $args);
 			return $resultResponse->getStatusCode() < 300
 				? $resultResponse->withHeader('Idempotent-Replayed', $result['replay'] ? 'true' : 'false')
 				: $resultResponse;
@@ -228,15 +228,15 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/shoppinglist/add-missing-products - adds all products below their
 	 * minimum stock amount to the shopping list given by the numeric body field list_id
-	 * (default 1). Requires the SHOPPINGLIST_ITEMS_ADD permission, and STOCK_VIEW: the items
+	 * (default 1). Requires the SHOPPING_LIST_ITEMS_CREATE permission, and STOCK_ENTRIES_READ: the items
 	 * it adds are exactly which products are below their minimum, a stock fact a caller
-	 * without STOCK_VIEW may not learn (issue #933, ADR-0050). 403 otherwise.
+	 * without STOCK_ENTRIES_READ may not learn (issue #933, ADR-0050). 403 otherwise.
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function AddMissingProductsToShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -259,7 +259,9 @@ class StockApiController extends BaseApiController
 				$listId = $this->RequirePositiveIntegerId($requestBody, 'list_id');
 			}
 
-			DatabaseService::GetInstance()->InTransaction(fn () => StockService::GetInstance()->AddMissingProductsToShoppingList($listId));
+			DatabaseService::GetInstance()->InTransaction(fn () => StockService::GetInstance()->AddMissingProductsToShoppingList(
+				$listId, fn () => User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE)
+			));
 			return $this->EmptyApiResponse($response);
 		});
 	}
@@ -267,12 +269,12 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/shoppinglist/add-overdue-products - adds all overdue products to
 	 * the shopping list given by the numeric body field list_id (default 1).
-	 * Requires the SHOPPINGLIST_ITEMS_ADD permission (403 otherwise).
+	 * Requires the SHOPPING_LIST_ITEMS_CREATE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function AddOverdueProductsToShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -300,12 +302,12 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/shoppinglist/add-expired-products - adds all expired products to
 	 * the shopping list given by the numeric body field list_id (default 1).
-	 * Requires the SHOPPINGLIST_ITEMS_ADD permission (403 otherwise).
+	 * Requires the SHOPPING_LIST_ITEMS_CREATE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function AddExpiredProductsToShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -332,7 +334,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/products/{productId}/add - adds the given amount of a product to
-	 * stock (a purchase). Requires the STOCK_PURCHASE and STOCK_VIEW permissions (403 otherwise).
+	 * stock (a purchase). Requires the STOCK_PURCHASE and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount (required), best_before_date (ISO date), purchased_date
 	 * (ISO date, default today), price, location_id, shopping_location_id,
 	 * transaction_type (default "purchase"), stock_label_type (default 0) and note.
@@ -341,9 +343,8 @@ class StockApiController extends BaseApiController
 	public function AddProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_PURCHASE);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -459,7 +460,7 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/products/by-barcode/{barcode}/add - resolves the barcode to a
 	 * product id and delegates to AddProduct (same body fields/responses);
-	 * Requires the delegate's permission and STOCK_VIEW, checked before the barcode is
+	 * Requires the delegate's permission and STOCK_ENTRIES_READ, checked before the barcode is
 	 * resolved (403 otherwise); a 400 error response when the barcode is unknown.
 	 */
 	public function AddProductByBarcode(Request $request, Response $response, array $args)
@@ -468,7 +469,7 @@ class StockApiController extends BaseApiController
 		// 400, so resolving it first told any caller which barcodes exist. The delegate checks
 		// both again.
 		User::CheckPermission($request, User::PERMISSION_STOCK_PURCHASE);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -481,12 +482,12 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/shoppinglist/add-product - adds a product to a shopping list.
 	 * Body fields: product_id (required, numeric), product_amount (default 1),
 	 * qu_id (quantity unit id, default -1), note and list_id (default 1).
-	 * Requires the SHOPPINGLIST_ITEMS_ADD permission (403 otherwise).
+	 * Requires the SHOPPING_LIST_ITEMS_CREATE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response (e.g. missing product id).
 	 */
 	public function AddProductToShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_ADD);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -539,7 +540,9 @@ class StockApiController extends BaseApiController
 				throw new \Exception('No product id was supplied');
 			}
 
-			StockService::GetInstance()->AddProductToShoppingList($productId, $amount, $quId, $note, $listId);
+			StockService::GetInstance()->AddProductToShoppingList(
+				$productId, $amount, $quId, $note, $listId, fn () => User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE)
+			);
 			return $this->EmptyApiResponse($response);
 		});
 	}
@@ -548,12 +551,12 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/shoppinglist/clear - removes all items (or only the done ones,
 	 * when the boolean body field done_only is true) from the shopping list given by
 	 * the numeric body field list_id (default 1).
-	 * Requires the SHOPPINGLIST_ITEMS_DELETE permission (403 otherwise).
+	 * Requires the SHOPPING_LIST_ITEMS_DELETE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function ClearShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_DELETE);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -591,7 +594,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/products/{productId}/consume - consumes the given amount of a
-	 * product from stock. Requires the STOCK_CONSUME and STOCK_VIEW permissions (403 otherwise).
+	 * product from stock. Requires the STOCK_CONSUME and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount (required), spoiled, stock_entry_id (consume a specific
 	 * entry), location_id, recipe_id, exact_amount and allow_subproduct_substitution;
 	 * transaction_type defaults to "consume".
@@ -600,9 +603,8 @@ class StockApiController extends BaseApiController
 	public function ConsumeProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -705,7 +707,7 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/products/by-barcode/{barcode}/consume - resolves the barcode to a
 	 * product id and delegates to ConsumeProduct; when the barcode is a Grocycode
 	 * carrying a stock entry id, that id is injected as the stock_entry_id body field.
-	 * Requires the delegate's permission and STOCK_VIEW, checked before the barcode is
+	 * Requires the delegate's permission and STOCK_ENTRIES_READ, checked before the barcode is
 	 * resolved (403 otherwise); a 400 error response when the barcode is unknown.
 	 */
 	public function ConsumeProductByBarcode(Request $request, Response $response, array $args)
@@ -714,7 +716,7 @@ class StockApiController extends BaseApiController
 		// 400, so resolving it first told any caller which barcodes exist. The delegate checks
 		// both again.
 		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -740,7 +742,8 @@ class StockApiController extends BaseApiController
 	 */
 	public function CurrentStock(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
 		// GetCurrentStock() reads stock_current via raw SQL (PDO::FETCH_OBJ), not a LessQL
 		// Result, so it never passes through FilteredApiResponse's redaction - it is hand
 		// built and redacted here, by the same 'stock_current' entity name permission_fields
@@ -757,7 +760,8 @@ class StockApiController extends BaseApiController
 	 */
 	public function CurrentVolatileStock(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
 		$nextXDays = 5;
 
 		if (isset($request->getQueryParams()['due_soon_days']) && !empty($request->getQueryParams()['due_soon_days']) && is_numeric($request->getQueryParams()['due_soon_days']))
@@ -784,7 +788,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * PUT /api/stock/entry/{entryId} - edits a single stock entry.
-	 * Requires the STOCK_EDIT and STOCK_VIEW permissions (403 otherwise).
+	 * Requires the STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount (required; a negative amount is refused). best_before_date,
 	 * price, location_id, shopping_location_id, open, purchased_date and note are all
 	 * optional - a key absent from the body keeps the entry's current value, resolved by
@@ -807,10 +811,9 @@ class StockApiController extends BaseApiController
 	 */
 	public function EditStockEntry(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_UPDATE);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -911,14 +914,14 @@ class StockApiController extends BaseApiController
 
 			$transactionId = StockService::GetInstance()->EditStockEntry($args['entryId'], $requestBody['amount'], $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note);
 			$args['transactionId'] = $transactionId;
-			return $this->StockTransactions($request, $response, $args);
+			return $this->TransactionResponse($response, $args);
 		});
 	}
 
 	/**
 	 * POST /api/stock/entry/{entryId}/measure - records a new measurement of an
 	 * already-open, single-unit stock entry (ADR-0022, docs/plans/landed/28-open-container-measurement.md).
-	 * Requires the STOCK_EDIT and STOCK_VIEW permissions (403 otherwise).
+	 * Requires the STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount and qu_id (both required, the reading and the unit it was taken
 	 * in), gross (bool, default false) and tare (required, same unit, when gross is true -
 	 * the contract names the reading gross explicitly so a client cannot subtract tare
@@ -929,10 +932,9 @@ class StockApiController extends BaseApiController
 	 */
 	public function MeasureStockEntry(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_UPDATE);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -966,7 +968,7 @@ class StockApiController extends BaseApiController
 
 			$transactionId = StockService::GetInstance()->MeasureStockEntry($args['entryId'], $measurement);
 			$args['transactionId'] = $transactionId;
-			return $this->StockTransactions($request, $response, $args);
+			return $this->TransactionResponse($response, $args);
 		});
 	}
 
@@ -1004,7 +1006,7 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/products/{productId}/inventory - sets the stock amount of a
 	 * product to a new absolute value (inventory correction booking).
-	 * Requires the STOCK_INVENTORY and STOCK_VIEW permissions (403 otherwise).
+	 * Requires the STOCK_INVENTORY and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: new_amount (required), best_before_date (ISO date), purchased_date
 	 * (ISO date), location_id, price, shopping_location_id, stock_label_type (default 0)
 	 * and note.
@@ -1013,9 +1015,8 @@ class StockApiController extends BaseApiController
 	public function InventoryProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_INVENTORY);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -1104,7 +1105,7 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/products/by-barcode/{barcode}/inventory - resolves the barcode to
 	 * a product id and delegates to InventoryProduct (same body fields/responses);
-	 * Requires the delegate's permission and STOCK_VIEW, checked before the barcode is
+	 * Requires the delegate's permission and STOCK_ENTRIES_READ, checked before the barcode is
 	 * resolved (403 otherwise); a 400 error response when the barcode is unknown.
 	 */
 	public function InventoryProductByBarcode(Request $request, Response $response, array $args)
@@ -1113,7 +1114,7 @@ class StockApiController extends BaseApiController
 		// 400, so resolving it first told any caller which barcodes exist. The delegate checks
 		// both again.
 		User::CheckPermission($request, User::PERMISSION_STOCK_INVENTORY);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -1124,7 +1125,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/products/{productId}/open - marks the given amount of a product
-	 * as opened. Requires the STOCK_OPEN and STOCK_VIEW permissions (403 otherwise).
+	 * as opened. Requires the STOCK_OPEN and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount (required), stock_entry_id (open a specific entry) and
 	 * allow_subproduct_substitution. Optionally, a measurement object records the
 	 * container's contents as it is opened (ADR-0022, docs/plans/landed/28-open-container-measurement.md):
@@ -1136,9 +1137,8 @@ class StockApiController extends BaseApiController
 	public function OpenProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_OPEN);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -1201,7 +1201,7 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/products/by-barcode/{barcode}/open - resolves the barcode to a
 	 * product id and delegates to OpenProduct; when the barcode is a Grocycode carrying
 	 * a stock entry id, that id is injected as the stock_entry_id body field.
-	 * Requires the delegate's permission and STOCK_VIEW, checked before the barcode is
+	 * Requires the delegate's permission and STOCK_ENTRIES_READ, checked before the barcode is
 	 * resolved (403 otherwise); a 400 error response when the barcode is unknown.
 	 */
 	public function OpenProductByBarcode(Request $request, Response $response, array $args)
@@ -1210,7 +1210,7 @@ class StockApiController extends BaseApiController
 		// 400, so resolving it first told any caller which barcodes exist. The delegate checks
 		// both again.
 		User::CheckPermission($request, User::PERMISSION_STOCK_OPEN);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -1231,6 +1231,17 @@ class StockApiController extends BaseApiController
 		});
 	}
 
+	/** The details response embeds the product, its stock, barcodes, units, locations and substitutions. */
+	private static function CheckProductDetailsRead(Request $request): void
+	{
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_BARCODES_READ);
+		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ);
+	}
+
 	/**
 	 * GET /api/stock/products/{productId} - returns aggregated stock details for a
 	 * product (product master data, current stock amount/value, best before/next due
@@ -1238,7 +1249,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function ProductDetails(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckProductDetailsRead($request);
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
 			$details = FieldPolicy::GetInstance()->RedactRow('product_details', StockService::GetInstance()->GetProductDetails($args['productId']));
@@ -1255,7 +1266,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function ProductDetailsByBarcode(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		self::CheckProductDetailsRead($request);
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
 			$productId = StockService::GetInstance()->GetProductIdFromBarcode($args['barcode']);
@@ -1273,7 +1284,8 @@ class StockApiController extends BaseApiController
 	 */
 	public function ProductPriceHistory(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_JOURNAL_READ);
+		User::CheckPermission($request, User::PERMISSION_STORES_READ);
 		// The whole response is prices - "date"/"price"/"shopping_location" per stock_log
 		// entry - so this is refusal (403), not per-field redaction of a body that would
 		// otherwise be an empty array. See docs/plans/19-rbac.md piece 2's "the whole
@@ -1293,7 +1305,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function ProductStockEntries(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 		$allowSubproductSubstitution = false;
 		if (isset($request->getQueryParams()['include_sub_products']) && filter_var($request->getQueryParams()['include_sub_products'], FILTER_VALIDATE_BOOLEAN) !== false)
 		{
@@ -1310,7 +1322,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function LocationStockEntries(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 		return $this->HandleApiCall($response, function () use ($request, $response, $args)
 		{
 			return $this->FilteredApiResponse($request, $response, StockService::GetInstance()->GetLocationStockEntries($args['locationId']), $request->getQueryParams());
@@ -1326,7 +1338,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function ProductStockLocations(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 		$allowSubproductSubstitution = false;
 		if (isset($request->getQueryParams()['include_sub_products']) && filter_var($request->getQueryParams()['include_sub_products'], FILTER_VALIDATE_BOOLEAN) !== false)
 		{
@@ -1340,12 +1352,12 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/shoppinglist/remove-product - removes a product from a
 	 * shopping list. Body fields: product_id (required, numeric), product_amount
 	 * (default 1) and list_id (default 1).
-	 * Requires the SHOPPINGLIST_ITEMS_DELETE permission (403 otherwise).
+	 * Requires the SHOPPING_LIST_ITEMS_DELETE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response (e.g. missing product id).
 	 */
 	public function RemoveProductFromShoppingList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE);
+		User::CheckPermission($request, User::PERMISSION_SHOPPING_LIST_ITEMS_DELETE);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -1397,7 +1409,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function StockBooking(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_JOURNAL_READ);
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
 			$stockLogRow = $this->DB->stock_log($args['bookingId']);
@@ -1407,7 +1419,7 @@ class StockApiController extends BaseApiController
 				throw new \Exception('Stock booking does not exist');
 			}
 
-			// The same redaction StockTransactions() applies to the same rows, under the
+			// The same redaction TransactionResponse() applies to the same rows, under the
 			// same entity name: this endpoint returns one stock_log row where that one
 			// returns a transaction's worth of them, and a caller who may not see
 			// stock_log.price may not see it one row at a time either. Issue #176 item 2.
@@ -1426,7 +1438,7 @@ class StockApiController extends BaseApiController
 	 */
 	public function StockEntry(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
@@ -1445,16 +1457,16 @@ class StockApiController extends BaseApiController
 		});
 	}
 
-	/**
-	 * GET /api/stock/transactions/{transactionId} - returns all stock_log rows that
-	 * belong to a given transaction id; also used internally by the other stock
-	 * booking endpoints (AddProduct, ConsumeProduct, InventoryProduct, OpenProduct,
-	 * TransferProduct, EditStockEntry) to return the rows of the booking they just made.
-	 * Returns 200 or a 400 error response when no matching transaction is found.
-	 */
+	/** Reading an arbitrary transaction requires journal access. */
 	public function StockTransactions(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_JOURNAL_READ);
+		return $this->TransactionResponse($response, $args);
+	}
+
+	/** Booking handlers already checked STOCK_ENTRIES_READ before committing (#785). */
+	private function TransactionResponse(Response $response, array $args)
+	{
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
 			$query = $this->DB->stock_log()->where('transaction_id = :1', $args['transactionId']);
@@ -1478,7 +1490,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/products/{productId}/transfer - moves the given amount of a
-	 * product from one location to another. Requires the STOCK_TRANSFER and STOCK_VIEW
+	 * product from one location to another. Requires the STOCK_TRANSFER and STOCK_ENTRIES_READ
 	 * permissions (403 otherwise). Body fields: amount, location_id_from and location_id_to
 	 * (all required), and stock_entry_id to transfer a specific entry.
 	 * Returns the stock_log rows of the resulting transaction (200) or a 400 error response.
@@ -1486,9 +1498,8 @@ class StockApiController extends BaseApiController
 	public function TransferProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_TRANSFER);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -1536,7 +1547,7 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/products/by-barcode/{barcode}/transfer - resolves the barcode to
 	 * a product id and delegates to TransferProduct; when the barcode is a Grocycode
 	 * carrying a stock entry id, that id is injected as the stock_entry_id body field.
-	 * Requires the delegate's permission and STOCK_VIEW, checked before the barcode is
+	 * Requires the delegate's permission and STOCK_ENTRIES_READ, checked before the barcode is
 	 * resolved (403 otherwise); a 400 error response when the barcode is unknown.
 	 */
 	public function TransferProductByBarcode(Request $request, Response $response, array $args)
@@ -1545,7 +1556,7 @@ class StockApiController extends BaseApiController
 		// 400, so resolving it first told any caller which barcodes exist. The delegate checks
 		// both again.
 		User::CheckPermission($request, User::PERMISSION_STOCK_TRANSFER);
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -1569,7 +1580,7 @@ class StockApiController extends BaseApiController
 	/**
 	 * POST /api/stock/locations/{locationId}/weigh - weighs a vessel (a bin, a spice jar)
 	 * and corrects its stock TOTAL at that location to match (ADR-0033 decision 5). Requires
-	 * the STOCK_EDIT and STOCK_VIEW permissions (403 otherwise). Body field gross_amount is required;
+	 * the STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ permissions (403 otherwise). Body field gross_amount is required;
 	 * gross_qu_id is optional and, when given, must equal the location's own tare_qu_id -
 	 * present so a client's unit mismatch is refused rather than silently misweighed
 	 * (ADR-0022 question 5's "gross" contract; docs/plans/landed/29-working-container-replenishment.md).
@@ -1581,10 +1592,9 @@ class StockApiController extends BaseApiController
 	 */
 	public function WeighLocation(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
-		// Checked before anything is booked (issue #785): the answer is read back through
-		// StockTransactions(), which requires STOCK_VIEW, after the booking has committed.
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_UPDATE);
+		// Check access to the booking response before the write commits (#785).
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -1624,7 +1634,7 @@ class StockApiController extends BaseApiController
 			$transactionId = StockService::GetInstance()->WeighLocation((int)$args['locationId'], (float)$requestBody['gross_amount'], $grossQuId, $bestBeforeDate);
 
 			// A matching reading books nothing (ADR-0033 decision 5) - StockService returns ''
-			// rather than a transaction id, and StockTransactions() requires one to exist, so
+			// rather than a transaction id, and TransactionResponse() requires one to exist, so
 			// that call is skipped in favour of answering with an empty result directly.
 			if ($transactionId === '')
 			{
@@ -1632,7 +1642,7 @@ class StockApiController extends BaseApiController
 			}
 
 			$args['transactionId'] = $transactionId;
-			return $this->StockTransactions($request, $response, $args);
+			return $this->TransactionResponse($response, $args);
 		});
 	}
 
@@ -1641,15 +1651,15 @@ class StockApiController extends BaseApiController
 	 * (a `vctl:` payload, plan 06/25) to a location id and delegates to WeighLocation. This
 	 * is the device-facing route: a kitchen scale identifies the vessel by scanning its
 	 * location label rather than knowing a numeric id (ADR-0022 decision 4).
-	 * Requires the STOCK_EDIT and STOCK_VIEW permissions (403 otherwise), checked before the
+	 * Requires the STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ permissions (403 otherwise), checked before the
 	 * label is resolved. A 400 error response when the label is unknown, retired, or
 	 * resolves to no location.
 	 */
 	public function WeighLocationByLabel(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_UPDATE);
 		// Before the label is resolved; WeighLocation() checks it again (issue #785).
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -1674,12 +1684,12 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/bookings/{bookingId}/undo - reverts a single stock booking by
-	 * its stock_log id. Requires the STOCK_EDIT permission (403 otherwise).
+	 * its stock_log id. Requires the STOCK_BOOKINGS_UNDO permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function UndoBooking(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
+		User::CheckPermission($request, User::PERMISSION_STOCK_BOOKINGS_UNDO);
 
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
@@ -1693,12 +1703,12 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * POST /api/stock/transactions/{transactionId}/undo - reverts every booking that
-	 * belongs to a given transaction id. Requires the STOCK_EDIT permission
+	 * belongs to a given transaction id. Requires the STOCK_BOOKINGS_UNDO permission
 	 * (403 otherwise). Returns 204 on success or a 400 error response.
 	 */
 	public function UndoTransaction(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
+		User::CheckPermission($request, User::PERMISSION_STOCK_BOOKINGS_UNDO);
 
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
@@ -1713,15 +1723,15 @@ class StockApiController extends BaseApiController
 	 * POST /api/stock/products/{productIdToKeep}/merge/{productIdToRemove} - merges
 	 * two products, moving all stock, references and history from the
 	 * productIdToRemove product onto productIdToKeep and deleting the former.
-	 * Requires both the STOCK_EDIT and the MASTER_DATA_EDIT permission (403 otherwise),
+	 * Requires both the STOCK_ENTRIES_UPDATE and the PRODUCTS_MERGE permission (403 otherwise),
 	 * checked before anything is changed: the merge rewrites stock and stock_log and
 	 * irreversibly deletes shared master data (issue #782). Returns 204 on success or a 400
 	 * error response (e.g. non-numeric ids).
 	 */
 	public function MergeProducts(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
-		User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
+		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_UPDATE);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_MERGE);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{

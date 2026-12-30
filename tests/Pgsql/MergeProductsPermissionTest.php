@@ -33,7 +33,7 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Creates a location and three users, each with an API key: one holding the Adult role, one
-	 * with MASTER_DATA_EDIT only, and one with both STOCK_EDIT and MASTER_DATA_EDIT.
+	 * with MASTER_DATA_EDIT only, and one with both STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE.
 	 */
 	public static function setUpBeforeClass(): void
 	{
@@ -55,9 +55,9 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 		self::$db->exec('INSERT INTO user_permissions (user_id, permission_id) SELECT 9701, id FROM permission_hierarchy WHERE name = \'MASTER_DATA_EDIT\'');
 		self::$keys['master-data-edit'] = self::issueKey(9701);
 
-		// STOCK_EDIT and MASTER_DATA_EDIT, each a direct grant and nothing else.
+		// STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE, each a direct grant and nothing else.
 		$insertUser->execute([9702, 'merge-authz-both', 'fixture']);
-		self::$db->exec('INSERT INTO user_permissions (user_id, permission_id) SELECT 9702, id FROM permission_hierarchy WHERE name IN (\'STOCK_EDIT\', \'MASTER_DATA_EDIT\')');
+		self::$db->exec('INSERT INTO user_permissions (user_id, permission_id) SELECT 9702, id FROM permission_hierarchy WHERE name IN (\'STOCK_ENTRIES_UPDATE\', \'PRODUCTS_MERGE\')');
 		self::$keys['both'] = self::issueKey(9702);
 	}
 
@@ -151,7 +151,7 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Proves that a caller holding the Adult role is refused a product merge with 403 and a
-	 * missing MASTER_DATA_EDIT message, and both products remain.
+	 * missing PRODUCTS_MERGE message, and both products remain.
 	 */
 	public function testTheAdultRoleCannotMergeProducts(): void
 	{
@@ -161,13 +161,13 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 		$response = self::send('POST', "/api/stock/products/$keep/merge/$remove", self::$keys['adult-role']);
 
 		self::assertSame(403, $response['status'], 'STOCK (through the Adult role) must not delete a product by merging it');
-		self::assertSame('Permission missing: MASTER_DATA_EDIT', $response['body']['error_message'] ?? null);
+		self::assertSame('Permission missing: PRODUCTS_MERGE', $response['body']['error_message'] ?? null);
 		self::assertSame([$keep, $remove], self::existingProducts([$keep, $remove]), 'A refused merge leaves both products in place');
 	}
 
 	/**
 	 * Proves that MASTER_DATA_EDIT alone is refused a product merge with 403 and a missing
-	 * STOCK_EDIT message, and both products remain.
+	 * STOCK_ENTRIES_UPDATE message, and both products remain.
 	 */
 	public function testMasterDataEditWithoutStockEditCannotMergeProducts(): void
 	{
@@ -177,12 +177,12 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 		$response = self::send('POST', "/api/stock/products/$keep/merge/$remove", self::$keys['master-data-edit']);
 
 		self::assertSame(403, $response['status'], 'MASTER_DATA_EDIT alone must not merge: the merge also rewrites stock');
-		self::assertSame('Permission missing: STOCK_EDIT', $response['body']['error_message'] ?? null);
+		self::assertSame('Permission missing: STOCK_ENTRIES_UPDATE', $response['body']['error_message'] ?? null);
 		self::assertSame([$keep, $remove], self::existingProducts([$keep, $remove]), 'A refused merge leaves both products in place');
 	}
 
 	/**
-	 * Proves that a caller with both STOCK_EDIT and MASTER_DATA_EDIT merges two products,
+	 * Proves that a caller with both STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE merges two products,
 	 * getting 204 with the merged-away product deleted.
 	 */
 	public function testStockEditAndMasterDataEditTogetherMergeProducts(): void
@@ -192,7 +192,7 @@ class MergeProductsPermissionTest extends PgsqlSchemaTestCase
 
 		$response = self::send('POST', "/api/stock/products/$keep/merge/$remove", self::$keys['both']);
 
-		self::assertSame(204, $response['status'], 'STOCK_EDIT and MASTER_DATA_EDIT together merge: ' . json_encode($response['body'] ?? null));
+		self::assertSame(204, $response['status'], 'STOCK_ENTRIES_UPDATE and PRODUCTS_MERGE together merge: ' . json_encode($response['body'] ?? null));
 		self::assertSame([$keep], self::existingProducts([$keep, $remove]), 'The merged-away product is deleted');
 	}
 }

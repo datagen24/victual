@@ -45,7 +45,7 @@ class GenericEntityApiController extends BaseApiController
 	 * Requires the entity's create permission (403 otherwise).
 	 * As a side effect, creating a product may add below-min-stock products to the
 	 * shopping list (per user setting, and only for a caller holding
-	 * both item create and update permissions).
+	 * stock entry read and both item create and update permissions).
 	 * The columns the server owns (id, row_created_timestamp) are dropped from the body
 	 * before it is written - see WithoutServerOwnedColumns().
 	 * Returns { "created_object_id": int } (200) or a 400 error response
@@ -187,8 +187,7 @@ class GenericEntityApiController extends BaseApiController
 	/** The stock service can both insert items and increase quantities on existing ones. */
 	private function AutoAddMissingProducts(): void
 	{
-		if (User::HasPermissions(User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE)
-			&& boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+		if (StockService::GetInstance()->MayAutoAddMissingProducts())
 		{
 			StockService::GetInstance()->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
 		}

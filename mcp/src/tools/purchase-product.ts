@@ -30,7 +30,7 @@ export const purchaseProduct: ToolDefinition<typeof inputSchema, typeof outputSc
   description:
     "Book a purchase of an existing product, adding it to stock. Does not create products.",
   permission: "STOCK_PURCHASE",
-  alsoRequires: ["STOCK_VIEW"],
+  alsoRequires: ["STOCK_ENTRIES_READ"],
   write: true,
   inputSchema,
   outputSchema,

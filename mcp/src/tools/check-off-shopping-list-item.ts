@@ -14,7 +14,7 @@ export const checkOffShoppingListItem: ToolDefinition<typeof inputSchema, typeof
   name: "check_off_shopping_list_item",
   title: "Check off shopping-list item",
   description: "Mark a shopping-list item as done (or not done). It does not remove the item or book a purchase.",
-  permission: "SHOPPINGLIST_ITEMS_ADD",
+  permission: "SHOPPING_LIST_ITEMS_UPDATE",
   write: true,
   inputSchema,
   outputSchema,

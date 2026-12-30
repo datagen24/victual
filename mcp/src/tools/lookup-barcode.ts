@@ -54,7 +54,8 @@ export const lookupBarcode: ToolDefinition<typeof inputSchema, typeof outputSche
   title: "Look up barcode",
   description:
     "Find which product a barcode belongs to. If Victual does not know it, ask the configured external lookup for a suggested name, which create_product can then use. Creates nothing.",
-  permission: "STOCK_VIEW",
+  permission: "PRODUCTS_READ",
+  alsoRequires: ["STOCK_ENTRIES_READ", "PRODUCT_BARCODES_READ", "QUANTITY_UNITS_READ", "LOCATIONS_READ", "PRODUCT_SUBSTITUTIONS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

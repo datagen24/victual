@@ -18,7 +18,7 @@ const oauth = process.env.TEST_WITH_ISSUER
   : undefined;
 
 let victual, sidecar, base;
-let capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_VIEW"] } };
+let capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"] } };
 
 before(async () => {
   victual = createServer((req, res) => {
@@ -82,7 +82,7 @@ test("no credential is 401 before any JSON-RPC processing", async () => {
 });
 
 test("tools/list shows only enabled tools the key's user may use, in fixed order", async () => {
-  capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_VIEW", "RECIPES_VIEW"] } };
+  capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "RECIPES_VIEW"] } };
   const { tools } = await result(await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
   assert.deepEqual(tools.map((t) => t.name), ["stock_overview", "expiring_soon", "recipes_i_can_cook"]);
   assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));

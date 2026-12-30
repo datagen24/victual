@@ -4,6 +4,7 @@ namespace Victual\Services;
 
 use Victual\Services\Time\Instant;
 
+use Victual\Controllers\Users\User;
 use Victual\Helpers\Grocycode;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\ProductQuFactor;
@@ -169,6 +170,13 @@ class StockService extends BaseService
 		};
 	}
 
+	/** Automatic shortfall updates can both create and change items, even during a stock booking. */
+	public function MayAutoAddMissingProducts(): bool
+	{
+		return boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount'))
+			&& User::HasPermissions(User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE);
+	}
+
 	/**
 	 * Adds all products which are below their minimum stock amount to the given shopping list.
 	 *
@@ -181,7 +189,7 @@ class StockService extends BaseService
 	 * @return void
 	 * @throws \Exception When the shopping list does not exist
 	 */
-	public function AddMissingProductsToShoppingList($listId = 1)
+	public function AddMissingProductsToShoppingList($listId = 1, ?callable $authorizeUpdate = null)
 	{
 		if (!$this->ShoppingListExists($listId))
 		{
@@ -200,6 +208,10 @@ class StockService extends BaseService
 				// Update
 				if ($alreadyExistingEntry->amount < $amountToAdd)
 				{
+					if ($authorizeUpdate !== null)
+					{
+						$authorizeUpdate();
+					}
 					$alreadyExistingEntry->update([
 						'amount' => $amountToAdd,
 						'shopping_list_id' => $listId
@@ -606,7 +618,7 @@ class StockService extends BaseService
 	 * @return void
 	 * @throws \Exception When the shopping list or product does not exist
 	 */
-	public function AddProductToShoppingList($productId, $amount = 1, $quId = -1, $note = null, $listId = 1)
+	public function AddProductToShoppingList($productId, $amount = 1, $quId = -1, $note = null, $listId = 1, ?callable $authorizeUpdate = null)
 	{
 		if (!$this->ShoppingListExists($listId))
 		{
@@ -627,6 +639,10 @@ class StockService extends BaseService
 		if ($alreadyExistingEntry)
 		{
 			// Update
+			if ($authorizeUpdate !== null)
+			{
+				$authorizeUpdate();
+			}
 			$alreadyExistingEntry->update([
 				'amount' => ($alreadyExistingEntry->amount + $amount),
 				'shopping_list_id' => $listId,
@@ -1060,7 +1076,7 @@ class StockService extends BaseService
 					throw new \Exception('Cannot consume a fraction of a measured container: weigh it instead (the working container flow), or consume the whole container');
 				}
 
-				if (boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+				if ($this->MayAutoAddMissingProducts())
 				{
 					$this->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
 				}
@@ -2789,7 +2805,7 @@ class StockService extends BaseService
 				}
 			}
 
-			if (boolval(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
+			if ($this->MayAutoAddMissingProducts())
 			{
 				$this->AddMissingProductsToShoppingList(UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'shopping_list_auto_add_below_min_stock_amount_list_id'));
 			}

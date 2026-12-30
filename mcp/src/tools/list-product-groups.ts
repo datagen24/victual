@@ -14,7 +14,7 @@ export const listProductGroups: ToolDefinition<typeof inputSchema, typeof output
   name: "list_product_groups",
   title: "List product groups",
   description: "List the product groups (dairy, canned goods...) with their ids.",
-  permission: "STOCK_VIEW",
+  permission: "PRODUCT_GROUPS_READ",
   inputSchema,
   outputSchema,
   handler: async (_input, ctx) => {

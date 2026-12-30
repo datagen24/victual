@@ -27,7 +27,8 @@ export const stockOverview: ToolDefinition<typeof inputSchema, typeof outputSche
   title: "Stock overview",
   description:
     "What is in stock right now: one row per product with amount, opened amount, unit and next due date, soonest due first.",
-  permission: "STOCK_VIEW",
+  permission: "STOCK_ENTRIES_READ",
+  alsoRequires: ["PRODUCTS_READ", "QUANTITY_UNITS_READ"],
   inputSchema,
   outputSchema,
   handler: async (input, ctx) => {

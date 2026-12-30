@@ -143,6 +143,13 @@ Plan 42 piece 3 limits `victual:catalog` to the create and update permissions of
 resources in the object write table. The token cannot delete master data. The first release
 still issues `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
 
+Plan 42 piece 4 gives `victual:shopping` the create, update and delete permissions for
+lists and items. `victual:stock` covers the five booking actions, entry edits and undo.
+A booking or correction needs `victual:read.base` to return its rows. Undo needs only
+`victual:stock`. Neither scope permits thermal printing or product merges.
+`STOCK_PURCHASE` and `STOCK_CONSUME` remain the booking actions even though the hierarchy
+also puts other permissions below them. The operation list still excludes medication writes.
+
 ### The sidecar
 
 The resolver keeps its static-key branch unchanged and adds a token branch:
@@ -559,7 +566,7 @@ with `victual:read.base`, `victual:read.medications` and `victual:read.all`. Whe
 say `victual:read`, read `victual:read.base`. The realm change is
 [configuration version 6](43-keycloak-realm-configuration.md#configuration-version-6-the-split-read-scope-2026-12-30).
 
-The medication routes check `STOCK_VIEW`, as stock does, so Victual selects the scope by path. A test
+Medication routes still check `STOCK_VIEW`. Victual selects their scope by path. A test
 goes through every `GET` route and fails when one that names consumption, refills or medication is
 left to `victual:read.base`.
 

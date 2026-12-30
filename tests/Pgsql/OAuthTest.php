@@ -298,12 +298,12 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$write = $capabilities($first);
 		self::assertSame(200, $write['status'], $write['body']);
 		self::assertFalse($write['json']['read_only']);
-		self::assertContains('SHOPPINGLIST_ITEMS_ADD', $write['json']['permissions']);
+		self::assertContains('SHOPPING_LIST_ITEMS_CREATE', $write['json']['permissions']);
 
 		$read = $capabilities($second);
 		self::assertSame(200, $read['status'], $read['body']);
 		self::assertTrue($read['json']['read_only']);
-		self::assertNotContains('SHOPPINGLIST_ITEMS_ADD', $read['json']['permissions']);
+		self::assertNotContains('SHOPPING_LIST_ITEMS_CREATE', $read['json']['permissions']);
 		self::assertSame($write['json']['user_permissions'], $read['json']['user_permissions']);
 
 		self::$db->exec("UPDATE oauth_grants SET revoked_at = now()
@@ -342,6 +342,46 @@ class OAuthTest extends PgsqlSchemaTestCase
 	}
 
 	// ------------------------------------------------------------------ scopes
+
+	public function testStockAndShoppingScopesSeparateUndoEditsAndListHeaders(): void
+	{
+		self::assertEqualsCanonicalizing([
+			'STOCK_PURCHASE', 'STOCK_CONSUME', 'STOCK_TRANSFER', 'STOCK_INVENTORY', 'STOCK_OPEN',
+			'STOCK_ENTRIES_UPDATE', 'STOCK_BOOKINGS_UNDO'
+		], OAuthScopes::PermissionsOf([OAuthScopes::STOCK]));
+		self::assertEqualsCanonicalizing([
+			'SHOPPING_LIST_ITEMS_CREATE', 'SHOPPING_LIST_ITEMS_UPDATE', 'SHOPPING_LIST_ITEMS_DELETE',
+			'SHOPPING_LISTS_CREATE', 'SHOPPING_LISTS_UPDATE', 'SHOPPING_LISTS_DELETE'
+		], OAuthScopes::PermissionsOf([OAuthScopes::SHOPPING]));
+		self::assertSame([[OAuthScopes::STOCK], ['STOCK_BOOKINGS_UNDO']],
+			OAuthScopes::Requirements('POST', '/api/stock/transactions/{transactionId}/undo', null));
+		self::assertNull(OAuthScopes::Requirements('GET', '/api/print/shoppinglist/thermal', null));
+		self::assertNull(OAuthScopes::Requirements('POST', '/api/stock/products/{productIdToKeep}/merge/{productIdToRemove}', null));
+	}
+
+	public function testATokenCanBookWithoutJournalAccessButCannotUseUndoOrShoppingAsASideEffect(): void
+	{
+		self::createStockProduct();
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('STOCK_ENTRIES_READ', 'STOCK_PURCHASE', 'STOCK_CONSUME', 'SHOPPING_LIST_ITEMS_CREATE', 'SHOPPING_LIST_ITEMS_UPDATE');
+		$stock = self::token([OAuthScopes::READ_BASE, OAuthScopes::STOCK]);
+		$post = fn ($action) => self::withToken($stock, 'POST', '/api/stock/products/9650/' . $action, ['amount' => 1]);
+		$receipt = $post('add');
+		self::assertSame(200, $receipt['status'], $receipt['body']);
+		$path = '/api/stock/transactions/' . $receipt['json'][0]['transaction_id'];
+		self::assertSame(403, self::withToken($stock, 'GET', $path)['status']);
+		self::assertSame(403, self::withToken($stock, 'POST', "$path/undo")['status']);
+		self::$db->exec("UPDATE products SET min_stock_amount = 5 WHERE id = 9650");
+		self::$db->exec("INSERT INTO user_settings (user_id, key, value) VALUES (" . self::USER . ", 'shopping_list_auto_add_below_min_stock_amount', '1')");
+		self::assertSame(200, $post('consume')['status']);
+		self::assertSame(0, self::Number('SELECT count(*) FROM shopping_list WHERE product_id = 9650'));
+		$body = ['product_id' => 9650];
+		$list = '/api/stock/shoppinglist/add-product';
+		self::assertSame(403, self::withToken($stock, 'POST', $list, $body)['status']);
+		$shopping = self::token([OAuthScopes::READ_BASE, OAuthScopes::SHOPPING]);
+		self::assertSame(204, self::withToken($shopping, 'POST', $list, $body)['status']);
+		self::assertSame(403, self::withToken($shopping, 'POST', '/api/objects/shopping_lists', ['name' => 'header'])['status']);
+	}
 
 	public function testCatalogScopeConfersOnlyTheAllowedCreateAndUpdateLeaves(): void
 	{
