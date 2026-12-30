@@ -298,10 +298,13 @@ everything below on a local kind cluster.
    helm upgrade --install keycloak deploy/helm/keycloak -f my-keycloak.yaml -n victual --wait --timeout 10m
    ```
 
-4. **Install or upgrade Victual** with these values added to its own. `keycloakSetup` applies the
-   realm:
+4. **Install or upgrade Victual** with these values added to its own. Use Victual's public
+   address for `baseUrl` and the sidecar's public MCP endpoint for `mcpAudience`. If the chart
+   manages the sidecar's Ingress, you can omit `mcpAudience` and let the chart derive it from
+   the Ingress host.
 
    ```yaml
+   baseUrl: https://victual.example.com
    settings:
      OAUTH_ISSUER: https://auth.example.com/realms/victual
      OAUTH_API_AUDIENCE: https://victual.example.com/api
@@ -312,6 +315,7 @@ everything below on a local kind cluster.
      url: https://auth.example.com
      adminUrl: http://keycloak:8080
      redirectUri: https://victual.example.com/oauth/callback
+     mcpAudience: https://mcp.example.com/mcp
      kubernetesIssuer: https://kubernetes.default.svc.cluster.local
    ```
 

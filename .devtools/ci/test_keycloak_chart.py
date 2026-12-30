@@ -131,6 +131,18 @@ class KeycloakChartTest(unittest.TestCase):
 class AllInOneTest(unittest.TestCase):
     """Kind's pair of values files (ADR-0068 decision 3): each half names what the other serves."""
 
+    def test_install_guide_with_the_default_mcp_ingress_disabled(self):
+        guide = (ROOT / "deploy/keycloak/README.md").read_text()
+        section = guide.split("## Run Keycloak in the cluster", 1)[1]
+        values = yaml.safe_load(section.split("```yaml", 1)[1].split("```", 1)[0])
+        docs = victual.render(values)
+        setup = by_kind(docs, "Job")["victual-keycloak-setup"]
+        env = {e["name"]: e.get("value") for e in pod_spec(setup)["containers"][0]["env"]}
+        sidecar = by_kind(docs, "ConfigMap")["victual-mcp-config"]["data"]
+        self.assertEqual(env["VICTUAL_MCP_AUDIENCE"], "https://mcp.example.com/mcp")
+        for audience in ("API_AUDIENCE", "MCP_AUDIENCE"):
+            self.assertEqual(env[f"VICTUAL_{audience}"], sidecar[f"OAUTH_{audience}"])
+
     def test_the_two_halves_agree(self):
         result = victual.helm("template", "victual", str(victual.CHART), "-f", str(KIND / "values.yaml"), "-f", str(KIND / "oauth.yaml"))
         self.assertEqual(result.returncode, 0, result.stderr)
