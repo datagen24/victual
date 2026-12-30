@@ -313,6 +313,9 @@ stock operations and shopping lists. The cache is catalog data.
 absent key per function as unrelated cache rows grow. An absent key forces a sequential scan
 to read the entire cache even when the query stops after its first match.
 
+[Reorder date checks](scaling/019-refill-date.sql) measure the work to replace or clear a live date
+as the date history grows.
+
 [Refill order checks](scaling/016-refill-order.sql) measure the partial index lookup with and without
 an open order as closed orders accumulate.
 
@@ -486,6 +489,7 @@ that is new or changed since 0322 names the issue instead.
 | `stock_lineage_families` | function | 0304 | `030-stock-lineage.sql` |
 | `stock_lineage_backfill` | function | 0304, redefined 0309 | `030-stock-lineage.sql`, `034-audit1012-unit-change.sql` |
 | `stock_lineage_violations` | function | 0304 | `030-stock-lineage.sql` |
+| `replace_refill_date` | function | #1181 | `070-refill-date.sql`, `scaling/019-refill-date.sql` |
 | `record_refill_order` | function | #1181 | `067-refill-order.sql`, `scaling/016-refill-order.sql` |
 | `refill_estimate` | function | #1162 | `065-refill-estimate.sql`, `scaling/015-refill-calendar.sql` |
 | `refill_status` | function | #1162 | `065-refill-estimate.sql`, `scaling/015-refill-calendar.sql` |

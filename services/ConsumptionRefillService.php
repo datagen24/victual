@@ -61,21 +61,15 @@ class ConsumptionRefillService extends BaseService
 		return ConsumptionRecipeService::GetInstance();
 	}
 
-	/** Maps a competing explicit reorder date written outside the recipe lock. */
-	private function Transact(callable $work)
+	private static function RequireRefillSuccess(DomainResult $mapping, \PDOStatement $statement): void
 	{
 		try
 		{
-			return DatabaseService::GetInstance()->InTransaction($work);
+			$mapping->RequireBooleanPayload($statement->fetchAll(\PDO::FETCH_ASSOC), true);
 		}
-		catch (\PDOException $exception)
+		catch (DomainRefusal $refusal)
 		{
-			if ($exception->getCode() === '23505' && str_contains($exception->getMessage(), 'ux_consumption_refill_dates_live'))
-			{
-				throw new ConsumptionException(409, 'conflict', 'The explicit reorder date was changed by another request; try again');
-			}
-
-			throw $exception;
+			throw new ConsumptionException($refusal->getCode(), $refusal->wireError, $refusal->getMessage());
 		}
 	}
 
@@ -440,7 +434,7 @@ class ConsumptionRefillService extends BaseService
 			$explicitDate = self::EntryDate($changes['explicit_reorder_date'], 'explicit_reorder_date');
 		}
 
-		return $this->Transact(function () use ($recipeId, $userId, $changes, $rule, $explicitDate, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $changes, $rule, $explicitDate, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
 			$db = $this->Db();
@@ -482,12 +476,12 @@ class ConsumptionRefillService extends BaseService
 	private function ReplaceExplicitDate(int $recipeId, ?string $reorderOn): void
 	{
 		$db = $this->Db();
-		$statement = $db->prepare('SELECT id FROM consumption_refill_fills WHERE recipe_id = ? AND voided_at IS NULL ORDER BY filled_on DESC, id DESC LIMIT 1');
-		$statement->execute([$recipeId]);
-		$fillId = $statement->fetchColumn();
-
+		$fillId = null;
 		if ($reorderOn !== null)
 		{
+			$statement = $db->prepare('SELECT id FROM consumption_refill_fills WHERE recipe_id = ? AND voided_at IS NULL ORDER BY filled_on DESC, id DESC LIMIT 1');
+			$statement->execute([$recipeId]);
+			$fillId = $statement->fetchColumn();
 			if ($fillId === false)
 			{
 				throw new ConsumptionException(422, 'no_current_fill', 'Record a fill first: an explicit reorder date belongs to the current fill');
@@ -501,13 +495,10 @@ class ConsumptionRefillService extends BaseService
 			}
 		}
 
-		$db->prepare('UPDATE consumption_refill_dates SET ended_at = now(), ended_reason = ? WHERE recipe_id = ? AND ended_at IS NULL')
-			->execute([$reorderOn === null ? 'cleared' : 'replaced', $recipeId]);
-
-		if ($reorderOn !== null)
-		{
-			$db->prepare('INSERT INTO consumption_refill_dates (recipe_id, fill_id, reorder_on) VALUES (?, ?, ?)')->execute([$recipeId, $fillId, $reorderOn]);
-		}
+		$mapping = DomainResult::ForRefillDate($db);
+		$statement = $db->prepare('SELECT ok, code, context, payload FROM public.replace_refill_date(?, ?, ?)');
+		$statement->execute([$recipeId, $fillId, $reorderOn]);
+		self::RequireRefillSuccess($mapping, $statement);
 	}
 
 	/** @param array $input filled_on (required), supplied_days (optional), note (optional) */
@@ -520,7 +511,7 @@ class ConsumptionRefillService extends BaseService
 		$days = self::SuppliedDays($input);
 		$note = self::Text($input['note'] ?? null, 'note', self::MAX_NOTE_LENGTH, false);
 
-		return $this->Transact(function () use ($recipeId, $userId, $filledOn, $days, $note, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $filledOn, $days, $note, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
 			$this->InsertFill($recipeId, $filledOn, $days, $note);
@@ -544,7 +535,7 @@ class ConsumptionRefillService extends BaseService
 		[$date, $source] = self::ResolveAsOf($asOf);
 		$reason = self::Text($reason, 'reason', self::MAX_REASON_LENGTH, true);
 
-		return $this->Transact(function () use ($recipeId, $fillId, $reason, $userId, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $fillId, $reason, $userId, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
 
@@ -583,14 +574,7 @@ class ConsumptionRefillService extends BaseService
 			$mapping = DomainResult::ForRefillOrder($db);
 			$statement = $db->prepare('SELECT ok, code, context, payload FROM public.record_refill_order(?, ?)');
 			$statement->execute([$recipeId, $orderedOn]);
-			try
-			{
-				$mapping->RequireBooleanPayload($statement->fetchAll(\PDO::FETCH_ASSOC), true);
-			}
-			catch (DomainRefusal $refusal)
-			{
-				throw new ConsumptionException($refusal->getCode(), $refusal->wireError, $refusal->getMessage());
-			}
+			self::RequireRefillSuccess($mapping, $statement);
 
 			return $this->Detail($recipe, $userId, $date, $source);
 		});
@@ -611,7 +595,7 @@ class ConsumptionRefillService extends BaseService
 		$days = self::SuppliedDays($input);
 		$note = self::Text($input['note'] ?? null, 'note', self::MAX_NOTE_LENGTH, false);
 
-		return $this->Transact(function () use ($recipeId, $orderId, $userId, $filledOn, $days, $note, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $orderId, $userId, $filledOn, $days, $note, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
 			$this->OpenOrderForUpdate($recipeId, $orderId);
@@ -629,7 +613,7 @@ class ConsumptionRefillService extends BaseService
 		$userId = self::Actor($userId);
 		[$date, $source] = self::ResolveAsOf($asOf);
 
-		return $this->Transact(function () use ($recipeId, $orderId, $userId, $date, $source)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $orderId, $userId, $date, $source)
 		{
 			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
 			$this->OpenOrderForUpdate($recipeId, $orderId);

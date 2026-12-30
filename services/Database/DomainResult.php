@@ -22,6 +22,11 @@ final class DomainResult
 		return self::ForFixedRefusal($database, 'VQ004', 'refill.order_open', 409, 'order_open');
 	}
 
+	public static function ForRefillDate(PDO $database): self
+	{
+		return self::ForFixedRefusal($database, 'VQ005', 'refill.date_conflict', 409, 'conflict');
+	}
+
 	/** These v1 operations use an empty context and have no message substitutions. */
 	private static function ForFixedRefusal(PDO $database, string $code, string $key, int $status, ?string $wireError): self
 	{
