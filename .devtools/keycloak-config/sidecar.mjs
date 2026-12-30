@@ -132,7 +132,7 @@ try {
   const register = async (changes = {}) => {
     const response = await fetch(REGISTER, {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_name: `Assistant ${RUN}`, redirect_uris: [L.REDIRECT], token_endpoint_auth_method: "none", scope: "victual:read", ...changes }),
+      body: JSON.stringify({ client_name: `Assistant ${RUN}`, redirect_uris: [L.REDIRECT], token_endpoint_auth_method: "none", scope: "victual:read.base", ...changes }),
     });
     return { status: response.status, ...(await response.json()) };
   };
@@ -174,10 +174,10 @@ try {
   await kase("a request without a token leads to the authorization server", async () => {
     const { status, challenge } = await rpc("tools/list", {}, {});
     const metadata = await (await fetch(/resource_metadata="([^"]+)"/.exec(challenge)[1])).json();
-    return [status === 401 && metadata.resource === SIDECAR && metadata.authorization_servers[0] === L.ISSUER && /scope="victual:read"$/.test(challenge), `${status}; ${JSON.stringify(metadata)}`];
+    return [status === 401 && metadata.resource === SIDECAR && metadata.authorization_servers[0] === L.ISSUER && /scope="victual:read\.base"$/.test(challenge), `${status}; ${JSON.stringify(metadata)}`];
   });
 
-  const first = await login("victual:read"), read = first.access_token;
+  const first = await login("victual:read.base"), read = first.access_token;
   await kase("a read token reads, and the list shows the write tools", async () => {
     const list = await rpc("tools/list", {}, bearer(read)), overview = await call(read, "stock_overview");
     const names = list.result?.tools.map((t) => t.name) ?? [];
@@ -203,7 +203,7 @@ try {
       const [unit, location] = psql("SELECT (SELECT min(id) FROM quantity_units) || ',' || (SELECT min(id) FROM locations)").split(",");
       if (args === null) psql(`INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock) VALUES ('Rice ${RUN} ${scope}', ${location}, ${unit}, ${unit})`);
       const product = Number(psql(`SELECT coalesce(max(id), 0) FROM products`));
-      const token = (await login(`victual:read ${scope}`)).access_token;
+      const token = (await login(`victual:read.base ${scope}`)).access_token;
       const answer = await call(token, name, args ?? { product_id: product, ...(name === "inventory_product" ? { new_amount: 3 } : { amount: 1 }) });
       if (answer.status !== 200 || answer.result.isError) return [false, `${name}: ${answer.status} ${answer.challenge} ${JSON.stringify(answer.result)}`];
       text.push(answer.result.content[0].text);
@@ -245,7 +245,7 @@ try {
   };
   /** Both sides' answers while a change to the database holds, for a token exchanged before and one that was not, and after it. */
   const whileChanged = async (change, undo) => {
-    const unexchanged = (await login("victual:read")).access_token;
+    const unexchanged = (await login("victual:read.base")).access_token;
     change();
     const held = await both(exchangedRead, read), fresh = await both(exchangedRead, unexchanged), list = await rpc("tools/list", {}, bearer(read));
     undo();
@@ -274,6 +274,17 @@ try {
     });
   }
 
+  await kase("medication records need their own scope, whose consent names them, and one scope has both", async () => {
+    const seen = {};
+    for (const name of ["base", "medications", "all"]) {
+      const token = (await login(`victual:read.${name}`)).access_token;
+      const forApi = signed({ ...L.claims(exchangedRead), scope: L.claims(token).scope });
+      const [records, refills, stock] = [await api("/consumption/recipes", forApi), await api("/refills", forApi), await api("/stock", forApi)];
+      seen[name] = [records.status, refills.status, stock.status, (await call(token, "stock_overview")).status].join(" ");
+    }
+    return [seen.base === "403 403 200 200" && seen.medications === "200 200 403 403" && seen.all === "200 200 200 200", JSON.stringify(seen)];
+  });
+
   await kase("both sides refuse a disabled user, and accept the user again afterwards", () => whileChanged(
     () => psql(`UPDATE users SET disabled_at = now() WHERE id = ${userId}`), () => psql(`UPDATE users SET disabled_at = NULL WHERE id = ${userId}`)));
 
@@ -297,7 +308,7 @@ try {
 
   await kase("another workload's service account cannot exchange", async () => {
     writeFileSync(assertionFile, sa.mint(serviceAccount("victual-label-worker")));
-    const token = (await login("victual:read")).access_token;
+    const token = (await login("victual:read.base")).access_token;
     const { status, challenge } = await call(token, "stock_overview");
     writeFileSync(assertionFile, sa.mint(serviceAccount("victual-mcp")));
     const again = await call(token, "stock_overview");
@@ -307,7 +318,7 @@ try {
   await kase("disconnecting an app ends it at Keycloak too, and no other app of the same sign-in", async () => {
     const jar = new L.Jar(), grants = [];
     for (const [i, id] of [client.client_id, (await register()).client_id].entries()) {
-      const page = await L.browserLogin({ clientId: id, params: { scope: "openid victual:read", resource: SIDECAR }, steps: i ? [] : [{ username, password }], jar });
+      const page = await L.browserLogin({ clientId: id, params: { scope: "openid victual:read.base", resource: SIDECAR }, steps: i ? [] : [{ username, password }], jar });
       const { body } = await L.redeem(page, id);
       grants.push({ id, ...body, sid: L.claims(body.access_token).sid, first: (await call(body.access_token, "stock_overview")).status });
     }

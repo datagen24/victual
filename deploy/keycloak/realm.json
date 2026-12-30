@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 5,
+  "configVersion": 6,
   "keycloakVersion": "26.8.1",
 
   "realm": {
@@ -63,8 +63,12 @@
   "realmDefaultClientScopes": { "absent": ["offline_access"] },
 
   "clientScopes": [
-    { "name": "victual:read", "includeInTokenScope": true, "displayOnConsentScreen": true,
-      "consentScreenText": "View the household data you can see in Victual, without changing it" },
+    { "name": "victual:read.base", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records" },
+    { "name": "victual:read.medications", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "View the medication records you can see in Victual, such as presets and refill dates" },
+    { "name": "victual:read.all", "includeInTokenScope": true, "displayOnConsentScreen": true,
+      "consentScreenText": "View all the household data you can see in Victual, including your medication records" },
     { "name": "victual:shopping", "includeInTokenScope": true, "displayOnConsentScreen": true,
       "consentScreenText": "Add, change and remove shopping list items" },
     { "name": "victual:stock", "includeInTokenScope": true, "displayOnConsentScreen": true,
@@ -216,7 +220,7 @@
         "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-mcp"
       },
       "defaultClientScopes": ["basic", "victual-api-audience", "victual-groups"],
-      "optionalClientScopes": ["victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+      "optionalClientScopes": ["victual:read.base", "victual:read.medications", "victual:read.all", "victual:shopping", "victual:stock", "victual:catalog"]
     },
     {
       "clientId": "victual-label-worker",

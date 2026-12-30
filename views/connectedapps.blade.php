@@ -4,7 +4,9 @@
 
 @php
 $scopeNames = [
-	'victual:read' => $__t('View'),
+	'victual:read.base' => $__t('View household data'),
+	'victual:read.medications' => $__t('View medication records'),
+	'victual:read.all' => $__t('View all household data, including medication records'),
 	'victual:shopping' => $__t('Change shopping lists'),
 	'victual:stock' => $__t('Book stock'),
 	'victual:catalog' => $__t('Create and edit master data')

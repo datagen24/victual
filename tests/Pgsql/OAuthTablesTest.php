@@ -33,7 +33,7 @@ class OAuthTablesTest extends PgsqlSchemaTestCase
 
 	private static function InsertClient(PDO $db, string $clientId, string $slot): void
 	{
-		$db->prepare("INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES (?, ?, '{http://127.0.0.1/callback}', '{victual:read}')")
+		$db->prepare("INSERT INTO oauth_clients (client_id, slot, redirect_uris, scopes) VALUES (?, ?, '{http://127.0.0.1/callback}', '{victual:read.base}')")
 			->execute([$clientId, $slot]);
 	}
 

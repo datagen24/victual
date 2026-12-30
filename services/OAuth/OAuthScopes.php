@@ -5,7 +5,7 @@ namespace Victual\Services\OAuth;
 use Victual\Controllers\Users\User;
 
 /**
- * What the four bundle scopes allow (ADR-0055 decision 5, ADR-0057 decision 9).
+ * What the bundle scopes allow (ADR-0055 decision 5, ADR-0057 decision 9, ADR-0070).
  *
  * Two tables, because permissions alone do not contain a token. PERMISSIONS is the ceiling a
  * token's scopes put on its user's permissions. Several operations that change something check
@@ -20,28 +20,44 @@ use Victual\Controllers\Users\User;
  */
 class OAuthScopes
 {
-	public const READ = 'victual:read';
+	public const READ_BASE = 'victual:read.base';
+	public const READ_MEDICATIONS = 'victual:read.medications';
+	public const READ_ALL = 'victual:read.all';
 	public const SHOPPING = 'victual:shopping';
 	public const STOCK = 'victual:stock';
 	public const CATALOG = 'victual:catalog';
 
+	/** Scope => the scopes it includes. Keycloak compares names only, so Victual expands them. */
+	private const INCLUDES = [self::READ_ALL => [self::READ_BASE, self::READ_MEDICATIONS]];
+
+	/**
+	 * The routes that serve medication records (ADR-0070 decision 2). They check STOCK_VIEW, as
+	 * stock does, so permissions do not tell the two apart and the path has to.
+	 */
+	private const MEDICATION_ROUTES = '#^/api/(consumption|refills)(/|$)#';
+
+	/** What every read scope but the medications one confers. */
+	private const READS = [
+		User::PERMISSION_STOCK_VIEW,
+		User::PERMISSION_STOCK_PRICES_VIEW,
+		User::PERMISSION_SHOPPINGLIST_VIEW,
+		User::PERMISSION_RECIPES_VIEW,
+		User::PERMISSION_MEALPLAN_VIEW,
+		User::PERMISSION_CHORES_VIEW,
+		User::PERMISSION_TASKS_VIEW,
+		User::PERMISSION_BATTERIES_VIEW,
+		User::PERMISSION_EQUIPMENT_VIEW,
+		User::PERMISSION_CALENDAR_VIEW,
+		User::PERMISSION_USERFIELDS_READ,
+		User::PERMISSION_USERENTITIES_READ,
+		User::PERMISSION_USEROBJECTS_READ
+	];
+
 	/** Scope => the permissions it confers, before permission_hierarchy adds their children. */
 	public const PERMISSIONS = [
-		self::READ => [
-			User::PERMISSION_STOCK_VIEW,
-			User::PERMISSION_STOCK_PRICES_VIEW,
-			User::PERMISSION_SHOPPINGLIST_VIEW,
-			User::PERMISSION_RECIPES_VIEW,
-			User::PERMISSION_MEALPLAN_VIEW,
-			User::PERMISSION_CHORES_VIEW,
-			User::PERMISSION_TASKS_VIEW,
-			User::PERMISSION_BATTERIES_VIEW,
-			User::PERMISSION_EQUIPMENT_VIEW,
-			User::PERMISSION_CALENDAR_VIEW,
-			User::PERMISSION_USERFIELDS_READ,
-			User::PERMISSION_USERENTITIES_READ,
-			User::PERMISSION_USEROBJECTS_READ
-		],
+		self::READ_BASE => self::READS,
+		self::READ_MEDICATIONS => [User::PERMISSION_STOCK_VIEW],
+		self::READ_ALL => self::READS,
 		self::SHOPPING => [
 			User::PERMISSION_SHOPPINGLIST_ITEMS_ADD,
 			User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE
@@ -60,14 +76,14 @@ class OAuthScopes
 	];
 
 	private const LIST_ADD = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
-	private const LIST_ADD_FROM_STOCK = [[self::SHOPPING, self::READ], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
+	private const LIST_ADD_FROM_STOCK = [[self::SHOPPING, self::READ_BASE], [User::PERMISSION_SHOPPINGLIST_ITEMS_ADD]];
 	private const LIST_REMOVE = [[self::SHOPPING], [User::PERMISSION_SHOPPINGLIST_ITEMS_DELETE]];
-	private const PURCHASE = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_PURCHASE]];
-	private const CONSUME = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_CONSUME]];
-	private const TRANSFER = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_TRANSFER]];
-	private const INVENTORY = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_INVENTORY]];
-	private const OPEN = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_OPEN]];
-	private const CORRECT = [[self::STOCK, self::READ], [User::PERMISSION_STOCK_EDIT]];
+	private const PURCHASE = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_PURCHASE]];
+	private const CONSUME = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_CONSUME]];
+	private const TRANSFER = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_TRANSFER]];
+	private const INVENTORY = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_INVENTORY]];
+	private const OPEN = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_OPEN]];
+	private const CORRECT = [[self::STOCK, self::READ_BASE], [User::PERMISSION_STOCK_EDIT]];
 
 	/**
 	 * Operation => the scopes it needs, all of them, and the permissions its controller checks for
@@ -97,7 +113,7 @@ class OAuthScopes
 		'PUT /api/stock/entry/{entryId}' => self::CORRECT,
 		'POST /api/stock/bookings/{bookingId}/undo' => self::CORRECT,
 		'POST /api/stock/transactions/{transactionId}/undo' => self::CORRECT,
-		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ], [User::PERMISSION_STOCK_VIEW]]
+		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ_BASE], [User::PERMISSION_STOCK_VIEW]]
 	];
 
 	private const CATALOG_ADD = [[self::CATALOG], [User::PERMISSION_MASTER_DATA_ADD]];
@@ -148,6 +164,33 @@ class OAuthScopes
 	}
 
 	/**
+	 * The scopes a set satisfies: its own and those they include.
+	 *
+	 * @param string[] $scopes
+	 * @return string[]
+	 */
+	public static function Expand(array $scopes): array
+	{
+		$known = self::Known($scopes);
+
+		return self::Known(array_merge($known, ...array_map(fn (string $scope) => self::INCLUDES[$scope] ?? [], $known)));
+	}
+
+	/**
+	 * What a token may use under a ceiling, without the scopes that another one of them includes.
+	 *
+	 * @param string[] $scopes
+	 * @param string[] $ceiling
+	 * @return string[]
+	 */
+	public static function Within(array $scopes, array $ceiling): array
+	{
+		$allowed = array_intersect(self::Expand($scopes), self::Expand($ceiling));
+
+		return self::Known(array_diff($allowed, ...array_values(array_map(fn (string $scope) => self::INCLUDES[$scope] ?? [], $allowed))));
+	}
+
+	/**
 	 * @param string[] $scopes
 	 * @return string[] Permission names, for User::LimitCredentialTo()
 	 */
@@ -159,7 +202,7 @@ class OAuthScopes
 	/** Whether the scopes allow no write, which makes the token read-only (ADR-0055 decision 5). */
 	public static function AreReadOnly(array $scopes): bool
 	{
-		return array_diff(self::Known($scopes), [self::READ]) === [];
+		return array_diff(self::Known($scopes), [self::READ_BASE, self::READ_MEDICATIONS, self::READ_ALL]) === [];
 	}
 
 	/**
@@ -193,6 +236,11 @@ class OAuthScopes
 			return null;
 		}
 
-		return [in_array($pattern, self::READS_WITHOUT_SCOPE, true) ? [] : [self::READ], []];
+		if (in_array($pattern, self::READS_WITHOUT_SCOPE, true))
+		{
+			return [[], []];
+		}
+
+		return [[preg_match(self::MEDICATION_ROUTES, $pattern) === 1 ? self::READ_MEDICATIONS : self::READ_BASE], []];
 	}
 }

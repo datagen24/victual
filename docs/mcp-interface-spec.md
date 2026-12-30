@@ -207,7 +207,7 @@ Scoping and revocation therefore live in exactly one place, the key row — no n
   are letters and digits. A token is accepted or refused as one and is never tried as a key. A
   request with both a token and a `VICTUAL-API-KEY` header gets `400`.
 - **Metadata.** `GET /.well-known/oauth-protected-resource/mcp`, and the same path without `/mcp`,
-  name the authorization server. They list only the scope `victual:read`, so a first connection is
+  name the authorization server. They list only the scope `victual:read.base`, so a first connection is
   read-only.
 - **Checks.** The token has to be an access token that the issuer signed with RS256 or ES256 for
   the sidecar's own address. It needs an expiry, and has 60 seconds of clock skew.
@@ -224,15 +224,20 @@ Scoping and revocation therefore live in exactly one place, the key row — no n
 
 | Answer | When | Challenge |
 |---|---|---|
-| `401` | No credential | Where the metadata is, and the scope `victual:read` |
+| `401` | No credential | Where the metadata is, and the scope `victual:read.base` |
 | `401` | The token is refused by the sidecar, the issuer or Victual | `invalid_token` |
 | `403` | The called tool needs a scope the token does not have, and the user holds its permission. Nothing was dispatched | `insufficient_scope`, with all the scopes to ask for |
 | `502` | The exchange failed for a reason a new login would not change. The log says which | None |
 | `503` | The issuer cannot be reached | None |
 
 If the user does not hold the permission either, the call goes to Victual and comes back as an
-ordinary `forbidden` tool error (§7). `lookup_barcode` needs only `victual:read`, but its external
+ordinary `forbidden` tool error (§7). `lookup_barcode` needs only `victual:read.base`, but its external
 lookup also needs `victual:catalog`, as it needs a key that is not read-only.
+
+`victual:read.all` is accepted wherever `victual:read.base` is needed
+([ADR-0070](adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md)). The exchange
+then asks for `victual:read.all`, because the issuer compares names only. No tool needs
+`victual:read.medications` (§10.1), so the sidecar never asks the user for it.
 
 ## 5. Tools — v1 (read-only)
 

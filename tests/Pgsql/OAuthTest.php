@@ -64,7 +64,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 	{
 		$response = self::send('GET', '/api/stock');
 		self::assertSame(401, $response['status']);
-		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read"', $response['challenge']);
+		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read.base"', $response['challenge']);
 	}
 
 	/** Behind a reverse proxy the refusal is an exception, and it carries the same challenge. */
@@ -74,7 +74,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 		$response = self::send('GET', '/api/stock', env: $proxy);
 		self::assertSame(401, $response['status'], $response['body']);
-		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read"', $response['challenge']);
+		self::assertSame('Bearer resource_metadata="' . self::RESOURCE_METADATA . '", scope="victual:read.base"', $response['challenge']);
 		self::assertSame(200, self::send('GET', '/api/stock', ['Authorization' => 'Bearer ' . self::token()], env: $proxy)['status']);
 
 		$classic = ['VICTUAL_OAUTH_ISSUER' => null, 'VICTUAL_OAUTH_API_AUDIENCE' => null, 'VICTUAL_OAUTH_DISCOVERY_URL' => null];
@@ -137,7 +137,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 			['does not name its user', ['sub' => null]],
 			['does not name its user', ['victual_client' => null]],
 			['does not name its user', ['victual_client' => ['slot-01']]],
-			['does not name its user', ['scope' => ['victual:read']]],
+			['does not name its user', ['scope' => ['victual:read.base']]],
 			['not linked', ['sub' => 'subject-2']],
 			['not registered', ['victual_client' => 'slot-02']]
 		];
@@ -213,7 +213,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::$db->exec('UPDATE oauth_clients SET freed_at = now()');
 		self::assertInvalid($token, 'not registered');
 
-		self::client('slot-01', ['victual:read']);
+		self::client('slot-01', ['victual:read.base']);
 		self::assertSame(200, self::withToken($token)['status']);
 		self::assertSame(2, self::Number('SELECT count(*) FROM oauth_grants'), 'the next client in the slot has a grant of its own');
 	}
@@ -236,7 +236,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$principals = fn () => self::MigratorPdo()->query('SELECT principal_type, user_id FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_NUM);
 
 		self::MigratorPdo()->exec('DELETE FROM victual_auth.principal_context');
-		$response = self::withToken(self::token(['victual:read', 'victual:stock']), 'POST', '/api/stock/products/9650/add', $booking);
+		$response = self::withToken(self::token(['victual:read.base', 'victual:stock']), 'POST', '/api/stock/products/9650/add', $booking);
 		self::assertSame(200, $response['status'], $response['body']);
 		self::assertSame([], $principals());
 
@@ -284,7 +284,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 	public function testTwoClientsOfOneUserKeepTheirOwnCeilingsAndRevocations(): void
 	{
 		self::client('slot-02', self::ALL_SCOPES);
-		$scopes = ['victual:read', 'victual:shopping'];
+		$scopes = ['victual:read.base', 'victual:shopping'];
 		$first = self::token($scopes);
 		$second = self::token(claims: ['victual_client' => 'slot-02', 'scope' => implode(' ', [...$scopes, 'victual-grant:slot-02'])]);
 		$capabilities = fn (string $token) => self::withToken($token, path: '/api/user/capabilities');
@@ -292,7 +292,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$before = $capabilities($second);
 		self::assertSame(200, $before['status'], $before['body']);
 		self::assertFalse($before['json']['read_only']);
-		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read']
+		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read.base']
 			WHERE oauth_client_id = (SELECT id FROM oauth_clients WHERE slot = 'slot-02')");
 
 		$write = $capabilities($first);
@@ -348,22 +348,91 @@ class OAuthTest extends PgsqlSchemaTestCase
 	{
 		$list = fn (array $scopes) => self::withToken(self::token($scopes), 'POST', '/api/objects/shopping_lists', ['name' => 'By token']);
 
-		$refused = $list(['victual:read']);
+		$refused = $list(['victual:read.base']);
 		self::assertSame(403, $refused['status']);
 		self::assertStringContainsString('error="insufficient_scope"', $refused['challenge']);
-		self::assertStringContainsString('scope="victual:read victual:shopping"', $refused['challenge']);
+		self::assertStringContainsString('scope="victual:read.base victual:shopping"', $refused['challenge']);
 		self::assertStringContainsString('resource_metadata="' . self::RESOURCE_METADATA . '"', $refused['challenge']);
 		self::assertSame(0, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'By token'"));
 
-		self::assertSame(200, $list(['victual:read', 'victual:shopping'])['status']);
+		self::assertSame(200, $list(['victual:read.base', 'victual:shopping'])['status']);
 		self::assertSame(1, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'By token'"));
 
 		$noRead = self::withToken(self::token(['victual:shopping']));
 		self::assertSame(403, $noRead['status']);
-		self::assertStringContainsString('scope="victual:read victual:shopping"', $noRead['challenge']);
+		self::assertStringContainsString('scope="victual:read.base victual:shopping"', $noRead['challenge']);
 
 		$stock = self::withToken(self::token(['victual:stock']), 'POST', '/api/stock/products/1/consume', ['amount' => 1]);
-		self::assertStringContainsString('scope="victual:read victual:stock"', $stock['challenge'], 'a booking also needs the read scope');
+		self::assertStringContainsString('scope="victual:read.base victual:stock"', $stock['challenge'], 'a booking also needs the read scope');
+	}
+
+	/** Medication records have a read scope of their own, and one scope includes both (ADR-0070). */
+	public function testMedicationRecordsNeedTheirOwnScope(): void
+	{
+		$medications = ['/api/consumption/recipes', '/api/consumption/events', '/api/consumption/mappings', '/api/refills', '/api/refills/notices'];
+		$status = fn (string $scope, string $path) => self::withToken(self::token([$scope]), path: $path)['status'];
+
+		foreach ($medications as $path)
+		{
+			$refused = self::withToken(self::token(['victual:read.base']), path: $path);
+			self::assertSame(403, $refused['status'], $path);
+			self::assertStringContainsString('scope="victual:read.base victual:read.medications"', $refused['challenge'], 'the narrow scope is asked for');
+			self::assertSame(200, $status('victual:read.medications', $path), $path);
+			self::assertSame(200, $status('victual:read.all', $path), $path);
+			self::assertSame(403, $status('victual:read', $path), 'the scope before the split allows nothing');
+		}
+
+		self::assertSame(200, $status('victual:read.all', '/api/stock'));
+		foreach (['/api/stock', '/api/objects/products', '/api/recipes/fulfillment', '/api/user/settings'] as $path)
+		{
+			self::assertSame(403, $status('victual:read.medications', $path), $path);
+		}
+
+		$write = self::withToken(self::token(['victual:read.all', 'victual:stock']), 'POST', '/api/consumption/recipes', ['name' => 'By token']);
+		self::assertSame(403, $write['status']);
+		self::assertStringNotContainsString('scope=', $write['challenge'] ?? '', 'no scope writes medication records');
+
+		$more = self::withToken(self::token(['victual:read.all']), 'POST', '/api/stock/products/1/consume', ['amount' => 1]);
+		self::assertStringContainsString('scope="victual:read.all victual:stock"', $more['challenge'], 'what a held scope includes is not asked for again');
+	}
+
+	/** Every route that serves medication records is under the paths the medications scope covers. */
+	public function testNoMedicationRouteIsLeftToTheBaseScope(): void
+	{
+		$found = 0;
+		foreach (RouteInventory::Api() as $operation)
+		{
+			if ($operation->Method === 'GET')
+			{
+				$medication = preg_match('/consumption|refill|medication/i', $operation->Path) === 1;
+				$found += (int)$medication;
+				self::assertSame($medication, (OAuthScopes::Requirements('GET', $operation->Path, null)[0] ?? []) === ['victual:read.medications'], $operation->Path);
+			}
+		}
+		self::assertGreaterThanOrEqual(11, $found);
+	}
+
+	/** A token and its grant's ceiling meet at the scopes both allow, whichever of them names the wider one. */
+	public function testAScopeThatIncludesOthersIsExpandedOnBothSides(): void
+	{
+		[$base, $medications, $all] = ['victual:read.base', 'victual:read.medications', 'victual:read.all'];
+
+		foreach ([
+			[[$all], [$all], [$all]],
+			[[$all], [$base], [$base]],
+			[[$base], [$all], [$base]],
+			[[$all], [$base, $medications], [$base, $medications]],
+			[[$base, $medications], [$all], [$base, $medications]],
+			[[$base, $all], [$base, $medications, $all], [$all]],
+			[[$medications], [$base], []],
+			[[$all, 'victual:stock'], [$base], [$base]],
+			[[], [$all], []]
+		] as [$token, $ceiling, $expected])
+		{
+			self::assertSame($expected, OAuthScopes::Within($token, $ceiling), implode(' ', $token) . ' under ' . implode(' ', $ceiling));
+		}
+
+		self::assertTrue(OAuthScopes::AreReadOnly([$base, $medications, $all]));
 	}
 
 	/** No step-up is asked for when it could not help: the user lacks the permission, or the grant excludes the scope. */
@@ -379,7 +448,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame([403, ''], [$held['status'], $held['challenge']], 'a scope adds nothing to the user');
 
 		self::grant('SHOPPINGLIST');
-		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read']");
+		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = ARRAY['victual:read.base']");
 		foreach ([self::token(), self::token(self::ALL_SCOPES)] as $token)
 		{
 			$capped = self::withToken($token, 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
@@ -420,7 +489,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 	{
 		$capabilities = fn (array $scopes) => self::withToken(self::token($scopes), path: '/api/user/capabilities')['json'];
 
-		$read = $capabilities(['victual:read']);
+		$read = $capabilities(['victual:read.base']);
 		self::assertNull($read['key_type']);
 		self::assertTrue($read['read_only']);
 		self::assertContains('STOCK_VIEW', $read['permissions']);
@@ -430,7 +499,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertContains('USERS_READ', $read['user_permissions']);
 		self::assertSame([], array_diff($read['permissions'], $read['user_permissions']));
 
-		$write = $capabilities(['victual:read', 'victual:stock']);
+		$write = $capabilities(['victual:read.base', 'victual:stock']);
 		self::assertFalse($write['read_only']);
 		self::assertContains('STOCK_CONSUME', $write['permissions']);
 
@@ -454,7 +523,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 			}
 		}
 
-		self::assertSame(['victual:read', 'victual:stock'], OAuthScopes::Known(['openid', 'victual:stock', 'victual-grant:slot-01', 'victual:read', 'victual:other']));
+		self::assertSame(['victual:read.base', 'victual:stock'], OAuthScopes::Known(['openid', 'victual:stock', 'victual-grant:slot-01', 'victual:read.base', 'victual:other']));
 		self::assertTrue(OAuthScopes::AreReadOnly([]));
 	}
 
@@ -664,7 +733,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 			self::assertSame([
 				'resource' => self::AUDIENCE,
 				'authorization_servers' => [self::ISSUER],
-				'scopes_supported' => ['victual:read'],
+				'scopes_supported' => ['victual:read.base'],
 				'bearer_methods_supported' => ['header'],
 				'resource_name' => 'Victual API'
 			], $response['json']);
@@ -771,7 +840,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 		try
 		{
-			self::assertSame(500, self::withToken(self::token(['victual:read', 'victual:shopping'], ['jti' => 'audit-failed']), 'POST', '/api/objects/shopping_lists', ['name' => 'audit-failed'])['status']);
+			self::assertSame(500, self::withToken(self::token(['victual:read.base', 'victual:shopping'], ['jti' => 'audit-failed']), 'POST', '/api/objects/shopping_lists', ['name' => 'audit-failed'])['status']);
 			self::assertSame(0, self::Number("SELECT count(*) FROM shopping_lists WHERE name = 'audit-failed'"));
 		}
 		finally

@@ -1,16 +1,16 @@
 {
-  "$comment": "The registration adapter's recipe (ADR-0055 decision 8, questions 18 and 32). Every object it describes is stamped victual.owner=victual-registration-adapter and victual.recipe=<version>; reconcile brings them all to `version`. Version 4 replaces one grant scope per client with a fixed pool of `slots`, which caps the number of registered clients. A freed slot stays unused for slotQuarantineSeconds: the 300 s life of an exchanged token issued just before the deletion, plus the 60 s clock skew decision 3 permits. Keycloak refuses to exchange a deleted client's token (case G11). Version 3 dropped offline_access (ADR-0058 decision 6).",
-  "version": 4,
+  "$comment": "The registration adapter's recipe (ADR-0055 decision 8, questions 18 and 32). Every object it describes is stamped victual.owner=victual-registration-adapter and victual.recipe=<version>; reconcile brings them all to `version`. Version 5 splits the read scope (ADR-0070). Version 4 replaces one grant scope per client with a fixed pool of `slots`, which caps the number of registered clients. A freed slot stays unused for slotQuarantineSeconds: the 300 s life of an exchanged token issued just before the deletion, plus the 60 s clock skew decision 3 permits. Keycloak refuses to exchange a deleted client's token (case G11). Version 3 dropped offline_access (ADR-0058 decision 6).",
+  "version": 5,
   "slots": 32,
   "slotQuarantineSeconds": 360,
   "grantScopePrefix": "victual-grant:",
   "grantClaim": "victual_client",
   "versions": {
-    "4": {
+    "5": {
       "description": "MCP client registered by Victual",
       "mapperExtra": { "lightweight.claim": "true" },
       "defaultScopes": ["basic", "acr", "profile", "email", "victual-mcp-audience", "victual-groups"],
-      "optionalScopes": ["victual:read", "victual:shopping", "victual:stock", "victual:catalog"]
+      "optionalScopes": ["victual:read.base", "victual:read.medications", "victual:read.all", "victual:shopping", "victual:stock", "victual:catalog"]
     }
   }
 }

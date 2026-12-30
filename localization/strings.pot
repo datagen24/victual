@@ -3975,6 +3975,15 @@ msgstr ""
 msgid "Connected apps"
 msgstr ""
 
+msgid "View household data"
+msgstr ""
+
+msgid "View medication records"
+msgstr ""
+
+msgid "View all household data, including medication records"
+msgstr ""
+
 msgid "Change shopping lists"
 msgstr ""
 

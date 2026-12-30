@@ -1,6 +1,6 @@
 {{- define "keycloak.discovery" -}}
 {{- /* The four bundles deploy/keycloak/realm.json shows on the consent screen. */ -}}
-{{- dict "registration_endpoint" (printf "%s/oauth/register" .Values.victualUrl) "scopes_supported" (list "openid" "victual:read" "victual:shopping" "victual:stock" "victual:catalog") | toPrettyJson -}}
+{{- dict "registration_endpoint" (printf "%s/oauth/register" .Values.victualUrl) "scopes_supported" (list "openid" "victual:read.base" "victual:read.medications" "victual:read.all" "victual:shopping" "victual:stock" "victual:catalog") | toPrettyJson -}}
 {{- end -}}
 {{- if .Values.victualUrl }}
 apiVersion: v1

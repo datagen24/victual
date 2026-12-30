@@ -25,7 +25,7 @@ trait OAuthFixtures
 	private const DISCOVERY_PATH = '/realms/victual/.well-known/openid-configuration';
 	private const JWKS_PATH = '/realms/victual/certs';
 	private const USER = 9600;
-	private const ALL_SCOPES = ['victual:read', 'victual:shopping', 'victual:stock', 'victual:catalog'];
+	private const ALL_SCOPES = ['victual:read.base', 'victual:read.medications', 'victual:read.all', 'victual:shopping', 'victual:stock', 'victual:catalog'];
 
 	private static PDO $db;
 	/** @var resource|null */
@@ -205,7 +205,7 @@ trait OAuthFixtures
 	}
 
 	/** A token as Keycloak's exchange issues one. A null claim is left out. */
-	private static function token(array $scopes = ['victual:read'], array $claims = [], string $key = 'rsa', array $header = []): string
+	private static function token(array $scopes = ['victual:read.base'], array $claims = [], string $key = 'rsa', array $header = []): string
 	{
 		$claims = array_filter($claims + [
 			'iss' => self::ISSUER, 'aud' => self::AUDIENCE, 'sub' => 'subject-1', 'typ' => 'Bearer', 'azp' => 'victual-mcp',

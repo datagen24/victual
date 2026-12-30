@@ -52,16 +52,21 @@ to](roles-permissions.md#keycloak-accounts), narrowed by its scopes:
 
 | Scope | Allows |
 |---|---|
-| `victual:read` | Reading what the user can see |
+| `victual:read.base` | Reading what the user can see, except medication records |
+| `victual:read.medications` | Reading the medication records the user can see: the `GET` routes under `/api/consumption` and `/api/refills` |
+| `victual:read.all` | Both of these |
 | `victual:shopping` | Adding, changing and removing shopping lists and their items |
 | `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and editing a stock entry |
 | `victual:catalog` | Creating and editing master data, and the external barcode lookup |
 
-These operations need `victual:read` as well as the scope in the table:
+These operations need `victual:read.base` or `victual:read.all` as well as the scope in the table:
 
 - all stock operations of `victual:stock`
 - the external barcode lookup
 - adding missing products, or the missing ingredients of a recipe, to a shopping list
+
+A medication that is kept as a product is ordinary stock. `victual:read.base` shows its name, amount,
+due date and bookings, and who booked it.
 
 Anything else that changes data is closed to a token, whatever the user may do. That includes
 users, roles, API keys, user settings, medication presets and deleting master data. If a token

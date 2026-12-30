@@ -16,7 +16,7 @@ with `--allow-version-mismatch`.
 |---|---|
 | [`realm.json`](realm.json) | The realm: settings, roles, client scopes, flows, identity providers, clients, client policies, registration policies and the user-profile attribute. Holds no secret: every `${NAME}` comes from the environment |
 | [`identity-providers/entra-id.json`](identity-providers/entra-id.json) | The Entra ID identity provider as a template. Included only when `ENTRA_TENANT_ID` is set. No tenant has been tested |
-| [`adapter-recipe.json`](adapter-recipe.json) | The registration adapter's pinned recipe (ADR-0055 decision 8, questions 18 and 32), version 4 |
+| [`adapter-recipe.json`](adapter-recipe.json) | The registration adapter's pinned recipe (ADR-0055 decision 8, questions 18 and 32), version 5 |
 | [`adapter.mjs`](adapter.mjs) | The recipe's reference implementation: pick a slot, register and delete a client with the adapter's credential, and reconcile slots and clients with the administrator's |
 | [`reconcile.mjs`](reconcile.mjs) | The reconciler, with `lib/` (admin REST client, configuration loader, flow builder) |
 | [`example.env`](example.env) | Every variable the configuration and the reconciler read, set to `CHANGE-ME` |
@@ -131,11 +131,13 @@ entry in `realm.json` control it:
 | `displayOnConsentScreen` | `display.on.consent.screen` | `false`: the scope is hidden |
 | `consentScreenText` | `consent.screen.text` | None; required when the scope is shown, refused when it is hidden |
 
-The four bundles are shown:
+The bundles are shown:
 
 | Scope | Text |
 |---|---|
-| `victual:read` | View the household data you can see in Victual, without changing it |
+| `victual:read.base` | View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records |
+| `victual:read.medications` | View the medication records you can see in Victual, such as presets and refill dates |
+| `victual:read.all` | View all the household data you can see in Victual, including your medication records |
 | `victual:shopping` | Add, change and remove shopping list items |
 | `victual:stock` | Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates |
 | `victual:catalog` | Create and edit master data, such as products and locations |

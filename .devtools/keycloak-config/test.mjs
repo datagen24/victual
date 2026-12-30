@@ -200,9 +200,9 @@ async function phaseUpgrade(sa) {
   const r = await refresh(state);
   const bg = await L.browserLogin({ clientId: "victual", steps: [creds("breakglass")] });
   rec("U6", "issue 1139: a session from before the upgrade keeps working", "its refresh token refreshes; the break-glass password still logs in", `refresh ${r.status}; password login ${bg.code ? "code issued" : bg.error}`, r.status === 200 && !!bg.code);
-  const seen = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read" }, steps: [creds("breakglass")] });
+  const seen = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read.base" }, steps: [creds("breakglass")] });
   rec("U7", "ADR-0055 d5, q31: the upgrade puts the bundles on an existing realm's consent screen", "version 1's screen did not name the read bundle; after the upgrade the same user and client are asked again, and the screen names it", `version 1: ${JSON.stringify(state.hidden.consent)}; version ${VERSION}: ${JSON.stringify(seen.consent)}`,
-    !!state.hidden.code && Array.isArray(state.hidden.consent) && !state.hidden.consent.includes(CONSENT_TEXT["victual:read"]) && !!seen.code && !!seen.consent?.includes(CONSENT_TEXT["victual:read"]));
+    !!state.hidden.code && Array.isArray(state.hidden.consent) && !state.hidden.consent.includes(CONSENT_TEXT["victual:read.base"]) && !!seen.code && !!seen.consent?.includes(CONSENT_TEXT["victual:read.base"]));
   // U6's and U7's logins add sessions, so later phases compare against a snapshot taken after it.
   return { state, base: await snapshot() };
 }
@@ -303,22 +303,22 @@ async function consentCases(sa) {
   /** One line saying what screen appeared and what came of it. */
   const line = (r, g) => `screen ${JSON.stringify(r.consent)}; ${r.code ? `token bundles ${g.join(",")}` : r.error}`;
   try {
-    await kase("N11a", "ADR-0055 d5, q31: the first consent names the read bundle", "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read only", async () => {
-      const r = await ask(["victual:read"], { steps: [creds("breakglass")] });
+    await kase("N11a", "ADR-0055 d5, q31: the first consent names the read bundle", "the screen lists Keycloak's profile entries and the read text, and no write bundle, audience, groups or grant scope; the token holds victual:read.base only", async () => {
+      const r = await ask(["victual:read.base"], { steps: [creds("breakglass")] });
       const g = await granted(r);
-      return [lists(r, [...PROFILE, CONSENT_TEXT["victual:read"]]) && g.join() === "victual:read", line(r, g)];
+      return [lists(r, [...PROFILE, CONSENT_TEXT["victual:read.base"]]) && g.join() === "victual:read.base", line(r, g)];
     });
     await kase("N11b", "ADR-0055 d5: a repeat request for a consented bundle shows no screen", "code issued with no login and no screen", async () => {
-      const r = await ask(["victual:read"]);
+      const r = await ask(["victual:read.base"]);
       return [!!r.code && r.consent === null, line(r, await granted(r))];
     });
-    await kase("N11c", "ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing", "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read", async () => {
-      const r = await ask(["victual:read", "victual:stock"], { accept: false });
+    await kase("N11c", "ADR-0055 d5, q31: refusing a step-up in an existing session grants nothing", "no login; the screen lists the stock text only; access_denied; the recorded consent stays victual:read.base", async () => {
+      const r = await ask(["victual:read.base", "victual:stock"], { accept: false });
       const after = await recorded();
-      return [lists(r, [CONSENT_TEXT["victual:stock"]]) && !r.code && r.error === "access_denied" && after.join() === "victual:read", `${line(r, [])}; recorded ${after.join(",")}`];
+      return [lists(r, [CONSENT_TEXT["victual:stock"]]) && !r.code && r.error === "access_denied" && after.join() === "victual:read.base", `${line(r, [])}; recorded ${after.join(",")}`];
     });
-    let held = ["victual:read"];
-    for (const [id, bundle] of [["N11d", "victual:stock"], ["N11e", "victual:shopping"], ["N11f", "victual:catalog"]]) {
+    let held = ["victual:read.base"];
+    for (const [id, bundle] of [["N11d", "victual:stock"], ["N11e", "victual:shopping"], ["N11f", "victual:catalog"], ["N11g", "victual:read.medications"], ["N11h", "victual:read.all"]]) {
       await kase(id, `ADR-0055 d5, q31: a step-up to ${bundle} in an existing session asks first`, "no login; the screen lists that bundle's text only; after Yes the token holds it", async () => {
         const want = [...held, bundle].sort();
         const r = await ask(want);
@@ -400,19 +400,19 @@ async function phasePolicies(ctx, sa) {
   await kase("N5a", "ADR-0055 d6: an authorization request without PKCE is refused", "error", async () => { const lg = await L.browserLogin({ clientId: "victual", pkce: "none", steps: [creds("breakglass")] }); return [!lg.code, lg.code ? "code issued" : `${lg.error} ${lg.text.slice(0, 80)}`]; });
   await kase("N5b", "ADR-0055 d6: plain PKCE is refused", "error", async () => { const lg = await L.browserLogin({ clientId: "victual", pkce: "plain", steps: [creds("breakglass")] }); return [!lg.code, lg.code ? "code issued" : `${lg.error} ${lg.text.slice(0, 80)}`]; });
 
-  const mcpLogin = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read" }, steps: [creds("breakglass")] });
+  const mcpLogin = await L.browserLogin({ clientId: "harness-mcp-1", params: { scope: "openid victual:read.base" }, steps: [creds("breakglass")] });
   const mcpTok = mcpLogin.code ? (await L.redeem(mcpLogin, "harness-mcp-1")).body.access_token : null;
   const sidecar = (sub = SA("victual-mcp")) => L.assertion(sa.mint(sub));
   /** Exchanges the MCP token at the sidecar with `form` extras. */
   const exchange = (extra) => L.tokenCall({ grant_type: L.TX, client_id: "victual-mcp", subject_token: mcpTok, subject_token_type: L.AT, requested_token_type: L.AT, audience: L.ENV.VICTUAL_API_AUDIENCE, ...extra });
   await kase("N6a", "ADR-0055 d7, ADR-0057 q6: the sidecar exchanges with its service-account token", "200; aud is /api; same sub", async () => {
-    const t = await exchange({ ...sidecar(), scope: "victual:read" });
+    const t = await exchange({ ...sidecar(), scope: "victual:read.base" });
     const a = mcpTok && L.claims(mcpTok), b = t.body.access_token && L.claims(t.body.access_token);
     return [t.status === 200 && b?.aud === L.ENV.VICTUAL_API_AUDIENCE && a.sub === b.sub, `${t.status}; subject aud ${JSON.stringify(a?.aud)}; exchanged aud ${JSON.stringify(b?.aud)}; azp ${b?.azp}; same sub ${a?.sub === b?.sub}`];
   });
   await kase("N6b", "ADR-0055 d7: an exchange that widens scope is refused", "400 invalid_scope", async () => { const t = await exchange({ ...sidecar(), scope: "victual:stock" }); return [t.status === 400 && t.body.error === "invalid_scope", `${t.status} ${t.body.error}`]; });
-  await kase("N6c", "ADR-0057 q6: another namespace's service-account token is refused", "401", async () => { const t = await exchange({ ...sidecar("system:serviceaccount:other:victual-mcp"), scope: "victual:read" }); return [t.status === 401, `${t.status} ${t.body.error}`]; });
-  await kase("N6d", "ADR-0057 q6: a client secret is refused for the federated-jwt sidecar", "401", async () => { const t = await exchange({ client_secret: "anything", scope: "victual:read" }); return [t.status === 401, `${t.status} ${t.body.error}`]; });
+  await kase("N6c", "ADR-0057 q6: another namespace's service-account token is refused", "401", async () => { const t = await exchange({ ...sidecar("system:serviceaccount:other:victual-mcp"), scope: "victual:read.base" }); return [t.status === 401, `${t.status} ${t.body.error}`]; });
+  await kase("N6d", "ADR-0057 q6: a client secret is refused for the federated-jwt sidecar", "401", async () => { const t = await exchange({ client_secret: "anything", scope: "victual:read.base" }); return [t.status === 401, `${t.status} ${t.body.error}`]; });
   await kase("N6e", "ADR-0055 d3: the MCP client's token carries the MCP audience", "aud includes the MCP resource URI", async () => { const a = mcpTok && L.claims(mcpTok); return [[].concat(a?.aud).includes(L.ENV.VICTUAL_MCP_AUDIENCE), JSON.stringify(a?.aud)]; });
 
   await consentCases(sa);
@@ -444,9 +444,9 @@ async function phaseAdapter(sa) {
   const raw = async (t, method, url, body) => { const r = await fetch(url, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }); const text = await r.text(); let b; try { b = JSON.parse(text); } catch { b = text; } return { status: r.status, body: b }; };
   const ADMIN = `${L.KC}/admin/realms/${L.REALM}`, DCR = `${L.ISSUER}/clients-registrations/default`;
   /** Logs breakglass in at `cid`; returns the token response body. */
-  const login = async (cid) => { const l = await L.browserLogin({ clientId: cid, params: { scope: "openid victual:read" }, steps: [creds("breakglass")] }); if (!l.code) throw new Error(`login: ${l.error} ${l.text.slice(0, 80)}`); return (await L.redeem(l, cid)).body; };
+  const login = async (cid) => { const l = await L.browserLogin({ clientId: cid, params: { scope: "openid victual:read.base" }, steps: [creds("breakglass")] }); if (!l.code) throw new Error(`login: ${l.error} ${l.text.slice(0, 80)}`); return (await L.redeem(l, cid)).body; };
   /** Exchanges `subject` at the sidecar, asking for `slot`'s grant scope. */
-  const exchange = (subject, slot) => L.tokenCall({ grant_type: L.TX, client_id: "victual-mcp", ...L.assertion(sa.mint(SA("victual-mcp"))), subject_token: subject, subject_token_type: L.AT, requested_token_type: L.AT, audience: L.ENV.VICTUAL_API_AUDIENCE, scope: `victual:read ${A.slotScope(RECIPE, slot)}` });
+  const exchange = (subject, slot) => L.tokenCall({ grant_type: L.TX, client_id: "victual-mcp", ...L.assertion(sa.mint(SA("victual-mcp"))), subject_token: subject, subject_token_type: L.AT, requested_token_type: L.AT, audience: L.ENV.VICTUAL_API_AUDIENCE, scope: `victual:read.base ${A.slotScope(RECIPE, slot)}` });
   // Victual's registration table. The upgraded client already holds a slot.
   const held = [{ slot: (await kc.call("GET", `/clients/${await clientId("harness-mcp-1")}`)).attributes[A.SLOT_ATTR], freedAt: null }];
   /** Registers `cid` in the next free slot and records it. */
@@ -515,7 +515,7 @@ async function phaseAdapter(sa) {
 
   // A later recipe version, applied by the reconciler over the live registration.
   const next = JSON.parse(readFileSync(RECIPE_FILE, "utf8"));
-  next.version = RECIPE.version + 1; next.versions = { [next.version]: { ...next.versions[RECIPE.version], description: "later recipe", optionalScopes: ["victual:read", "victual:shopping", "victual:stock"] } };
+  next.version = RECIPE.version + 1; next.versions = { [next.version]: { ...next.versions[RECIPE.version], description: "later recipe", optionalScopes: ["victual:read.base", "victual:shopping", "victual:stock"] } };
   const nextFile = resolve(WORK, "recipe-next.json"); writeFileSync(nextFile, JSON.stringify(next));
   const cfgNext = tempConfig("g8", CURRENT, (y) => { y.registrationAdapter.recipe = nextFile; });
   const up = await L.reconcileCli(["--config", cfgNext]);

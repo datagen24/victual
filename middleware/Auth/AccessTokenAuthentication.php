@@ -114,7 +114,9 @@ class AccessTokenAuthentication
 
 		[$scopes, $permissions] = $requirements;
 
-		if (array_diff($scopes, $this->Grant->Scopes) === [])
+		$missing = array_diff($scopes, OAuthScopes::Expand($this->Grant->Scopes));
+
+		if ($missing === [])
 		{
 			return null;
 		}
@@ -124,14 +126,14 @@ class AccessTokenAuthentication
 			return self::Refuse($this->ResponseFactory, 403, 'Permission missing: ' . implode(', ', $permissions));
 		}
 
-		if (array_diff($scopes, $this->Grant->Ceiling) !== [])
+		if (array_diff($scopes, OAuthScopes::Expand($this->Grant->Ceiling)) !== [])
 		{
 			return self::Refuse($this->ResponseFactory, 403, 'The access granted to this client does not include this operation');
 		}
 
 		// A client asks for exactly the scopes it is told, so the ones it has are named again
 		return self::Refuse($this->ResponseFactory, 403, 'The access token does not have the scope this operation needs', 'insufficient_scope',
-			OAuthScopes::Known([...$this->Grant->Scopes, ...$scopes]));
+			OAuthScopes::Known([...$this->Grant->Scopes, ...$missing]));
 	}
 
 	/** @param string[]|null $scopes */

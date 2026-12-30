@@ -21138,7 +21138,7 @@
 				"type": "http",
 				"scheme": "bearer",
 				"bearerFormat": "JWT",
-				"description": "An OAuth access token from the configured issuer, for this API's address. Ignored when no issuer is configured. The scopes victual:read, victual:shopping, victual:stock and victual:catalog narrow what the token's user may do. Refused with 403 on operations that no scope covers, among them user, role and API key management, user settings, GET /calendar/ical/sharing-link and GET /print/shoppinglist/thermal. Not accepted on the label worker and renderer operations."
+				"description": "An OAuth access token from the configured issuer, for this API's address. Ignored when no issuer is configured. The scopes victual:read.base, victual:read.medications, victual:read.all, victual:shopping, victual:stock and victual:catalog narrow what the token's user may do. Refused with 403 on operations that no scope covers, among them user, role and API key management, user settings, GET /calendar/ical/sharing-link and GET /print/shoppinglist/thermal. Not accepted on the label worker and renderer operations."
 			},
 			"CalendarSecretAuth": {
 				"type": "apiKey",
