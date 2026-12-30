@@ -267,6 +267,7 @@ its plan, a function by the tuples it reads (see the next section).
 |---|---|---|---|
 | `delete_location` | function | Location deletion checks current stock. | `scaling/013-delete-location.sql` |
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
+| `mqtt_state_earliest` | view | MQTT chore, battery and task schedules | `scaling/014-mqtt-state-earliest.sql` |
 | `mqtt_state_stock_dates` | view | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `mqtt_state_due_counts` | function | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `calendar_event_facts` | view | calendar page and iCal feed | `059-calendar-event-facts.sql` |
@@ -447,6 +448,7 @@ that is new or changed since 0322 names the issue instead.
 | `victual_local_to_instant` | function | 0301 (in `services/Database/TimestampMigration.php`) | `027-timestamptz-conversion.sql` |
 | `trg_default_start_date_when_empty_ins`, `trg_default_start_date_when_empty_upd` | function | baseline, redefined 0301 | `027-timestamptz-conversion.sql` |
 | `stock_current` (opened aggregate, mixed conversion factors) | view | 0289 | `018-audit-view-corrections.sql` |
+| `mqtt_state_earliest` | view | #1163 | `066-mqtt-state-earliest.sql`, `scaling/014-mqtt-state-earliest.sql` |
 | `mqtt_state_stock_dates` | view | #1163 | `063-mqtt-state-due-counts.sql`, `scaling/012-mqtt-state-due-counts.sql` |
 | `mqtt_state_due_counts` | function | #1163 | `063-mqtt-state-due-counts.sql`, `scaling/012-mqtt-state-due-counts.sql` |
 | `uihelper_stock_journal` (deleted-location history) | view | 0289 | `018-audit-view-corrections.sql` |

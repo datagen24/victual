@@ -131,9 +131,7 @@ class StateSnapshotAssembler extends BaseService
 		$snapshot = [
 			self::ENTITY_STOCK => $this->AssembleStock(),
 			self::ENTITY_SHOPPING_LIST => $this->AssembleShoppingList(),
-			self::ENTITY_NEXT_CHORE => $this->AssembleNextChore(),
-			self::ENTITY_NEXT_BATTERY => $this->AssembleNextBattery(),
-			self::ENTITY_NEXT_TASK => $this->AssembleNextTask(),
+			...$this->AssembleEarliestTopics(),
 			...$this->AssembleDueProductCounts(),
 			self::ENTITY_LAST_PUBLISHED => [
 				'state' => self::ToIso8601($publishedAt ?? Instant::Now()),
@@ -195,6 +193,47 @@ class StateSnapshotAssembler extends BaseService
 		}
 
 		return ['state' => count($rows), 'attributes' => ['items' => $rows]];
+	}
+
+	private function AssembleEarliestTopics(): array
+	{
+		$database = DatabaseService::GetInstance();
+		if ($database->GetDialect()->GetName() !== 'pgsql')
+		{
+			// The frozen SQLite side of the MQTT differential probe reads its original views.
+			return [
+				self::ENTITY_NEXT_CHORE => $this->AssembleNextChore(),
+				self::ENTITY_NEXT_BATTERY => $this->AssembleNextBattery(),
+				self::ENTITY_NEXT_TASK => $this->AssembleNextTask()
+			];
+		}
+
+		$fields = [
+			self::ENTITY_NEXT_CHORE => ['chores', 'chore_id', 'chore_name', 'next_estimated_execution_time'],
+			self::ENTITY_NEXT_BATTERY => ['batteries', 'battery_id', 'battery_name', 'next_estimated_charge_time'],
+			self::ENTITY_NEXT_TASK => ['tasks', 'task_id', 'task_name', 'due_date']
+		];
+		$topics = [];
+		foreach ($fields as $topic => [$collection])
+		{
+			$topics[$topic] = ['state' => null, 'attributes' => [$collection => []]];
+		}
+
+		$facts = $database->ExecuteDbQuery('SELECT topic, entity_id, entity_name, due_at FROM mqtt_state_earliest ORDER BY topic, position');
+		while ($row = $facts->fetch(\PDO::FETCH_ASSOC))
+		{
+			$topic = $row['topic'];
+			[$collection, $idKey, $nameKey, $dateKey] = $fields[$topic];
+			$due = self::ToIso8601($row['due_at']);
+			$topics[$topic]['state'] ??= $due;
+			$topics[$topic]['attributes'][$collection][] = self::FilterRow($topic, [
+				$idKey => (int)$row['entity_id'],
+				$nameKey => $row['entity_name'],
+				$dateKey => $due
+			]);
+		}
+
+		return $topics;
 	}
 
 	/**
