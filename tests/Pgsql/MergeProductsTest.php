@@ -251,6 +251,28 @@ class MergeProductsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testMergePreservesSameUnitStockWithoutACachedIdentityFactor(): void
+	{
+		$keep = self::insertProduct('Merge Missing Identity Keep');
+		$remove = self::insertProduct('Merge Missing Identity Remove');
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($remove, 5.25, '2030-01-01', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 2.5, self::$ids['pantry']);
+
+		$removeIdentity = self::$db->prepare('DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = 2 AND to_qu_id = 2');
+		$removeIdentity->execute([$remove]);
+		self::assertGreaterThan(0, $removeIdentity->rowCount());
+		$beforeStock = self::stockRows($remove);
+		$beforeLedger = self::ledgerRows($remove);
+		self::assertCount(1, $beforeStock);
+		self::assertCount(1, $beforeLedger);
+
+		$stock->MergeProducts($keep, $remove);
+
+		self::assertSame($beforeStock, self::stockRows($keep));
+		self::assertSame($beforeLedger, self::ledgerRows($keep));
+		self::assertFalse(self::productExists($remove));
+	}
+
 	/**
 	 * ADR-0036 acceptance prerequisite 8: a product merge with a factor of 1 and with a factor
 	 * other than 1, and a change of qu_id_stock, rescale lot contributions and allocations with

@@ -3751,6 +3751,33 @@ class StockCoverageTest extends PgsqlSchemaTestCase
 		self::assertSame(2.0, self::stockAmount($parent), 'and the parent own stock was left alone, so no second helping was taken');
 	}
 
+	#[Depends('testCreatesFixtures')]
+	public function testConsumeRestoresParentUnitsAfterSkippingAMeasuredChild(): void
+	{
+		[$parent, $child] = self::makeSubstitutablePair('Coverage Measured Child Bundle', 1);
+		$stock = StockService::GetInstance();
+		$entry = $stock->GetProductStockEntries($child)->fetch();
+		$stock->OpenProduct($child, 1.0, $entry->stock_id, measurement: ['amount' => 0.75, 'qu_id' => 3]);
+
+		$candidates = $stock->GetProductStockEntries($parent, false, true)->fetchAll();
+		self::assertSame([$child, $parent], array_map(fn($entry) => (int)$entry->product_id, $candidates));
+		self::assertSame(0.75, (float)$candidates[0]->opened_amount);
+
+		$childRow = self::$db->prepare('SELECT * FROM stock WHERE product_id = ?');
+		$childRow->execute([$child]);
+		$before = $childRow->fetchAll(PDO::FETCH_ASSOC);
+
+		// A quarter of a parent unit would split the measured child by half of its unit.
+		$transaction = $stock->ConsumeProduct($parent, 0.25, false, StockService::TRANSACTION_TYPE_CONSUME, allowSubproductSubstitution: true);
+
+		$childRow->execute([$child]);
+		self::assertSame($before, $childRow->fetchAll(PDO::FETCH_ASSOC));
+		self::assertSame(1.75, self::stockAmount($parent));
+		$booking = self::$db->prepare('SELECT product_id, amount FROM stock_log WHERE transaction_id = ?');
+		$booking->execute([$transaction]);
+		self::assertSame([[$parent, -0.25]], $booking->fetchAll(PDO::FETCH_NUM));
+	}
+
 	// ------------------------------------------------------------------------------
 	// Scenarios that need a different value of a VICTUAL_* setting constant, and so a
 	// process of their own (tests/Pgsql/request-subprocess-helper.php drives the real
