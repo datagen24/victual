@@ -15,7 +15,7 @@
 # The release workflow calls this one once per architecture (ADR-0030), so that the images
 # a tag publishes are the images that passed the boot test and the walk below, on the
 # architecture they were built for. Called that way it skips the path filter, runs on the
-# runner it is given, and hands the seven image streams on as an artifact. It never holds a
+# runner it is given, and hands the image streams on as artifacts. It never holds a
 # registry credential: pushing is the caller's job, with a token this workflow does not see.
 
 name: nix
@@ -31,7 +31,7 @@ on:
         type: string
         default: ubuntu-latest
       artifact-name:
-        description: When set, the seven image streams are uploaded as an artifact of this name
+        description: When set, the seven Victual image streams are uploaded as an artifact of this name, Keycloak's as <name>-keycloak, and on amd64 the source as images-sources
         type: string
         default: ''
   pull_request:
@@ -59,6 +59,12 @@ on:
       # checks run the packaged reconciler.
       - 'deploy/keycloak/**'
       - '!deploy/keycloak/**/*.md'
+      # The Keycloak image takes its version from its chart, and the job below runs the core probe.
+      - 'deploy/helm/keycloak/Chart.yaml'
+      - '.devtools/spikes/oauth-keycloak/**'
+      - '!.devtools/spikes/oauth-keycloak/**/*.md'
+      # In every image (nix/licences.nix).
+      - 'LICENSE.md'
   push:
     branches: [master]
     paths:
@@ -85,6 +91,12 @@ on:
       # checks run the packaged reconciler.
       - 'deploy/keycloak/**'
       - '!deploy/keycloak/**/*.md'
+      # The Keycloak image takes its version from its chart, and the job below runs the core probe.
+      - 'deploy/helm/keycloak/Chart.yaml'
+      - '.devtools/spikes/oauth-keycloak/**'
+      - '!.devtools/spikes/oauth-keycloak/**/*.md'
+      # In every image (nix/licences.nix).
+      - 'LICENSE.md'
 
 jobs:
   # A release build is not filtered by path: a tag is built whatever its last commit touched.
@@ -378,3 +390,74 @@ jobs:
             echo "--- $c ---"
             docker logs "$c" 2>&1 | tail -40 || true
           done
+
+  # Keycloak's image, for deploy/helm/keycloak, and the source of what all the images contain. A job
+  # of its own because it shares nothing with the boot test above. The release waits for both.
+  keycloak:
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.run-tests == 'true')
+    runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: cachix/install-nix-action@v27
+        with:
+          extra_nix_config: |
+            experimental-features = nix-command flakes
+
+      - name: Build the image and load it
+        run: |
+          set -euo pipefail
+          "$(nix build .#image-keycloak --no-link --print-out-paths --print-build-logs)" > "$RUNNER_TEMP/keycloak.tar"
+          ref=$(docker load --input "$RUNNER_TEMP/keycloak.tar" | sed -n 's/^Loaded image: //p')
+          echo "KEYCLOAK_IMAGE=$ref" >> "$GITHUB_ENV"
+
+      # ADR-0055 gate F: the core probe against this image, on a read-only root, on the architecture it
+      # was built for. The probe's FAIL and n/a cases are known limits of Keycloak, which the spike's
+      # README explains, so the run is compared with the recorded verdicts.
+      - name: Run the core probe against it
+        env:
+          CONTAINER_ENGINE: docker
+        working-directory: .devtools/spikes/oauth-keycloak
+        run: |
+          set -euo pipefail
+          ./run.sh nix-up
+          node setup.mjs
+          node probe.mjs > "$RUNNER_TEMP/probe.md"
+          node verdicts.mjs
+
+      - name: Keycloak's log and the probe's table, if anything went wrong
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/probe.md" || true
+          docker logs --tail 80 victual-spike-keycloak-server || true
+
+      # On every run, so that a package whose source cannot be fetched fails here and not at a release.
+      - name: Build the source image
+        if: runner.arch == 'X64'
+        run: |
+          set -euo pipefail
+          "$(nix build .#image-sources --no-link --print-out-paths --print-build-logs)" > "$RUNNER_TEMP/sources.tar"
+          ls -l "$RUNNER_TEMP"/*.tar
+
+      - name: Upload the Keycloak image stream
+        if: inputs.artifact-name != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-name }}-keycloak
+          overwrite: true
+          path: ${{ runner.temp }}/keycloak.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      # The same files whatever the architecture, so amd64's are the ones to publish.
+      - name: Upload the source image stream
+        if: inputs.artifact-name != '' && runner.arch == 'X64'
+        uses: actions/upload-artifact@v7
+        with:
+          name: images-sources
+          overwrite: true
+          path: ${{ runner.temp }}/sources.tar
+          retention-days: 1
+          if-no-files-found: error

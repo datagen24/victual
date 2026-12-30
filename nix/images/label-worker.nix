@@ -6,15 +6,17 @@
 # and answers requests - which is the property plan 25's security section claims, and the
 # transport being a pull API is what keeps it true.
 {
-  dockerTools,
   imageLib,
   labelWorker,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-label-worker";
+imageLib.build
+  {
+    component = "label-worker";
+    licence = "BSD-3-Clause";
+    static = [ "rust" "label-worker-crates" ];
+  }
+  {
     contents = [
       labelWorker
       imageLib.passwd
@@ -26,7 +28,5 @@ dockerTools.streamLayeredImage (
       # /tmp because it is the only directory this image contains, the same answer
       # web.nix gives. scaffold creates it; nothing else exists to start in.
       WorkingDir = "/tmp";
-      Labels = imageLib.labels "label-worker";
     };
   }
-)

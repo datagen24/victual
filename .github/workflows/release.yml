@@ -1,9 +1,15 @@
 # Publish a tagged release's images (ADR-0030).
 #
-# A `v*` tag placed on master builds the seven Nix images for x86_64 and aarch64, boots and
+# A `v*` tag placed on master builds the eight Nix images for x86_64 and aarch64, boots and
 # walks each architecture's images through the `nix` workflow, pushes them to GHCR as one
-# multi-architecture tag per image, pushes the Helm chart to GHCR as an OCI artifact
+# multi-architecture tag per image, pushes the two Helm charts to GHCR as OCI artifacts
 # (ADR-0038 decision 5), and creates the GitHub release with their digests.
+#
+# The source of what the images contain goes first, as the image victual-sources, and nothing else
+# is pushed until anyone can pull it (plan 44, question 1).
+#
+# Keycloak's image and chart have a version of their own (ADR-0068), deploy/helm/keycloak's. A
+# release publishes them when that version is new, and otherwise leaves them alone.
 #
 # The tag is the maintainer's act, from the workstation, signed (docs/releases/README.md).
 # This workflow places nothing and decides nothing: it refuses a tag that disagrees with
@@ -110,6 +116,7 @@ jobs:
     outputs:
       digests: ${{ steps.manifest.outputs.digests }}
       chart: ${{ steps.chart.outputs.chart }}
+      keycloak-chart: ${{ steps.chart.outputs.keycloak-chart }}
     env:
       VERSION: ${{ needs.identity.outputs.version }}
       REGISTRY: ghcr.io/${{ github.repository_owner }}
@@ -122,17 +129,59 @@ jobs:
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
+      # GHCR makes a new package private, and only its owner can change that, by hand. So the first
+      # release with this image stops here: make victual-sources public, then re-run this job.
+      - name: Push the source, and check that anyone can pull it
+        run: |
+          set -euo pipefail
+          docker load --input images/images-sources/sources.tar
+          docker tag "victual-sources:$VERSION" "$REGISTRY/victual-sources:$VERSION"
+          docker push "$REGISTRY/victual-sources:$VERSION"
+          docker rmi "victual-sources:$VERSION" "$REGISTRY/victual-sources:$VERSION" >/dev/null
+          repository="${REGISTRY#ghcr.io/}/victual-sources"
+          token=$(curl -sS "https://ghcr.io/token?service=ghcr.io&scope=repository:$repository:pull" | jq -r '.token // empty')
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+            -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json' \
+            "https://ghcr.io/v2/$repository/manifests/$VERSION")
+          if [ "$status" != 200 ]; then
+            echo "::error::victual-sources:$VERSION is pushed, but not public (HTTP $status). Set the package's visibility to public, then re-run this job. No other image was pushed."
+            exit 1
+          fi
+
+      # GHCR answers "denied" for a package that does not exist yet. Taking it for "no" cannot
+      # overwrite anything: were access really denied, the push would be too. Any other error stops
+      # the run.
+      - name: Is this version of Keycloak published already?
+        id: keycloak
+        run: |
+          set -euo pipefail
+          tag=$(docker load --input images/images-amd64-keycloak/keycloak.tar | sed -n 's/^Loaded image: victual-keycloak://p')
+          ref="$REGISTRY/victual-keycloak:$tag"
+          if out=$(docker buildx imagetools inspect "$ref" 2>&1); then
+            published=yes
+            echo "::notice::$ref is published already and stays as it is. To publish a rebuilt one, raise -r<n> in deploy/helm/keycloak/Chart.yaml."
+          elif grep -qiE 'not found|denied|403 Forbidden' <<<"$out"; then
+            published=no
+          else
+            echo "$out" >&2
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+
       # One tag per architecture first. The loaded name is the flake's `victual-<c>:<version>`
       # for both architectures, so each is retagged and removed before the next is loaded.
       - name: Push each architecture
+        env:
+          KEYCLOAK_PUBLISHED: ${{ steps.keycloak.outputs.published }}
         run: |
           set -euo pipefail
           for arch in amd64 arm64; do
-            for tar in images/images-$arch/*.tar; do
+            for tar in "images/images-$arch"/*.tar "images/images-$arch-keycloak"/*.tar; do
               component=$(basename "$tar" .tar)
-              local_ref="victual-$component:$VERSION"
-              remote_ref="$REGISTRY/victual-$component:$VERSION-$arch"
-              docker load --input "$tar"
+              if [ "$component" = keycloak ] && [ "$KEYCLOAK_PUBLISHED" = yes ]; then continue; fi
+              local_ref=$(docker load --input "$tar" | sed -n 's/^Loaded image: //p')
+              remote_ref="$REGISTRY/$local_ref-$arch"
               actual=$(docker image inspect --format '{{.Architecture}}' "$local_ref")
               if [ "$actual" != "$arch" ]; then
                 echo "$tar is $actual, expected $arch" >&2
@@ -146,12 +195,19 @@ jobs:
 
       - name: Join them into one tag per image
         id: manifest
+        env:
+          KEYCLOAK_TAG: ${{ steps.keycloak.outputs.tag }}
+          KEYCLOAK_PUBLISHED: ${{ steps.keycloak.outputs.published }}
         run: |
           set -euo pipefail
           : > digests.txt
-          for component in app web migrate label-renderer label-worker mcp keycloak-setup; do
-            ref="$REGISTRY/victual-$component:$VERSION"
-            docker buildx imagetools create --tag "$ref" "$ref-amd64" "$ref-arm64"
+          for image in {app,web,migrate,label-renderer,label-worker,mcp,keycloak-setup}":$VERSION" "keycloak:$KEYCLOAK_TAG" "sources:$VERSION"; do
+            ref="$REGISTRY/victual-$image"
+            case "$image" in
+              sources:*) ;; # the same for every architecture
+              keycloak:*) [ "$KEYCLOAK_PUBLISHED" = yes ] || docker buildx imagetools create --tag "$ref" "$ref-amd64" "$ref-arm64" ;;
+              *) docker buildx imagetools create --tag "$ref" "$ref-amd64" "$ref-arm64" ;;
+            esac
             digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
             echo "$ref@$digest" >> digests.txt
           done
@@ -162,7 +218,7 @@ jobs:
             echo 'EOF'
           } >> "$GITHUB_OUTPUT"
 
-      # The chart (ADR-0038 decision 5). The tagged commit's tree, which `identity` has
+      # The charts (ADR-0038 decision 5). The tagged commit's tree, which `identity` has
       # already held to the tag.
       - uses: actions/checkout@v7
         with:
@@ -186,27 +242,45 @@ jobs:
       # `helm push` names the artifact from the chart: oci://<prefix>/victual:<version>.
       # The tag is the chart's version and nothing else, so there is no `latest`
       # (ADR-0030 decision 7).
-      - name: Package and push the chart
+      - name: Package and push the charts
         id: chart
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEYCLOAK_TAG: ${{ steps.keycloak.outputs.tag }}
         run: |
           set -euo pipefail
-          helm package source/deploy/helm/victual --destination chart
-          package="chart/victual-$VERSION.tgz"
-          if [ ! -f "$package" ]; then
-            echo "helm package did not write $package:" >&2
-            ls chart >&2
+          echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Sets `digest` to the pushed chart's.
+          push() {
+            helm package "source/deploy/helm/$1" --destination chart
+            package="chart/$1-$2.tgz"
+            if [ ! -f "$package" ]; then
+              echo "helm package did not write $package:" >&2
+              ls chart >&2
+              exit 1
+            fi
+            helm push "$package" "oci://$REGISTRY/charts" 2>&1 | tee push.txt
+            digest=$(sed -n 's/^Digest:[[:space:]]*//p' push.txt)
+            case "$digest" in
+              sha256:*) ;;
+              *) echo "no digest in helm push's output" >&2; exit 1 ;;
+            esac
+          }
+          push victual "$VERSION"
+          echo "chart=oci://$REGISTRY/charts/victual:$VERSION@$digest" >> "$GITHUB_OUTPUT"
+
+          # Keycloak's chart and image have one version. The chart is looked up by itself, because a
+          # run can fail between the two.
+          if out=$(helm show chart "oci://$REGISTRY/charts/keycloak" --version "$KEYCLOAK_TAG" 2>&1); then
+            digest=$(sed -n 's/^Digest:[[:space:]]*//p' <<<"$out")
+            echo "charts/keycloak:$KEYCLOAK_TAG is published already"
+          elif grep -qiE 'not found|denied' <<<"$out"; then # as above
+            push keycloak "$KEYCLOAK_TAG"
+          else
+            echo "$out" >&2
             exit 1
           fi
-          echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          helm push "$package" "oci://$REGISTRY/charts" 2>&1 | tee push.txt
-          digest=$(sed -n 's/^Digest:[[:space:]]*//p' push.txt)
-          case "$digest" in
-            sha256:*) ;;
-            *) echo "no digest in helm push's output" >&2; exit 1 ;;
-          esac
-          echo "chart=oci://$REGISTRY/charts/victual:$VERSION@$digest" >> "$GITHUB_OUTPUT"
+          echo "keycloak-chart=oci://$REGISTRY/charts/keycloak:$KEYCLOAK_TAG${digest:+@$digest}" >> "$GITHUB_OUTPUT"
 
   release:
     needs: [identity, publish]
@@ -217,6 +291,7 @@ jobs:
       VERSION: ${{ needs.identity.outputs.version }}
       DIGESTS: ${{ needs.publish.outputs.digests }}
       CHART: ${{ needs.publish.outputs.chart }}
+      KEYCLOAK_CHART: ${{ needs.publish.outputs.keycloak-chart }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
@@ -236,10 +311,18 @@ jobs:
             printf '%s\n' "$DIGESTS"
             echo '```'
             echo
+            echo "\`victual-sources\` is the source of what the other images contain. Each image has the licence texts in \`/share/licenses\`."
+            echo
             echo "The Helm chart. Helm checks the digest when it pulls this reference:"
             echo
             echo '```'
             echo "helm install victual $CHART"
+            echo '```'
+            echo
+            echo "The chart for a Keycloak beside it, for those who have none:"
+            echo
+            echo '```'
+            echo "helm install keycloak $KEYCLOAK_CHART"
             echo '```'
           } > notes.md
           if gh release view "$tag" >/dev/null 2>&1; then

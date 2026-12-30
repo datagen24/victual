@@ -6,6 +6,8 @@
 {
   lib,
   dockerTools,
+  writeText,
+  licences,
   version,
 }:
 
@@ -36,15 +38,59 @@ rec {
   # Labels are how an operator answers "what is this and where did it come from"
   # without a shell to run inside it. That question gets asked at the worst possible
   # moment, so the answer is baked in.
-  labels = component: {
-    "org.opencontainers.image.title" = "victual-${component}";
-    "org.opencontainers.image.version" = version;
-    "org.opencontainers.image.source" = "https://github.com/datagen24/victual";
-    "org.opencontainers.image.licenses" = "MIT";
-    "org.opencontainers.image.description" =
-      "Victual ${component} — built with Nix, see docs/adr/0013-nix-built-container-images.md";
-    "org.opencontainers.image.base.name" = "scratch";
-  };
+  labels =
+    {
+      component,
+      licence,
+      version,
+    }:
+    {
+      "org.opencontainers.image.title" = "victual-${component}";
+      "org.opencontainers.image.version" = version;
+      "org.opencontainers.image.source" = "https://github.com/datagen24/victual";
+      "org.opencontainers.image.licenses" = licence;
+      "org.opencontainers.image.description" =
+        "Victual ${component} — built with Nix, see docs/adr/0013-nix-built-container-images.md";
+      "org.opencontainers.image.base.name" = "scratch";
+    };
+
+  # Every image is built by this. It adds /share/licenses with the licence texts of what the image
+  # contains, and fails for an image that contains something nix/licences.nix does not know.
+  #
+  # `licence` is the SPDX expression of the image's main components; the C and GCC runtime
+  # libraries, which every image has, are added here. /share/licenses has the full list. `static`
+  # names what is linked into a binary, which the closure does not show.
+  build =
+    {
+      component,
+      licence,
+      static ? [ ],
+      version ? common.tag,
+    }:
+    args:
+    let
+      notices = licences.forImage {
+        inherit component static;
+        roots = args.contents ++ [
+          (writeText "victual-${component}-config" (builtins.toJSON args.config))
+        ];
+      };
+    in
+    dockerTools.streamLayeredImage (
+      common
+      // args
+      // {
+        name = "victual-${component}";
+        tag = version;
+        contents = args.contents ++ [ notices ];
+        config = args.config // {
+          Labels = labels {
+            inherit component version;
+            licence = "${licence} AND LGPL-2.1-or-later AND GPL-3.0-or-later WITH GCC-exception-3.1";
+          };
+        };
+      }
+    );
 
   # Directories the runtime needs to exist before anything mounts over them. /tmp is
   # 1777 because it is a tmpfs in every deployment shape and something has to declare

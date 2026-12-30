@@ -114,6 +114,12 @@ in
     # The Keycloak realm reconciler (deploy/keycloak/, plan 43), on the sidecar's Node.
     keycloakSetup = self.callPackage ./keycloak-setup.nix { };
 
+    # Keycloak itself, for the all-in-one setup (ADR-0068). See the file for its version.
+    keycloakServer = final.callPackage ./keycloak.nix { };
+
+    # The licence texts in every image and the source bundle that goes with them (plan 44).
+    licences = self.callPackage ./licences.nix { };
+
     imageLib = self.callPackage ./images/lib.nix { };
 
     image-app = self.callPackage ./images/app.nix { };
@@ -123,6 +129,8 @@ in
     image-label-worker = self.callPackage ./images/label-worker.nix { };
     image-mcp = self.callPackage ./images/mcp.nix { };
     image-keycloak-setup = self.callPackage ./images/keycloak-setup.nix { };
+    image-keycloak = self.callPackage ./images/keycloak.nix { };
+    image-sources = self.callPackage ./images/sources.nix { };
 
     loadImages = self.callPackage ./images/load.nix { };
 

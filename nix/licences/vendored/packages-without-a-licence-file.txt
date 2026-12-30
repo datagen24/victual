@@ -1,0 +1,10 @@
+Every Composer, npm and yarn package in Victual's images has its licence file beside its code, except
+the ones below, which only name their licence. The copyright lines are the authors' own.
+
+  webman/blade                         MIT         Jens Segers
+  daterangepicker                      MIT         Dan Grossman
+  popper.js                            MIT         Copyright (c) 2016 Federico Zivolo and contributors
+  toastr                               MIT         Hans Fjallemark, John Papa, Tim Ferrell
+  @danielfarrell/bootstrap-combobox    Apache-2.0  Copyright 2019 Daniel Farrell
+
+The texts of both licences are in this directory: LICENSE.md and Apache-2.0.txt.

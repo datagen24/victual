@@ -16,7 +16,6 @@
 # `contents`, so naming the view cache is enough to pull the whole tree in.
 {
   lib,
-  dockerTools,
   php,
   app,
   appRoot,
@@ -30,11 +29,12 @@
   fpmPort ? 9000,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-app";
-
+imageLib.build
+  {
+    component = "app";
+    licence = "MIT AND BSD-3-Clause AND PHP-3.01 AND LGPL-3.0-only";
+  }
+  {
     contents = [
       healthcheckBin
       phpLauncher
@@ -84,8 +84,5 @@ dockerTools.streamLayeredImage (
       # — it sends SIGTERM unless the pod sets `lifecycle.stopSignal` — so the manifest
       # has to say the same thing again; deploy/README.md says so.
       StopSignal = "SIGQUIT";
-
-      Labels = imageLib.labels "app";
     };
   }
-)

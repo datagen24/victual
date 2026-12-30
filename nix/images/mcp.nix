@@ -7,17 +7,18 @@
 # "two replicas indistinguishable" true here: nothing this image runs keeps anything
 # on disk or in a session.
 {
-  dockerTools,
   imageLib,
   mcp,
 
   mcpPort ? 3000,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-mcp";
+imageLib.build
+  {
+    component = "mcp";
+    licence = "MIT AND BSD-3-Clause";
+  }
+  {
     contents = [
       mcp
       mcp.node
@@ -44,8 +45,5 @@ dockerTools.streamLayeredImage (
       ExposedPorts = {
         "${toString mcpPort}/tcp" = { };
       };
-
-      Labels = imageLib.labels "mcp";
     };
   }
-)

@@ -22,6 +22,9 @@ import {
   AT, admin, authorize, claims, err, errd, exchange, finishCode, ISSUER, KC, login, OIDC, REALM, rsCheck, sleep, submitLogin, token, TOKEN, TX,
 } from "./lib.mjs";
 
+const ENGINE = process.env.CONTAINER_ENGINE || "podman"; // as in run.sh
+/** The gateway in `network inspect` output, which podman and docker spell differently. */
+const networkGateway = (n) => n.subnets?.[0].gateway ?? n.IPAM.Config[0].Gateway;
 const REDIRECT_URI = "http://127.0.0.1:8765/callback"; // the loopback redirect every scripted client uses
 const MODE = process.argv.includes("--preview") ? "preview" : process.argv.includes("--expiry") ? "expiry" : "core";
 const S = JSON.parse(readFileSync(new URL("./state.json", import.meta.url)));
@@ -1073,9 +1076,9 @@ async function registrationGate() {
   // Allow the registering host (the container network's gateway sees the host as its peer).
   // The address Keycloak sees for this request is logged with the rejected registration (N15 above); it is
   // not the network gateway when podman forwards the published port.
-  const gw = execFileSync("sh", ["-c", "podman logs victual-spike-keycloak-server 2>&1"], { encoding: "utf8" })
+  const gw = execFileSync("sh", ["-c", `${ENGINE} logs victual-spike-keycloak-server 2>&1`], { encoding: "utf8" })
     .split("\n").filter((l) => l.includes("CLIENT_REGISTER_ERROR")).map((l) => l.match(/ipAddress="([^"]+)"/)?.[1]).filter(Boolean).pop()
-    ?? JSON.parse(execFileSync("podman", ["network", "inspect", "victual-spike-keycloak"], { encoding: "utf8" }))[0].subnets[0].gateway;
+    ?? networkGateway(JSON.parse(execFileSync(ENGINE, ["network", "inspect", "victual-spike-keycloak"], { encoding: "utf8" }))[0]);
   const comps = await admin("GET", "/components?type=org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy");
   const trusted = comps.find((c) => c.providerId === "trusted-hosts" && c.subType === "anonymous");
   /** Sets the trusted hosts of the anonymous Trusted Hosts registration policy. */
@@ -1271,16 +1274,16 @@ async function loginGate() {
 /** I1: image size, uid and memory of the running containers. */
 async function imageFacts() {
   const server = "victual-spike-keycloak-server", pg = "victual-spike-keycloak-pg";
-  /** Runs podman with `args` and returns trimmed stdout. */
-  const sh = (args) => execFileSync("podman", args, { encoding: "utf8" }).trim();
+  /** Runs the container engine with `args` and returns trimmed stdout. */
+  const sh = (args) => execFileSync(ENGINE, args, { encoding: "utf8" }).trim();
   facts.memory = sh(["stats", "--no-stream", "--format", "{{.Name}} {{.MemUsage}} {{.CPUPerc}}", server, pg]).split("\n");
-  facts.image = sh(["inspect", "--format", "{{.ImageName}}", server]);
+  facts.image = sh(["inspect", "--format", "{{.Config.Image}}", server]);
   facts.imageSizeBytes = Number(sh(["image", "inspect", "--format", "{{.Size}}", facts.image]));
-  // The Nix-built image has no `id` (no shell, no coreutils): fall back to the user podman reports
+  // The Nix-built image has no `id` (no shell, no coreutils): fall back to the user the engine reports
   // for PID 1 and the uid in the image's User field.
   const caps = sh(["inspect", "--format", "{{.HostConfig.Memory}} {{.Config.User}}", server]);
   let uid;
-  try { uid = sh(["exec", server, "id", "-u"]); } catch { uid = `${caps.split(" ")[1].split(":")[0]} (PID 1 user ${sh(["top", server, "user"]).split("\n")[1]?.trim()}; no id in the image)`; }
+  try { uid = sh(["exec", server, "id", "-u"]); } catch { uid = `${caps.split(" ")[1].split(":")[0]} (PID 1 user ${sh(ENGINE === "podman" ? ["top", server, "user"] : ["top", server]).split("\n")[1]?.trim().split(/\s+/)[0]}; no id in the image)`; }
   record("I1", "info", "0055 prereq 3: runs non-root", "uid other than 0", `uid ${uid}; image ${facts.image} User=${caps.split(" ")[1]}; memory limit ${Number(caps.split(" ")[0]) / 1048576} MiB; image ${(facts.imageSizeBytes / 1e6).toFixed(0)} MB`, !uid.startsWith("0"), "G-image");
 }
 // ---- Preview run: delegation (act) via token-exchange-delegation + parameterized-scopes + admin-fine-grained-authz:v2

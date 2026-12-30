@@ -263,7 +263,8 @@ victual-label-worker` removes them.
 [ADR-0068](../docs/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md), with
 [`kind/keycloak.yaml`](kind/keycloak.yaml) and [`kind/oauth.yaml`](kind/oauth.yaml) as their pair of
 values files. It also needs `localhost/victual-keycloak-setup` and `localhost/victual-keycloak`,
-which [no release has yet](keycloak/README.md#run-keycloak-in-the-cluster). Running `up.sh` without
+built with `nix build .#image-keycloak-setup .#image-keycloak`. The second has the version of its chart as
+its tag. Running `up.sh` without
 the word afterwards turns OAuth off in Victual and leaves Keycloak running.
 
 `up.sh` runs every `kubectl` command against the context `kind-$KIND_CLUSTER` and never the

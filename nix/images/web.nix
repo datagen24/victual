@@ -7,7 +7,6 @@
 # leak as source even if that block were wrong.
 {
   lib,
-  dockerTools,
   nginx,
   webroot,
   webcheckBin,
@@ -18,11 +17,13 @@
   listenPort ? 8080,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-web";
-
+imageLib.build
+  {
+    component = "web";
+    licence = "MIT AND BSD-3-Clause AND BSD-2-Clause";
+    static = [ "musl" ];
+  }
+  {
     # nginx itself is not listed here on purpose. The Entrypoint names its absolute
     # store path, which makes it a closure root through the image's config, so the
     # binary is present without also being symlinked into /bin. An image with an empty
@@ -61,8 +62,5 @@ dockerTools.streamLayeredImage (
       };
 
       StopSignal = "SIGQUIT";
-
-      Labels = imageLib.labels "web";
     };
   }
-)

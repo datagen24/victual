@@ -6,15 +6,16 @@
 # shape as the MCP sidecar's image: one interpreter it inherently needs, no shell
 # (nix/checks.nix, keycloak-setup-image-has-no-shell).
 {
-  dockerTools,
   imageLib,
   keycloakSetup,
 }:
 
-dockerTools.streamLayeredImage (
-  imageLib.common
-  // {
-    name = "victual-keycloak-setup";
+imageLib.build
+  {
+    component = "keycloak-setup";
+    licence = "MIT AND BSD-3-Clause";
+  }
+  {
     contents = [
       keycloakSetup
       keycloakSetup.node
@@ -30,7 +31,5 @@ dockerTools.streamLayeredImage (
       ];
       WorkingDir = "/tmp";
       Env = imageLib.commonConfig.Env ++ [ "NODE_ENV=production" ];
-      Labels = imageLib.labels "keycloak-setup";
     };
   }
-)

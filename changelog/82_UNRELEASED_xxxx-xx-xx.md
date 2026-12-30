@@ -148,7 +148,8 @@
 - The new page "Connected apps", also available as `GET /user/connected-apps` and `POST /user/connected-apps/{grantId}/revoke`, lists the apps that act for you and disconnects them
 - The MCP sidecar can accept OAuth access tokens too, beside API keys. A connection starts read-only and asks for more access when a tool needs it. The Helm chart sets this up when `OAUTH_ISSUER` is set and the sidecar has a public address
 - With `OAUTH_ISSUER` set, users can link and unlink their Keycloak account on a new page, reached from their user page, and administrators can do it for others. Linking your own account needs the new setting `OAUTH_CLIENT_SECRET`
-- A second Helm chart, `deploy/helm/keycloak`, runs Keycloak beside Victual for an installation that has none. Its container image is not published yet
+- A second Helm chart, `deploy/helm/keycloak`, runs Keycloak beside Victual for an installation that has none. Its container image is published for amd64 and arm64
+- Every container image now has the licence texts of what it contains in `/share/licenses`, and the new image `victual-sources` has the matching source. The licence label of the images now names all their main licences, not only `MIT`
 - Fixed that the container images did not start on containerd 2.2.0, with the error `openat etc/passwd: path escapes from parent`
 - New `GET /auth-audit` lists authentication events, which today are the first use of each OAuth access token and each change to a linked Keycloak account. It needs the new permission `AUTH_AUDIT_VIEW`, which everyone with `USERS_READ` has. Rows are kept for `AUTH_AUDIT_RETENTION_DAYS` (default 365)
 - The OpenAPI specification now documents the `401`, `403` and `404` responses that the API actually returns

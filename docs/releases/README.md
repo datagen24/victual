@@ -32,19 +32,28 @@ merges the release record. Pushing it runs `.github/workflows/release.yml`
 refuses a tag that is not `v` plus `version.json`'s `Version`, a `Chart.yaml` whose
 `version` or `appVersion` differs from it, a version with no record here, and a commit
 that is not on `master`. It then builds, boots and walks the images on amd64 and arm64,
-pushes them to `ghcr.io/datagen24/victual-*:<version>`, pushes the chart to
-`oci://ghcr.io/datagen24/charts/victual:<version>`, and creates the GitHub release with
-each image's digest and the chart's reference and digest.
+pushes them to `ghcr.io/datagen24/victual-*:<version>`, pushes the charts to
+`oci://ghcr.io/datagen24/charts/`, and creates the GitHub release with each image's digest and
+each chart's reference and digest.
 
 ```bash
 git tag -s v<version> -m "Victual <version>" <merge commit>
 git push origin v<version>
 ```
 
-The first time a package is published, GHCR creates it as private. Set each of the six
-image packages to public once, under the repository's Packages settings, or a node cannot
-pull them without a pull secret. After the first tag that publishes the chart, `v0.3.1`, do
-the same once for `charts/victual`, then check that it pulls without credentials:
+The first time a package is published, GHCR creates it as private. Set each image package and chart to
+public once, under the repository's Packages settings, or a node cannot pull it without a credential.
+
+**The first release with `victual-sources` stops on purpose.** The images may not be published before
+their source ([plan 44](../plans/44-keycloak-licence-and-image.md)), so the workflow pushes that package
+first and checks that anyone can pull it. When it stops there, set `victual-sources` to public and
+re-run the failed job within a day, while its images are kept. Then set `victual-keycloak` and
+`charts/keycloak` to public too.
+
+Keycloak's image and chart have a version of their own, in `deploy/helm/keycloak/Chart.yaml`. A release
+publishes them only when that version is new.
+
+Check that a chart pulls without credentials:
 
 ```bash
 helm pull oci://ghcr.io/datagen24/charts/victual --version <version>

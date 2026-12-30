@@ -62,7 +62,7 @@ class KeycloakChartTest(unittest.TestCase):
     def test_the_example_is_refused_until_it_is_filled_in(self):
         result = template(EXAMPLE)
         self.assertNotEqual(result.returncode, 0)
-        for field in ("url", "victualUrl", "image/repository", "database/host"):
+        for field in ("url", "victualUrl", "database/host"):
             self.assertIn(f"/{field}", result.stderr.replace(".", "/"))
 
     def test_the_manifests_pass_the_workload_standard(self):
@@ -73,6 +73,12 @@ class KeycloakChartTest(unittest.TestCase):
             spec = pod_spec(by_kind(docs, "Deployment")["keycloak"])
             self.assertEqual([v["name"] for v in spec["volumes"] if not {"emptyDir", "configMap"} & v.keys()], [])
             self.assertFalse(by_kind(docs, "PersistentVolumeClaim"))
+
+    def test_the_image_is_the_published_one_of_this_chart_version(self):
+        """nix/keycloak.nix reads the tag from the same line."""
+        chart = yaml.safe_load((CHART / "Chart.yaml").read_text())
+        (container,) = pod_spec(by_kind(render(self.example), "Deployment")["keycloak"])["containers"]
+        self.assertEqual(container["image"], f"ghcr.io/datagen24/victual-keycloak:{chart['version']}")
 
     def test_two_replicas_that_never_mix_versions(self):
         """ADR-0055 decision 2."""
