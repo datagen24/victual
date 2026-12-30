@@ -379,6 +379,43 @@ class ConsumptionEventsAuditTest extends PgsqlSchemaTestCase
 		self::assertSame(0, (int)self::$db->query('SELECT undone FROM stock_log WHERE transaction_id = ' . self::$db->quote($booked['event']['transaction_id']))->fetchColumn());
 	}
 
+	public function testOnlyAUniqueViolationOnTheLinkUpdateIsAnInvalidLink(): void
+	{
+		$product = self::product('CEA unrelated link failures', 10);
+		$ref = self::map($product);
+		$manual = self::manualConsume($product);
+		$id = self::uid();
+		$booked = self::$events->Submit(self::ME, 'healthkit', $id, self::body($ref));
+		$stockBefore = self::onHand($product);
+		$key = bin2hex(random_bytes(25));
+		self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, ?, ?, now() + interval '1 day', ?)")
+			->execute([ApiKeyService::HashKey($key), substr($key, -4), self::ME, ApiKeyService::API_KEY_TYPE_DEFAULT]);
+
+		$migrator = self::MigratorPdo();
+		foreach ([
+			['23503', 'consumption_events', "BEFORE UPDATE ON consumption_events FOR EACH ROW WHEN (NEW.state = 'linked')"],
+			['23505', 'consumption_event_lines', 'BEFORE INSERT ON consumption_event_lines FOR EACH ROW'],
+		] as [$sqlstate, $table, $trigger])
+		{
+			$migrator->exec("CREATE FUNCTION fail_link_write() RETURNS trigger LANGUAGE plpgsql AS \$\$
+				BEGIN RAISE EXCEPTION 'unrelated write failure' USING ERRCODE = '$sqlstate'; END \$\$;
+				CREATE TRIGGER fail_link_write $trigger EXECUTE FUNCTION fail_link_write()");
+			try
+			{
+				$response = self::send('POST', "/api/consumption/events/healthkit/$id/resolve", body: ['action' => 'link', 'transaction_id' => $manual], key: $key);
+				self::assertSame(400, $response['status']);
+				self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+				$row = self::eventRow($id);
+				self::assertSame(['booked', $booked['event']['transaction_id'], null], [$row['state'], $row['transaction_id'], $row['linked_transaction_id']]);
+				self::assertSame($stockBefore, self::onHand($product));
+			}
+			finally
+			{
+				$migrator->exec("DROP TRIGGER fail_link_write ON $table; DROP FUNCTION fail_link_write()");
+			}
+		}
+	}
+
 	/** The database raises a unique violation when a transaction is both an event booking and another event link, in either order, except when the booking is the same user's manual event. */
 	public function testTheDatabaseRefusesATransactionUsedAsBothBookingAndLinkExceptTheManualRuleNineCase(): void
 	{

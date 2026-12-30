@@ -19,6 +19,7 @@
 // well-formed object built from a PHP array. "body" and "rawBody" are mutually exclusive;
 // "rawBody" wins if both are given.
 // "server" holds server parameters, such as REMOTE_ADDR.
+// "logErrors": true enables the application's error logger.
 // Output: {"status": <int>, "body": "<response body>", "headers": {name: [values]}}. Attaches to the schema the calling
 // test class migrated (RBAC_TEST_SCHEMA / PHPUNIT_DB_NAME), like the root helper.
 
@@ -93,7 +94,7 @@ $app->add(new $authMiddlewareClass($container, $app->getResponseFactory()));
 $app->addBodyParsingMiddleware();
 $app->addRoutingMiddleware();
 $app->add(new SchemaVersionMiddleware($container, $app->getResponseFactory()));
-$errorMiddleware = $app->addErrorMiddleware(false, false, false);
+$errorMiddleware = $app->addErrorMiddleware(false, $spec['logErrors'] ?? false, false);
 $errorMiddleware->setDefaultErrorHandler(new ExceptionController($container, $app->getResponseFactory(), new StderrLogger()));
 $app->add(new JsonMiddleware($container, $app->getResponseFactory()));
 $app->add(new ResourceMetadataMiddleware($container, $app->getResponseFactory()));

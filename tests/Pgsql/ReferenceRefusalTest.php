@@ -3,7 +3,9 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PDOException;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\NativeOperationBackstop;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
@@ -133,11 +135,12 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 	 *
 	 * @return array{status: int, body?: string, stderr: string}
 	 */
-	private static function delete(string $entity, int $objectId): array
+	private static function delete(string $entity, int $objectId, bool $logErrors = false): array
 	{
 		$spec = [
 			'method' => 'DELETE',
 			'path' => '/api/objects/' . $entity . '/' . $objectId,
+			'logErrors' => $logErrors,
 			'headers' => ['VICTUAL-API-KEY' => self::$apiKey],
 		];
 
@@ -165,17 +168,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		return $result;
 	}
 
-	/**
-	 * Review round 2's own reproduction: an unreferenced DELETE carries no values, so
-	 * GenericErrorResponse()'s usual WithoutDriverText() fallback ("check that every value it
-	 * carries suits the field it is for") sent an operator looking for a problem that did not
-	 * exist - and ShowApiError() (public/js/victual.js) shows error_message for every 4xx, so
-	 * that text reached the entity-list delete dialog verbatim. The exact string here has to
-	 * match GenericEntityApiController::REFERENCE_REFUSAL_MESSAGE literally (that constant is
-	 * private, so there is nothing to import instead) - a drift between the two is exactly the
-	 * regression this assertSame() exists to catch, which assertStringNotContainsString() did
-	 * not.
-	 */
+	/** The entity-list dialog displays this message verbatim. */
 	private function assertOrdinaryReferenceRefusal(array $result, string $message): void
 	{
 		self::assertSame(400, $result['status'], "$message: expected 400, got {$result['status']} (body: {$result['body']}, stderr: {$result['stderr']})");
@@ -187,6 +180,38 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			$body,
 			"$message: must carry the fixed, actionable refusal message - not driver text, and not any other wording"
 		);
+	}
+
+	private static function assertDeleteBackstop(array $result): void
+	{
+		$log = array_values(array_filter(explode("\n", $result['stderr']), fn (string $line) => str_contains($line, 'Database integrity backstop fired')));
+		self::assertCount(1, $log);
+		$context = json_decode(strstr($log[0], '{'), true, flags: JSON_THROW_ON_ERROR);
+		self::assertSame('object.delete', $context['operation']);
+		self::assertSame('23503', $context['sqlstate']);
+		self::assertSame('VQ006', $context['code']);
+		self::assertSame($result['headers']['X-Request-Id'][0], $context['request_id']);
+	}
+
+	public function testADeferredReferenceRefusalRollsBackTheDeletionAtCommit(): void
+	{
+		$class = self::insertRow('storage_classes', ['name' => 'Deferred reference', 'treats_as_freezer' => 0, 'sort_order' => 999]);
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION deferred_class_reference() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'deferred reference' USING ERRCODE = '23503'; END \$\$;
+			CREATE CONSTRAINT TRIGGER deferred_class_reference AFTER DELETE ON storage_classes
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION deferred_class_reference()");
+		try
+		{
+			$response = self::delete('storage_classes', $class);
+			$this->assertOrdinaryReferenceRefusal($response, 'A reference refusal at commit');
+			self::assertDeleteBackstop($response);
+			self::assertTrue(self::rowExists('storage_classes', $class));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER deferred_class_reference ON storage_classes; DROP FUNCTION deferred_class_reference()');
+		}
 	}
 
 	// ------------------------------------------------------------------------------
@@ -211,8 +236,182 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$result = self::delete('products', $productId);
 
 		$this->assertOrdinaryReferenceRefusal($result, 'Deleting a product referenced by product_location_min_stock');
+		self::assertDeleteBackstop($result);
 		self::assertTrue(self::rowExists('products', $productId), 'The product must survive the refused delete');
 		self::assertTrue(self::rowExists('product_location_min_stock', $minStockId), 'The referencing row must be untouched');
+	}
+
+	public function testAnOlderHostKeepsItsDeleteRefusalWhileTwoRegistryVersionsAreInstalled(): void
+	{
+		$class = self::insertRow('storage_classes', ['name' => 'Registry overlap', 'treats_as_freezer' => 0, 'sort_order' => 999]);
+		self::insertRow('locations', ['name' => 'Registry overlap shelf', 'storage_class_id' => $class]);
+		$migrator = self::MigratorPdo();
+		$migrator->exec("INSERT INTO victual_auth.error_registry_versions VALUES (2);
+			INSERT INTO victual_auth.error_registry (version, code, error_key, category, http_status, message_template, backstop_message)
+				VALUES (2, 'VQ006', 'object.referenced', 'integrity', 409, 'Version two delete', 'Version two delete');
+			INSERT INTO victual_auth.native_error_registry VALUES (2, 'object.delete', '23503', 'VQ006')");
+		try
+		{
+			$this->assertOrdinaryReferenceRefusal(self::delete('storage_classes', $class), 'The version-one host during a rolling upgrade');
+			self::assertTrue(self::rowExists('storage_classes', $class));
+		}
+		finally
+		{
+			$migrator->exec('DELETE FROM victual_auth.native_error_registry WHERE version = 2;
+				DELETE FROM victual_auth.error_registry WHERE version = 2;
+				DELETE FROM victual_auth.error_registry_versions WHERE version = 2');
+		}
+	}
+
+	public function testAHostWithoutItsRegistryVersionReportsACorrelatedDeploymentError(): void
+	{
+		$class = self::insertRow('storage_classes', ['name' => 'Incompatible registry', 'treats_as_freezer' => 0, 'sort_order' => 999]);
+		self::insertRow('locations', ['name' => 'Incompatible registry shelf', 'storage_class_id' => $class]);
+		$migrator = self::MigratorPdo();
+		$moveVersion = static function (int $from, int $to) use ($migrator): void
+		{
+			$migrator->exec("INSERT INTO victual_auth.error_registry_versions VALUES ($to);
+				INSERT INTO victual_auth.error_registry
+					SELECT $to, code, error_key, category, http_status, wire_error, message_template, context_schema, backstop_message
+					FROM victual_auth.error_registry WHERE version = $from;
+				INSERT INTO victual_auth.native_error_registry
+					SELECT $to, operation, sqlstate, code FROM victual_auth.native_error_registry WHERE version = $from;
+				DELETE FROM victual_auth.native_error_registry WHERE version = $from;
+				DELETE FROM victual_auth.error_registry WHERE version = $from;
+				DELETE FROM victual_auth.error_registry_versions WHERE version = $from");
+		};
+		$moveVersion(1, 2);
+		try
+		{
+			$response = self::delete('storage_classes', $class, logErrors: true);
+			self::assertSame(500, $response['status']);
+			$message = 'The database error registry is incompatible with this host';
+			self::assertSame($message, json_decode($response['body'], true)['error_message']);
+			self::assertStringContainsString($message, $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertTrue(self::rowExists('storage_classes', $class));
+		}
+		finally
+		{
+			$moveVersion(2, 1);
+		}
+	}
+
+	public function testAHostBeforeTheRegistryMigrationReportsADeploymentFailure(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->beginTransaction();
+		try
+		{
+			$migrator->exec('ALTER TABLE victual_auth.native_error_registry RENAME TO saved_native_error_registry');
+			NativeOperationBackstop::ForObjectDelete($migrator);
+			self::fail('The missing registry was accepted');
+		}
+		catch (\Error $error)
+		{
+			self::assertSame('The database error registry is incompatible with this host', $error->getMessage());
+			self::assertInstanceOf(PDOException::class, $error->getPrevious());
+			self::assertSame('42P01', $error->getPrevious()->getCode());
+		}
+		finally
+		{
+			$migrator->rollBack();
+		}
+	}
+
+	public function testARegistryReadLockTimeoutKeepsItsNativeException(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->beginTransaction();
+		self::$db->beginTransaction();
+		try
+		{
+			$migrator->exec('LOCK TABLE victual_auth.native_error_registry IN ACCESS EXCLUSIVE MODE');
+			self::$db->exec("SET LOCAL lock_timeout = '100ms'");
+			NativeOperationBackstop::ForObjectDelete(self::$db);
+			self::fail('The registry read should be blocked by the other transaction');
+		}
+		catch (PDOException $exception)
+		{
+			self::assertSame('55P03', $exception->getCode());
+		}
+		finally
+		{
+			self::$db->rollBack();
+			$migrator->rollBack();
+		}
+	}
+
+	public function testAChangedLinkMappingCannotRenderARefusalForVersionOne(): void
+	{
+		$migrator = self::MigratorPdo();
+		foreach ([
+			"UPDATE victual_auth.native_error_registry SET sqlstate = '23503' WHERE version = 1 AND operation = 'consumption.event.link'",
+			"UPDATE victual_auth.native_error_registry SET code = 'VQ006' WHERE version = 1 AND operation = 'consumption.event.link'",
+			"UPDATE victual_auth.error_registry SET error_key = 'other.key' WHERE version = 1 AND code = 'VQ007'",
+			"UPDATE victual_auth.error_registry SET category = 'validation' WHERE version = 1 AND code = 'VQ007'",
+			"UPDATE victual_auth.error_registry SET wire_error = NULL WHERE version = 1 AND code = 'VQ007'",
+		] as $change)
+		{
+			$migrator->beginTransaction();
+			try
+			{
+				self::assertSame(1, $migrator->exec($change));
+				NativeOperationBackstop::ForConsumptionLink($migrator);
+				self::fail('An incompatible registry mapping was accepted: ' . $change);
+			}
+			catch (\Error $error)
+			{
+				self::assertSame('The database error registry is incompatible with this host', $error->getMessage());
+			}
+			finally
+			{
+				$migrator->rollBack();
+			}
+		}
+	}
+
+	public function testARaisedErrorUsesTheFixedRegistryTextHeldBeforeTheTransactionFailed(): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->beginTransaction();
+		try
+		{
+			$migrator->exec("UPDATE victual_auth.error_registry SET http_status = 409, message_template = 'Validation template',
+				backstop_message = 'Fixed backstop' WHERE version = 1 AND code = 'VQ006'");
+			$mapping = NativeOperationBackstop::ForObjectDelete($migrator);
+			$migrator->exec("DO \$\$ BEGIN RAISE EXCEPTION 'Diagnostic text' USING ERRCODE = '23503'; END \$\$");
+			self::fail('The statement should raise a foreign key violation');
+		}
+		catch (PDOException $exception)
+		{
+			self::assertSame(['status' => 409, 'message' => 'Fixed backstop', 'error' => null], $mapping->ForException($exception));
+		}
+		finally
+		{
+			$migrator->rollBack();
+		}
+	}
+
+	public function testAUniqueViolationDuringDeletionKeepsItsServerError(): void
+	{
+		$class = self::insertRow('storage_classes', ['name' => 'Unexpected delete error', 'treats_as_freezer' => 0, 'sort_order' => 999]);
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION fail_class_delete() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'unrelated unique violation' USING ERRCODE = '23505'; END \$\$;
+			CREATE TRIGGER fail_class_delete BEFORE DELETE ON storage_classes FOR EACH ROW EXECUTE FUNCTION fail_class_delete()");
+		try
+		{
+			$response = self::delete('storage_classes', $class);
+			self::assertSame(500, $response['status']);
+			self::assertSame('The database rejected this request - check that every value it carries suits the field it is for',
+				json_decode($response['body'], true)['error_message']);
+			self::assertTrue(self::rowExists('storage_classes', $class));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_class_delete ON storage_classes; DROP FUNCTION fail_class_delete()');
+		}
 	}
 
 	// ------------------------------------------------------------------------------
