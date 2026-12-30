@@ -5,9 +5,8 @@
 #
 #   .devtools/mqtt/engine-diff.sh
 #
-# It reads the same views the UI does, so a divergence in the payload is a divergence
-# anywhere - and this is the cheapest place to notice one, because it is one JSON document
-# rather than a page.
+# Compare the PostgreSQL publisher projections with the frozen SQLite UI reads.
+# Check the empty state on both engines before importing the opt-in fixture.
 #
 # What it does:
 #
@@ -71,8 +70,20 @@ cat > "$SQLITE_DATA/config.php" <<'PHPCONF'
 Setting('DB_DRIVER', 'sqlite');
 PHPCONF
 
+assert_empty_product_topics() {
+	VICTUAL_DATAPATH="$1" php "$ROOT/.devtools/mqtt/assemble.php" | php -r '
+		$payload = json_decode(stream_get_contents(STDIN), true, flags: JSON_THROW_ON_ERROR);
+		if ($payload["per_product"] !== [] || $payload["orphaned_flags"] !== []) {
+			fwrite(STDERR, "A fresh database published product topics or orphaned flags\n");
+			exit(1);
+		}
+	'
+}
+
 echo "== SQLite: migrate =="
 VICTUAL_DATAPATH="$SQLITE_DATA" php "$ROOT/bin/victual-migrate" --quiet
+
+assert_empty_product_topics "$SQLITE_DATA"
 
 echo "== SQLite: seed =="
 php -r '
@@ -97,6 +108,8 @@ Setting('DB_NAME', '$PGDB');
 Setting('DB_USER', getenv('PGUSER'));
 Setting('DB_PASSWORD', getenv('PGPASSWORD'));
 PHPCONF
+
+assert_empty_product_topics "$PGSQL_DATA"
 
 echo "== PostgreSQL: import =="
 VICTUAL_DATAPATH="$PGSQL_DATA" as_migrate php "$ROOT/bin/victual-db-import" "$SQLITE_DATA/victual.db" --force > /dev/null
