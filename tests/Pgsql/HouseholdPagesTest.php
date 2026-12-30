@@ -2018,4 +2018,31 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertSame($locations, (int)self::$db->query('SELECT COUNT(*) FROM locations')->fetchColumn(), 'and no demo locations');
 		self::assertSame(1, (int)self::$db->query('SELECT COUNT(*) FROM migrations WHERE migration = -1')->fetchColumn(), 'the decision is recorded as migration -1, so a later request does not seed either');
 	}
+
+	public function testDirectHouseholdReadsSeparateListsFromJournalsAndLookups(): void
+	{
+		foreach ([
+			[self::$chores, 'CHORES_READ', 'CHORE_LOG_READ'],
+			[self::$batteries, 'BATTERIES_READ', 'BATTERY_CHARGE_CYCLES_READ']
+		] as [$controller, $read, $journal])
+		{
+			self::grant([$read]);
+			$this->expectStatus(fn () => $controller->Overview(self::request(), self::response(), []), 200, $read);
+			$this->expectStatus(fn () => $controller->Journal(self::request(), self::response(), []), 403, "Missing $journal");
+			self::grant([$read, $journal]);
+			$this->expectStatus(fn () => $controller->Journal(self::request(), self::response(), []), 200, $journal);
+		}
+
+		self::grant(['TASKS_READ']);
+		$tasks = fn () => self::$tasks->Overview(self::request(), self::response(), []);
+		$this->expectStatus($tasks, 403, 'Missing category read');
+		self::grant(['TASKS_READ', 'TASK_CATEGORIES_READ']);
+		$this->expectStatus($tasks, 200, 'Task list with category names');
+		$this->expectStatus(fn () => self::$tasks->TaskEditForm(self::request(), self::response(), []), 403, 'Missing assignee read');
+
+		self::grant(['CHORES_READ', 'PRODUCTS_READ']);
+		$this->expectStatus(fn () => self::$chores->ChoreEditForm(self::request(), self::response(), []), 403, 'Missing assignee read');
+		self::grant(['EQUIPMENT_READ']);
+		$this->expectStatus(fn () => self::$equipment->Overview(self::request(), self::response(), []), 200, 'Equipment read');
+	}
 }

@@ -102,9 +102,9 @@
 
 			<small class="my-2 form-text text-muted @if($mode == 'edit') d-none @endif">{{ $__t('Save & continue to add ingredients and included recipes') }}</small>
 
-			<button class="save-recipe btn btn-success mb-2"
+			<button class="permission-RECIPES_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-recipe btn btn-success mb-2"
 				data-location="continue">{{ $__t('Save & continue') }}</button>
-			<button class="save-recipe btn btn-info mb-2"
+			<button class="permission-RECIPES_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} save-recipe btn btn-info mb-2"
 				data-location="return">{{ $__t('Save & return to recipes') }}</button>
 
 		</form>
@@ -126,7 +126,7 @@
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
 						<a id="recipe-pos-add-button"
-							class="btn btn-outline-primary btn-sm recipe-pos-add-button m-1 mt-md-0 mb-md-0 float-right"
+							class="permission-RECIPE_INGREDIENTS_CREATE permission-PRODUCT_BARCODES_READ btn btn-outline-primary btn-sm recipe-pos-add-button m-1 mt-md-0 mb-md-0 float-right"
 							type="button"
 							href="#">
 							{{ $__t('Add') }}
@@ -155,14 +155,14 @@
 						@foreach($recipePositions as $recipePosition)
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-info recipe-pos-edit-button"
+								<a class="permission-RECIPE_INGREDIENTS_UPDATE permission-PRODUCT_BARCODES_READ btn btn-sm btn-info recipe-pos-edit-button"
 									type="button"
 									href="#"
 									data-recipe-pos-id="{{ $recipePosition->id }}"
 									data-product-id="{{ $recipePosition->product_id }}">
 									<i class="fa-solid fa-edit"></i>
 								</a>
-								<a class="btn btn-sm btn-danger recipe-pos-delete-button"
+								<a class="permission-RECIPE_INGREDIENTS_DELETE btn btn-sm btn-danger recipe-pos-delete-button"
 									href="#"
 									data-recipe-pos-id="{{ $recipePosition->id }}"
 									data-recipe-pos-name="{{ FindObjectInArrayByPropertyValue($products, 'id', $recipePosition->product_id)->name }}">
@@ -239,7 +239,7 @@
 					<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 						id="related-links">
 						<a id="recipe-include-add-button"
-							class="btn btn-outline-primary btn-sm m-1 mt-md-0 mb-md-0 float-right"
+							class="permission-RECIPE_NESTINGS_CREATE btn btn-outline-primary btn-sm m-1 mt-md-0 mb-md-0 float-right"
 							href="#">
 							{{ $__t('Add') }}
 						</a>
@@ -264,14 +264,14 @@
 						@foreach($recipeNestings as $recipeNesting)
 						<tr>
 							<td class="fit-content border-right">
-								<a class="btn btn-sm btn-info recipe-include-edit-button"
+								<a class="permission-RECIPE_NESTINGS_UPDATE btn btn-sm btn-info recipe-include-edit-button"
 									href="#"
 									data-recipe-include-id="{{ $recipeNesting->id }}"
 									data-recipe-included-recipe-id="{{ $recipeNesting->includes_recipe_id }}"
 									data-recipe-included-recipe-servings="{{ $recipeNesting->servings }}">
 									<i class="fa-solid fa-edit"></i>
 								</a>
-								<a class="btn btn-sm btn-danger recipe-include-delete-button"
+								<a class="permission-RECIPE_NESTINGS_DELETE btn btn-sm btn-danger recipe-include-delete-button"
 									href="#"
 									data-recipe-include-id="{{ $recipeNesting->id }}"
 									data-recipe-include-name="{{ FindObjectInArrayByPropertyValue($recipes, 'id', $recipeNesting->includes_recipe_id)->name }}">

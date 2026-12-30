@@ -2,6 +2,7 @@
 
 namespace Victual\Controllers\Api;
 
+use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Helpers\Grocycode;
@@ -1234,12 +1235,10 @@ class StockApiController extends BaseApiController
 	/** The details response embeds the product, its stock, barcodes, units, locations and substitutions. */
 	private static function CheckProductDetailsRead(Request $request): void
 	{
-		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
-		User::CheckPermission($request, User::PERMISSION_STOCK_ENTRIES_READ);
-		User::CheckPermission($request, User::PERMISSION_PRODUCT_BARCODES_READ);
-		User::CheckPermission($request, User::PERMISSION_QUANTITY_UNITS_READ);
-		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
-		User::CheckPermission($request, User::PERMISSION_PRODUCT_SUBSTITUTIONS_READ);
+		foreach (EntityReadPolicy::PRODUCT_DETAILS_READS as $permission)
+		{
+			User::CheckPermission($request, $permission);
+		}
 	}
 
 	/**

@@ -11,12 +11,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 /**
  * Issues #594 and #595, both found while validating #593.
  *
- * #594: /mealplan (RecipesController::MealPlan()) is gated only on MEALPLAN_VIEW, yet
- * for every product entry it embeds StockService::GetProductDetails()'s stock-state
- * fields (stock_amount*, next_due_date, location). GET /api/stock/products/{id}
- * (StockApiController::ProductDetails) gates that exact same shape behind STOCK_VIEW -
- * by refusing the whole request, not by trimming fields - so a caller who holds
- * MEALPLAN_VIEW but not STOCK_VIEW must receive none of it here either.
+ * #594: A meal plan can show a product without disclosing its stock state.
+ * The full card needs every read that GET /api/stock/products/{id} checks.
  * FieldPolicy's product_details rows (db/pgsql/prices-seed.sql) only ever gate price
  * fields (#590/#512/#573), never these, so this is a second, permission-level gate,
  * not a FieldPolicy one.
@@ -32,9 +28,7 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  *
  * Modeled on MealPlanProductDetailsRedactionTest.php: same direct-controller render
  * (no HTTP subprocess needed) and the same PgsqlSchemaTestCase fixture user (id 9000,
- * VICTUAL_USER_ID). Permissions are granted directly through user_permissions rather
- * than a seeded role, because no shipped role holds MEALPLAN_VIEW without STOCK_VIEW -
- * db/pgsql/roles-seed.sql grants both to every role that has either (CHILD, GUEST).
+ * VICTUAL_USER_ID). Direct grants separate the page reads from stock detail reads.
  */
 class MealPlanStockStateTest extends PgsqlSchemaTestCase
 {
@@ -49,8 +43,7 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 	 * 4 review of PR #599, CodeRabbit comment 4123093457) - everything mealplan.js's
 	 * reduced product card and its quantity-unit fallback read, and nothing else from
 	 * the full products row (location_id, min_stock_amount, qu_id_price,
-	 * default_purchase_price_type, ... - all of which /api/objects/products already
-	 * gates behind STOCK_VIEW, EntityReadPolicy.php:20).
+	 * default_purchase_price_type, ...).
 	 */
 	private const ALLOWLISTED_PRODUCT_CARD_FIELDS = ['id', 'name', 'picture_file_name', 'calories', 'qu_id_stock'];
 
@@ -128,6 +121,14 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 		return (int)$id;
 	}
 
+	private const PAGE_READS = [
+		'MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'RECIPES_READ', 'RECIPE_INGREDIENTS_READ',
+		'RECIPE_NESTINGS_READ', 'PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ'
+	];
+	private const DETAIL_READS = [
+		'STOCK_ENTRIES_READ', 'PRODUCT_BARCODES_READ', 'LOCATIONS_READ', 'PRODUCT_SUBSTITUTIONS_READ'
+	];
+
 	/** Grants user 9000 exactly the given permissions (no role), replacing whatever it held before. */
 	private static function grantOnly(string ...$permissionNames): void
 	{
@@ -191,16 +192,16 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 
 		foreach (['location_id', 'min_stock_amount', 'qu_id_price', 'default_purchase_price_type', 'shopping_location_id', 'qu_id_purchase'] as $stockOrPriceField)
 		{
-			self::assertArrayNotHasKey($stockOrPriceField, $product, "The full products row's $stockOrPriceField must not reach this reduced card - /api/objects/products already gates it behind STOCK_VIEW");
+			self::assertArrayNotHasKey($stockOrPriceField, $product, "The full products row's $stockOrPriceField must not reach this reduced card");
 		}
 	}
 
 	public function testMealPlanViewWithoutStockViewReceivesNoStockStateFields(): void
 	{
-		self::grantOnly('MEALPLAN_VIEW');
+		self::grantOnly(...self::PAGE_READS);
 
 		$event = self::eventForProduct(self::PRODUCT);
-		self::assertNotNull($event, 'The fixture entry is present in the response even though this identity lacks STOCK_VIEW');
+		self::assertNotNull($event, 'The fixture entry is present in the response even though this identity lacks the stock detail reads');
 
 		$productDetails = self::productDetailsOf($event);
 		self::assertIsArray($productDetails, 'A page-visible product still produces a productDetails object, just a reduced one - the page keeps working');
@@ -211,25 +212,26 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 
 		foreach (['stock_amount', 'stock_value', 'stock_amount_opened', 'stock_amount_aggregated', 'stock_amount_opened_aggregated', 'stock_amount_measured', 'next_due_date', 'location', 'is_aggregated_amount'] as $field)
 		{
-			self::assertArrayNotHasKey($field, $productDetails, "MEALPLAN_VIEW alone must not surface product_details.$field - the API gates it behind STOCK_VIEW by refusing the whole request");
+			self::assertArrayNotHasKey($field, $productDetails, "Page access alone must not surface product_details.$field - the API gates it behind the stock detail reads by refusing the whole request");
 		}
+	}
 
-		// stock_amount_aggregated's absence, asserted above, is also the exact signal
-		// mealplan.js's eventRender reads to keep the add-to-shoppinglist button
-		// disabled for this caller (round 3 review of PR #599, option (b)): that
-		// button's own dialog needs a further, STOCK_VIEW-gated API call to fill in a
-		// required field (shoppinglistitemform.js/StockApiController::ProductDetails),
-		// which this caller cannot make either. The button itself is built entirely
-		// client-side (mealplan.js's eventRender, run by FullCalendar in the browser),
-		// so its rendered disabled/tooltip state cannot be asserted from this
-		// direct-controller render - there is no browser in this test, and the
-		// controller never emits button markup for PHPUnit to inspect. This assertion
-		// on the field that state is derived from is the closest available check.
+	public function testPartialStockDetailReadsStillGiveOnlyTheReducedCard(): void
+	{
+		foreach (self::DETAIL_READS as $missing)
+		{
+			self::grantOnly(...self::PAGE_READS, ...array_diff(self::DETAIL_READS, [$missing]));
+			$event = self::eventForProduct(self::PRODUCT);
+			self::assertNotNull($event);
+			$details = self::productDetailsOf($event);
+			self::assertArrayNotHasKey('stock_amount_aggregated', $details, "Missing $missing");
+			self::assertIsAllowlistedProductCard($details['product']);
+		}
 	}
 
 	public function testMealPlanViewWithStockViewStillReceivesStockStateFields(): void
 	{
-		self::grantOnly('MEALPLAN_VIEW', 'STOCK_VIEW');
+		self::grantOnly(...self::PAGE_READS, ...self::DETAIL_READS);
 
 		$event = self::eventForProduct(self::PRODUCT);
 		self::assertNotNull($event);
@@ -239,13 +241,13 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 
 		foreach (['stock_amount', 'stock_amount_aggregated', 'next_due_date', 'location'] as $field)
 		{
-			self::assertArrayHasKey($field, $productDetails, "A caller who also holds STOCK_VIEW must still receive product_details.$field");
+			self::assertArrayHasKey($field, $productDetails, "A caller who also holds the stock detail reads must still receive product_details.$field");
 		}
 	}
 
 	public function testDeactivatedProductEntryRendersAlongsideAnIntactEntry(): void
 	{
-		self::grantOnly('MEALPLAN_VIEW', 'STOCK_VIEW');
+		self::grantOnly(...self::PAGE_READS, ...self::DETAIL_READS);
 
 		$deactivatedEvent = self::eventForProduct(self::PRODUCT_TO_DEACTIVATE);
 		self::assertNotNull($deactivatedEvent, 'The entry naming the deactivated product is still present in the response (issue #595) - the page did not fail to render');
@@ -266,31 +268,31 @@ class MealPlanStockStateTest extends PgsqlSchemaTestCase
 
 		$intactDetails = self::productDetailsOf($intactEvent);
 		self::assertIsArray($intactDetails, 'The still-active product in the same week renders normally');
-		self::assertArrayHasKey('stock_amount_aggregated', $intactDetails, 'This identity still holds STOCK_VIEW, so the intact entry keeps its stock-state fields');
+		self::assertArrayHasKey('stock_amount_aggregated', $intactDetails, 'This identity still holds the stock detail reads, so the intact entry keeps its stock-state fields');
 	}
 
 	public function testDeactivatedProductEntryWithoutStockViewStillGetsTheInactiveMarkerOnly(): void
 	{
-		// The inactive check runs before the STOCK_VIEW branch in
+		// The inactive check runs before the stock detail branch in
 		// RecipesController::MealPlan() - a deactivated product must never leak stock
 		// data by virtue of the caller's own permission, so this must look identical to
-		// the STOCK_VIEW-holding case above (round 2 review of PR #599).
-		self::grantOnly('MEALPLAN_VIEW');
+		// the full detail case above (round 2 review of PR #599).
+		self::grantOnly(...self::PAGE_READS);
 
 		$deactivatedEvent = self::eventForProduct(self::PRODUCT_TO_DEACTIVATE);
-		self::assertNotNull($deactivatedEvent, 'The entry naming the deactivated product is present even without STOCK_VIEW');
+		self::assertNotNull($deactivatedEvent, 'The entry naming the deactivated product is present even without the stock detail reads');
 
 		$deactivatedDetails = self::productDetailsOf($deactivatedEvent);
 		self::assertIsArray($deactivatedDetails);
-		self::assertTrue($deactivatedDetails['inactive'] ?? false, 'The deactivated marker is set regardless of STOCK_VIEW');
+		self::assertTrue($deactivatedDetails['inactive'] ?? false, 'The deactivated marker is set regardless of the stock detail reads');
 		self::assertArrayHasKey('product', $deactivatedDetails, 'The product name still survives');
 		self::assertIsAllowlistedProductCard($deactivatedDetails['product']);
-		self::assertArrayNotHasKey('stock_amount_aggregated', $deactivatedDetails, 'No stock field leaks for a deactivated product, with or without STOCK_VIEW');
+		self::assertArrayNotHasKey('stock_amount_aggregated', $deactivatedDetails, 'No stock field leaks for a deactivated product, with or without the stock detail reads');
 	}
 
 	public function testDeletedProductEntryGetsTheMissingMarker(): void
 	{
-		self::grantOnly('MEALPLAN_VIEW', 'STOCK_VIEW');
+		self::grantOnly(...self::PAGE_READS, ...self::DETAIL_READS);
 
 		$deletedEvent = self::eventForProduct(self::PRODUCT_TO_DELETE);
 		self::assertNotNull($deletedEvent, 'The entry naming a since-deleted product is still present in the response (issue #595)');

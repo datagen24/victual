@@ -63,9 +63,9 @@
 			'entity' => 'chores_log'
 			))
 
-			<button class="btn btn-success save-choretracking-button">{{ $__t('OK') }}</button>
+			<button class="permission-CHORE_TRACK_EXECUTION btn btn-success save-choretracking-button">{{ $__t('OK') }}</button>
 
-			<button class="btn btn-secondary save-choretracking-button skip">{{ $__t('Skip') }}</button>
+			<button class="permission-CHORE_TRACK_EXECUTION btn btn-secondary save-choretracking-button skip">{{ $__t('Skip') }}</button>
 
 		</form>
 	</div>

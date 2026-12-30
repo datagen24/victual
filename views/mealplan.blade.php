@@ -70,6 +70,7 @@
 	Victual.FullcalendarEventSources = {!! json_encode(array($fullcalendarEventSources)) !!};
 	Victual.InternalRecipes = {!! json_encode($internalRecipes) !!};
 	Victual.RecipesResolved = {!! json_encode($recipesResolved) !!};
+	Victual.ShowProductDetails = {!! json_encode($showProductDetails) !!};
 	Victual.WeekRecipe = {!! json_encode($weekRecipe) !!};
 
 	Victual.QuantityUnits = {!! json_encode($quantityUnits) !!};
@@ -352,7 +353,7 @@
 					class="btn btn-secondary"
 					data-dismiss="modal">{{ $__t('Cancel') }}</button>
 				<button id="save-copy-day-button"
-					class="btn btn-primary">{{ $__t('Copy') }}</button>
+					class="permission-MEAL_PLAN_ENTRIES_CREATE btn btn-primary">{{ $__t('Copy') }}</button>
 			</div>
 		</div>
 	</div>

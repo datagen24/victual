@@ -70,51 +70,24 @@ function userHasPermission(permissionName)
 	return permissionRow !== null && permissionRow.has_permission == 1;
 }
 
-// Whether the consume button may be offered for a recipe whose resolved "produces product"
-// is outputProductId - RECIPES_VIEW + STOCK_CONSUME always, plus STOCK_PURCHASE when it
-// produces something, exactly the rule RecipesApiController::ConsumeRecipe() /
-// RecipesService::ConsumeRecipe() enforce server-side (issue #532), plus RECIPES_MEALPLAN
-// (issue #591). This click flow's *second* call, once the recipe is consumed, is PUT
-// objects/meal_plan/{id} to mark the entry done - GenericEntityApiController::EditObject()
-// gates that PUT on RECIPES_MEALPLAN for the meal_plan entity - so without this clause the
-// button would book the consumption and then report a failure for a "done" mark that will
-// always be refused (the defect issue #591 describes). RECIPES_MEALPLAN is required
-// unconditionally here rather than only when marking done matters, because this whole button
-// only exists to run both calls together. For a meal plan entry, the caller below passes the
-// *original* recipe's product_id (event.recipe, embedded by RecipesController::MealPlan()
-// from the RECIPE_TYPE_NORMAL row the entry names) rather than the per-entry shadow's own
-// (always empty) one - the same output the server resolves a shadow to. A week recipe's own
-// product_id is always empty (it is a pure aggregation container, never a "produces product"
-// row itself - db/pgsql/baseline/06_triggers_c.sql's mealplan-week insert never sets one), so
-// this reduces to RECIPES_VIEW + STOCK_CONSUME + RECIPES_MEALPLAN for the week button without
-// needing to special-case it.
+// Consumption also marks the entry done (#591). A shadow recipe uses
+// the original recipe's output product when deciding whether it books stock.
 function mayConsumeMealPlanRecipe(outputProductId)
 {
-	return userHasPermission("RECIPES_VIEW") && userHasPermission("STOCK_CONSUME") && userHasPermission("RECIPES_MEALPLAN")
+	return userHasPermission("RECIPES_READ") && userHasPermission("STOCK_CONSUME") && userHasPermission("MEAL_PLAN_ENTRIES_UPDATE")
 		&& (!outputProductId || userHasPermission("STOCK_PURCHASE"));
 }
 
-// The add-missing-to-shoppinglist button needs RECIPES_VIEW + SHOPPINGLIST_ITEMS_ADD (issue
-// #532) plus RECIPES (issue #591): the click flow's first call (below, PUT objects/recipes to
-// set desired_servings before resolving fulfillment) requires the RECIPES edit permission
-// (GenericEntityApiController::EditObject()) - it never adds stock, so STOCK_PURCHASE is never
-// relevant, but that PUT is a real write this button always performs, so RECIPES is not
-// optional the way it would be if the button never needed the PUT.
+// The click first sets desired_servings on the recipe.
 function mayAddMealPlanRecipeToShoppingList()
 {
-	return userHasPermission("RECIPES_VIEW") && userHasPermission("SHOPPINGLIST_ITEMS_ADD") && userHasPermission("RECIPES");
+	return userHasPermission("RECIPES_READ") && userHasPermission("SHOPPING_LIST_ITEMS_CREATE") && userHasPermission("RECIPES_UPDATE");
 }
 
-// Whether the "consume a product entry" button (a meal-plan entry of type "product", rather
-// than a recipe) may be offered - issue #591: this flow's first call is POST
-// /api/stock/products/{id}/consume (STOCK_CONSUME), and its second is PUT
-// objects/meal_plan/{id} to mark the entry done, which GenericEntityApiController::
-// EditObject() gates on RECIPES_MEALPLAN for the meal_plan entity. Unlike the recipe consume
-// button above, the product route itself never checks RECIPES_MEALPLAN, so this gate exists
-// purely to keep the button from starting a flow whose second half the server will refuse.
+// The product flow fetches the stock card between consuming and marking done.
 function mayConsumeMealPlanProduct()
 {
-	return userHasPermission("STOCK_CONSUME") && userHasPermission("RECIPES_MEALPLAN");
+	return Victual.ShowProductDetails && userHasPermission("STOCK_CONSUME") && userHasPermission("MEAL_PLAN_ENTRIES_UPDATE");
 }
 
 // FullCalendar setup - one calendar instance per meal plan section; only the primary
@@ -174,16 +147,23 @@ $(".calendar").each(function()
 				return;
 			}
 
-			$(".calendar[data-primary-section='true'] .fc-day-header").prepend('\
-			<div class="btn-group mr-2 my-1 d-print-none"> \
-				<button type="button" class="btn btn-outline-dark btn-xs add-recipe-button" data-toggle="tooltip" title="' + __t('Add recipe') + '"><i class="fa-solid fa-plus"></i></a></button> \
-				<button type="button" class="btn btn-outline-dark btn-xs dropdown-toggle dropdown-toggle-split" data-toggle="dropdown"></button> \
-				<div class="table-inline-menu dropdown-menu"> \
-					<a class="dropdown-item add-note-button" href="#"><span class="dropdown-item-text">' + __t('Add note') + '</span></a> \
-					<a class="dropdown-item add-product-button" href="#"><span class="dropdown-item-text">' + __t('Add product') + '</span></a> \
-					<a class="dropdown-item copy-day-button" href="#"><span class="dropdown-item-text">' + __t('Copy this day') + '</span></a> \
-				</div> \
-			</div>');
+			if (userHasPermission("MEAL_PLAN_ENTRIES_CREATE"))
+			{
+				$(".calendar[data-primary-section='true'] .fc-day-header").prepend('\
+				<div class="btn-group mr-2 my-1 d-print-none"> \
+					<button type="button" class="btn btn-outline-dark btn-xs add-recipe-button" data-toggle="tooltip" title="' + __t('Add recipe') + '"><i class="fa-solid fa-plus"></i></a></button> \
+					<button type="button" class="btn btn-outline-dark btn-xs dropdown-toggle dropdown-toggle-split" data-toggle="dropdown"></button> \
+					<div class="table-inline-menu dropdown-menu"> \
+						<a class="dropdown-item add-note-button" href="#"><span class="dropdown-item-text">' + __t('Add note') + '</span></a> \
+						<a class="dropdown-item add-product-button" href="#"><span class="dropdown-item-text">' + __t('Add product') + '</span></a> \
+						<a class="dropdown-item copy-day-button" href="#"><span class="dropdown-item-text">' + __t('Copy this day') + '</span></a> \
+					</div> \
+				</div>');
+				if (!Victual.ShowProductDetails)
+				{
+					container.find(".add-product-button").remove();
+				}
+			}
 
 			var weekCosts = 0;
 			var weekRecipeOrderMissingButtonHtml = "";
@@ -384,7 +364,7 @@ $(".calendar").each(function()
 
 				// product.qu_id_stock carries no FK (db/pgsql/baseline/01_tables.sql), so the
 				// quantity unit a product names can be deleted out from under it - both
-				// StockService::GetProductDetails() and the reduced non-STOCK_VIEW lookup in
+				// StockService::GetProductDetails() and the reduced card lookup in
 				// RecipesController::MealPlan() then return quantity_unit_stock as null
 				// rather than throwing. Falling back first to Victual.QuantityUnits (every
 				// QU; harmless to expose, and already page-global for the product-add form)
@@ -396,7 +376,7 @@ $(".calendar").each(function()
 					quantityUnitStock = FindObjectInArrayByPropertyValue(Victual.QuantityUnits, "id", productDetails.product.qu_id_stock) || { name: "", name_plural: "" };
 				}
 
-				// A caller without STOCK_VIEW never receives stock_amount_aggregated (or
+				// A caller without stock detail access never receives stock_amount_aggregated (or
 				// any other stock-state field) at all - the server omits the key rather
 				// than sending a zero, the same distinguishable-absence contract
 				// last_price above relies on (issue #594). Whether there is "enough in
@@ -417,16 +397,16 @@ $(".calendar").each(function()
 				}
 				else
 				{
-					// Stock state is unknown (no STOCK_VIEW) - the button stays disabled
+					// Stock state is unknown (no stock detail access) - the button stays disabled
 					// rather than being enabled on shopping-list permission alone (round 3
 					// review of PR #599): the dialog it opens
 					// (shoppinglistitemform.js:221) fills the quantity unit only from a
-					// GET stock/products/{id} call, which itself needs STOCK_VIEW
+					// GET stock/products/{id} call, which also requires stock detail access
 					// (StockApiController::ProductDetails) and has no error handler, so an
 					// enabled button would open a form this caller could never submit
 					// (the quantity unit field is required and stays empty,
 					// productamountpicker.blade.php:42-49). Fixing that form for a caller
-					// without STOCK_VIEW is out of scope here - the tooltip explains why
+					// without stock detail access is out of scope here - the tooltip explains why
 					// the button does nothing instead.
 					shoppingListButtonTitle = __t("Stock access is required to add this to the shopping list");
 				}
@@ -475,7 +455,8 @@ $(".calendar").each(function()
 				}
 
 				var shoppingListButtonHtml = "";
-				if (Victual.FeatureFlags.VICTUAL_FEATURE_FLAG_SHOPPINGLIST)
+				if (Victual.FeatureFlags.VICTUAL_FEATURE_FLAG_SHOPPINGLIST && userHasPermission("SHOPPING_LIST_ITEMS_CREATE")
+					&& userHasPermission("SHOPPING_LISTS_READ") && userHasPermission("SHOPPING_LIST_ITEMS_READ"))
 				{
 					shoppingListButtonHtml = '<a class="btn btn-outline-primary btn-xs show-as-dialog-link ' + productOrderMissingButtonDisabledClasses + '" href="' + U("/shoppinglistitem/new?embedded&updateexistingproduct&list=1&product=") + mealPlanEntry.product_id + '&amount=' + mealPlanEntry.product_amount + '" data-toggle="tooltip" title="' + shoppingListButtonTitle + '" data-product-id="' + productDetails.product.id.toString() + '" data-product-name="' + productDetails.product.name + '" data-product-amount="' + mealPlanEntry.product_amount + '"><i class="fa-solid fa-cart-plus"></i></a>';
 				}
@@ -544,6 +525,14 @@ $(".calendar").each(function()
 		// hiding stock related buttons when the stock feature is disabled)
 		"eventAfterAllRender": function(view)
 		{
+			if (!userHasPermission("MEAL_PLAN_ENTRIES_UPDATE"))
+			{
+				container.find(".edit-meal-plan-entry-button, .mealplan-entry-done-button, .mealplan-entry-undone-button").remove();
+			}
+			if (!userHasPermission("MEAL_PLAN_ENTRIES_DELETE"))
+			{
+				container.find(".remove-recipe-button, .remove-product-button, .remove-note-button").remove();
+			}
 			if (isPrimarySection)
 			{
 				UpdateUriParam("start", view.start.format("YYYY-MM-DD"));
@@ -1193,30 +1182,36 @@ $(document).on("click", ".display-recipe-button", function(e)
 	var objectId = $(e.currentTarget).attr('data-recipe-id');
 	var servings = $(e.currentTarget).attr('data-mealplan-servings');
 
-	// Set the recipes desired_servings so that the "recipes resolved"-views resolve correctly based on the meal plan entry servings
-	Victual.Api.Put('objects/recipes/' + objectId, { "desired_servings": servings },
-		function(result)
-		{
-			$("body").addClass("fullscreen-card");
+	function showRecipe()
+	{
+		$("body").addClass("fullscreen-card");
 
-			bootbox.dialog({
-				message: '<iframe class="embed-responsive" src="' + U("/recipes?embedded&recipe=") + objectId + '#fullscreen"></iframe>',
-				size: 'extra-large',
-				backdrop: true,
-				closeButton: false,
-				buttons: {
-					cancel: {
-						label: __t('Close'),
-						className: 'btn-secondary responsive-button',
-						callback: function()
-						{
-							$(".modal").last().modal("hide");
-						}
+		bootbox.dialog({
+			message: '<iframe class="embed-responsive" src="' + U("/recipes?embedded&recipe=") + objectId + '#fullscreen"></iframe>',
+			size: 'extra-large',
+			backdrop: true,
+			closeButton: false,
+			buttons: {
+				cancel: {
+					label: __t('Close'),
+					className: 'btn-secondary responsive-button',
+					callback: function()
+					{
+						$(".modal").last().modal("hide");
 					}
 				}
-			});
-		}
-	);
+			}
+		});
+	}
+
+	if (userHasPermission("RECIPES_UPDATE"))
+	{
+		Victual.Api.Put('objects/recipes/' + objectId, { "desired_servings": servings }, showRecipe);
+	}
+	else
+	{
+		showRecipe();
+	}
 });
 
 $(document).on("click", ".mealplan-entry-done-button", function(e)

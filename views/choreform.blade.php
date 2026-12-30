@@ -304,7 +304,7 @@
 
 			<div class="sticky-form-footer pt-1">
 				<button id="save-chore-button"
-					class="btn btn-success">{{ $__t('Save') }}</button>
+					class="permission-CHORES_{{ $mode == 'edit' ? 'UPDATE' : 'CREATE' }} btn btn-success">{{ $__t('Save') }}</button>
 			</div>
 
 		</form>

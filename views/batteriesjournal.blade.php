@@ -101,7 +101,7 @@
 				<tr id="charge-cycle-{{ $chargeCycleEntry->id }}-row"
 					class="@if($chargeCycleEntry->undone == 1) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-secondary btn-xs undo-battery-execution-button @if($chargeCycleEntry->undone == 1) disabled @endif permission-BATTERIES_UNDO_CHARGE_CYCLE"
+						<a class="permission-BATTERIES_UNDO_CHARGE_CYCLE btn btn-secondary btn-xs undo-battery-execution-button @if($chargeCycleEntry->undone == 1) disabled @endif permission-BATTERIES_UNDO_CHARGE_CYCLE"
 							href="#"
 							data-charge-cycle-id="{{ $chargeCycleEntry->id }}"
 							data-toggle="tooltip"

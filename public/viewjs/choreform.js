@@ -2,8 +2,32 @@
 // period/assignment type dependent UI, saves via POST /api/objects/chores or PUT /api/objects/chores/{id}
 // followed by POST /api/chores/executions/calculate-next-assignments; optional product consumption on execution
 
+function finishChoreSave()
+{
+	var assignment = FindObjectInArrayByPropertyValue(Victual.UserPermissions, "permission_name", "CHORES_ASSIGN");
+	function returnToChores()
+	{
+		window.location.href = U('/chores');
+	}
+
+	if (!assignment || assignment.has_permission != 1)
+	{
+		returnToChores();
+		return;
+	}
+
+	Victual.Api.Post('chores/executions/calculate-next-assignments', { "chore_id": Victual.EditObjectId },
+		returnToChores,
+		function(xhr)
+		{
+			Victual.FrontendHelpers.EndUiBusy();
+			Victual.Api.DefaultErrorHandler(xhr);
+		}
+	);
+}
+
 // Form submit: validate, then create or update depending on Victual.EditMode; after saving
-// (incl. userfields) the next chore assignments are recalculated server-side
+// (incl. userfields) recalculate the next assignments when permitted
 $('#save-chore-button').on('click', function(e)
 {
 	e.preventDefault();
@@ -35,20 +59,7 @@ $('#save-chore-button').on('click', function(e)
 			function(result)
 			{
 				Victual.EditObjectId = result.created_object_id;
-				Victual.Components.UserfieldsForm.Save(function()
-				{
-					Victual.Api.Post('chores/executions/calculate-next-assignments', { "chore_id": Victual.EditObjectId },
-						function(result)
-						{
-							window.location.href = U('/chores');
-						},
-						function(xhr)
-						{
-							Victual.FrontendHelpers.EndUiBusy();
-							Victual.Api.DefaultErrorHandler(xhr);
-						}
-					);
-				});
+				Victual.Components.UserfieldsForm.Save(finishChoreSave);
 			},
 			function(xhr)
 			{
@@ -62,20 +73,7 @@ $('#save-chore-button').on('click', function(e)
 		Victual.Api.Put('objects/chores/' + Victual.EditObjectId, jsonData,
 			function(result)
 			{
-				Victual.Components.UserfieldsForm.Save(function()
-				{
-					Victual.Api.Post('chores/executions/calculate-next-assignments', { "chore_id": Victual.EditObjectId },
-						function(result)
-						{
-							window.location.href = U('/chores');
-						},
-						function(xhr)
-						{
-							Victual.FrontendHelpers.EndUiBusy();
-							Victual.Api.DefaultErrorHandler(xhr);
-						}
-					);
-				});
+				Victual.Components.UserfieldsForm.Save(finishChoreSave);
 			},
 			function(xhr)
 			{

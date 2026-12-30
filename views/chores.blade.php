@@ -12,7 +12,7 @@
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-CHORES_CREATE permission-USER_ACCOUNTS_READ permission-PRODUCTS_READ btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/chore/new') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -55,13 +55,13 @@
 				@foreach($chores as $chore)
 				<tr class="@if($chore->active == 0) text-muted @endif">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm"
+						<a class="permission-CHORES_UPDATE permission-USER_ACCOUNTS_READ permission-PRODUCTS_READ btn btn-info btn-sm"
 							href="{{ $U('/chore/') }}{{ $chore->id }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						<a class="btn btn-danger btn-sm chore-delete-button"
+						<a class="permission-CHORES_DELETE btn btn-danger btn-sm chore-delete-button"
 							href="#"
 							data-chore-id="{{ $chore->id }}"
 							data-chore-name="{{ $chore->name }}"
@@ -76,7 +76,7 @@
 								<i class="fa-solid fa-ellipsis-v"></i>
 							</button>
 							<div class="table-inline-menu dropdown-menu dropdown-menu-right">
-								<a class="dropdown-item merge-chores-button"
+								<a class="permission-CHORES_MERGE dropdown-item merge-chores-button"
 									data-chore-id="{{ $chore->id }}"
 									type="button"
 									href="#">
@@ -158,7 +158,7 @@
 					data-dismiss="modal">{{ $__t('Cancel') }}</button>
 				<button id="merge-chores-save-button"
 					type="button"
-					class="btn btn-primary">{{ $__t('OK') }}</button>
+					class="permission-CHORES_MERGE btn btn-primary">{{ $__t('OK') }}</button>
 			</div>
 		</div>
 	</div>

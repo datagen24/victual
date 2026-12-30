@@ -25,7 +25,9 @@ class ChoresController extends BaseController
 	 */
 	public function ChoreEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
+		User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 		$usersService = UsersService::GetInstance();
 		$users = $usersService->GetUsersAsDto();
 
@@ -66,7 +68,7 @@ class ChoresController extends BaseController
 	 */
 	public function ChoresList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
 			$chores = $this->DB->chores()->orderBy('name', 'COLLATE NOCASE');
@@ -88,7 +90,7 @@ class ChoresController extends BaseController
 	 */
 	public function ChoresSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		return $this->RenderPage($response, 'choressettings');
 	}
 
@@ -100,7 +102,8 @@ class ChoresController extends BaseController
 	 */
 	public function Journal(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORE_LOG_READ);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		// Default 1 year
 		$months = 12;
 		if (isset($request->getQueryParams()['months']) && filter_var($request->getQueryParams()['months'], FILTER_VALIDATE_INT) !== false)
@@ -134,7 +137,7 @@ class ChoresController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		$usersService = UsersService::GetInstance();
 		$nextXDays = $usersService->GetUserSettings(VICTUAL_USER_ID)['chores_due_soon_days'];
 
@@ -179,7 +182,7 @@ class ChoresController extends BaseController
 	 */
 	public function TrackChoreExecution(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		return $this->RenderPage($response, 'choretracking', [
 			'chores' => $this->DB->chores()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
 			'users' => $this->DB->users()->orderBy('username'),

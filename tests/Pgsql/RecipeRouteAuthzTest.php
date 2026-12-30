@@ -107,6 +107,13 @@ class RecipeRouteAuthzTest extends PgsqlSchemaTestCase
 		$insertSession = self::$db->prepare("INSERT INTO sessions(session_key, user_id, expires) VALUES (?, ?, now() + interval '1 day')");
 		foreach (['child-role' => 9606, 'view-consume' => 9601, 'view-consume-purchase' => 9602, 'view-purchase' => 9608] as $name => $userId)
 		{
+			if ($userId !== 9606)
+			{
+				foreach (['PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ'] as $lookup)
+				{
+					$grant->execute([$userId, $lookup]);
+				}
+			}
 			$sessionKey = 'authz-session-' . $name;
 			$insertSession->execute([\Victual\Services\SessionService::HashKey($sessionKey), $userId]);
 			self::$sessions[$name] = $sessionKey;

@@ -18,7 +18,7 @@
 			</button>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100 m-1 mt-md-0 mb-md-0 float-right"
 				id="related-links">
-				<a class="btn btn-primary responsive-button show-as-dialog-link"
+				<a class="permission-TASKS_CREATE permission-USER_ACCOUNTS_READ btn btn-primary responsive-button show-as-dialog-link"
 					href="{{ $U('/task/new?embedded') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -157,7 +157,7 @@
 					class="@if($task->due_type == 'overdue') table-danger @elseif($task->due_type == 'duetoday') table-info @elseif($task->due_type == 'duesoon') table-warning @endif">
 					<td class="fit-content border-right">
 						@if($task->done == 0)
-						<a class="btn btn-success btn-sm do-task-button"
+						<a class="permission-TASKS_MARK_COMPLETED btn btn-success btn-sm do-task-button"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -167,7 +167,7 @@
 							<i class="fa-solid fa-check"></i>
 						</a>
 						@else
-						<a class="btn btn-secondary btn-sm undo-task-button"
+						<a class="permission-TASKS_UNDO_EXECUTION btn btn-secondary btn-sm undo-task-button"
 							href="#"
 							data-toggle="tooltip"
 							data-placement="left"
@@ -177,7 +177,7 @@
 							<i class="fa-solid fa-undo"></i>
 						</a>
 						@endif
-						<a class="btn btn-info btn-sm show-as-dialog-link"
+						<a class="permission-TASKS_UPDATE permission-USER_ACCOUNTS_READ btn btn-info btn-sm show-as-dialog-link"
 							href="{{ $U('/task/') }}{{ $task->id }}?embedded"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">

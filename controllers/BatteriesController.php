@@ -25,7 +25,7 @@ class BatteriesController extends BaseController
 	 */
 	public function BatteriesList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		if (isset($request->getQueryParams()['include_disabled']))
 		{
@@ -48,7 +48,7 @@ class BatteriesController extends BaseController
 	 */
 	public function BatteriesSettings(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		return $this->RenderPage($response, 'batteriessettings');
 	}
@@ -60,7 +60,7 @@ class BatteriesController extends BaseController
 	 */
 	public function BatteryEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		if ($args['batteryId'] == 'new')
 		{
@@ -92,7 +92,8 @@ class BatteriesController extends BaseController
 	 */
 	public function Journal(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERY_CHARGE_CYCLES_READ);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		// Default 2 years
 		$months = 24;
@@ -126,7 +127,7 @@ class BatteriesController extends BaseController
 	 */
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		$usersService = UsersService::GetInstance();
 		$nextXDays = $usersService->GetUserSettings(VICTUAL_USER_ID)['batteries_due_soon_days'];
@@ -171,7 +172,7 @@ class BatteriesController extends BaseController
 	 */
 	public function TrackChargeCycle(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_BATTERIES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_BATTERIES_READ);
 
 		return $this->RenderPage($response, 'batterytracking', [
 			'batteries' => $this->DB->batteries()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),

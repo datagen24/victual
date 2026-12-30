@@ -25,7 +25,7 @@
 			</div>
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100"
 				id="related-links">
-				<a class="btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
+				<a class="permission-EQUIPMENT_CREATE btn btn-primary responsive-button m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/equipment/new') }}">
 					{{ $__t('Add') }}
 				</a>
@@ -80,7 +80,7 @@
 				@foreach($equipment as $equipmentItem)
 				<tr data-equipment-id="{{ $equipmentItem->id }}">
 					<td class="fit-content border-right">
-						<a class="btn btn-info btn-sm hide-when-embedded hide-on-fullscreen-card"
+						<a class="permission-EQUIPMENT_UPDATE btn btn-info btn-sm hide-when-embedded hide-on-fullscreen-card"
 							href="{{ $U('/equipment/') }}{{ $equipmentItem->id }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
@@ -93,7 +93,7 @@
 								<i class="fa-solid fa-ellipsis-v"></i>
 							</button>
 							<div class="table-inline-menu dropdown-menu dropdown-menu-right hide-on-fullscreen-card hide-when-embedded">
-								<a class="dropdown-item equipment-delete-button"
+								<a class="permission-EQUIPMENT_DELETE dropdown-item equipment-delete-button"
 									type="button"
 									href="#"
 									data-equipment-id="{{ $equipmentItem->id }}"
