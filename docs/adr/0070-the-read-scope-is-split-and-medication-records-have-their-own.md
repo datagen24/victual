@@ -1,6 +1,7 @@
 # ADR-0070: The read scope is split, and medication records have their own
 
-- **Status:** Proposed. On acceptance it supersedes in part
+- **Status:** **Accepted 2026-12-30.** Accepted as merged at `ea48d0e0`, with both acceptance
+  prerequisites met; the accepting pull request states the evidence. Supersedes in part
   [ADR-0055](0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
   decision 5: the bundle `victual:read`, and the count of four bundles.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
