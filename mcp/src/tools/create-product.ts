@@ -43,7 +43,7 @@ export const createProduct: ToolDefinition<typeof inputSchema, typeof outputSche
   title: "Create product",
   description:
     "Create a new product in the catalog. Check find_product (or lookup_barcode) first, because names are unique; a taken name is refused with the product that holds it. Ask for its shelf life (default_best_before_days) unless it is obvious: without one, every count of it is due the day it is recorded. This creates the product only: record how much there is with inventory_product.",
-  permission: "MASTER_DATA_ADD",
+  permission: "PRODUCTS_CREATE",
   write: true,
   inputSchema,
   outputSchema,
@@ -103,8 +103,8 @@ export async function productNamed(ctx: ToolContext, name: string): Promise<Prod
 
 /**
  * Throws `invalid_request` naming the product that holds `name`, and returns when the name
- * is free. A key that may create products but not read them (MASTER_DATA_ADD without
- * STOCK_VIEW) skips the check, and Victual's own refusal stands.
+ * is free. A key that may create products but not read them (PRODUCTS_CREATE without
+ * PRODUCTS_READ) skips the check, and Victual's own refusal stands.
  */
 async function refuseTakenName(ctx: ToolContext, name: string): Promise<void> {
   let holder: ProductRow | null;

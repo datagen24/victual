@@ -126,15 +126,15 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 	public function testEachOwnerTypeGrantsItsOwnReadLeafAndNoOther(string $backend): void
 	{
 		$cases = [
-			'equipment' => ['equipment', (string)self::$equipmentId, 'EQUIPMENT_VIEW'],
-			'batteries' => ['batteries', (string)self::$batteryId, 'BATTERIES_VIEW'],
-			'recipes' => ['recipes', (string)self::$recipeId, 'RECIPES_VIEW'],
-			'chores' => ['chores', (string)self::$choreId, 'CHORES_VIEW'],
-			'tasks' => ['tasks', (string)self::$taskId, 'TASKS_VIEW'],
-			'custom entity' => ['userentity-ufo-garage', (string)self::$objectId, 'MASTER_DATA_EDIT'],
-			'stock (keyed by stock_id)' => ['stock', self::$stockId, 'STOCK_VIEW'],
-			'roles' => ['roles', (string)self::$roleId, 'USERS_READ'],
-			'mqtt product entities' => ['mqtt_product_entities', (string)self::$mqttEntityId, 'STOCK_VIEW']
+			'equipment' => ['equipment', (string)self::$equipmentId, 'EQUIPMENT_READ'],
+			'batteries' => ['batteries', (string)self::$batteryId, 'BATTERIES_READ'],
+			'recipes' => ['recipes', (string)self::$recipeId, 'RECIPES_READ'],
+			'chores' => ['chores', (string)self::$choreId, 'CHORES_READ'],
+			'tasks' => ['tasks', (string)self::$taskId, 'TASKS_READ'],
+			'custom entity' => ['userentity-ufo-garage', (string)self::$objectId, 'USEROBJECTS_READ'],
+			'stock (keyed by stock_id)' => ['stock', self::$stockId, 'STOCK_ENTRIES_READ'],
+			'roles' => ['roles', (string)self::$roleId, 'ROLES_READ'],
+			'mqtt product entities' => ['mqtt_product_entities', (string)self::$mqttEntityId, 'MQTT_PRODUCT_ENTITIES_READ']
 		];
 
 		foreach ($cases as $label => [$entity, $objectId, $leaf])
@@ -144,7 +144,7 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 			$token = $this->fixtureFile($backend, $name, "bytes of $label");
 			self::reference($entity, $objectId, $name);
 
-			$otherLeaf = $leaf === 'STOCK_VIEW' ? 'RECIPES_VIEW' : 'STOCK_VIEW';
+			$otherLeaf = $leaf === 'STOCK_ENTRIES_READ' ? 'PRODUCTS_READ' : 'STOCK_ENTRIES_READ';
 
 			self::grant([]);
 			$this->assertRefused(self::serve($token), "$label: holding nothing");
@@ -302,7 +302,7 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 			['userentities', (string)$entityId, 'admin'],
 			['api_keys', (string)$keyId, 'nobody'],
 			['api_keys', '999999', 'nobody'],
-			// An entity EntityReadPolicy covers (ADMIN) but this class does not look a record up in: unresolved
+			// An entity EntityReadPolicy covers but this class does not look a record up in: unresolved
 			['label_workers', '1', 'admin'],
 			['no_such_entity', '1', 'nobody']
 		];
@@ -597,19 +597,27 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	/** An entity that is neither lookup-listed nor a view is unresolved: that equals its policy only while it is ADMIN. */
-	public function testEveryLabelAndPrintEntityIsAdminOnly(): void
+	/** ADR-0048 keeps unresolved owners restricted even when a label row has a read leaf. */
+	#[DataProvider('backends')]
+	public function testLabelAndPrintReadLeavesCannotReadUnresolvedFiles(string $backend): void
 	{
 		$checked = 0;
 		foreach (\Victual\Controllers\Users\EntityReadPolicy::PERMISSIONS as $entity => $permission)
 		{
 			if (str_starts_with($entity, 'label_') || str_starts_with($entity, 'print_'))
 			{
-				self::assertSame(\Victual\Controllers\Users\User::PERMISSION_ADMIN, $permission, "$entity");
+				self::assertSame(strtoupper($entity) . '_READ', $permission);
+				self::$db->exec('DELETE FROM userfield_values');
+				$token = $this->fixtureFile($backend, 'unresolved.txt', 'restricted');
+				self::reference($entity, '999999', 'unresolved.txt');
+				self::grant([$permission]);
+				$this->assertRefused(self::serve($token), $entity);
+				self::grant(['ADMIN']);
+				self::assertSame(200, self::serve($token)['status'], $entity);
 				$checked++;
 			}
 		}
-		self::assertGreaterThan(0, $checked);
+		self::assertSame(13, $checked);
 	}
 
 	// -------------------------------------------------------------------------------

@@ -343,6 +343,52 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------ scopes
 
+	public function testCatalogScopeConfersOnlyTheAllowedCreateAndUpdateLeaves(): void
+	{
+		$expected = [];
+		foreach (OAuthScopes::OBJECT_WRITES as $entity => $methods)
+		{
+			if ($methods['POST'] === OAuthScopes::CATALOG)
+			{
+				self::assertSame(['POST', 'PUT'], array_keys($methods));
+				foreach (['POST', 'PUT'] as $method)
+				{
+					$expected[] = OAuthScopes::Requirements($method, '/api/objects/{entity}', $entity)[1][0];
+				}
+			}
+		}
+		self::assertCount(24, $expected);
+		self::assertEqualsCanonicalizing($expected, OAuthScopes::PermissionsOf([OAuthScopes::CATALOG]));
+		self::assertSame([[OAuthScopes::SHOPPING], ['SHOPPING_LIST_ITEMS_DELETE']],
+			OAuthScopes::Requirements('DELETE', '/api/objects/{entity}/{objectId}', 'shopping_list'));
+	}
+
+	public function testCatalogTokenUsesTheUsersIndividualLeavesAndCannotDelete(): void
+	{
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('LOCATIONS_READ', 'LOCATIONS_CREATE', 'LOCATIONS_DELETE');
+		$path = '/api/objects/locations';
+		$read = self::token();
+		$catalog = self::token(['victual:catalog']);
+		$body = ['name' => 'Leaf-only location'];
+		self::assertSame(200, self::withToken($read, 'GET', $path)['status']);
+		self::assertSame(403, self::withToken($catalog, 'GET', $path)['status']);
+		self::assertStringContainsString('insufficient_scope', self::withToken($read, 'POST', $path, $body)['challenge']);
+		$created = self::withToken($catalog, 'POST', $path, $body);
+		self::assertSame(200, $created['status'], $created['body']);
+		$row = $path . '/' . $created['json']['created_object_id'];
+		$missing = self::withToken($read, 'PUT', $row, ['name' => 'changed']);
+		self::assertSame([403, ''], [$missing['status'], $missing['challenge']]);
+		self::assertStringContainsString('LOCATIONS_UPDATE', $missing['body']);
+		self::assertSame(403, self::withToken($catalog, 'PUT', $row, $body)['status']);
+		self::grant('LOCATIONS_UPDATE');
+		self::assertSame(204, self::withToken($catalog, 'PUT', $row, ['name' => 'changed'])['status']);
+		self::assertSame(403, self::withToken($catalog, 'DELETE', $row)['status']);
+		self::assertSame('changed', self::withToken($read, 'GET', $row)['json']['name']);
+		$rights = self::withToken($catalog, 'GET', '/api/user/capabilities')['json']['permissions'];
+		self::assertEqualsCanonicalizing(['LOCATIONS_CREATE', 'LOCATIONS_UPDATE'], $rights);
+	}
+
 	/** The read scope reads and does not write, and the refusal names the scopes to ask for. */
 	public function testAMissingScopeAsksForAStepUp(): void
 	{
@@ -442,7 +488,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::grant('STOCK_VIEW');
 		$missing = self::withToken(self::token(), 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
 		self::assertSame([403, ''], [$missing['status'], $missing['challenge']]);
-		self::assertStringContainsString('Permission missing: SHOPPINGLIST_ITEMS_ADD', $missing['body']);
+		self::assertStringContainsString('Permission missing: SHOPPING_LISTS_CREATE', $missing['body']);
 
 		$held = self::withToken(self::token(self::ALL_SCOPES), 'POST', '/api/objects/shopping_lists', ['name' => 'x']);
 		self::assertSame([403, ''], [$held['status'], $held['challenge']], 'a scope adds nothing to the user');
@@ -542,8 +588,10 @@ class OAuthTest extends PgsqlSchemaTestCase
 		foreach (OAuthScopes::OBJECT_WRITES as $entity => $methods)
 		{
 			self::assertContains($entity, $entities);
-			foreach ($methods as $method => $requirements)
+			foreach ($methods as $method => $scope)
 			{
+				$requirements = OAuthScopes::Requirements($method, '/api/objects/{entity}', $entity);
+				self::assertSame([$scope], $requirements[0]);
 				$entries["$method $entity"] = $requirements;
 			}
 		}

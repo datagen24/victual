@@ -2,6 +2,8 @@
 
 namespace Victual\Services\OAuth;
 
+use Victual\Controllers\Users\EntityReadPolicy;
+use Victual\Controllers\Users\EntityWritePolicy;
 use Victual\Controllers\Users\User;
 
 /**
@@ -71,7 +73,18 @@ class OAuthScopes
 			User::PERMISSION_STOCK_EDIT
 		],
 		self::CATALOG => [
-			User::PERMISSION_MASTER_DATA_EDIT
+			User::PERMISSION_PRODUCTS_CREATE, User::PERMISSION_PRODUCTS_UPDATE,
+			User::PERMISSION_PRODUCT_BARCODES_CREATE, User::PERMISSION_PRODUCT_BARCODES_UPDATE,
+			User::PERMISSION_LOCATIONS_CREATE, User::PERMISSION_LOCATIONS_UPDATE,
+			User::PERMISSION_QUANTITY_UNITS_CREATE, User::PERMISSION_QUANTITY_UNITS_UPDATE,
+			User::PERMISSION_PRODUCT_GROUPS_CREATE, User::PERMISSION_PRODUCT_GROUPS_UPDATE,
+			User::PERMISSION_STORES_CREATE, User::PERMISSION_STORES_UPDATE,
+			User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_CREATE, User::PERMISSION_QUANTITY_UNIT_CONVERSIONS_UPDATE,
+			User::PERMISSION_STORAGE_CLASSES_CREATE, User::PERMISSION_STORAGE_CLASSES_UPDATE,
+			User::PERMISSION_PRODUCT_SUBSTITUTIONS_CREATE, User::PERMISSION_PRODUCT_SUBSTITUTIONS_UPDATE,
+			User::PERMISSION_PRODUCT_MINIMUM_STOCK_CREATE, User::PERMISSION_PRODUCT_MINIMUM_STOCK_UPDATE,
+			User::PERMISSION_TASK_CATEGORIES_CREATE, User::PERMISSION_TASK_CATEGORIES_UPDATE,
+			User::PERMISSION_MEAL_PLAN_SECTIONS_CREATE, User::PERMISSION_MEAL_PLAN_SECTIONS_UPDATE
 		]
 	];
 
@@ -113,31 +126,28 @@ class OAuthScopes
 		'PUT /api/stock/entry/{entryId}' => self::CORRECT,
 		'POST /api/stock/bookings/{bookingId}/undo' => self::CORRECT,
 		'POST /api/stock/transactions/{transactionId}/undo' => self::CORRECT,
-		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ_BASE], [User::PERMISSION_STOCK_VIEW]]
+		'GET /api/stock/barcodes/external-lookup/{barcode}' => [[self::CATALOG, self::READ_BASE], [User::PERMISSION_PRODUCTS_READ]]
 	];
 
-	private const CATALOG_ADD = [[self::CATALOG], [User::PERMISSION_MASTER_DATA_ADD]];
-	private const CATALOG_EDIT = [[self::CATALOG], [User::PERMISSION_MASTER_DATA_EDIT]];
+	private const CATALOG_WRITES = ['POST' => self::CATALOG, 'PUT' => self::CATALOG];
+	private const SHOPPING_WRITES = ['POST' => self::SHOPPING, 'PUT' => self::SHOPPING, 'DELETE' => self::SHOPPING];
 
-	/**
-	 * Entity => method => the same pair, for /api/objects/{entity}. Master data has no DELETE,
-	 * because the consent text of victual:catalog says create and edit.
-	 */
+	/** Explicit allow-list. Catalog consent never covers deletion or a new entity by default. */
 	public const OBJECT_WRITES = [
-		'shopping_list' => ['POST' => self::LIST_ADD, 'PUT' => self::LIST_ADD, 'DELETE' => self::LIST_REMOVE],
-		'shopping_lists' => ['POST' => self::LIST_ADD, 'PUT' => self::LIST_ADD, 'DELETE' => self::LIST_REMOVE],
-		'products' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'product_barcodes' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'locations' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'quantity_units' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'product_groups' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'shopping_locations' => ['POST' => self::CATALOG_ADD, 'PUT' => self::CATALOG_EDIT],
-		'quantity_unit_conversions' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
-		'storage_classes' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
-		'product_substitutions' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
-		'product_location_min_stock' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
-		'task_categories' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT],
-		'meal_plan_sections' => ['POST' => self::CATALOG_EDIT, 'PUT' => self::CATALOG_EDIT]
+		'shopping_list' => self::SHOPPING_WRITES,
+		'shopping_lists' => self::SHOPPING_WRITES,
+		'products' => self::CATALOG_WRITES,
+		'product_barcodes' => self::CATALOG_WRITES,
+		'locations' => self::CATALOG_WRITES,
+		'quantity_units' => self::CATALOG_WRITES,
+		'product_groups' => self::CATALOG_WRITES,
+		'shopping_locations' => self::CATALOG_WRITES,
+		'quantity_unit_conversions' => self::CATALOG_WRITES,
+		'storage_classes' => self::CATALOG_WRITES,
+		'product_substitutions' => self::CATALOG_WRITES,
+		'product_location_min_stock' => self::CATALOG_WRITES,
+		'task_categories' => self::CATALOG_WRITES,
+		'meal_plan_sections' => self::CATALOG_WRITES,
 	];
 
 	/** Reads a token may make whatever its scopes are: they tell the caller about itself. */
@@ -221,7 +231,7 @@ class OAuthScopes
 
 		if (str_starts_with($pattern, '/api/objects/') && isset(self::OBJECT_WRITES[$entity][$method]))
 		{
-			return self::OBJECT_WRITES[$entity][$method];
+			return [[self::OBJECT_WRITES[$entity][$method]], [EntityWritePolicy::PERMISSIONS[$entity][$method]]];
 		}
 
 		$method = $method === 'HEAD' ? 'GET' : $method;
@@ -239,6 +249,13 @@ class OAuthScopes
 		if (in_array($pattern, self::READS_WITHOUT_SCOPE, true))
 		{
 			return [[], []];
+		}
+
+		if ($entity !== null && (str_starts_with($pattern, '/api/objects/') || str_starts_with($pattern, '/api/userfields/')))
+		{
+			// The user's own profile fields have a separate self exception in the controller.
+			$read = str_starts_with($entity, 'userentity-') ? User::PERMISSION_USEROBJECTS_READ : (EntityReadPolicy::PERMISSIONS[$entity] ?? null);
+			return [[self::READ_BASE], $read === null || $entity === 'users' ? [] : [$read]];
 		}
 
 		return [[preg_match(self::MEDICATION_ROUTES, $pattern) === 1 ? self::READ_MEDICATIONS : self::READ_BASE], []];

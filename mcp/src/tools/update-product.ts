@@ -23,7 +23,7 @@ export const updateProduct: ToolDefinition<typeof inputSchema, typeof outputSche
   title: "Update product",
   description:
     "Change an existing product's name, default location, product group, minimum stock amount or default best-before days. It cannot change the product's unit, and it does not move stock (use transfer_product).",
-  permission: "MASTER_DATA_EDIT",
+  permission: "PRODUCTS_UPDATE",
   write: true,
   // It overwrites values that were there before.
   destructive: true,

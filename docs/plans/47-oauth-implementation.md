@@ -139,10 +139,9 @@ plan 42 pieces 3 to 9 move a check, the scope that covers it must contain the pe
 checked today. The expansion is therefore one table in code, tested against
 `permission_hierarchy`, and each of those pieces updates it with its own checks.
 
-This makes `victual:catalog` wider than its consent text. The text says "Create and edit
-master data", but `MASTER_DATA_EDIT` also permits deletion until plan 42 piece 3 lands. The
-sidecar has no delete tool, and in the first release only the sidecar obtains `/api` tokens.
-Piece 3 of plan 42 must land before any client can obtain one directly.
+Plan 42 piece 3 limits `victual:catalog` to the create and update permissions of the twelve
+resources in the object write table. The token cannot delete master data. The first release
+still issues `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
 
 ### The sidecar
 

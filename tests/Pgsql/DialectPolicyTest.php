@@ -117,10 +117,10 @@ class DialectPolicyTest extends PgsqlSchemaTestCase
 
 	/**
 	 * A user entity carries no entry in the table, but its field values are the data of the
-	 * custom-entity objects the pages show, and those pages need MASTER_DATA_EDIT (#869).
+	 * custom-entity objects the pages show, and those pages need USEROBJECTS_READ (#869).
 	 * Changed from asserting that a caller holding nothing is let through.
 	 */
-	public function testAUserEntityNeedsMasterDataEdit(): void
+	public function testAUserEntityNeedsUserobjectsRead(): void
 	{
 		self::grant([User::PERMISSION_STOCK_VIEW]);
 
@@ -133,11 +133,11 @@ class DialectPolicyTest extends PgsqlSchemaTestCase
 		{
 			$refused = true;
 		}
-		self::assertTrue($refused, 'a caller without MASTER_DATA_EDIT is refused');
+		self::assertTrue($refused, 'a caller without USEROBJECTS_READ is refused');
 
-		self::grant([User::PERMISSION_MASTER_DATA_EDIT]);
+		self::grant([User::PERMISSION_USEROBJECTS_READ]);
 		EntityReadPolicy::Check(self::request(), 'userentity-groceries');
-		self::assertTrue(true, 'MASTER_DATA_EDIT is enough');
+		self::assertTrue(true, 'USEROBJECTS_READ is enough');
 	}
 
 	/**
@@ -152,13 +152,10 @@ class DialectPolicyTest extends PgsqlSchemaTestCase
 
 		self::grant([]);
 
-		// A null-mapped entity still in the table (userfields - ADR-0035 gave batteries and
-		// equipment their own leaves, #847) stays readable with nothing granted: that is
-		// what the null means, and the control that keeps the refusals below from being
-		// vacuous.
-		EntityReadPolicy::Check(self::request(), 'userfields');
+		// Keys cannot be listed. Their separate ownership rule needs no read grant.
+		EntityReadPolicy::Check(self::request(), 'api_keys');
 
-		foreach (['products', 'batteries', 'battery_charge_cycles', 'equipment'] as $entity)
+		foreach (['products', 'batteries', 'battery_charge_cycles', 'equipment', 'userfields', 'userentities'] as $entity)
 		{
 			$refused = false;
 

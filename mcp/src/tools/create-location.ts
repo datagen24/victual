@@ -18,7 +18,7 @@ export const createLocation: ToolDefinition<typeof inputSchema, typeof outputSch
   title: "Create location",
   description:
     "Create a storage location (a pantry, a fridge, a shelf inside one). Check list_locations first: names are unique.",
-  permission: "MASTER_DATA_ADD",
+  permission: "LOCATIONS_CREATE",
   write: true,
   inputSchema,
   outputSchema,

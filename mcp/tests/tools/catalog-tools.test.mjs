@@ -1,6 +1,6 @@
 // ADR-0052 decisions 1-3: the catalog writes. Field mapping to the generic object routes,
 // created_object_id handling, create_product's barcode step, update_product's limits, and the
-// capability filter's MASTER_DATA_ADD / MASTER_DATA_EDIT split.
+// capability filter's per-operation permissions.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createProduct } from "../../dist/tools/create-product.js";
@@ -183,14 +183,16 @@ test("create_quantity_unit, create_product_group and add_barcode map to their en
   assert.deepEqual(c.posts[2].body, { product_id: 7, barcode: "4006381333931" });
 });
 
-test("the catalog writes are write tools gated on MASTER_DATA_ADD, except the edit; none is in all-read", () => {
+test("each catalog tool needs its own write permission and stays outside all-read", () => {
   const tools = [createProduct, updateProduct, createLocation, createQuantityUnit, createProductGroup, addBarcode];
+  assert.deepEqual(tools.map((t) => t.permission), [
+    "PRODUCTS_CREATE", "PRODUCTS_UPDATE", "LOCATIONS_CREATE", "QUANTITY_UNITS_CREATE", "PRODUCT_GROUPS_CREATE", "PRODUCT_BARCODES_CREATE",
+  ]);
   assert.deepEqual(tools.map((t) => t.name), [...CATALOG_WRITE_TOOLS]);
   for (const tool of tools) {
     assert.equal(tool.write, true, tool.name);
     assert.ok(ALL_TOOLS.includes(tool), tool.name);
     assert.equal(ALL_READ_TOOLS.includes(tool.name), false, tool.name);
-    assert.equal(tool.permission, tool === updateProduct ? "MASTER_DATA_EDIT" : "MASTER_DATA_ADD", tool.name);
   }
   assert.deepEqual(loadConfig({ VICTUAL_BASE_URL: "http://x", MCP_ENABLED_TOOLS: "catalog-write" }).MCP_ENABLED_TOOLS, [...CATALOG_WRITE_TOOLS]);
 });
