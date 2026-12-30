@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
@@ -337,6 +338,64 @@ class QuIdStockCascadeMinStockAndMeasurementTest extends PgsqlSchemaTestCase
 		{
 			$updateFactor->execute([$originalFactor, ...$cacheKey]);
 		}
+	}
+
+	public static function identityFactorCacheCases(): array
+	{
+		return ['cached factor one' => [true], 'missing cache row' => [false]];
+	}
+
+	#[DataProvider('identityFactorCacheCases')]
+	public function testChangingStockUnitOverHttpPreservesAMeasuredContainerAtFactorOne(bool $hasCachedFactor): void
+	{
+		$gram = self::$ids['gram'];
+		$kilogram = self::$ids['kilogram'];
+		$productId = self::insertProduct($hasCachedFactor ? 'QuCascade Measured Identity' : 'QuCascade Measured Missing Cache');
+		self::insertRow('quantity_unit_conversions', [
+			'from_qu_id' => $gram,
+			'to_qu_id' => $kilogram,
+			'factor' => 1,
+			'product_id' => $productId,
+		]);
+
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($productId, 1, '2030-01-01', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.25, self::$ids['pantry']);
+		$entry = $stock->GetProductStockEntries($productId)->fetch();
+		$stock->OpenProduct($productId, 1, $entry->stock_id, measurement: ['amount' => 0.75, 'qu_id' => $gram, 'is_gross' => true, 'tare' => 0.25]);
+
+		$cacheKey = [$productId, $gram, $kilogram];
+		if (!$hasCachedFactor)
+		{
+			// The authoritative factor still exists, so the stock-unit update can proceed.
+			self::$db->prepare('DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?')
+				->execute($cacheKey);
+		}
+		$cache = self::$db->prepare('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		$cache->execute($cacheKey);
+		$cachedFactor = $cache->fetchColumn();
+		self::assertSame($hasCachedFactor ? 1.0 : false, $cachedFactor === false ? false : (float)$cachedFactor);
+
+		$readStock = self::$db->prepare('SELECT amount, price, open, opened_amount, opened_qu_id, opened_tare, opened_measured_at FROM stock WHERE product_id = ? ORDER BY id');
+		$readStock->execute([$productId]);
+		$beforeStock = $readStock->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(1, $beforeStock);
+		self::assertSame(0.5, (float)$beforeStock[0]['opened_amount']);
+		self::assertSame(0.25, (float)$beforeStock[0]['opened_tare']);
+		self::assertNotNull($beforeStock[0]['opened_measured_at']);
+		$beforeLedger = self::allLedgerRows($productId);
+
+		$response = self::$products->EditObject(
+			self::request('PUT', ['qu_id_stock' => $kilogram]),
+			new Response(),
+			['entity' => 'products', 'objectId' => $productId]
+		);
+
+		self::assertSame(204, $response->getStatusCode(), (string)$response->getBody());
+		self::assertSame('', (string)$response->getBody());
+		self::assertSame($kilogram, (int)self::$db->query('SELECT qu_id_stock FROM products WHERE id = ' . $productId)->fetchColumn());
+		$readStock->execute([$productId]);
+		self::assertSame($beforeStock, $readStock->fetchAll(PDO::FETCH_ASSOC));
+		self::assertSame($beforeLedger, self::allLedgerRows($productId));
 	}
 
 	/**
