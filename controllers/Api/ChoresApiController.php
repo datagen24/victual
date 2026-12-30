@@ -21,19 +21,14 @@ class ChoresApiController extends BaseApiController
 	 * assigned to the next execution, either for the chore given via the numeric body
 	 * field chore_id or for all chores when omitted.
 	 *
-	 * Requires the CHORES permission (403 otherwise). It had no check at all until wave 2,
-	 * so any authenticated key could rewrite every chore's assignment. CHORES rather than
-	 * something finer because it is the parent of CHORE_TRACK_EXECUTION in the permission
-	 * hierarchy, so this excludes exactly one population - a user granted the leaf without
-	 * its parent - and carves out no new tier. All four callers in the front end fire
-	 * after a write the caller has just performed, so none of them is a render refresh
-	 * that a viewer could reach. Plan 11, question 2.
+	 * Requires CHORES_ASSIGN. Tracking or editing a chore does not grant assignment
+	 * recalculation across the household.
 	 *
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function CalculateNextExecutionAssignments(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES);
+		User::CheckPermission($request, User::PERMISSION_CHORES_ASSIGN);
 
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
@@ -74,7 +69,7 @@ class ChoresApiController extends BaseApiController
 	 */
 	public function ChoreDetails(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{
 			$details = ChoresService::GetInstance()->GetChoreDetails($args['choreId']);
@@ -93,7 +88,7 @@ class ChoresApiController extends BaseApiController
 	 */
 	public function Current(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_CHORES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CHORES_READ);
 		return $this->FilteredApiResponse($request, $response, ChoresService::GetInstance()->GetCurrent(), $request->getQueryParams());
 	}
 
@@ -157,7 +152,7 @@ class ChoresApiController extends BaseApiController
 	 * POST /api/chores/executions/{executionId}/undo - undoes a tracked chore execution.
 	 * Requires the CHORE_UNDO_EXECUTION permission (403 otherwise); an execution that
 	 * will also undo a live linked stock booking (issue #506) additionally requires
-	 * STOCK_EDIT - the same permission POST /api/stock/transactions/{id}/undo and
+	 * STOCK_BOOKINGS_UNDO - the same permission POST /api/stock/transactions/{id}/undo and
 	 * POST /api/stock/bookings/{id}/undo already require for reversing stock this way -
 	 * checked once ChoresService::UndoChoreExecution() knows whether a live booking is
 	 * actually going to be reversed (CWE-863, CodeRabbit finding on this PR).
@@ -180,12 +175,12 @@ class ChoresApiController extends BaseApiController
 
 	/**
 	 * POST /api/chores/{choreIdToKeep}/merge/{choreIdToRemove} - merges two chores.
-	 * Requires the MASTER_DATA_EDIT permission (403 otherwise).
+	 * Requires the CHORES_MERGE permission (403 otherwise).
 	 * Returns 204 on success or a 400 error response (e.g. non-integer route arguments).
 	 */
 	public function MergeChores(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
+		User::CheckPermission($request, User::PERMISSION_CHORES_MERGE);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{

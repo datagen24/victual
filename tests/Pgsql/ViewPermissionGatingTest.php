@@ -8,6 +8,8 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Victual\Controllers\Api\BatteriesApiController;
 use Victual\Controllers\Api\CalendarApiController;
+use Victual\Controllers\Api\ChoresApiController;
+use Victual\Controllers\Api\TasksApiController;
 use Victual\Controllers\BatteriesController;
 use Victual\Controllers\CalendarController;
 use Victual\Controllers\EquipmentController;
@@ -124,17 +126,45 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$this->expectStatus(fn () => self::$batteries->TrackChargeCycle(self::request(), new Response(), []), 200, 'TrackChargeCycle allowed with BATTERIES_VIEW');
 	}
 
-	public function testBatteriesApiRefusesWithoutGrantAndSucceedsWithBatteriesView(): void
+	public function testBatteriesApiRefusesWithoutGrantAndSucceedsWithBatteriesRead(): void
 	{
 		self::grant([]);
 
 		$this->expectStatus(fn () => self::$batteriesApi->Current(self::request(), new Response(), []), 403, 'Current refuses no grants');
 		$this->expectStatus(fn () => self::$batteriesApi->BatteryDetails(self::request(), new Response(), ['batteryId' => 501]), 403, 'BatteryDetails refuses no grants');
 
-		self::grant(['BATTERIES_VIEW']);
+		self::grant(['BATTERIES_READ']);
 
-		$this->expectStatus(fn () => self::$batteriesApi->Current(self::request(), new Response(), []), 200, 'Current allowed with BATTERIES_VIEW');
-		$this->expectStatus(fn () => self::$batteriesApi->BatteryDetails(self::request(), new Response(), ['batteryId' => 501]), 200, 'BatteryDetails allowed with BATTERIES_VIEW');
+		$this->expectStatus(fn () => self::$batteriesApi->Current(self::request(), new Response(), []), 200, 'Current allowed with BATTERIES_READ');
+		$this->expectStatus(fn () => self::$batteriesApi->BatteryDetails(self::request(), new Response(), ['batteryId' => 501]), 200, 'BatteryDetails allowed with BATTERIES_READ');
+	}
+
+	public function testHouseholdReadsAndChoreActionsAreIndependent(): void
+	{
+		$chores = new ChoresApiController(self::$container);
+		$tasks = new TasksApiController(self::$container);
+		$post = self::request('POST')->withParsedBody([])->withHeader('Content-Type', 'application/json');
+		$assign = fn () => $chores->CalculateNextExecutionAssignments($post, new Response(), []);
+		$merge = fn () => $chores->MergeChores($post, new Response(), ['choreIdToKeep' => 9811, 'choreIdToRemove' => 9812]);
+		$current = fn () => $chores->Current(self::request(), new Response(), []);
+		$list = fn () => $tasks->Current(self::request(), new Response(), []);
+
+		self::grant(['CHORES_READ', 'TASKS_READ']);
+		$this->expectStatus($current, 200, 'A direct chore read lists chores');
+		$this->expectStatus($list, 403, 'The task response embeds categories');
+		$this->expectStatus($assign, 403, 'Reading chores cannot recalculate assignments');
+		self::grant(['CHORES_ASSIGN', 'TASKS_READ', 'TASK_CATEGORIES_READ']);
+		$this->expectStatus($list, 200, 'Direct task reads suffice');
+		$this->expectStatus($assign, 204, 'The assignment action needs no parent');
+		$this->expectStatus($current, 403, 'Assignment cannot list chores');
+
+		self::$db->exec("INSERT INTO chores (id, name, period_type) VALUES (9811, 'Keep', 'daily'), (9812, 'Remove', 'daily')");
+		$this->expectStatus($merge, 403, 'Assignment cannot merge chores');
+		self::assertSame(2, (int)self::$db->query('SELECT count(*) FROM chores WHERE id IN (9811, 9812)')->fetchColumn());
+		self::grant(['CHORES_MERGE']);
+		$this->expectStatus($assign, 403, 'Merge cannot recalculate assignments');
+		$this->expectStatus($merge, 204, 'Merge works with its own grant');
+		self::assertSame(0, (int)self::$db->query('SELECT count(*) FROM chores WHERE id = 9812')->fetchColumn());
 	}
 
 	public function testEquipmentPageRoutesRefuseWithoutGrantAndSucceedWithEquipmentView(): void
@@ -247,8 +277,8 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Issue #908 (maintainer decision 2026-10-18): a write-only caller, holding
-	 * BATTERIES_TRACK_CHARGE_CYCLE without BATTERIES_VIEW, may track a charge and gets back only
-	 * the new cycle's id. With BATTERIES_VIEW it gets the full row, and with neither the write
+	 * BATTERIES_TRACK_CHARGE_CYCLE without BATTERIES_READ, may track a charge and gets back only
+	 * the new cycle's id. With BATTERIES_READ it gets the full row, and with neither the write
 	 * is refused.
 	 */
 	public function testTrackingAChargeWithoutBatteriesViewReturnsOnlyTheNewCycleId(): void
@@ -257,14 +287,14 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$this->trackCharge(403, 'tracking refuses no grants');
 
 		self::grant(['BATTERIES_TRACK_CHARGE_CYCLE']);
-		$receipt = json_decode((string)$this->trackCharge(200, 'tracking is allowed without BATTERIES_VIEW')->getBody(), true);
+		$receipt = json_decode((string)$this->trackCharge(200, 'tracking is allowed without BATTERIES_READ')->getBody(), true);
 		$latest = (int)self::$db->query('SELECT max(id) FROM battery_charge_cycles WHERE battery_id = 501')->fetchColumn();
-		self::assertSame(['id' => $latest], $receipt, 'a caller without BATTERIES_VIEW gets the new cycle id and nothing else');
+		self::assertSame(['id' => $latest], $receipt, 'a caller without BATTERIES_READ gets the new cycle id and nothing else');
 
-		self::grant(['BATTERIES_TRACK_CHARGE_CYCLE', 'BATTERIES_VIEW']);
-		$row = json_decode((string)$this->trackCharge(200, 'tracking with BATTERIES_VIEW')->getBody(), true);
+		self::grant(['BATTERIES_TRACK_CHARGE_CYCLE', 'BATTERIES_READ']);
+		$row = json_decode((string)$this->trackCharge(200, 'tracking with BATTERIES_READ')->getBody(), true);
 		self::assertSame((int)self::$db->query('SELECT max(id) FROM battery_charge_cycles WHERE battery_id = 501')->fetchColumn(), $row['id']);
-		self::assertSame(501, $row['battery_id'], 'a caller with BATTERIES_VIEW gets the full row');
+		self::assertSame(501, $row['battery_id'], 'a caller with BATTERIES_READ gets the full row');
 		self::assertArrayHasKey('tracked_time', $row);
 	}
 
@@ -279,7 +309,7 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$id = json_decode((string)$this->trackCharge(200, 'a write-only tracker tracks a charge')->getBody(), true)['id'];
 
 		self::grant(['BATTERIES_UNDO_CHARGE_CYCLE']);
-		$this->expectStatus(fn () => self::$batteriesApi->UndoChargeCycle(self::request('POST'), new Response(), ['chargeCycleId' => $id]), 204, 'undo is allowed without BATTERIES_VIEW');
+		$this->expectStatus(fn () => self::$batteriesApi->UndoChargeCycle(self::request('POST'), new Response(), ['chargeCycleId' => $id]), 204, 'undo is allowed without BATTERIES_READ');
 		self::assertSame(1, (int)self::$db->query("SELECT undone FROM battery_charge_cycles WHERE id = $id")->fetchColumn(), 'and the cycle is undone');
 
 		self::grant([]);

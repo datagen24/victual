@@ -82,10 +82,19 @@ test("no credential is 401 before any JSON-RPC processing", async () => {
 });
 
 test("tools/list shows only enabled tools the key's user may use, in fixed order", async () => {
-  capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "RECIPES_VIEW"] } };
+  capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "RECIPES_READ", "RECIPE_INGREDIENTS_READ", "RECIPE_NESTINGS_READ"] } };
   const { tools } = await result(await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
   assert.deepEqual(tools.map((t) => t.name), ["stock_overview", "expiring_soon", "recipes_i_can_cook"]);
   assert.ok(tools.every((t) => t.annotations.readOnlyHint === true));
+});
+
+test("recipe fulfillment needs all three recipe reads", async () => {
+  const reads = ["RECIPES_READ", "RECIPE_INGREDIENTS_READ", "RECIPE_NESTINGS_READ"];
+  for (const missing of reads) {
+    capabilities = { status: 200, body: { key_type: "mcp", read_only: true, permissions: reads.filter((read) => read !== missing) } };
+    const { tools } = await result(await rpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }));
+    assert.equal(tools.some((tool) => tool.name === "recipes_i_can_cook"), false, missing);
+  }
 });
 
 test("tools/list is served unfiltered while Victual lacks the capabilities endpoint (404)", async () => {

@@ -38,9 +38,13 @@ class OAuthScopes
 	 */
 	private const MEDICATION_ROUTES = '#^/api/(consumption|refills)(/|$)#';
 
+	// Only these routes still check the old domain reads, until plan 42 pieces 6 and 7.
+	private const FILE_READS = [User::PERMISSION_RECIPES_VIEW, User::PERMISSION_EQUIPMENT_VIEW];
+	private const LABEL_READS = [User::PERMISSION_RECIPES_VIEW, User::PERMISSION_CHORES_VIEW, User::PERMISSION_BATTERIES_VIEW];
+
 	/** What every read scope but the medications one confers. */
 	private const READS = [
-		// Files, labels and other unmigrated reads still need the parent until pieces 5–8.
+		// Files, labels and other unmigrated reads still need the parent until pieces 6–8.
 		User::PERMISSION_STOCK_VIEW,
 		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_STOCK_JOURNAL_READ,
 		User::PERMISSION_PRODUCTS_READ, User::PERMISSION_PRODUCT_BARCODES_READ,
@@ -51,12 +55,12 @@ class OAuthScopes
 		User::PERMISSION_MQTT_PRODUCT_ENTITIES_READ,
 		User::PERMISSION_STOCK_PRICES_VIEW,
 		User::PERMISSION_SHOPPING_LISTS_READ, User::PERMISSION_SHOPPING_LIST_ITEMS_READ,
-		User::PERMISSION_RECIPES_VIEW,
-		User::PERMISSION_MEALPLAN_VIEW,
-		User::PERMISSION_CHORES_VIEW,
-		User::PERMISSION_TASKS_VIEW,
-		User::PERMISSION_BATTERIES_VIEW,
-		User::PERMISSION_EQUIPMENT_VIEW,
+		User::PERMISSION_RECIPES_READ, User::PERMISSION_RECIPE_INGREDIENTS_READ, User::PERMISSION_RECIPE_NESTINGS_READ,
+		User::PERMISSION_MEAL_PLAN_ENTRIES_READ, User::PERMISSION_MEAL_PLAN_SECTIONS_READ,
+		User::PERMISSION_CHORES_READ, User::PERMISSION_CHORE_LOG_READ,
+		User::PERMISSION_TASKS_READ, User::PERMISSION_TASK_CATEGORIES_READ,
+		User::PERMISSION_BATTERIES_READ, User::PERMISSION_BATTERY_CHARGE_CYCLES_READ,
+		User::PERMISSION_EQUIPMENT_READ,
 		User::PERMISSION_CALENDAR_VIEW,
 		User::PERMISSION_USERFIELDS_READ,
 		User::PERMISSION_USERENTITIES_READ,
@@ -224,7 +228,20 @@ class OAuthScopes
 			$scopes = array_diff($scopes, [self::READ_MEDICATIONS]);
 		}
 
-		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
+		$permissions = array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
+		if (in_array(self::READ_BASE, self::Expand($scopes), true))
+		{
+			if (str_starts_with($pattern, '/api/files/'))
+			{
+				return [...$permissions, ...self::FILE_READS];
+			}
+			if (str_starts_with($pattern, '/api/labels/'))
+			{
+				return [...$permissions, ...self::LABEL_READS];
+			}
+		}
+
+		return $permissions;
 	}
 
 	/** Whether the scopes allow no write, which makes the token read-only (ADR-0055 decision 5). */

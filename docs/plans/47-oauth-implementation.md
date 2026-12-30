@@ -153,6 +153,12 @@ Only medication routes use the `STOCK_VIEW` grant from `victual:read.medications
 A catalog edit can trigger automatic shopping list updates only when the token also
 covers stock reads and shopping list writes.
 
+Plan 42 piece 5 maps `victual:read.base` and `victual:read.all` to the individual
+recipe, meal plan, chore, task, battery and equipment reads. The file and label
+routes still check their old domain permissions until pieces 6 and 7. Only those
+routes receive the corresponding domain permissions. No scope allows copying a
+recipe, assigning chores or merging chores.
+
 ### The sidecar
 
 The resolver keeps its static-key branch unchanged and adds a token branch:

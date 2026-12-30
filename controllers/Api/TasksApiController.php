@@ -18,7 +18,8 @@ class TasksApiController extends BaseApiController
 	 */
 	public function Current(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_TASKS_VIEW);
+		User::CheckPermission($request, User::PERMISSION_TASKS_READ);
+		User::CheckPermission($request, User::PERMISSION_TASK_CATEGORIES_READ);
 		return $this->FilteredApiResponse($request, $response, TasksService::GetInstance()->GetCurrent(), $request->getQueryParams());
 	}
 

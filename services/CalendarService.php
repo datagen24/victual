@@ -35,27 +35,33 @@ class CalendarService extends BaseService
 	public function GetEvents()
 	{
 		$sources = [];
-		if (VICTUAL_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING && User::HasPermissions(User::PERMISSION_STOCK_VIEW))
+		if (VICTUAL_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING && User::HasPermissions(User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ))
 		{
 			$sources['stock'] = [LocalizationService::GetInstance()->__t('Product due'), '/stockoverview', 'calendar_color_products'];
 		}
-		if (VICTUAL_FEATURE_FLAG_TASKS && User::HasPermissions(User::PERMISSION_TASKS_VIEW))
+		if (VICTUAL_FEATURE_FLAG_TASKS && User::HasPermissions(User::PERMISSION_TASKS_READ))
 		{
 			$sources['task'] = [LocalizationService::GetInstance()->__t('Task due'), '/tasks', 'calendar_color_tasks'];
 		}
-		if (VICTUAL_FEATURE_FLAG_CHORES && User::HasPermissions(User::PERMISSION_CHORES_VIEW))
+		if (VICTUAL_FEATURE_FLAG_CHORES && User::HasPermissions(User::PERMISSION_CHORES_READ))
 		{
 			$sources['chore'] = [LocalizationService::GetInstance()->__t('Chore due'), '/choresoverview', 'calendar_color_chores'];
 		}
-		if (VICTUAL_FEATURE_FLAG_BATTERIES && User::HasPermissions(User::PERMISSION_BATTERIES_VIEW))
+		if (VICTUAL_FEATURE_FLAG_BATTERIES && User::HasPermissions(User::PERMISSION_BATTERIES_READ))
 		{
 			$sources['battery'] = [LocalizationService::GetInstance()->__t('Battery charge cycle due'), '/batteriesoverview', 'calendar_color_batteries'];
 		}
-		if (VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN && User::HasPermissions(User::PERMISSION_MEALPLAN_VIEW))
+		if (VICTUAL_FEATURE_FLAG_RECIPES_MEALPLAN && User::HasPermissions(User::PERMISSION_MEAL_PLAN_ENTRIES_READ, User::PERMISSION_MEAL_PLAN_SECTIONS_READ))
 		{
-			$sources['meal_plan_recipe'] = [LocalizationService::GetInstance()->__t('Meal plan recipe'), '/recipes', 'calendar_color_meal_plan'];
+			if (User::HasPermissions(User::PERMISSION_RECIPES_READ))
+			{
+				$sources['meal_plan_recipe'] = [LocalizationService::GetInstance()->__t('Meal plan recipe'), '/recipes', 'calendar_color_meal_plan'];
+			}
 			$sources['meal_plan_note'] = [LocalizationService::GetInstance()->__t('Meal plan note'), '/mealplan', 'calendar_color_meal_plan'];
-			$sources['meal_plan_product'] = [LocalizationService::GetInstance()->__t('Meal plan product'), '/mealplan', 'calendar_color_meal_plan'];
+			if (User::HasPermissions(User::PERMISSION_PRODUCTS_READ))
+			{
+				$sources['meal_plan_product'] = [LocalizationService::GetInstance()->__t('Meal plan product'), '/mealplan', 'calendar_color_meal_plan'];
+			}
 		}
 		if ($sources === [])
 		{

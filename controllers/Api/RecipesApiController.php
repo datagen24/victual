@@ -50,8 +50,8 @@ class RecipesApiController extends BaseApiController
 
 	/**
 	 * POST /api/recipes/{recipeId}/consume - consumes all ingredients of the recipe
-	 * from stock. Requires RECIPES_VIEW to read the recipe and STOCK_CONSUME to consume it
-	 * (403 otherwise; checked in that order, so a caller without RECIPES_VIEW cannot learn
+	 * from stock. Requires RECIPES_READ to read the recipe and STOCK_CONSUME to consume it
+	 * (403 otherwise; checked in that order, so a caller without RECIPES_READ cannot learn
 	 * whether the recipe exists). A recipe that produces a product also requires
 	 * STOCK_PURCHASE, checked once the output is resolved - including through a meal-plan
 	 * shadow's original recipe (maintainer decision on issue #532, 2026-09-26).
@@ -59,7 +59,7 @@ class RecipesApiController extends BaseApiController
 	 */
 	public function ConsumeRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_READ);
 		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
@@ -77,8 +77,9 @@ class RecipesApiController extends BaseApiController
 	 */
 	public function GetRecipeFulfillment(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_READ);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_INGREDIENTS_READ);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_NESTINGS_READ);
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
 			if (!isset($args['recipeId']))
@@ -104,13 +105,16 @@ class RecipesApiController extends BaseApiController
 	/**
 	 * POST /api/recipes/{recipeId}/copy - copies the given recipe and returns
 	 * { "created_object_id": int } (200) or a 400 error response.
-	 * Requires PERMISSION_RECIPES_VIEW to read the source recipe and PERMISSION_RECIPES
-	 * to create the copy (403 otherwise).
+	 * The copy reads and creates recipes, ingredients and nestings in one operation.
 	 */
 	public function CopyRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_RECIPES_VIEW);
-		User::CheckPermission($request, User::PERMISSION_RECIPES);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_READ);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_INGREDIENTS_READ);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_NESTINGS_READ);
+		User::CheckPermission($request, User::PERMISSION_RECIPES_CREATE);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_INGREDIENTS_CREATE);
+		User::CheckPermission($request, User::PERMISSION_RECIPE_NESTINGS_CREATE);
 
 		return $this->HandleApiCall($response, function () use ($args, $response)
 		{

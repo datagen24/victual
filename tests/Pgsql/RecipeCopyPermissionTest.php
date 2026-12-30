@@ -126,6 +126,33 @@ class RecipeCopyPermissionTest extends PgsqlSchemaTestCase
 		return $response;
 	}
 
+	public function testCopyChecksEverySourceAndDestinationBeforeWriting(): void
+	{
+		$needed = ['RECIPES_READ', 'RECIPE_INGREDIENTS_READ', 'RECIPE_NESTINGS_READ',
+			'RECIPES_CREATE', 'RECIPE_INGREDIENTS_CREATE', 'RECIPE_NESTINGS_CREATE'];
+		$counts = fn () => self::$db->query('SELECT (SELECT count(*) FROM recipes), (SELECT count(*) FROM recipes_pos), (SELECT count(*) FROM recipes_nestings)')->fetch(PDO::FETCH_NUM);
+		$before = $counts();
+		self::$db->exec("INSERT INTO users (id, username, password) VALUES (9503, 'recipe-copier', 'fixture')");
+		$key = self::issueKey(9503);
+		$grant = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT 9503, id FROM permission_hierarchy WHERE name = ?');
+		$copy = fn () => self::send('POST', '/api/recipes/' . self::$recipeIds['source'] . '/copy', null, $key);
+		foreach ($needed as $permission)
+		{
+			$grant->execute([$permission]);
+		}
+		foreach ($needed as $missing)
+		{
+			self::$db->prepare('DELETE FROM user_permissions WHERE user_id = 9503 AND permission_id = (SELECT id FROM permission_hierarchy WHERE name = ?)')->execute([$missing]);
+			$refused = $copy();
+			self::assertSame(403, $refused['status'], $missing);
+			self::assertSame('Permission missing: ' . $missing, $refused['body']['error_message']);
+			self::assertSame($before, $counts());
+			$grant->execute([$missing]);
+		}
+		self::assertSame(200, $copy()['status']);
+		self::assertSame(array_map(fn ($count) => (int)$count + 1, $before), array_map('intval', $counts()));
+	}
+
 	/** Control: a user with no grants gets 403 reading the source recipe. */
 	public function testZeroGrantUserCannotRead(): void
 	{

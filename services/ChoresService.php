@@ -223,7 +223,7 @@ class ChoresService extends BaseService
 	 * product_id) needs only CHORE_TRACK_EXECUTION, unchanged.
 	 *
 	 * $request shapes the refusal the same way RecipesService::ConsumeRecipe()'s STOCK_PURCHASE
-	 * check and UndoChoreExecution()'s STOCK_EDIT check both do: User::HasPermissions() only
+	 * check and UndoChoreExecution()'s STOCK_BOOKINGS_UNDO check both do: User::HasPermissions() only
 	 * ever reads the ambient VICTUAL_USER_ID, never $request, so the permission is checked
 	 * unconditionally rather than only when a request happens to be given - a caller with no
 	 * request (this method's own tests, DemoDataGeneratorService) must already hold
@@ -459,7 +459,7 @@ class ChoresService extends BaseService
 	 * operation rule issue #532 applied to recipe consumption (RecipesService::
 	 * ConsumeRecipe(), which checks STOCK_PURCHASE before a self-production booking).
 	 * So when - and only when - a live linked booking is actually about to be reversed,
-	 * this also requires STOCK_EDIT, the same permission POST /api/stock/transactions/
+	 * this also requires STOCK_BOOKINGS_UNDO, the same permission POST /api/stock/transactions/
 	 * {id}/undo and POST /api/stock/bookings/{id}/undo already require for reversing
 	 * stock this way (StockApiController::UndoTransaction()/UndoBooking()). A NULL link,
 	 * or one whose booking is already gone, is chore-only regardless, and stays
@@ -470,7 +470,7 @@ class ChoresService extends BaseService
 	 * VICTUAL_USER_ID, never $request, so the permission is checked unconditionally
 	 * rather than only when a request happens to be given (that gate is exactly the
 	 * fail-open shape issue #532 closed) - a caller with no request must already hold
-	 * STOCK_EDIT, exactly like one that does. With a request, the refusal is the same
+	 * STOCK_BOOKINGS_UNDO, exactly like one that does. With a request, the refusal is the same
 	 * PermissionMissingException User::CheckPermission() throws everywhere else
 	 * (HandleApiCall() answers 403); without one, a plain \Exception. Either way nothing
 	 * is booked, and this whole InTransaction() unwinds before the chores_log update
@@ -478,14 +478,14 @@ class ChoresService extends BaseService
 	 *
 	 * @param int $executionId
 	 * @param \Psr\Http\Message\ServerRequestInterface|null $request Only shapes the
-	 *              exception a missing STOCK_EDIT throws; the permission check itself is
+	 *              exception a missing STOCK_BOOKINGS_UNDO throws; the permission check itself is
 	 *              unconditional (see above)
 	 * @throws \Exception When the entry does not exist or was already undone, when the
 	 *                     linked stock transaction has a live booking that can no longer
 	 *                     be undone, or when a live linked booking would be reversed but
-	 *                     the acting user lacks STOCK_EDIT
+	 *                     the acting user lacks STOCK_BOOKINGS_UNDO
 	 * @throws \Victual\Controllers\Users\PermissionMissingException When a request was
-	 *              given and the acting user lacks STOCK_EDIT for an execution that will
+	 *              given and the acting user lacks STOCK_BOOKINGS_UNDO for an execution that will
 	 *              reverse a live linked booking
 	 * @return array{restored: int, retired: int}|null The stock undo's label revival counts
 	 *         (StockService::UndoTransaction()), or null when no stock booking was reversed
@@ -512,14 +512,14 @@ class ChoresService extends BaseService
 
 			if (!empty($logRow->stock_transaction_id) && $this->HasLiveStockBooking($logRow->stock_transaction_id))
 			{
-				if (!User::HasPermissions(User::PERMISSION_STOCK_EDIT))
+				if (!User::HasPermissions(User::PERMISSION_STOCK_BOOKINGS_UNDO))
 				{
 					if ($request !== null)
 					{
-						throw new PermissionMissingException($request, User::PERMISSION_STOCK_EDIT);
+						throw new PermissionMissingException($request, User::PERMISSION_STOCK_BOOKINGS_UNDO);
 					}
 
-					throw new \Exception('Permission missing: ' . User::PERMISSION_STOCK_EDIT);
+					throw new \Exception('Permission missing: ' . User::PERMISSION_STOCK_BOOKINGS_UNDO);
 				}
 
 				// Runs first: if this refuses (StockService::UndoTransaction(), e.g. a

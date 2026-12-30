@@ -12,7 +12,7 @@ import { createLogger } from "../../dist/log.js";
 import { ALL_TOOLS } from "../../dist/tools/index.js";
 import { API_AUDIENCE, GRANT, MCP_AUDIENCE, startIssuer, startVictual } from "../support/issuer.mjs";
 
-const EVERYTHING = ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "SHOPPING_LIST_ITEMS_READ", "RECIPES_VIEW", "SHOPPING_LIST_ITEMS_CREATE", "STOCK_CONSUME"];
+const EVERYTHING = ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "SHOPPING_LIST_ITEMS_READ", "RECIPES_READ", "RECIPE_INGREDIENTS_READ", "RECIPE_NESTINGS_READ", "SHOPPING_LIST_ITEMS_CREATE", "STOCK_CONSUME"];
 const ASSERTION = "projected.service-account.token";
 
 let idp, victual, sidecar, base, directory, config, logged;

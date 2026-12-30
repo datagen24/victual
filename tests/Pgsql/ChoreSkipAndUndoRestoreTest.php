@@ -195,7 +195,7 @@ class ChoreSkipAndUndoRestoreTest extends PgsqlSchemaTestCase
 
 	public function testUndoingASkippedExecutionNeedsNoStockReversal(): void
 	{
-		// The caller has no STOCK_EDIT: there is no live booking to reverse, so the undo
+		// The caller has no STOCK_BOOKINGS_UNDO: there is no live booking to reverse, so the undo
 		// must not demand the permission that reversing one needs.
 		$product = self::insertProduct('Undo Skip Product');
 		self::stockUp($product, 5);
@@ -391,8 +391,8 @@ class ChoreSkipAndUndoRestoreTest extends PgsqlSchemaTestCase
 			$thrown = $exception;
 		}
 
-		self::assertNotNull($thrown, 'The undo is refused without STOCK_EDIT');
-		self::assertStringContainsString('STOCK_EDIT', $thrown->getMessage());
+		self::assertNotNull($thrown, 'The undo is refused without STOCK_BOOKINGS_UNDO');
+		self::assertStringContainsString('STOCK_BOOKINGS_UNDO', $thrown->getMessage());
 		self::assertSame($choreBefore, self::choreRow($choreId), 'The chore is unchanged');
 		self::assertSame($logBefore, self::logRow($executionId), 'The log row is unchanged');
 		self::assertSame($ledgerBefore, self::stockLogRows($product), 'The ledger is unchanged');

@@ -78,7 +78,7 @@ class ChoreExecutionStockUndoTest extends PgsqlSchemaTestCase
 		$statement = self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, ?, 9602, now() + interval '30 days', ?)");
 		$statement->execute([ApiKeyService::HashKey(self::$apiKey), substr(self::$apiKey, -4), ApiKeyService::API_KEY_TYPE_DEFAULT]);
 
-		// A second HTTP-level user granted CHORE_UNDO_EXECUTION only, never STOCK_EDIT -
+		// A second HTTP-level user granted CHORE_UNDO_EXECUTION only, never STOCK_BOOKINGS_UNDO -
 		// for the authorization case (issue #506, CWE-863): CHORE_UNDO_EXECUTION alone
 		// authorizes undoing the chore itself, not reversing stock.
 		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9603, 'chore-stock-undo-limited-api', 'fixture')");
@@ -601,7 +601,20 @@ class ChoreExecutionStockUndoTest extends PgsqlSchemaTestCase
 
 		$plainResult = self::requestThroughHttp('POST', "/api/chores/executions/$plainExecutionId/undo", self::$limitedApiKey);
 
-		self::assertSame(204, $plainResult['status'], "a chore-only undo needs no STOCK_EDIT: {$plainResult['stderr']}");
+		self::assertSame(204, $plainResult['status'], "a chore-only undo needs no STOCK_BOOKINGS_UNDO: {$plainResult['stderr']}");
 		self::assertSame(1, (int)self::choreLogRow($plainExecutionId)['undone'], 'The chore-only execution is undone');
+
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9603, id FROM permission_hierarchy WHERE name = 'STOCK_BOOKINGS_UNDO'");
+		try
+		{
+			$allowed = self::requestThroughHttp('POST', "/api/chores/executions/$executionId/undo", self::$limitedApiKey);
+			self::assertSame(204, $allowed['status']);
+			self::assertSame(5.0, self::stockAmount($product));
+			self::assertSame(1, (int)self::choreLogRow($executionId)['undone']);
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_permissions WHERE user_id = 9603 AND permission_id = (SELECT id FROM permission_hierarchy WHERE name = 'STOCK_BOOKINGS_UNDO')");
+		}
 	}
 }

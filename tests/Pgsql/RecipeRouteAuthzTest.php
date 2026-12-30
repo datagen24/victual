@@ -67,6 +67,7 @@ class RecipeRouteAuthzTest extends PgsqlSchemaTestCase
 		$users = [
 			'consume-only' => ['id' => 9600, 'permissions' => ['STOCK_CONSUME']],
 			'view-consume' => ['id' => 9601, 'permissions' => ['RECIPES_VIEW', 'STOCK_CONSUME']],
+			'direct-consume' => ['id' => 9609, 'permissions' => ['RECIPES_READ', 'STOCK_CONSUME']],
 			'view-consume-purchase' => ['id' => 9602, 'permissions' => ['RECIPES_VIEW', 'STOCK_CONSUME', 'STOCK_PURCHASE']],
 			'shoppinglist-only' => ['id' => 9603, 'permissions' => ['SHOPPINGLIST_ITEMS_ADD']],
 			'view-shoppinglist' => ['id' => 9604, 'permissions' => ['RECIPES_VIEW', 'SHOPPINGLIST_ITEMS_ADD']],
@@ -411,9 +412,9 @@ class RecipeRouteAuthzTest extends PgsqlSchemaTestCase
 		self::addIngredient($recipeId, $ingredientId, 2);
 
 		$watermark = self::highestStockLogId();
-		$response = self::send('POST', '/api/recipes/' . $recipeId . '/consume', self::$keys['view-consume']);
+		$response = self::send('POST', '/api/recipes/' . $recipeId . '/consume', self::$keys['direct-consume']);
 
-		self::assertSame(204, $response['status'], 'RECIPES_VIEW + STOCK_CONSUME is enough for a recipe that produces nothing: ' . json_encode($response['body']));
+		self::assertSame(204, $response['status'], 'RECIPES_READ + STOCK_CONSUME is enough for a recipe that produces nothing: ' . json_encode($response['body']));
 		self::assertSame(3.0, self::stockAmount($ingredientId), 'The ingredient was consumed');
 
 		$booked = self::stockLogSince($watermark);

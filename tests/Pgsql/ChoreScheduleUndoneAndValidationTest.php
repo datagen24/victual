@@ -313,12 +313,12 @@ class ChoreScheduleUndoneAndValidationTest extends PgsqlSchemaTestCase
 				try
 				{
 					$read();
-					self::fail('Chore reads require CHORES_VIEW');
+					self::fail('Chore reads require CHORES_READ');
 				}
 				catch (PermissionMissingException $exception)
 				{
 					self::assertSame(403, $exception->getCode());
-					self::assertSame('Permission missing: CHORES_VIEW', $exception->getMessage());
+					self::assertSame('Permission missing: CHORES_READ', $exception->getMessage());
 				}
 			}
 		}

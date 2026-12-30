@@ -19,13 +19,6 @@
 # LoginRequirement and its controller (plan 47 piece 8) mean ADMIN itself. ADR-0067 decision 3 lets
 # the holders of ADMIN keep their password login, and whoever may change that setting has to be one
 # of them, or they could lock themselves out.
-controllers/Api/BatteriesApiController.php	BatteriesApiController::BatteryDetails	BATTERIES_VIEW	1
-controllers/Api/BatteriesApiController.php	BatteriesApiController::Current	BATTERIES_VIEW	1
-controllers/Api/BatteriesApiController.php	BatteriesApiController::TrackChargeCycle	BATTERIES_VIEW	1
-controllers/Api/ChoresApiController.php	ChoresApiController::CalculateNextExecutionAssignments	CHORES	1
-controllers/Api/ChoresApiController.php	ChoresApiController::ChoreDetails	CHORES_VIEW	1
-controllers/Api/ChoresApiController.php	ChoresApiController::Current	CHORES_VIEW	1
-controllers/Api/ChoresApiController.php	ChoresApiController::MergeChores	MASTER_DATA_EDIT	1
 controllers/Api/ConsumptionEventsApiController.php	ConsumptionEventsApiController::Read	STOCK_VIEW	1
 controllers/Api/ConsumptionEventsApiController.php	ConsumptionEventsApiController::Write	STOCK_CONSUME	1
 controllers/Api/ConsumptionEventsApiController.php	ConsumptionEventsApiController::Write	STOCK_VIEW	1
@@ -66,11 +59,7 @@ controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController:
 controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::SetRequirement	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RenderApiKeysPage	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RotateApiKey	ADMIN	1
-controllers/Api/RecipesApiController.php	RecipesApiController::ConsumeRecipe	RECIPES_VIEW	1
 controllers/Api/RecipesApiController.php	RecipesApiController::ConsumeRecipe	STOCK_CONSUME	1
-controllers/Api/RecipesApiController.php	RecipesApiController::CopyRecipe	RECIPES	1
-controllers/Api/RecipesApiController.php	RecipesApiController::CopyRecipe	RECIPES_VIEW	1
-controllers/Api/RecipesApiController.php	RecipesApiController::GetRecipeFulfillment	RECIPES_VIEW	2
 controllers/Api/RolesApiController.php	RolesApiController::CreateRole	USERS_EDIT	2
 controllers/Api/RolesApiController.php	RolesApiController::DeleteRole	USERS_EDIT	2
 controllers/Api/RolesApiController.php	RolesApiController::EditRole	USERS_EDIT	2
@@ -83,7 +72,6 @@ controllers/Api/StockApiController.php	StockApiController::AddProduct	STOCK_PURC
 controllers/Api/StockApiController.php	StockApiController::AddProductByBarcode	STOCK_PURCHASE	1
 controllers/Api/StockApiController.php	StockApiController::ConsumeProduct	STOCK_CONSUME	1
 controllers/Api/StockApiController.php	StockApiController::ConsumeProductByBarcode	STOCK_CONSUME	1
-controllers/Api/TasksApiController.php	TasksApiController::Current	TASKS_VIEW	1
 controllers/Api/UsersApiController.php	UsersApiController::AddPermission	USERS_EDIT	2
 controllers/Api/UsersApiController.php	UsersApiController::CreateUser	USERS_CREATE	2
 controllers/Api/UsersApiController.php	UsersApiController::DeleteUser	USERS_EDIT	2
@@ -144,7 +132,6 @@ controllers/UsersController.php	UsersController::UserEditForm	USERS_EDIT	2
 controllers/UsersController.php	UsersController::UsersList	USERS_READ	1
 mcp/src/tools/consume-product.ts	consumeProduct	STOCK_CONSUME	1
 mcp/src/tools/purchase-product.ts	purchaseProduct	STOCK_PURCHASE	1
-mcp/src/tools/recipes-i-can-cook.ts	recipesICanCook	RECIPES_VIEW	1
 middleware/TraceMiddleware.php	TraceMiddleware::MayTrace	ADMIN	1
 public/viewjs/consumptioninbox.js	(file)	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayAddMealPlanRecipeToShoppingList	RECIPES	1
@@ -157,13 +144,7 @@ public/viewjs/mealplan.js	mayConsumeMealPlanRecipe	RECIPES_VIEW	1
 public/viewjs/mealplan.js	mayConsumeMealPlanRecipe	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayConsumeMealPlanRecipe	STOCK_PURCHASE	1
 services/ApplicationService.php	ApplicationService::CallerMaySeeEnvironment	ADMIN	1
-services/CalendarService.php	CalendarService::GetEvents	BATTERIES_VIEW	1
-services/CalendarService.php	CalendarService::GetEvents	CHORES_VIEW	1
-services/CalendarService.php	CalendarService::GetEvents	MEALPLAN_VIEW	1
-services/CalendarService.php	CalendarService::GetEvents	STOCK_VIEW	1
-services/CalendarService.php	CalendarService::GetEvents	TASKS_VIEW	1
 services/ChoresService.php	ChoresService::TrackChore	STOCK_CONSUME	3
-services/ChoresService.php	ChoresService::UndoChoreExecution	STOCK_EDIT	3
 services/ConsumptionEventService.php	ConsumptionEventService::Link	STOCK_EDIT	1
 services/ConsumptionEventService.php	ConsumptionEventService::RequireConsume	STOCK_CONSUME	1
 services/ConsumptionEventService.php	ConsumptionEventService::RequireConsume	STOCK_VIEW	1
@@ -198,17 +179,16 @@ services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	RECIPES_VIEW
 services/Labels/FieldCatalogue.php	FieldCatalogue::DomainPermission	STOCK_VIEW	1
 services/OAuth/LoginRequirement.php	LoginRequirement::PasswordKeepers	ADMIN	1
 services/OAuth/OAuthScopes.php	OAuthScopes::CONSUME	STOCK_CONSUME	1
+services/OAuth/OAuthScopes.php	OAuthScopes::FILE_READS	EQUIPMENT_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::FILE_READS	RECIPES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	BATTERIES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	CHORES_VIEW	1
+services/OAuth/OAuthScopes.php	OAuthScopes::LABEL_READS	RECIPES_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_CONSUME	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_PURCHASE	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PURCHASE	STOCK_PURCHASE	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	BATTERIES_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	CHORES_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	EQUIPMENT_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	MEALPLAN_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	RECIPES_VIEW	1
 services/OAuth/OAuthScopes.php	OAuthScopes::READS	STOCK_VIEW	1
-services/OAuth/OAuthScopes.php	OAuthScopes::READS	TASKS_VIEW	1
 services/RecipesService.php	RecipesService::ConsumeRecipe	STOCK_PURCHASE	3
 services/RolesService.php	RolesService::SetPermissions	USERS_EDIT	1
 services/RolesService.php	RolesService::SetUserRoles	USERS_EDIT	1

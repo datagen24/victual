@@ -50,7 +50,7 @@ class CalendarIdentityTest extends PgsqlSchemaTestCase
 		// 0299) is required by CalendarApiController::Ical() itself now - this test drives
 		// that route through a real session, not the special-purpose sharing-link secret,
 		// so it needs the leaf like every other domain permission below it.
-		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9600, id FROM permission_hierarchy WHERE name IN ('STOCK_VIEW', 'TASKS_VIEW', 'CHORES_VIEW', 'BATTERIES', 'MEALPLAN_VIEW', 'CALENDAR_VIEW')");
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9600, id FROM permission_hierarchy WHERE name IN ('STOCK_ENTRIES_READ', 'PRODUCTS_READ', 'TASKS_READ', 'CHORES_READ', 'BATTERIES_READ', 'MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'RECIPES_READ', 'CALENDAR_VIEW')");
 
 		// Create a session for the test user
 		self::$sessionKey = 'calendar-test-session-' . uniqid();
@@ -464,7 +464,7 @@ class CalendarIdentityTest extends PgsqlSchemaTestCase
 				(19104, '2026-03-08', 'product', NULL, 19100, NULL, 19103),
 				(19105, '2026-03-08', 'product', NULL, 19102, NULL, 19100);
 			INSERT INTO users (id, username, password) VALUES (19100, 'calendar-facts-task-reader', 'fixture');
-			INSERT INTO user_permissions (user_id, permission_id) SELECT 19100, id FROM permission_hierarchy WHERE name IN ('CALENDAR_VIEW', 'TASKS_VIEW');
+			INSERT INTO user_permissions (user_id, permission_id) SELECT 19100, id FROM permission_hierarchy WHERE name IN ('CALENDAR_VIEW', 'TASKS_READ');
 			INSERT INTO user_settings (user_id, key, value) VALUES (9600, 'calendar_color_tasks', '#123456');
 			SQL);
 		$limitedSession = 'calendar-facts-task-reader';
@@ -550,6 +550,14 @@ class CalendarIdentityTest extends PgsqlSchemaTestCase
 
 			$limited = $this->calendarPageEvents($limitedSession, $zone);
 			self::assertSame(['task', 'task'], array_column($limited, 'event_type'));
+
+			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 19100, id FROM permission_hierarchy WHERE name IN ('MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'STOCK_ENTRIES_READ')");
+			$types = array_column($this->calendarPageEvents($limitedSession, $zone), 'event_type');
+			self::assertContains('meal_plan_note', $types);
+			self::assertNotContains('meal_plan_recipe', $types);
+			self::assertNotContains('meal_plan_product', $types);
+			self::assertNotContains('stock', $types);
+			self::$db->exec("DELETE FROM user_permissions WHERE user_id = 19100 AND permission_id IN (SELECT id FROM permission_hierarchy WHERE name IN ('MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'STOCK_ENTRIES_READ'))");
 
 			$feed = $this->dispatchRequest(['method' => 'GET', 'path' => '/api/calendar/ical', 'cookie' => self::$sessionKey], $zone);
 			self::assertSame(200, $feed['status'], $feed['body']);
