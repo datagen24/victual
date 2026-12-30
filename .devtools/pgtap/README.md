@@ -266,6 +266,8 @@ its plan, a function by the tuples it reads (see the next section).
 | `mqtt_state_stock_dates` | view | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `mqtt_state_due_counts` | function | MQTT due and expired product counts | `scaling/012-mqtt-state-due-counts.sql` |
 | `calendar_event_facts` | view | calendar page and iCal feed | `059-calendar-event-facts.sql` |
+| `refill_estimate` | function | One estimate per fill in a refill list | `scaling/015-refill-calendar.sql` |
+| `refill_status` | function | One status per estimate in a refill list | `scaling/015-refill-calendar.sql` |
 | `consumption_event_effective_state` | function | Consumption event reads, bookings and undo | `scaling/011-consumption-event-effective-state.sql` |
 | `stock_missing_products` | view | `GET /api/stock/volatile`; the overview reads it | `scaling/001-stock-ledger.sql` |
 | `uihelper_stock_current_overview` | view | stock overview page, MQTT stock state | `scaling/001-stock-ledger.sql` |
@@ -470,6 +472,8 @@ that is new or changed since 0322 names the issue instead.
 | `stock_lineage_families` | function | 0304 | `030-stock-lineage.sql` |
 | `stock_lineage_backfill` | function | 0304, redefined 0309 | `030-stock-lineage.sql`, `034-audit1012-unit-change.sql` |
 | `stock_lineage_violations` | function | 0304 | `030-stock-lineage.sql` |
+| `refill_estimate` | function | #1162 | `065-refill-estimate.sql`, `scaling/015-refill-calendar.sql` |
+| `refill_status` | function | #1162 | `065-refill-estimate.sql`, `scaling/015-refill-calendar.sql` |
 | `consumption_event_effective_state` | function | Managed file, events from 0305 | `062-consumption-event-effective-state.sql`, `scaling/011-consumption-event-effective-state.sql` |
 | `consumption_recipe_rights` | view | Managed file, tables from 0305 | `056-consumption-recipe-rights.sql`, `scaling/010-consumption-recipe-rights.sql` |
 | `trg_consumption_share_not_owner` (trigger `consumption_share_not_owner`) | function + trigger | 0305 | `031-consumption-recipes.sql` |
