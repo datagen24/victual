@@ -139,6 +139,9 @@ answered question 5).
 | 0327 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 8, [plan 47](../docs/plans/47-oauth-implementation.md) piece 2 — `victual_auth.auth_audit` and the permission leaf `AUTH_AUDIT_VIEW` under `USERS_READ` | claimed (plan 47) |
 | 0328 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decision 2, [plan 47](../docs/plans/47-oauth-implementation.md) piece 3 — `oauth_link_requests`, the account link a browser session has started | claimed (plan 47) |
 | 0329 | [Plan 47](../docs/plans/47-oauth-implementation.md) piece 5 — `oauth_grants.used_scopes`, the scopes a client has used so far with a user's grant | claimed (plan 47) |
+| 0330 | [Issue 1181](https://github.com/datagen24/victual/issues/1181), versioned database error registry and domain operation result type | claimed (issue 1181) |
+
+Updated on 2026-12-29: issue 1181 takes **0330**. The next unclaimed number is **0331**.
 
 Updated on 2026-12-29: plan 47's connected apps take the next free number, **0329**. No other claim
 moves. The next unclaimed number is **0330**.
