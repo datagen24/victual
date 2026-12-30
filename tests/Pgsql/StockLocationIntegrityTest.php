@@ -106,6 +106,99 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::state());
 	}
 
+	public function testTransferChecksBothActiveLocationsBeforeAvailableStock(): void
+	{
+		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 501');
+		$before = self::state();
+		foreach ([[501, 999, 'Source location does not exist'], [502, 501, 'Destination location does not exist']] as [$source, $destination, $message])
+		{
+			$request = self::request('POST', ['amount' => 1, 'location_id_from' => $source, 'location_id_to' => $destination]);
+			self::assertError(self::$api->TransferProduct($request, new Response(), ['productId' => 501]), $message);
+			self::assertSame($before, self::state());
+		}
+	}
+
+	public function testSplitTransferPreservesTheBookingPriceForAnImportedFloat(): void
+	{
+		$sourceId = self::insertStock(501, 2);
+		self::$db->exec("UPDATE stock SET price = 1.2345678901234567 WHERE id = $sourceId");
+		$request = self::request('POST', ['amount' => '0.7531234567890123', 'location_id_from' => 501, 'location_id_to' => 502]);
+		$response = self::$api->TransferProduct($request, new Response(), ['productId' => 501]);
+		self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+
+		self::assertSame(0.7531234567890123, self::$db->query('SELECT amount FROM stock WHERE product_id = 501 AND location_id = 502')->fetchColumn());
+		$booking = self::$db->query("SELECT price FROM stock_log WHERE product_id = 501 AND transaction_type = 'transfer_to'")->fetchColumn();
+		self::assertSame(1.2345678901234567, $booking);
+		self::assertSame($booking, self::$db->query('SELECT price FROM stock WHERE product_id = 501 AND location_id = 502')->fetchColumn());
+		self::assertSame(1.2345678901234567, self::$db->query("SELECT price FROM stock WHERE id = $sourceId")->fetchColumn());
+	}
+
+	public function testWholeTransferRetainsAnImportedNegativeRowId(): void
+	{
+		self::$db->exec("INSERT INTO stock(id, product_id, amount, stock_id, location_id) VALUES (-7, 501, 2, 'import', 501)");
+		$request = self::request('POST', ['amount' => 2, 'location_id_from' => 501, 'location_id_to' => 502]);
+		$response = self::$api->TransferProduct($request, new Response(), ['productId' => 501]);
+		self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+		self::assertSame(-7, self::$db->query('SELECT id FROM stock WHERE product_id = 501 AND location_id = 502')->fetchColumn());
+		self::assertSame([-7, -7], array_column(json_decode((string)$response->getBody(), true), 'stock_row_id'));
+	}
+
+	public static function transferAmounts(): array
+	{
+		return ['whole entry' => [4], 'split entry' => [1]];
+	}
+
+	#[DataProvider('transferAmounts')]
+	public function testTransferPreservesTheStockFieldsAndNamesBothBookingRows(int $amount): void
+	{
+		self::$db->exec('UPDATE locations SET is_freezer = 1 WHERE id = 502');
+		self::$db->exec('UPDATE products SET default_best_before_days_after_freezing = -1 WHERE id = 501');
+		$store = self::$db->prepare('INSERT INTO shopping_locations (name) VALUES (?) RETURNING id');
+		$store->execute(["Transfer source store $amount"]);
+		$sourceId = self::insertStock(501, 4);
+		$decorate = self::$db->prepare("UPDATE stock SET purchased_date = '2025-03-01', price = 0, legacy_zero_price = 1,
+			shopping_location_id = ?, open = 1, opened_date = '2025-03-02', note = 'Open box',
+			row_created_timestamp = '2025-03-01 08:15:00', import_epoch = label_current_import_epoch() + 1 WHERE id = ?");
+		$decorate->execute([$store->fetchColumn(), $sourceId]);
+		$before = self::$db->query("SELECT * FROM stock WHERE id = $sourceId")->fetch(PDO::FETCH_ASSOC);
+
+		$request = self::request('POST', ['amount' => $amount, 'location_id_from' => 501, 'location_id_to' => 502]);
+		$response = self::$api->TransferProduct($request, new Response(), ['productId' => 501]);
+		self::assertSame(200, $response->getStatusCode(), (string)$response->getBody());
+
+		$destination = self::$db->query('SELECT * FROM stock WHERE product_id = 501 AND location_id = 502')->fetch(PDO::FETCH_ASSOC);
+		self::assertIsArray($destination);
+		self::assertSame((float)$amount, (float)$destination['amount']);
+		self::assertSame('2999-12-31', $destination['best_before_date']);
+		$changed = ['id', 'amount', 'location_id', 'best_before_date', 'import_epoch', 'row_created_timestamp'];
+		self::assertSame(array_diff_key($before, array_flip($changed)), array_diff_key($destination, array_flip($changed)));
+		$atSource = self::$db->query('SELECT * FROM stock WHERE product_id = 501 AND location_id = 501')->fetchAll(PDO::FETCH_ASSOC);
+		if ($amount === 4)
+		{
+			self::assertSame([], $atSource);
+			self::assertSame($sourceId, $destination['id']);
+			self::assertSame($before['import_epoch'], $destination['import_epoch']);
+			self::assertSame($before['row_created_timestamp'], $destination['row_created_timestamp']);
+		}
+		else
+		{
+			self::assertNotSame($sourceId, $destination['id']);
+			self::assertSame(self::$db->query('SELECT label_current_import_epoch()')->fetchColumn(), $destination['import_epoch']);
+			self::assertNotNull($destination['row_created_timestamp']);
+			self::assertNotSame($before['row_created_timestamp'], $destination['row_created_timestamp']);
+			self::assertCount(1, $atSource);
+			self::assertSame(3.0, (float)$atSource[0]['amount']);
+			unset($before['amount'], $atSource[0]['amount']);
+			self::assertSame($before, $atSource[0]);
+		}
+
+		$bookings = json_decode((string)$response->getBody(), true);
+		self::assertCount(2, $bookings);
+		$rowIds = array_column($bookings, 'stock_row_id', 'transaction_type');
+		self::assertSame($sourceId, $rowIds['transfer_from']);
+		self::assertSame($destination['id'], $rowIds['transfer_to']);
+	}
+
 	public function testPurchaseUsesAnInactiveDefaultOnlyWhenTheLocationIsOmitted(): void
 	{
 		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 502');
@@ -162,7 +255,7 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 
 	public function testStockAdditionRequiresAPositiveIntegerStockRowId(): void
 	{
-		$mapping = DomainResult::ForStockAddition(self::$db);
+		$mapping = DomainResult::ForStockLocation(self::$db);
 		$row = ['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '1'];
 		self::assertSame(1, $mapping->RequireStockRowId([$row]));
 		self::assertSame(2147483647, $mapping->RequireStockRowId([['payload' => '2147483647'] + $row]));
@@ -183,6 +276,16 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 				self::assertSame('The database returned an invalid domain operation result', $error->getMessage());
 			}
 		}
+	}
+
+	public function testWholeTransferRejectsADifferentPositiveStockRowId(): void
+	{
+		$mapping = DomainResult::ForStockLocation(self::$db);
+		$row = ['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '18'];
+
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireExistingStockRowId([$row], 17);
 	}
 
 	public function testInvalidReturnedStockIdRollsBackBothInserts(): void
@@ -208,6 +311,61 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		finally
 		{
 			$migrator->exec('DROP TRIGGER fixture_invalid_stock_id ON stock; DROP FUNCTION fixture_invalid_stock_id()');
+		}
+	}
+
+	public function testTransferRollsBackWhenTheDestinationWriteProducesNoStockRow(): void
+	{
+		self::insertStock(501);
+		$before = self::state();
+		$migrator = self::MigratorPdo();
+		$migrator->exec('CREATE FUNCTION fixture_skip_transfer_write() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RETURN NULL; END; $$;
+			CREATE TRIGGER fixture_skip_transfer_write BEFORE UPDATE OF location_id ON stock
+			FOR EACH ROW WHEN (OLD.location_id IS DISTINCT FROM NEW.location_id) EXECUTE FUNCTION fixture_skip_transfer_write()');
+		try
+		{
+			try
+			{
+				StockService::GetInstance()->TransferProduct(501, 2, 501, 502);
+				self::fail('The transfer completed without moving its stock row');
+			}
+			catch (\Error $error)
+			{
+				self::assertSame('The transfer destination write did not return a stock row', $error->getMessage());
+				self::assertInstanceOf(\PDOException::class, $error->getPrevious());
+				self::assertSame('P0002', $error->getPrevious()->errorInfo[0]);
+			}
+			self::assertSame($before, self::state());
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fixture_skip_transfer_write ON stock; DROP FUNCTION fixture_skip_transfer_write()');
+		}
+	}
+
+	public function testUnrelatedConstraintOnTheSplitInsertKeepsItsDatabaseError(): void
+	{
+		self::insertStock(501);
+		$before = self::state();
+		$migrator = self::MigratorPdo();
+		$migrator->exec('ALTER TABLE stock ADD CONSTRAINT fixture_transfer_location CHECK (location_id <> 502)');
+		try
+		{
+			try
+			{
+				StockService::GetInstance()->TransferProduct(501, 1, 501, 502);
+				self::fail('The unrelated check should have refused the split insert');
+			}
+			catch (\PDOException $exception)
+			{
+				self::assertSame('23514', $exception->errorInfo[0]);
+			}
+			self::assertSame($before, self::state());
+		}
+		finally
+		{
+			$migrator->exec('ALTER TABLE stock DROP CONSTRAINT fixture_transfer_location');
 		}
 	}
 
