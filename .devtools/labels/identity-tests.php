@@ -331,16 +331,19 @@ try
 	Check($reply->getStatusCode() === 200 && json_decode((string)$reply->getBody(), true)['status'] === 'resolved', 'Authorized HTTP resolution: ' . (string)$reply->getBody());
 	$reply = $controller->LocationContext($request, new Slim\Psr7\Response(), ['locationId' => '1']);
 	Check(json_decode((string)$reply->getBody(), true)['import_epoch'] === 2, 'HTTP context carries epoch');
+	// This fixture supplies resolved permissions directly. Exercise each generic route with its own grant.
+	$db->exec("UPDATE user_permissions_resolved SET permission_name = 'LOCATIONS_READ' WHERE id = 1");
 	$generic = new Victual\Controllers\Api\GenericEntityApiController($container);
 	foreach (['GetObject' => ['entity' => 'locations', 'objectId' => 1], 'GetObjects' => ['entity' => 'locations']] as $method => $args)
 	{
 		$reply = $generic->$method($request, new Slim\Psr7\Response(), $args);
 		Check($reply->getStatusCode() === 200 && !str_contains((string)$reply->getBody(), 'import_epoch'), 'Existing ' . $method . ' response excludes epoch');
 	}
-	$db->exec("INSERT INTO user_permissions_resolved VALUES (2, 1, 'MASTER_DATA_EDIT')");
+	$db->exec("UPDATE user_permissions_resolved SET permission_name = 'LOCATIONS_UPDATE' WHERE id = 1");
 	$edit = $request->withMethod('PUT')->withHeader('Content-Type', 'application/json')->withParsedBody(['name' => 'Edited shelf', 'import_epoch' => 999]);
 	$reply = $generic->EditObject($edit, new Slim\Psr7\Response(), ['entity' => 'locations', 'objectId' => 1]);
 	Check($reply->getStatusCode() === 204 && $identity->LocationContext(1)['import_epoch'] === 2, 'Generic edit cannot forge import epoch');
+	$db->exec("UPDATE user_permissions_resolved SET permission_name = 'STOCK_VIEW' WHERE id = 1");
 	$db->exec('DELETE FROM locations WHERE id = 1');
 	$reply = $controller->Resolve($request, new Slim\Psr7\Response(), ['code' => $apiUid]);
 	Check(json_decode((string)$reply->getBody(), true)['status'] === 'retired', 'HTTP retirement is distinct');
