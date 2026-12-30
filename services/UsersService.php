@@ -470,24 +470,34 @@ class UsersService extends BaseService
 			return self::$UserSettingsCache[$userId][$settingKey];
 		}
 
-		$value = null;
-		$settingRow = $this->DB->user_settings()->where('user_id = :1 AND key = :2', $userId, $settingKey)->fetch();
-		if ($settingRow !== null)
-		{
-			$value = $settingRow->value;
-		}
-		else
-		{
-			// Use the configured default values for a missing setting, otherwise return NULL
-			global $VICTUAL_DEFAULT_USER_SETTINGS;
-			if (array_key_exists($settingKey, $VICTUAL_DEFAULT_USER_SETTINGS))
-			{
-				$value = $VICTUAL_DEFAULT_USER_SETTINGS[$settingKey];
-			}
-		}
-
+		$value = $this->GetUncachedUserSetting($userId, $settingKey);
 		self::$UserSettingsCache[$userId][$settingKey] = $value;
 		return $value;
+	}
+
+	/** Reads the current override and falls back to the live, typed configuration. */
+	public function GetUncachedUserSetting($userId, $settingKey)
+	{
+		$statement = DatabaseService::GetInstance()->ExecuteDbQuery($this->UserSettingOverridesSql() . ' AND key = ?', [$userId, $settingKey]);
+		$settingRow = $statement->fetch(\PDO::FETCH_ASSOC);
+		if ($settingRow !== false)
+		{
+			return $settingRow['value'];
+		}
+
+		global $VICTUAL_DEFAULT_USER_SETTINGS;
+		return $VICTUAL_DEFAULT_USER_SETTINGS[$settingKey] ?? null;
+	}
+
+	private function UserSettingOverridesSql(): string
+	{
+		if (DatabaseService::GetInstance()->GetDialect()->GetName() === 'sqlite')
+		{
+			return 'SELECT key, value FROM user_settings WHERE user_id = ?';
+		}
+
+		// The database defaults are synced as text at migration time.
+		return 'SELECT key, value FROM public.user_settings_resolved WHERE user_id = ? AND is_override IS TRUE';
 	}
 
 	/**
@@ -500,10 +510,10 @@ class UsersService extends BaseService
 	public function GetUserSettings($userId)
 	{
 		$settings = [];
-		$settingRows = $this->DB->user_settings()->where('user_id = :1', $userId)->fetchAll();
-		foreach ($settingRows as $settingRow)
+		$statement = DatabaseService::GetInstance()->ExecuteDbQuery($this->UserSettingOverridesSql(), [$userId]);
+		foreach ($statement->fetchAll(\PDO::FETCH_ASSOC) as $settingRow)
 		{
-			$settings[$settingRow->key] = $settingRow->value;
+			$settings[$settingRow['key']] = $settingRow['value'];
 		}
 
 		// Use the configured default values for all missing settings

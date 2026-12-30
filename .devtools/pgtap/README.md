@@ -138,6 +138,10 @@ The last block reads `pg_proc` for `IMMUTABLE`
 and `PARALLEL SAFE`, and counts this transaction's table scans in `pg_stat_xact_user_tables` around a
 sample of every kind of input. A control read of `products` shows that the counter moves.
 
+The [resolved user settings tests](055-user-settings-resolved.sql) check per-user overrides,
+synced defaults, stored NULL, and bounded reads when unrelated users and settings grow.
+The host tests cover live configuration defaults and their types.
+
 The [price reader tests](039-price-readers.sql) cover migration 0316 (issue #774, ADR-0045
 option B): `stock_current.value_incomplete` and the overview's copy, and the accepted differences D1
 to D4 in `products_price_history`, `products_average_price`, `products_last_purchased`,
