@@ -4,6 +4,7 @@ namespace Victual\Services\OAuth;
 
 use Victual\Controllers\Api\EInvalidApiQuery;
 use Victual\Controllers\Users\User;
+use Victual\Middleware\Auth\ProviderLoginRequiredException;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
 use Victual\Services\SessionService;
@@ -32,20 +33,32 @@ class LoginRequirement extends BaseService
 	 * The lock makes Set() wait until the session is there to be ended, and this wait for Set(), so
 	 * that no session slips in while the requirement is being turned on. Logins do not block each other.
 	 *
-	 * @return string|null The session key, or null when the password may not open one
+	 * @return string|null The session key, or null if the account or password changed during verification
+	 * @throws ProviderLoginRequiredException When the account has to use Keycloak
 	 */
-	public function OpenPasswordSession(int $userId, bool $stayLoggedIn): ?string
+	public function OpenPasswordSession(int $userId, #[\SensitiveParameter] string $verifiedHash, bool $stayLoggedIn): ?string
 	{
-		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $stayLoggedIn)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $verifiedHash, $stayLoggedIn)
 		{
 			if (OAuthSettings::OffersLogin())
 			{
 				$this->Run('LOCK TABLE oauth_login_settings IN SHARE MODE', []);
+			}
 
-				if ($this->IsInForce() && !in_array($userId, self::PasswordKeepers(), true))
-				{
-					return null;
-				}
+			// Verification ran outside the transaction. A disable or password change either
+			// wins here, or waits for the insert and removes the session with the others.
+			$hash = DatabaseService::GetInstance()->ExecuteCredentialStatement(
+				'SELECT password FROM users WHERE id = ? AND disabled_at IS NULL FOR SHARE', [$userId]
+			)->fetchColumn();
+
+			if ($hash === false || !hash_equals($verifiedHash, $hash))
+			{
+				return null;
+			}
+
+			if ($this->IsInForce() && !in_array($userId, self::PasswordKeepers(), true))
+			{
+				throw new ProviderLoginRequiredException();
 			}
 
 			return SessionService::GetInstance()->CreateSession($userId, $stayLoggedIn);

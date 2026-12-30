@@ -100,13 +100,18 @@ class PasswordLogin
 		// before, so it grew for the life of the installation (sweep finding S19).
 		SessionService::GetInstance()->RemoveExpiredSessions();
 
-		$sessionKey = LoginRequirement::GetInstance()->OpenPasswordSession((int)$user->id, $stayLoggedInPermanently)
-			?? throw new ProviderLoginRequiredException();
+		$sessionKey = LoginRequirement::GetInstance()->OpenPasswordSession((int)$user->id, $user->password, $stayLoggedInPermanently);
+
+		if ($sessionKey === null)
+		{
+			return false;
+		}
+
 		SessionCookie::Set($sessionKey, $stayLoggedInPermanently);
 
 		if (password_needs_rehash($user->password, PASSWORD_ARGON2ID))
 		{
-			DatabaseService::GetInstance()->ExecuteCredentialStatement('UPDATE users SET password = ? WHERE id = ?', [password_hash($inputPassword, PASSWORD_ARGON2ID), $user->id]);
+			DatabaseService::GetInstance()->ExecuteCredentialStatement('UPDATE users SET password = ? WHERE id = ? AND password = ?', [password_hash($inputPassword, PASSWORD_ARGON2ID), $user->id, $user->password]);
 		}
 
 		return true;
