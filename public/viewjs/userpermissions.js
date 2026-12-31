@@ -2,10 +2,13 @@ var hadDirectAdmin = $('input.permission-cb[data-permission-name=ADMIN]').attr('
 var selectedPermissions = Victual.PermissionTree(Victual.CanEditPermissions);
 function savePermissions(endpoint, body)
 {
+	// EndUiBusy enables every input, including grants that were read-only before the save.
+	var disabledBeforeSave = $('#permissions-form :input:disabled');
 	Victual.FrontendHelpers.BeginUiBusy('permissions-form');
 	Victual.Api.Put(endpoint, body, function () { window.location.reload(); }, function (xhr)
 	{
 		Victual.FrontendHelpers.EndUiBusy('permissions-form');
+		disabledBeforeSave.prop('disabled', true);
 		Victual.Api.DefaultErrorHandler(xhr);
 	});
 }

@@ -16,6 +16,8 @@ const assert = require('node:assert/strict');
 		await page.locator('#role-code').fill('TEST_' + token);
 		await page.locator('[data-permission-name=STOCK_VIEW]').check();
 		// Fail only the grants step. A creator can retry it without editing the new role.
+		const covered = page.locator('[data-permission-name=STOCK_ENTRIES_READ]');
+		assert.equal(await covered.isDisabled(), true);
 		const saves = [];
 		page.on('request', request =>
 		{
@@ -28,6 +30,8 @@ const assert = require('node:assert/strict');
 		await page.locator('#role-save').click();
 		await page.waitForFunction(() => Victual.EditObjectId && !document.querySelector('#role-save').disabled);
 		const id = await page.evaluate(() => Victual.EditObjectId);
+		assert.equal(await covered.isDisabled(), true, 'a grant covered by STOCK_VIEW stays read-only after failure');
+		assert.equal(await page.locator('[data-permission-name=STOCK_VIEW]').isEnabled(), true);
 		for (const field of ['code', 'name', 'description']) assert.equal(await page.locator('#role-' + field).isDisabled(), true);
 		await page.locator('#role-save').click();
 		await page.waitForURL('**/roles');
@@ -64,6 +68,17 @@ const assert = require('node:assert/strict');
 		const cb = page.locator('[data-permission-name=STOCK_VIEW]');
 		assert.equal(await cb.isChecked(), true);
 		assert.equal(await cb.isDisabled(), true);
+		// A failed role assignment must preserve the inherited grant until a successful reload.
+		await page.route('**/api/users/*/roles', route => route.fulfill({
+			status: 500, contentType: 'application/json', body: '{"error_message":"forced"}'
+		}), { times: 1 });
+		await Promise.all([
+			page.waitForResponse(response => response.url().endsWith('/api/users/' + user.id + '/roles') && response.status() === 500),
+			page.locator('#roles-save').click()
+		]);
+		await page.waitForFunction(() => !document.querySelector('#roles-save').disabled);
+		assert.equal(await cb.isDisabled(), true, 'inherited grants stay read-only on retry');
+		assert.equal(await page.locator('#user-roles').isEnabled(), true);
 		await page.locator('#user-roles').selectOption([]);
 		await Promise.all([page.waitForNavigation(), page.locator('#roles-save').click()]);
 		assert.equal(await cb.isChecked(), true);

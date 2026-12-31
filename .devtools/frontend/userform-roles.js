@@ -131,6 +131,15 @@ const assert = require('node:assert/strict');
 		assert.equal(userPosts, 1, 'Enter or click after the roles failure must not POST a second user');
 		assert.equal((await api('users')).filter(user => user.username.includes(token) && user.username.includes('fail')).length, 1, 'only one user was created');
 
+		// A delegated creator may list users but lack the reads for the permissions page.
+		await page.goto(base + '/user/new');
+		await page.evaluate(() => { Victual.CanReadUserGrants = false; });
+		await fillAndSave('userform-no-grants-' + token);
+		await alert.waitFor({ state: 'visible' });
+		const fallback = alert.locator('a');
+		assert.equal(new URL(await fallback.getAttribute('href'), base).pathname, '/users');
+		assert.equal(await fallback.innerText(), await fallback.getAttribute('data-text-list'));
+
 		console.log('USERFORM ROLES CHECKS PASSED');
 	}
 	finally { await browser.close(); }

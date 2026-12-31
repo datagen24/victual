@@ -2,11 +2,14 @@ var selectedPermissions = Victual.PermissionTree(Victual.CanEditPermissions);
 $('#role-save').on('click', function ()
 {
 	if (Victual.CanEditRole && !Victual.FrontendHelpers.ValidateForm('role-form', true)) return;
+	// EndUiBusy enables every input, including grants that were read-only before the save.
+	var disabledBeforeSave = $('#role-form :input:disabled');
 	Victual.FrontendHelpers.BeginUiBusy('role-form');
 	var data = { name: $('#role-name').val(), description: $('#role-description').val() };
 	function failed(xhr)
 	{
 		Victual.FrontendHelpers.EndUiBusy('role-form');
+		disabledBeforeSave.prop('disabled', true);
 		$('#role-code').prop('disabled', !!Victual.EditObjectId);
 		$('#role-name, #role-description').prop('disabled', !Victual.CanEditRole);
 		Victual.Api.DefaultErrorHandler(xhr);
