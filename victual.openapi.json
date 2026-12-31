@@ -12890,7 +12890,7 @@
 					"Consumption recipes"
 				],
 				"summary": "List the consumption recipes the caller owns or holds a share on",
-				"description": "Requires STOCK_VIEW. A recipe the caller holds no share on is absent from the list; household membership alone grants no access.",
+				"description": "Requires CONSUMPTION_PRESETS_READ. A recipe the caller holds no share on is absent from the list; household membership alone grants no access.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -12926,7 +12926,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Create a consumption recipe",
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. The caller becomes the owner. Each line carries the amount in the unit the person entered; a unit with no entered conversion to the product's stock unit is refused.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_PRESETS_CREATE. The caller becomes the owner. Each line carries the amount in the unit the person entered; a unit with no entered conversion to the product's stock unit is refused.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -12996,7 +12996,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Get a consumption recipe",
-				"description": "Requires STOCK_VIEW and a share on the recipe, or ownership. Answers 404 without one.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and a share on the recipe, or ownership. Answers 404 without one.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -13053,7 +13053,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Change a consumption recipe",
-				"description": "Requires STOCK_VIEW and the edit right. Any of name, note and lines may be sent; lines replace the whole list. What past consumptions booked does not change.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_PRESETS_UPDATE plus the edit right. Any of name, note and lines may be sent; lines replace the whole list. What past consumptions booked does not change.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -13129,7 +13129,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Delete a consumption recipe",
-				"description": "Requires STOCK_VIEW and ownership. Its shares and lines are deleted; the events it produced stay, without the recipe reference, and stock history is unchanged.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_PRESETS_DELETE plus ownership. Its shares and lines are deleted; the events it produced stay, without the recipe reference, and stock history is unchanged.",
 				"responses": {
 					"204": {
 						"description": "Success"
@@ -13181,7 +13181,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Consume every line of a consumption recipe",
-				"description": "Requires STOCK_VIEW, STOCK_CONSUME and the consume right. Every line is booked in one transaction or none is: a missing conversion, a missing right or too little stock books nothing and records no event. The call is idempotent only when request_id is sent. An identical recipe_id, location_id and occurred_at submission answers 200 with replayed true. A changed input answers 409 request_id_conflict without booking. An older event with no stored input fingerprint answers 409 request_id_unverifiable; inspect the existing event before deciding whether a new booking is intended. Omitting occurred_at remains stable across retries; changing recipe lines does not change the original request. A location_id limits consumption to that location, and a shortfall there is a refusal, never a charge to another location. occurred_at, with an offset, sets the booked date to the date written in that offset.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and STOCK_CONSUME plus the consume right. Every line is booked in one transaction or none is: a missing conversion, a missing right or too little stock books nothing and records no event. The call is idempotent only when request_id is sent. An identical recipe_id, location_id and occurred_at submission answers 200 with replayed true. A changed input answers 409 request_id_conflict without booking. An older event with no stored input fingerprint answers 409 request_id_unverifiable; inspect the existing event before deciding whether a new booking is intended. Omitting occurred_at remains stable across retries; changing recipe lines does not change the original request. A location_id limits consumption to that location, and a shortfall there is a refusal, never a charge to another location. occurred_at, with an offset, sets the booked date to the date written in that offset.",
 				"requestBody": {
 					"required": false,
 					"content": {
@@ -13286,7 +13286,7 @@
 					"Consumption recipes"
 				],
 				"summary": "List the caller's own consumption events for a recipe",
-				"description": "Requires STOCK_VIEW and a share on the recipe. Returns the caller's 100 most recent events, newest first; another user's events are never included. A booked event whose bookings were undone in the stock journal reads as undone or partially undone.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_READ plus a share on the recipe. Returns the caller's 100 most recent events, newest first; another user's events are never included. A booked event whose bookings were undone in the stock journal reads as undone or partially undone.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -13348,7 +13348,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Undo one of the caller's consumption events through its recipe",
-				"description": "Requires STOCK_VIEW, STOCK_EDIT and the undo right. Undoes the event's recorded stock bookings, not a recalculation from the recipe. A holder of STOCK_EDIT can undo the same bookings through the stock routes.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and STOCK_BOOKINGS_UNDO plus the undo right. Undoes the event's recorded stock bookings, not a recalculation from the recipe. A holder of STOCK_EDIT can undo the same bookings through the stock routes.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -13425,7 +13425,7 @@
 					"Consumption recipes"
 				],
 				"summary": "List shares",
-				"description": "Requires STOCK_VIEW and the share right. The owner sees every share; a holder of the share right sees only the shares they could change.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_SHARES_READ plus the share right. The owner sees every share; a holder of the share right sees only the shares they could change.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -13485,7 +13485,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Share a consumption recipe with a user",
-				"description": "Requires STOCK_VIEW and the share right. Name the recipient by user_id or username. The owner can grant any right; a holder of the share right can grant only rights they hold, never the share right, and cannot change a share that holds a right they lack. The share is accepted whether or not the recipient holds the global permission a right needs, and does nothing until they do. The answer is 204 whether or not the named user exists: an unknown username, an unknown user_id and the owner write nothing and answer the same as a real user, so 204 does not confirm that the user exists. A right the caller lacks is refused with 403 whether or not the user exists.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_SHARES_CREATE plus the share right. Name the recipient by user_id or username. The owner can grant any right; a holder of the share right can grant only rights they hold, never the share right, and cannot change a share that holds a right they lack. The share is accepted whether or not the recipient holds the global permission a right needs, and does nothing until they do. The answer is 204 whether or not the named user exists: an unknown username, an unknown user_id and the owner write nothing and answer the same as a real user, so 204 does not confirm that the user exists. A right the caller lacks is refused with 403 whether or not the user exists. An upsert that would need a missing share permission leaves the share unchanged.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -13553,7 +13553,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Set a user's share",
-				"description": "Requires STOCK_VIEW and the share right, within the rules of the POST. Replaces the user's rights, and creates the share when the user holds none. The answer is 204 whether or not the user exists; 204 does not confirm that the user exists, and nothing is written for an unknown user or the owner.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_SHARES_UPDATE plus the share right, within the rules of the POST. Replaces the user's rights, and creates the share when the user holds none. The answer is 204 whether or not the user exists; 204 does not confirm that the user exists, and nothing is written for an unknown user or the owner. An upsert that would need a missing share permission leaves the share unchanged.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -13627,7 +13627,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Remove a user's share",
-				"description": "Requires STOCK_VIEW. Any user can remove their own share; the owner, or a holder of the share right within the rules of the POST, can remove another's. A share the caller is not allowed to remove answers exactly as a share that does not exist, and nothing is removed.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_SHARES_DELETE. Any user can remove their own share; the owner, or a holder of the share right within the rules of the POST, can remove another's. A share the caller is not allowed to remove answers exactly as a share that does not exist, and nothing is removed.",
 				"responses": {
 					"204": {
 						"description": "Success"
@@ -13687,7 +13687,7 @@
 					"Consumption recipes"
 				],
 				"summary": "Transfer ownership to a user who holds a share",
-				"description": "Requires STOCK_VIEW and ownership. The new owner's share is deleted and the previous owner becomes a share holder with every right, whom the new owner can then revoke.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_PRESETS_UPDATE and CONSUMPTION_SHARES_UPDATE plus ownership. The new owner's share is deleted plus the previous owner becomes a share holder with every right, whom the new owner can then revoke.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -13860,7 +13860,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_UPDATE. Scoped to the authenticated user.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -13923,7 +13923,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_EVENTS_READ. Scoped to the authenticated user.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -14055,7 +14055,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_DELETE. Scoped to the authenticated user."
 			}
 		},
 		"/consumption/events/{source_system}/{source_event_id}/resolve": {
@@ -14140,7 +14140,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_UPDATE. Scoped to the authenticated user. Approving a unit also requires CONSUMPTION_MAPPINGS_UPDATE.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -14225,7 +14225,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_EVENTS_READ. Scoped to the authenticated user."
 			}
 		},
 		"/consumption/events/batch": {
@@ -14314,7 +14314,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_UPDATE. Scoped to the authenticated user."
 			}
 		},
 		"/consumption/mappings": {
@@ -14352,7 +14352,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_MAPPINGS_READ. Scoped to the authenticated user."
 			}
 		},
 		"/consumption/mappings/{source_system}/{medication_ref}": {
@@ -14437,7 +14437,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_MAPPINGS_UPDATE. Scoped to the authenticated user.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -14500,7 +14500,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_MAPPINGS_READ. Scoped to the authenticated user.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -14556,7 +14556,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_MAPPINGS_DELETE. Scoped to the authenticated user. Removing event history also requires CONSUMPTION_EVENTS_DELETE.",
 				"parameters": [
 					{
 						"name": "source_system",
@@ -14641,7 +14641,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_PRESETS_READ. Scoped to the authenticated user."
 			}
 		},
 		"/consumption/events/resolve": {
@@ -14696,7 +14696,7 @@
 				"tags": [
 					"Consumption events"
 				],
-				"description": "Requires STOCK_VIEW and STOCK_CONSUME. Scoped to the authenticated user."
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_EVENTS_UPDATE. Scoped to the authenticated user. Approving a unit also requires CONSUMPTION_MAPPINGS_UPDATE."
 			}
 		},
 		"/consumption/recipes/{recipeId}/refill": {
@@ -14705,7 +14705,7 @@
 					"Consumption refills"
 				],
 				"summary": "Read a prescription's refill state, settings and history",
-				"description": "Requires STOCK_VIEW and the read right on the recipe. Reorder estimates are approximate and unrelated to stock on hand. A recipe the caller holds no share on answers 404.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_READ plus the read right on the recipe. Reorder estimates are approximate and unrelated to stock on hand. A recipe the caller holds no share on answers 404.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -14783,7 +14783,7 @@
 					"Consumption refills"
 				],
 				"summary": "Set the rule, the warning lead or the explicit reorder date",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. Any of rule, warning_lead_days and explicit_reorder_date; a null value clears that field. An explicit date belongs to the current fill, so a fill must exist, and it ends when a newer fill is recorded. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_UPDATE plus the edit right on the recipe. Any of rule, warning_lead_days and explicit_reorder_date; a null value clears that field. An explicit date belongs to the current fill, so a fill must exist, and it ends when a newer fill is recorded. Answers with the refill state.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -14879,7 +14879,7 @@
 					"Consumption refills"
 				],
 				"summary": "Record a fill",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. filled_on is required and is never defaulted. A newer fill ends the explicit date entered for an older one. Records no stock. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_CREATE plus the edit right on the recipe. filled_on is required and is never defaulted. A newer fill ends the explicit date entered for an older one. Records no stock. Answers with the refill state.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -14975,7 +14975,7 @@
 					"Consumption refills"
 				],
 				"summary": "Void a fill with a reason",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. The fill stays in the history. The previous unvoided fill becomes current. Voiding a newer fill does not bring back an explicit date it ended. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_UPDATE plus the edit right on the recipe. The fill stays in the history. The previous unvoided fill becomes current. Voiding a newer fill does not bring back an explicit date it ended. Answers with the refill state.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -15089,7 +15089,7 @@
 					"Consumption refills"
 				],
 				"summary": "Record an order",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. Sets the status to ordered. Adds no stock, records no fill and changes no estimate. A recipe has at most one open order; a second answers 409 order_open. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_CREATE plus the edit right on the recipe. Sets the status to ordered. Adds no stock, records no fill and changes no estimate. A recipe has at most one open order; a second answers 409 order_open. Answers with the refill state.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -15195,7 +15195,7 @@
 					"Consumption refills"
 				],
 				"summary": "Receive an open order by recording the fill that arrived",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. The body is the fill. The fill is recorded and the order is closed against it in one transaction. Stock arrives separately, through a normal purchase. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_UPDATE and CONSUMPTION_REFILLS_CREATE plus the edit right on the recipe. The body is the fill. The fill is recorded and the order is closed against it in one transaction. Stock arrives separately, through a normal purchase. Answers with the refill state.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -15309,7 +15309,7 @@
 					"Consumption refills"
 				],
 				"summary": "Cancel an open order",
-				"description": "Requires STOCK_VIEW and the edit right on the recipe. The status returns to what the fills and rules say. Answers with the refill state.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_UPDATE plus the edit right on the recipe. The status returns to what the fills and rules say. Answers with the refill state.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -15407,7 +15407,7 @@
 					"Consumption refills"
 				],
 				"summary": "The refill state of every prescription the caller can read",
-				"description": "Requires STOCK_VIEW. A recipe the caller holds no share on is absent.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_READ. A recipe the caller holds no share on is absent.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -15477,7 +15477,7 @@
 					"Consumption refills"
 				],
 				"summary": "The caller's unacknowledged refill notices",
-				"description": "Requires STOCK_VIEW. approaching is raised from the warning date until the day before the reorder date, due from the reorder date. An open order raises neither. Victual sends nothing: a client schedules its own notification from these dates.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_READ. approaching is raised from the warning date until the day before the reorder date, due from the reorder date. An open order raises neither. Victual sends nothing: a client schedules its own notification from these dates.",
 				"responses": {
 					"200": {
 						"description": "Success",
@@ -15547,7 +15547,7 @@
 					"Consumption refills"
 				],
 				"summary": "Acknowledge one notice for the caller",
-				"description": "Requires STOCK_VIEW and the read right on the notice's recipe. The key must be <recipe_id>:<approaching|due>:<YYYY-MM-DD> (400 otherwise). Repeating the call returns the same answer and stores one row. Acknowledgement is per user.",
+				"description": "Requires CONSUMPTION_PRESETS_READ and CONSUMPTION_REFILLS_UPDATE plus the read right on the notice's recipe. The key must be <recipe_id>:<approaching|due>:<YYYY-MM-DD> (400 otherwise). Repeating the call returns the same answer and stores one row. Acknowledgement is per user.",
 				"requestBody": {
 					"required": true,
 					"content": {

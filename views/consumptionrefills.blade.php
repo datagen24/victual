@@ -71,6 +71,7 @@
 				class="text-muted d-none">{{ $__t('You may read these dates but not change them. Changing them needs the edit right on this prescription.') }}</p>
 
 			<div id="refill-forms">
+				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_REFILLS_CREATE))
 				<h4 class="h5 mt-4">{{ $__t('Record a fill') }}</h4>
 				<form id="refill-fill-form"
 					class="form-row align-items-end"
@@ -109,6 +110,8 @@
 				</form>
 				<small class="form-text text-muted mb-3">{{ $__t('Enter the date the pharmacy supplied the medication and the number of days it covers. Recording a fill does not change your stock; record the purchase on the purchase page.') }}</small>
 
+				@endif
+				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_REFILLS_UPDATE))
 				<h4 class="h5 mt-4">{{ $__t('Reorder rule') }}</h4>
 				<form id="refill-rule-form"
 					class="form-row align-items-end"
@@ -186,6 +189,7 @@
 					</div>
 				</form>
 
+				@endif
 				<h4 class="h5 mt-4">{{ $__t('Order') }}</h4>
 				<form id="refill-order-form"
 					class="form-row align-items-end"

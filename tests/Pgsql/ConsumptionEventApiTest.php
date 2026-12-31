@@ -37,7 +37,12 @@ class ConsumptionEventApiTest extends PgsqlSchemaTestCase
 
 		self::$db = self::Pdo();
 		self::$bodyTime = gmdate('Y-m-d\TH:i:s\Z', time() - 3600);
-		$accounts = ['alice' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'], 'alice2' => null, 'bob' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'], 'viewer' => ['STOCK_VIEW'], 'nobody' => []];
+		$accounts = ['alice' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'], 'alice2' => null, 'bob' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'], 'viewer' => ['STOCK_VIEW'], 'nobody' => [],
+			'events' => ['CONSUMPTION_EVENTS_READ', 'CONSUMPTION_EVENTS_UPDATE', 'CONSUMPTION_PRESETS_READ'],
+			'mappings' => ['CONSUMPTION_MAPPINGS_READ', 'CONSUMPTION_MAPPINGS_UPDATE', 'CONSUMPTION_PRESETS_READ'],
+			'blind' => ['CONSUMPTION_MAPPINGS_DELETE', 'CONSUMPTION_EVENTS_UPDATE'],
+			'cleanup' => ['CONSUMPTION_PRESETS_READ', 'CONSUMPTION_MAPPINGS_UPDATE', 'CONSUMPTION_MAPPINGS_DELETE',
+				'CONSUMPTION_MAPPINGS_READ', 'CONSUMPTION_EVENTS_UPDATE', 'CONSUMPTION_EVENTS_READ']];
 		$next = 9501;
 		foreach ($accounts as $name => $grants)
 		{
@@ -143,6 +148,42 @@ class ConsumptionEventApiTest extends PgsqlSchemaTestCase
 		return $extra + ['status' => 'taken', 'medication_ref' => $ref, 'quantity' => 1, 'unit_label' => 'tablet', 'occurred_at' => self::$bodyTime];
 	}
 
+	public function testEventAndMappingGrantsAreIndependent(): void
+	{
+		$mapping = '/api/consumption/mappings/healthkit/narrow';
+		$event = '/api/consumption/events/healthkit/narrow';
+		$body = self::mapping(self::product(10));
+		self::assertSame(201, self::send('PUT', $mapping, 'mappings', $body)['status']);
+		self::assertSame(200, self::send('GET', $mapping, 'mappings')['status']);
+		self::assertSame(403, self::send('DELETE', $mapping, 'mappings')['status']);
+		self::assertSame(403, self::send('GET', $mapping, 'events')['status']);
+		self::assertSame(403, self::send('PUT', $mapping, 'events', $body)['status']);
+		self::assertSame(403, self::send('DELETE', $mapping, 'blind')['status']);
+
+		self::assertSame(403, self::send('PUT', $event, 'blind', self::event('narrow'))['status']);
+		self::assertSame(403, self::send('PUT', $event, 'mappings', self::event('narrow'))['status']);
+		self::assertSame(201, self::send('PUT', $event, 'events', self::event('narrow'))['status']);
+		self::assertSame(200, self::send('GET', $event, 'events')['status']);
+		self::assertSame(403, self::send('GET', $event, 'mappings')['status']);
+		self::assertSame(403, self::send('POST', "$event/resolve", 'events', ['action' => 'approve_unit'])['status']);
+		self::assertSame(403, self::send('DELETE', $event, 'events')['status']);
+	}
+
+	public function testMappingDeletionCannotEraseEventsWithoutTheEventDeleteGrant(): void
+	{
+		$mapping = '/api/consumption/mappings/healthkit/cleanup';
+		$event = '/api/consumption/events/healthkit/cleanup';
+		$body = self::mapping(self::product(10));
+		self::assertSame(201, self::send('PUT', $mapping, 'cleanup', $body)['status']);
+		self::assertSame(204, self::send('DELETE', $mapping, 'cleanup')['status']);
+		self::assertSame(201, self::send('PUT', $event, 'cleanup', self::event('cleanup'))['status']);
+		self::assertSame(200, self::send('POST', "$event/resolve", 'cleanup', ['action' => 'dismiss'])['status']);
+		self::assertSame(201, self::send('PUT', $mapping, 'cleanup', $body)['status']);
+		self::assertSame(403, self::send('DELETE', $mapping, 'cleanup')['status']);
+		self::assertSame(200, self::send('GET', $mapping, 'cleanup')['status']);
+		self::assertSame('dismissed', self::send('GET', $event, 'cleanup')['body']['state']);
+	}
+
 	/**
 	 * Every consumption route answers 401 without a key and 403 to a caller with no grants, the
 	 * write routes also answer 403 to a STOCK_VIEW-only caller, and a viewer can still read their
@@ -163,7 +204,7 @@ class ConsumptionEventApiTest extends PgsqlSchemaTestCase
 
 			if ($writes)
 			{
-				self::assertSame(403, self::send($method, $path, 'viewer', $method === 'DELETE' ? null : [])['status'], "$method $path needs STOCK_CONSUME");
+				self::assertSame(403, self::send($method, $path, 'viewer', $method === 'DELETE' ? null : [])['status'], "$method $path needs its write permission");
 			}
 		}
 

@@ -679,7 +679,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$read = $capabilities(['victual:read.base']);
 		self::assertNull($read['key_type']);
 		self::assertTrue($read['read_only']);
-		self::assertContains('STOCK_VIEW', $read['permissions']);
+		self::assertContains('STOCK_ENTRIES_READ', $read['permissions']);
+		self::assertNotContains('STOCK_VIEW', $read['permissions']);
 		self::assertNotContains('STOCK_CONSUME', $read['permissions']);
 		self::assertNotContains('USERS_READ', $read['permissions']);
 		self::assertContains('STOCK_CONSUME', $read['user_permissions']);
@@ -690,6 +691,10 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertFalse($write['read_only']);
 		self::assertContains('STOCK_CONSUME', $write['permissions']);
 
+		$medicationReads = ['CONSUMPTION_PRESETS_READ', 'CONSUMPTION_SHARES_READ', 'CONSUMPTION_REFILLS_READ', 'CONSUMPTION_EVENTS_READ', 'CONSUMPTION_MAPPINGS_READ'];
+		self::assertEqualsCanonicalizing($medicationReads, $capabilities(['victual:read.medications'])['permissions']);
+		self::assertEqualsCanonicalizing([...$read['permissions'], ...$medicationReads], $capabilities(['victual:read.all'])['permissions']);
+		self::assertSame([], preg_grep('/^CONSUMPTION_/', $write['permissions']));
 		self::assertSame([], $capabilities([])['permissions']);
 
 		$key = self::send('GET', '/api/user/capabilities', ['VICTUAL-API-KEY' => self::$apiKey])['json'];

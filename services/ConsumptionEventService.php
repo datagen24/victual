@@ -423,7 +423,7 @@ class ConsumptionEventService extends BaseService
 
 	public function Get(int $userId, string $sourceSystem, string $sourceEventId): array
 	{
-		$this->RequireStockView($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 
 		return $this->Present($this->RequireRow($userId, $sourceSystem, $sourceEventId));
 	}
@@ -435,7 +435,7 @@ class ConsumptionEventService extends BaseService
 	 */
 	public function ListEvents(int $userId, array $states = [], ?string $since = null, int $limit = 100): array
 	{
-		$this->RequireStockView($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 		$limit = max(1, min(self::LIST_MAX, $limit));
 		$known = ['received', 'needs_mapping', 'needs_review', 'booked', 'undone', 'voided', 'linked', 'dismissed'];
 
@@ -492,17 +492,9 @@ class ConsumptionEventService extends BaseService
 		return $events;
 	}
 
-	private function RequireStockView(int $userId): void
+	private function RequireGlobal(int $userId, string ...$permissions): void
 	{
-		if (!User::UserHasPermission($userId, User::PERMISSION_STOCK_VIEW))
-		{
-			throw new ConsumptionException(403, 'permission_missing', 'Permission missing: ' . User::PERMISSION_STOCK_VIEW);
-		}
-	}
-
-	private function RequireConsume(int $userId): void
-	{
-		foreach ([User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME] as $permission)
+		foreach ($permissions as $permission)
 		{
 			if (!User::UserHasPermission($userId, $permission))
 			{
@@ -523,7 +515,7 @@ class ConsumptionEventService extends BaseService
 	{
 		$this->RequireOutsideTransaction();
 		self::CheckIdentity($sourceSystem, $sourceEventId);
-		$this->RequireConsume($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		$payload = $this->ParsePayload($body);
 
 		if ($payload['replaces'] === $sourceEventId)
@@ -1169,7 +1161,7 @@ class ConsumptionEventService extends BaseService
 	{
 		$this->RequireOutsideTransaction();
 		self::CheckIdentity($sourceSystem, $sourceEventId);
-		$this->RequireConsume($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_DELETE);
 		$reason = $reason ?? 'unknown';
 
 		if (!in_array($reason, self::REMOVAL_REASONS, true))
@@ -1266,7 +1258,7 @@ class ConsumptionEventService extends BaseService
 	{
 		$this->RequireOutsideTransaction();
 		self::CheckIdentity($sourceSystem, $sourceEventId);
-		$this->RequireConsume($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 
 		if (!in_array($action, self::ACTIONS, true))
 		{
@@ -1288,6 +1280,7 @@ class ConsumptionEventService extends BaseService
 
 	private function ApproveUnitLabel(int $userId, int $eventId): void
 	{
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_MAPPINGS_UPDATE);
 		$row = $this->PersistDerived($this->RowById($eventId, true));
 		[$state, $reason] = $this->EffectiveState($row);
 		if ($state !== 'needs_review' || $reason !== 'unit_unconfirmed')
@@ -1550,6 +1543,7 @@ class ConsumptionEventService extends BaseService
 	 */
 	public function Batch(int $userId, array $items, ?int $apiKeyId = null): array
 	{
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		if (count($items) === 0 || count($items) > self::BATCH_MAX)
 		{
 			throw self::Invalid('A batch holds 1 to ' . self::BATCH_MAX . ' events');
@@ -1602,7 +1596,7 @@ class ConsumptionEventService extends BaseService
 	public function BulkResolve(int $userId, string $action, ?array $events, ?array $filter): array
 	{
 		$this->RequireOutsideTransaction();
-		$this->RequireConsume($userId);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 
 		if (!in_array($action, self::BULK_ACTIONS, true))
 		{

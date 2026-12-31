@@ -26,7 +26,7 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 	private static int $location;
 
 	/**
-	 * Creates five users (owner, member, stranger, viewer, nobody) with their stock grants and API keys, plus a quantity unit and a location.
+	 * Creates users with stock grants or individual permissions and API keys, plus a quantity unit and a location.
 	 */
 	public static function setUpBeforeClass(): void
 	{
@@ -34,7 +34,10 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 
 		self::$db = self::Pdo();
 		$grants = ['owner' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'], 'member' => ['STOCK_VIEW', 'STOCK_CONSUME', 'STOCK_EDIT'],
-			'stranger' => ['STOCK_VIEW', 'STOCK_CONSUME'], 'viewer' => ['STOCK_VIEW'], 'nobody' => []];
+			'stranger' => ['STOCK_VIEW', 'STOCK_CONSUME'], 'viewer' => ['STOCK_VIEW'], 'nobody' => [],
+			'creator' => ['CONSUMPTION_PRESETS_CREATE', 'CONSUMPTION_PRESETS_READ', 'CONSUMPTION_SHARES_CREATE', 'CONSUMPTION_REFILLS_CREATE'],
+			'editor' => ['CONSUMPTION_PRESETS_READ', 'CONSUMPTION_PRESETS_UPDATE', 'CONSUMPTION_SHARES_UPDATE', 'CONSUMPTION_REFILLS_READ', 'CONSUMPTION_REFILLS_UPDATE'],
+			'blind' => ['CONSUMPTION_PRESETS_CREATE']];
 		$next = 9301;
 		foreach ($grants as $name => $names)
 		{
@@ -116,6 +119,40 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 		self::assertSame(200, $response['status'], json_encode($response['body']));
 
 		return (int)$response['body']['created_object_id'];
+	}
+
+	public function testPresetWritesRequireReadAndTheActionAndRespectRecordRights(): void
+	{
+		$base = '/api/consumption/recipes';
+		self::assertSame(403, self::send('POST', $base, 'blind', [])['status']);
+		$id = self::createRecipe('creator', self::product(10));
+		$path = "$base/$id";
+		self::assertSame(200, self::send('GET', $path, 'creator')['status']);
+		self::assertSame(403, self::send('GET', '/api/stock', 'creator')['status']);
+		self::assertSame(403, self::send('PUT', $path, 'creator', ['name' => 'Denied'])['status']);
+		self::assertSame(403, self::send('DELETE', $path, 'creator')['status']);
+		self::assertSame(403, self::send('POST', "$path/consume", 'creator', [])['status']);
+		self::assertSame(403, self::send('GET', "$path/events", 'creator')['status']);
+		self::assertSame(403, self::send('GET', "$path/shares", 'creator')['status']);
+		self::assertSame(404, self::send('PUT', $path, 'editor', ['name' => 'Hidden'])['status']);
+
+		$share = ['user_id' => self::$users['editor']];
+		self::assertSame(204, self::send('POST', "$path/shares", 'creator', $share + ['edit' => true, 'share' => true])['status']);
+		self::assertSame(204, self::send('POST', "$path/shares", 'creator', $share)['status']);
+		self::assertSame(204, self::send('PUT', $path, 'editor', ['name' => 'Still shared'])['status'], 'create cannot overwrite a share');
+		foreach ([self::$users['member'], 987654] as $target)
+		{
+			self::assertSame(204, self::send('PUT', "$path/shares/$target", 'editor', ['edit' => true])['status']);
+		}
+		self::assertSame(404, self::send('GET', $path, 'member')['status'], 'update cannot insert a share');
+
+		$fill = ['filled_on' => '2026-01-02', 'supplied_days' => 30];
+		self::assertSame(403, self::send('GET', "$path/refill", 'creator')['status']);
+		self::assertSame(403, self::send('POST', "$path/refill/fills", 'editor', $fill)['status']);
+		self::assertSame(201, self::send('POST', "$path/refill/fills", 'creator', $fill)['status']);
+		self::assertSame(200, self::send('GET', "$path/refill", 'editor')['status']);
+		self::assertSame(403, self::send('POST', "$path/refill/orders/1/receive", 'editor', $fill)['status']);
+		self::assertSame(403, self::send('POST', "$path/refill/orders/1/receive", 'creator', $fill)['status']);
 	}
 
 	/**
@@ -201,7 +238,7 @@ class ConsumptionRecipeApiTest extends PgsqlSchemaTestCase
 		self::assertSame([403, 'permission_missing'], (function ()
 		{
 			$r = self::send('POST', '/api/consumption/recipes', 'viewer', ['name' => 'x', 'lines' => []]);
-			return [$r['status'], $r['body']['error_message'] === 'Permission missing: STOCK_CONSUME' ? 'permission_missing' : $r['body']['error_message']];
+			return [$r['status'], $r['body']['error_message'] === 'Permission missing: CONSUMPTION_PRESETS_CREATE' ? 'permission_missing' : $r['body']['error_message']];
 		})());
 
 		$invalid = self::send('POST', '/api/consumption/recipes', 'owner', ['name' => ' ', 'lines' => [['product_id' => $product, 'amount' => 1, 'qu_id' => self::$unit]]]);

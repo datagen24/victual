@@ -707,15 +707,15 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertSame($eventsBefore, (int)self::$db->query('SELECT COUNT(*) FROM consumption_events')->fetchColumn(), 'and no event');
 	}
 
-	/** The consumption inbox page answers 403 without STOCK_VIEW and renders its shell with STOCK_VIEW alone. */
-	public function testConsumptionInboxRefusesACallerWithoutStockViewAndRendersForOneWhoHoldsIt(): void
+	/** The consumption inbox page answers 403 without CONSUMPTION_EVENTS_READ and renders its shell with CONSUMPTION_EVENTS_READ alone. */
+	public function testConsumptionInboxRefusesACallerWithoutEventReadAndRendersForOneWhoHoldsIt(): void
 	{
 		self::grant([]);
-		$this->expectStatus(fn () => self::$inbox->Overview(self::request(), self::response(), []), 403, 'GET /consumptioninbox without STOCK_VIEW');
+		$this->expectStatus(fn () => self::$inbox->Overview(self::request(), self::response(), []), 403, 'GET /consumptioninbox without CONSUMPTION_EVENTS_READ');
 
-		self::grant(['STOCK_VIEW']);
-		$response = $this->expectStatus(fn () => self::$inbox->Overview(self::request(), self::response(), []), 200, 'GET /consumptioninbox with STOCK_VIEW alone');
-		self::assertStringContainsString('inbox-rows', (string)$response->getBody(), 'STOCK_VIEW alone reaches the shell; resolving is gated by the API');
+		self::grant(['CONSUMPTION_EVENTS_READ']);
+		$response = $this->expectStatus(fn () => self::$inbox->Overview(self::request(), self::response(), []), 200, 'GET /consumptioninbox with CONSUMPTION_EVENTS_READ alone');
+		self::assertStringContainsString('inbox-rows', (string)$response->getBody(), 'CONSUMPTION_EVENTS_READ alone reaches the shell; resolving is gated by the API');
 	}
 
 	/**
@@ -750,14 +750,17 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('does not say that a pharmacy or an insurer will allow a refill', $html, 'the page says what an estimate is not');
 	}
 
-	/** The consumption refills page answers 403 without STOCK_VIEW and 200 with STOCK_VIEW alone. */
-	public function testConsumptionRefillsRefusesACallerWithoutStockView(): void
+	/** The refill page loads both the preset list and the refill ledger. */
+	public function testConsumptionRefillsNeedsBothReads(): void
 	{
-		self::grant([]);
-		$this->expectStatus(fn () => self::$refills->Overview(self::request(), self::response(), []), 403, 'GET /consumptionrefills without STOCK_VIEW');
-
-		self::grant(['STOCK_VIEW']);
-		$this->expectStatus(fn () => self::$refills->Overview(self::request(), self::response(), []), 200, 'GET /consumptionrefills with STOCK_VIEW alone');
+		$reads = ['CONSUMPTION_PRESETS_READ', 'CONSUMPTION_REFILLS_READ'];
+		foreach ($reads as $only)
+		{
+			self::grant([$only]);
+			$this->expectStatus(fn () => self::$refills->Overview(self::request(), self::response(), []), 403, $only);
+		}
+		self::grant($reads);
+		$this->expectStatus(fn () => self::$refills->Overview(self::request(), self::response(), []), 200, 'Both reads suffice');
 	}
 
 	// -------------------------------------------------------------------- batteries

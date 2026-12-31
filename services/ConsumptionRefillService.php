@@ -2,6 +2,7 @@
 
 namespace Victual\Services;
 
+use Victual\Controllers\Users\User;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 
@@ -10,7 +11,7 @@ use Victual\Services\Database\DomainResult;
  * (ADR-0042, issue 701).
  *
  * Access is the recipe's own (ADR-0040): the `read` right to look, the `edit` right to record or
- * change, and STOCK_VIEW for both (ADR-0042 section 1). Reads and acknowledgements lock recipe
+ * change, plus preset read and the refill permission (ADR-0042 section 1). Reads and acknowledgements lock recipe
  * rows FOR SHARE. Changes to refill records take FOR UPDATE. A share revoked first removes the
  * recipe from lists and gives a single-recipe read the same 404 as a missing recipe. Two writers
  * to one recipe take turns.
@@ -180,7 +181,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, null, false);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, null, false, User::PERMISSION_CONSUMPTION_REFILLS_READ);
 
 			return $this->Detail($recipe, $userId, $date, $source);
 		});
@@ -371,7 +372,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $changes, $rule, $explicitDate, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 			$db = $this->Db();
 
 			if (array_key_exists('rule', $changes) || array_key_exists('warning_lead_days', $changes))
@@ -448,7 +449,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $filledOn, $days, $note, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 			$this->InsertFill($recipeId, $filledOn, $days, $note);
 
 			return $this->Detail($recipe, $userId, $date, $source);
@@ -472,7 +473,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $fillId, $reason, $userId, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 			$statement = $this->Db()->prepare('SELECT voided_at FROM consumption_refill_fills WHERE id = ? AND recipe_id = ? FOR UPDATE');
 			$statement->execute([$fillId, $recipeId]);
@@ -504,7 +505,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId, $orderedOn, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 			$db = $this->Db();
 			$mapping = DomainResult::ForRefillOrder($db);
 			$statement = $db->prepare('SELECT ok, code, context, payload FROM public.record_refill_order(?, ?)');
@@ -532,7 +533,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $orderId, $userId, $filledOn, $days, $note, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 			$this->OpenOrderForUpdate($recipeId, $orderId);
 
 			$fillId = $this->InsertFill($recipeId, $filledOn, $days, $note);
@@ -550,7 +551,7 @@ class ConsumptionRefillService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $orderId, $userId, $date, $source)
 		{
-			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true);
+			[$recipe] = $this->Recipes()->AuthoriseRefill($recipeId, $userId, 'edit', true, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 			$this->OpenOrderForUpdate($recipeId, $orderId);
 
 			$this->Db()->prepare('UPDATE consumption_refill_orders SET state = \'cancelled\', closed_at = now() WHERE id = ?')->execute([$orderId]);
@@ -669,7 +670,7 @@ class ConsumptionRefillService extends BaseService
 				throw new ConsumptionException(404, 'not_found', 'Consumption recipe does not exist');
 			}
 
-			$this->Recipes()->AuthoriseRefill($recipeId, $userId, null, false);
+			$this->Recipes()->AuthoriseRefill($recipeId, $userId, null, false, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 			$this->Db()->prepare('INSERT INTO consumption_refill_acks (user_id, recipe_id, kind, reorder_date) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
 				->execute([$userId, $recipeId, $kind, $reorderDate]);

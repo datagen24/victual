@@ -12,6 +12,14 @@
 {
 	var LEAD_SETTING = 'refill_warning_lead_days';
 
+	/** Tells whether the signed-in user holds the named permission. */
+	function HasPermission(name)
+	{
+		return (Victual.UserPermissions || []).some(function (p) { return p.permission_name === name && Number(p.has_permission) === 1; });
+	}
+
+	var canCreate = HasPermission('CONSUMPTION_REFILLS_CREATE');
+	var canUpdate = HasPermission('CONSUMPTION_REFILLS_UPDATE');
 	var recipes = {};
 	var states = [];
 	var selectedId = null;
@@ -243,7 +251,8 @@
 			var open = $('<button type="button" class="btn btn-sm btn-outline-primary ml-1 refill-notice-details">').text(__t('Details'))
 				.attr('aria-label', __t('Details of %s', notice.recipe_name));
 			open.on('click', function () { Select(notice.recipe_id, true); });
-			item.append(seen).append(open);
+			if (canUpdate) item.append(seen);
+			item.append(open);
 			list.append(item);
 		});
 		$('#refill-notices-empty').toggleClass('d-none', notices.length > 0);
@@ -336,7 +345,7 @@
 		];
 		rows.forEach(function (r) { Row(r[0], r[1]).forEach(function (cell) { summary.append(cell); }); });
 
-		var editable = CanEdit(d.recipe_id);
+		var editable = CanEdit(d.recipe_id) && (canCreate || canUpdate);
 		$('#refill-forms').toggleClass('d-none', !editable);
 		$('#refill-read-only').toggleClass('d-none', editable);
 
@@ -355,9 +364,9 @@
 			$('#refill-lead-input').val(d.settings && d.settings.warning_lead_days !== null ? d.settings.warning_lead_days : '');
 			$('#refill-order-date').val(today);
 		}
-		$('#refill-fill-receive').toggleClass('d-none', !d.open_order);
-		$('#refill-order-record').prop('disabled', !!d.open_order);
-		$('#refill-order-cancel').toggleClass('d-none', !d.open_order);
+		$('#refill-fill-receive').toggleClass('d-none', !canUpdate || !d.open_order);
+		$('#refill-order-record, #refill-order-date').toggleClass('d-none', !canCreate).prop('disabled', !!d.open_order);
+		$('#refill-order-cancel').toggleClass('d-none', !canUpdate || !d.open_order);
 
 		var fills = $('#refill-fills-rows').empty();
 		d.fills.forEach(function (fill)
@@ -369,7 +378,7 @@
 			var state = fill.voided_at ? __t('Voided: %s', fill.void_reason) : (fill.is_current ? __t('Current fill') : __t('Earlier fill'));
 			row.append($('<td class="refill-fill-state">').text(state));
 			var actions = $('<td class="refill-fill-actions">');
-			if (editable && !fill.voided_at)
+			if (editable && canUpdate && !fill.voided_at)
 			{
 				var button = $('<button type="button" class="btn btn-sm btn-outline-secondary refill-void">').text(__t('Void'))
 					.attr('aria-label', __t('Void the fill of %s', fill.filled_on));

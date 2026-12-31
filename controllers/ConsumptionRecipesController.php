@@ -15,7 +15,7 @@ class ConsumptionRecipesController extends BaseController
 {
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 
 		return $this->RenderPage($response, 'consumptionrecipes');
 	}

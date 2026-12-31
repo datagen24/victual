@@ -7,9 +7,11 @@
 	<div class="col">
 		<h2 class="title">@yield('title')</h2>
 		<p>{{ $__t('A medication preset lists product quantities that are consumed together. Only you and the users you share it with can see it. Stock, and every consumption booking, stays visible to everyone who can see stock.') }}</p>
+		@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_PRESETS_CREATE))
 		<button id="consumption-new"
 			class="btn btn-primary"
 			type="button">{{ $__t('New medication preset') }}</button>
+		@endif
 		<p id="consumption-message"
 			class="mt-2"
 			role="status"></p>
@@ -130,6 +132,7 @@
 					</thead>
 					<tbody id="consumption-share-rows"></tbody>
 				</table>
+				@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_SHARES_CREATE))
 				<h5>{{ $__t('Share with a user') }}</h5>
 				<div class="form-inline">
 					<input id="consumption-share-username"
@@ -148,6 +151,7 @@
 						class="btn btn-primary"
 						type="button">{{ $__t('Share') }}</button>
 				</div>
+				@endif
 				<p id="consumption-share-error"
 					class="mt-2"
 					role="alert"></p>

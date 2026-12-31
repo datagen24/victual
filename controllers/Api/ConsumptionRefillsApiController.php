@@ -12,7 +12,7 @@ use Victual\Services\ConsumptionRefillService;
 /**
  * Refill history, reorder estimates, orders and notices for a private consumption recipe (ADR-0042).
  *
- * Every route needs STOCK_VIEW before the service is reached. Past that, access is the recipe's own
+ * Every route needs preset read and a refill permission before the service is reached. Past that, access is the recipe's own
  * (ADR-0040): a recipe the caller holds no share on answers 404, exactly as one that does not exist,
  * and a write needs the `edit` right (403 otherwise). No route here is a stock operation, so none
  * needs STOCK_CONSUME or STOCK_EDIT, and none writes the stock ledger.
@@ -49,11 +49,6 @@ class ConsumptionRefillsApiController extends BaseApiController
 			$response->getBody()->write($encoded);
 			return $response->withStatus($status);
 		});
-	}
-
-	private static function Read(Request $request): void
-	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
 	}
 
 	/**
@@ -109,14 +104,16 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function GetRefill(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_READ);
 
 		return $this->Run($request, $response, fn() => $this->Service()->GetRefill(self::RecipeId($args), self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function SetSettings(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 		return $this->Run($request, $response, fn() =>
 			$this->Service()->SetSettings(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID));
@@ -124,7 +121,8 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function RecordFill(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 
 		return $this->Run($request, $response, fn() =>
 			$this->Service()->RecordFill(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID), 201);
@@ -132,7 +130,8 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function VoidFill(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 		return $this->Run($request, $response, function () use ($request, $args)
 		{
@@ -148,7 +147,8 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function RecordOrder(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 
 		return $this->Run($request, $response, fn() =>
 			$this->Service()->RecordOrder(self::RecipeId($args), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID), 201);
@@ -156,7 +156,9 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function ReceiveOrder(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_CREATE);
 
 		return $this->Run($request, $response, fn() =>
 			$this->Service()->ReceiveOrder(self::RecipeId($args), self::Id($args, 'orderId'), $this->Body($request), self::AsOf($request), (int)VICTUAL_USER_ID));
@@ -164,7 +166,8 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function CancelOrder(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 		return $this->Run($request, $response, fn() =>
 			$this->Service()->CancelOrder(self::RecipeId($args), self::Id($args, 'orderId'), self::AsOf($request), (int)VICTUAL_USER_ID));
@@ -174,21 +177,24 @@ class ConsumptionRefillsApiController extends BaseApiController
 
 	public function ListRefills(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_READ);
 
 		return $this->Run($request, $response, fn() => $this->Service()->ListRefills(self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function ListNotices(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_READ);
 
 		return $this->Run($request, $response, fn() => $this->Service()->Notices(self::AsOf($request), (int)VICTUAL_USER_ID));
 	}
 
 	public function AcknowledgeNotice(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_REFILLS_UPDATE);
 
 		return $this->Run($request, $response, function () use ($request)
 		{

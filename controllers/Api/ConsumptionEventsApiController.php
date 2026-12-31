@@ -14,7 +14,7 @@ use Victual\Services\DatabaseService;
 /**
  * External consumption events and the mappings that let them book (ADR-0041).
  *
- * Every route needs STOCK_VIEW before the service is reached, and every write STOCK_CONSUME. Identity
+ * Every write requires preset read and the action permission. Identity
  * is (the authenticated user, source_system, source_event_id): the user is never read from the request,
  * and the API key is passed on for audit only.
  *
@@ -97,22 +97,12 @@ class ConsumptionEventsApiController extends BaseApiController
 		return $key === null ? null : (int)$key->id;
 	}
 
-	private static function Read(Request $request): void
-	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
-	}
-
-	private static function Write(Request $request): void
-	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
-		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
-	}
-
 	// --- Events ------------------------------------------------------------------------------
 
 	public function PutEvent(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		return $this->Run($request, $response, function () use ($request, $response, $args)
 		{
 			$body = $this->Body($request);
@@ -124,7 +114,7 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function GetEvent(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Events()->Get((int)VICTUAL_USER_ID, (string)$args['source_system'], (string)$args['source_event_id'])));
 	}
@@ -132,7 +122,8 @@ class ConsumptionEventsApiController extends BaseApiController
 	/** The reason is a query parameter or a field of a JSON body; a client that cannot say sends neither. */
 	public function DeleteEvent(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_DELETE);
 		return $this->Run($request, $response, function () use ($request, $response, $args)
 		{
 			// php://input may have an unknown size even after middleware parsed its JSON.
@@ -150,7 +141,8 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function ResolveEvent(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		return $this->Run($request, $response, function () use ($request, $response, $args)
 		{
 			$body = $this->Body($request);
@@ -163,7 +155,7 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function ListEvents(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 		$query = $request->getQueryParams();
 
 		return $this->Run($request, $response, function () use ($response, $query)
@@ -177,7 +169,8 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function BatchEvents(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		return $this->Run($request, $response, function () use ($request, $response)
 		{
 			$body = $this->Body($request);
@@ -192,7 +185,8 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function BulkResolve(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_UPDATE);
 		return $this->Run($request, $response, function () use ($request, $response)
 		{
 			$body = $this->Body($request);
@@ -205,7 +199,8 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function PutMapping(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_MAPPINGS_UPDATE);
 		return $this->Run($request, $response, function () use ($request, $response, $args)
 		{
 			$body = $this->Body($request);
@@ -217,21 +212,22 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function GetMapping(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_MAPPINGS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Mappings()->Get((int)VICTUAL_USER_ID, (string)$args['source_system'], (string)$args['medication_ref'])));
 	}
 
 	public function ListMappings(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_MAPPINGS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Mappings()->ListMappings((int)VICTUAL_USER_ID)));
 	}
 
 	public function DeleteMapping(Request $request, Response $response, array $args)
 	{
-		self::Write($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_MAPPINGS_DELETE);
 
 		return $this->Run($request, $response, function () use ($response, $args)
 		{
@@ -245,7 +241,7 @@ class ConsumptionEventsApiController extends BaseApiController
 
 	public function Capabilities(Request $request, Response $response, array $args)
 	{
-		self::Read($request);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 
 		return $this->ApiResponse($response, ['contract_version' => self::CONTRACT_VERSION, 'features' => self::FEATURES]);
 	}
