@@ -219,6 +219,13 @@ class OAuthScopes
 	 */
 	public static function PermissionsOf(array $scopes, string $pattern = ''): array
 	{
+		// A household read covers the version and booking capability. The four
+		// environment fields stay private even if a future bundle adds SYSTEM_INFO_READ.
+		if ($pattern === '/api/system/info')
+		{
+			return [];
+		}
+
 		if (preg_match(self::MEDICATION_ROUTES, $pattern) === 1)
 		{
 			return in_array(self::READ_MEDICATIONS, self::Expand($scopes), true) ? self::MEDICATION_READS : [];

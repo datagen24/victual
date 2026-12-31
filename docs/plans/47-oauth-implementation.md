@@ -166,6 +166,11 @@ administration or printing rights.
 Plan 42 piece 8 limits OAuth to the permissions each scope names. The stock booking
 actions no longer give a token the medication permissions below them in the hierarchy.
 
+For `GET /api/system/info`, piece 10 limits `victual:read.base` and `victual:read.all`
+to the Victual version, migration number, client and stock booking capability. No OAuth
+scope grants access to the four environment fields, even if the owner holds
+`SYSTEM_INFO_READ` through a direct grant or `ADMIN`.
+
 ### The sidecar
 
 The resolver keeps its static-key branch unchanged and adds a token branch:
