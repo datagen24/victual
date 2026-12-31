@@ -421,6 +421,56 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testConversionFactorEditTracesBothDirectionsOnlyOnSuccess(): void
+	{
+		$pdo = self::Pdo();
+		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace box', 'trace boxes') RETURNING id")->fetchColumn();
+		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($unit, 9811, 2) RETURNING id")->fetchColumn();
+		$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
+		$trigger = 'qu_conversions_custom_constraint_upd';
+		$operation = 'update_conversion_factor';
+		$path = "/api/objects/quantity_unit_conversions/$id";
+
+		foreach ([
+			[self::OTHER, '1e308', 403, null],
+			// The generic API filters numbers as strings, so LessQL also writes the repeated factor.
+			[self::ADMIN, 2.5, 204, true],
+			[self::ADMIN, 2.5, 204, true],
+			[self::ADMIN, '1e308', 400, false],
+		] as [$user, $factor, $status, $result])
+		{
+			$spec = ['cookie' => $this->secrets["first session of $user"], 'body' => ['factor' => $factor]];
+			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'PUT', $path, $spec, false));
+			$this->assertSame($status, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$requestId = $response['headers']['X-Request-Id'][0];
+			preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
+			$events = [];
+			foreach ($found[1] as $line)
+			{
+				$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+				if ($trace['request_id'] === $requestId && in_array($trace['object'], [$operation, $trigger], true))
+				{
+					$events[] = [$trace['object'], $trace['event'], $trace['detail']];
+				}
+			}
+			$expected = [];
+			if ($result !== null)
+			{
+				$expected[] = [$operation, 'enter', ['id' => $id]];
+				if ($result)
+				{
+					foreach ([$id, $inverse] as $rowId)
+					{
+						$expected[] = [$trigger, 'enter', ['id' => $rowId, 'op' => 'UPDATE', 'table' => 'quantity_unit_conversions']];
+					}
+				}
+				$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => $result]];
+			}
+			$this->assertSame($expected, $events);
+		}
+	}
+
 	public function testProductNumberEditTracesTheNestingTriggerOnlyForTheWrite(): void
 	{
 		foreach ([

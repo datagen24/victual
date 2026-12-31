@@ -358,6 +358,15 @@ class GenericEntityApiController extends BaseApiController
 							$this->WriteStorageClassTemperatures($changes, (int)$row->id);
 						}
 					}
+					elseif ($args['entity'] === 'quantity_unit_conversions' && array_keys($requestBody) === ['factor']
+						&& ($requestBody['factor'] === null || is_scalar($requestBody['factor'])))
+					{
+						$changes = $row->setData($requestBody)->getModified();
+						if ($changes !== [])
+						{
+							$this->UpdateConversionFactor((int)$row->id, $changes['factor']);
+						}
+					}
 					elseif ($args['entity'] === 'products' && array_intersect(array_keys($requestBody), DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
 						&& array_filter($requestBody, 'is_array') === [])
 					{
@@ -703,7 +712,7 @@ class GenericEntityApiController extends BaseApiController
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_product_with_numbers(?::jsonb)');
 		$write->execute([$this->ProductFieldsJson($fields)]);
 		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
-		self::MarkProductWritten($database);
+		self::MarkEntityWritten($database);
 		return $id;
 	}
 
@@ -715,10 +724,21 @@ class GenericEntityApiController extends BaseApiController
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_product_numbers(?, ?::jsonb)');
 		$write->execute([$id, $this->ProductFieldsJson($changes)]);
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
-		self::MarkProductWritten($database);
+		self::MarkEntityWritten($database);
 	}
 
-	private static function MarkProductWritten(DatabaseService $database): void
+	private function UpdateConversionFactor(int $id, mixed $factor): void
+	{
+		$database = DatabaseService::GetInstance();
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForConversionFactor($pdo);
+		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_factor(?, ?)');
+		$write->execute([$id, is_bool($factor) ? (int)$factor : $this->DB->format($factor)]);
+		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
+		self::MarkEntityWritten($database);
+	}
+
+	private static function MarkEntityWritten(DatabaseService $database): void
 	{
 		if (!$database->IsBookkeeping())
 		{
