@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildServer } from "../../dist/server.js";
 import { Issuer } from "../../dist/auth/issuer.js";
-import { permissionsOf, READ_SCOPE, READ_ALL_SCOPE, READ_MEDICATIONS_SCOPE, SCOPES, SCOPE_OF_PERMISSION } from "../../dist/auth/scopes.js";
+import { permissionsOf, scopesOf, READ_SCOPE, READ_ALL_SCOPE, READ_MEDICATIONS_SCOPE, SCOPES, SCOPE_OF_PERMISSION } from "../../dist/auth/scopes.js";
 import { createLogger } from "../../dist/log.js";
 import { ALL_TOOLS } from "../../dist/tools/index.js";
 import { API_AUDIENCE, GRANT, MCP_AUDIENCE, startIssuer, startVictual } from "../support/issuer.mjs";
@@ -244,7 +244,7 @@ test("a batch is refused as a whole when one of its calls needs more scope", asy
 });
 
 test("a tool the user may not use is Victual's refusal, not a request for more scope", async () => {
-  const response = await call("create_product", { name: "Rice", stock_unit_id: 1, location_id: 1 }, await idp.mint());
+  const response = await call("create_product", { name: "Rice", unit_id: 1, location_id: 1 }, await idp.mint());
   assert.equal(response.status, 200);
   assert.equal((await result(response)).isError, true);
 });
@@ -463,7 +463,7 @@ test("the base and medication read scopes are separate and together cover read.a
 
 test("every permission a tool names has the scope that Victual says confers it", async () => {
   const confers = await scopePermissions();
-  const used = new Set(ALL_TOOLS.flatMap(permissionsOf));
+  const used = new Set(ALL_TOOLS.flatMap((tool) => [...permissionsOf(tool), ...(tool.optionalRead ? [tool.optionalRead] : [])]));
   assert.deepEqual(new Set(Object.keys(SCOPE_OF_PERMISSION)), used);
   for (const permission of used) assert.ok(confers[SCOPE_OF_PERMISSION[permission]].includes(permission), permission);
 });
@@ -475,4 +475,100 @@ test("the client and the grant scope are the ones the realm defines", async () =
   const [{ client_id: client, scope }] = idp.state.exchanges;
   assert.equal(client, realm.registrationAdapter.sidecarClientId);
   assert.ok(scope.endsWith(`${recipe.grantScopePrefix}${GRANT}`));
+});
+
+// Independent of the tool declarations. A new tool must specify both its REST grants
+// and the minimum scope set, even if its grants already occur on other tools.
+const stock = ["STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"];
+const details = [...stock, "PRODUCT_BARCODES_READ", "LOCATIONS_READ", "PRODUCT_SUBSTITUTIONS_READ"];
+const read = ["victual:read.base"];
+const booking = [...read, "victual:stock"];
+const shopping = ["victual:shopping"];
+const catalog = ["victual:catalog"];
+const required = {
+  stock_overview: [read, stock],
+  expiring_soon: [read, stock],
+  missing_products: [read, ["STOCK_ENTRIES_READ", "PRODUCTS_READ"]],
+  find_product: [read, stock],
+  shopping_list: [read, ["SHOPPING_LIST_ITEMS_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"]],
+  recipes_i_can_cook: [read, ["RECIPES_READ", "RECIPE_INGREDIENTS_READ", "RECIPE_NESTINGS_READ"]],
+  list_locations: [read, ["LOCATIONS_READ"]],
+  list_quantity_units: [read, ["QUANTITY_UNITS_READ"]],
+  list_product_groups: [read, ["PRODUCT_GROUPS_READ"]],
+  lookup_barcode: [read, details],
+  recent_transactions: [read, ["STOCK_JOURNAL_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ"]],
+  add_to_shopping_list: [shopping, ["SHOPPING_LIST_ITEMS_CREATE"]],
+  consume_product: [booking, ["STOCK_CONSUME", "STOCK_ENTRIES_READ"]],
+  purchase_product: [booking, ["STOCK_PURCHASE", "STOCK_ENTRIES_READ"]],
+  inventory_product: [booking, ["STOCK_INVENTORY", ...details]],
+  open_product: [booking, ["STOCK_OPEN", "STOCK_ENTRIES_READ"]],
+  transfer_product: [booking, ["STOCK_TRANSFER", "STOCK_ENTRIES_READ"]],
+  undo_transaction: [["victual:stock"], ["STOCK_BOOKINGS_UNDO"]],
+  check_off_shopping_list_item: [shopping, ["SHOPPING_LIST_ITEMS_UPDATE"]],
+  set_due_date: [booking, ["STOCK_ENTRIES_UPDATE", "STOCK_ENTRIES_READ"]],
+  create_product: [catalog, ["PRODUCTS_CREATE"]],
+  update_product: [catalog, ["PRODUCTS_UPDATE"]],
+  create_location: [catalog, ["LOCATIONS_CREATE"]],
+  create_quantity_unit: [catalog, ["QUANTITY_UNITS_CREATE"]],
+  create_product_group: [catalog, ["PRODUCT_GROUPS_CREATE"]],
+  add_barcode: [catalog, ["PRODUCT_BARCODES_CREATE"]],
+};
+
+test("each tool asks only for the scopes of its required operations", () => {
+  assert.deepEqual(ALL_TOOLS.map((tool) => tool.name), Object.keys(required));
+  for (const tool of ALL_TOOLS) {
+    const [scopes, grants] = required[tool.name];
+    assert.deepEqual(new Set(permissionsOf(tool)), new Set(grants), tool.name);
+    assert.deepEqual(scopesOf(tool), scopes, tool.name);
+  }
+});
+
+test("all tools respect the key ceiling and OAuth lists only tools the user could reach", async () => {
+  await sidecar.close();
+  sidecar = buildServer({ ...config, MCP_ENABLED_TOOLS: Object.keys(required) });
+  await sidecar.listen();
+  base = "http://127.0.0.1:" + sidecar.httpServer.address().port;
+  const token = await idp.mint();
+  const all = [...new Set(Object.values(required).flatMap(([, grants]) => grants))];
+  const names = async (credential) => (await result(await list(credential))).tools.map((tool) => tool.name);
+  for (const missing of [null, ...all]) {
+    const held = all.filter((name) => name !== missing);
+    const expected = Object.keys(required).filter((name) => !required[name][1].includes(missing));
+    victual.state.capabilities = { key_type: "mcp", read_only: false, permissions: held, user_permissions: all };
+    assert.deepEqual(await names("abc"), expected, "key without " + missing);
+    victual.state.capabilities = { key_type: null, read_only: true, permissions: [], user_permissions: held };
+    assert.deepEqual(await names(token), expected, "user without " + missing);
+  }
+  victual.state.capabilities = { key_type: "mcp", read_only: true, permissions: all };
+  assert.deepEqual(await names("abc"), Object.keys(required).filter((name) => required[name][0].every((scope) => scope === READ_SCOPE)));
+  victual.state.capabilities = { key_type: "mcp", read_only: false, permissions: ["STOCK_VIEW", "MASTER_DATA_ADD", "STOCK_EDIT"] };
+  assert.deepEqual(await names("abc"), []);
+});
+
+test("write-only tokens reach the write route without a read challenge or name lookup", async () => {
+  const args = { name: "Rice", location_id: 1, unit_id: 1 };
+  for (const [scope, name, input, path] of [
+    ["victual:shopping", "add_to_shopping_list", { product_id: 1 }, "/api/stock/shoppinglist/add-product"],
+    ["victual:catalog", "create_product", args, "/api/objects/products"],
+  ]) {
+    const token = await idp.mint({ scope: scope + " victual-grant:" + GRANT });
+    const response = await call(name, input, token);
+    assert.equal(response.status, 200);
+    // The stub refuses writes. The API's decision must reach the client as a tool error.
+    assert.equal((await result(response)).isError, true);
+    assert.deepEqual(victual.state.requests.splice(0).map((r) => [r.method, r.path]), [["POST", path]]);
+    assert.equal(idp.state.exchanges.at(-1).scope, scope + " victual-grant:" + GRANT);
+  }
+  const scope = "victual:read.all victual:catalog victual-grant:" + GRANT;
+  await result(await call("create_product", args, await idp.mint({ scope })));
+  assert.equal(idp.state.exchanges.at(-1).scope, scope);
+  assert.deepEqual(victual.state.requests.map((r) => r.method), ["GET", "POST"]);
+});
+
+test("a write challenge adds only the missing scope and keeps existing consent", async () => {
+  const token = await idp.mint({ scope: "victual:stock victual-grant:" + GRANT });
+  const response = await call("add_to_shopping_list", { product_id: 1 }, token);
+  assert.equal(response.status, 403);
+  assert.match(response.headers.get("www-authenticate"), /scope="victual:shopping victual:stock"$/);
+  assert.deepEqual(victual.state.requests.map((r) => r.path), ["/api/user/capabilities"]);
 });

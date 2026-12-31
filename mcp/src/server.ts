@@ -27,7 +27,7 @@ import { probeCapabilities, type Capabilities } from "./victual/capabilities.js"
 import { AuthRefusal, invalidToken } from "./auth/errors.js";
 import { isMetadataPath, refusalResponse, resourceMetadata } from "./auth/metadata.js";
 import { createResolver, UnauthenticatedError, type Caller, type ResolvedCredential } from "./auth/resolver.js";
-import { heldFor, permissionsOf, READ_SCOPE, SCOPES, scopesOf } from "./auth/scopes.js";
+import { heldFor, permissionsOf, READ_SCOPE, SCOPES, scopesOf, SCOPE_OF_PERMISSION } from "./auth/scopes.js";
 import { createLogger, type Logger } from "./log.js";
 
 export const SERVER_NAME = "victual-mcp";
@@ -268,7 +268,12 @@ export function buildServer(config: Config) {
   async function credentialOf(caller: Caller, called: readonly AnyTool[]): Promise<ResolvedCredential> {
     // Nothing but a tool calls Victual from here on, so a handshake pays for no exchange.
     if (caller.scopes && called.length === 0) return { headers: {} };
-    return credentialWith(caller, called.flatMap(scopesOf));
+    // Include an optional name lookup only when already granted. credentialWith filters
+    // by the held scopes and uses the read scope name the issuer recognizes.
+    const needed = called.flatMap((tool) =>
+      tool.optionalRead ? [...scopesOf(tool), SCOPE_OF_PERMISSION[tool.optionalRead]] : scopesOf(tool),
+    );
+    return credentialWith(caller, needed);
   }
 
   function credentialWith(caller: Caller, needed: readonly string[]): Promise<ResolvedCredential> {

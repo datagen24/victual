@@ -10,12 +10,14 @@ import type { Logger } from "../log.js";
 import { AuthRefusal, invalidToken } from "./errors.js";
 import { TokenExchange } from "./exchange.js";
 import { Issuer } from "./issuer.js";
-import { SCOPES } from "./scopes.js";
+import { heldFor, READ_SCOPE, SCOPES } from "./scopes.js";
 import { verifyAccessToken } from "./token.js";
 
 export interface ResolvedCredential {
   /** Headers to attach to every REST call made on behalf of this request. */
   headers: Record<string, string>;
+  /** Absent for keys, whose read permissions Victual checks on the request. */
+  allowsBaseRead?: boolean;
 }
 
 /** Who sent a request, before it is known what the request does. */
@@ -97,6 +99,7 @@ export function createResolver(config: OAuthConfig | null, log: Logger): Resolve
     return {
       scopes: SCOPES.filter((scope) => accepted.scopes.includes(scope)),
       credentialFor: async (scopes) => ({
+        allowsBaseRead: heldFor(scopes, READ_SCOPE) !== undefined,
         headers: { Authorization: `Bearer ${await exchange.exchange(bearer, accepted, scopes)}` },
       }),
     };
