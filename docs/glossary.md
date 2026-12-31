@@ -111,10 +111,10 @@ entry.
 
 Reusable records that describe household items and their configuration, such as products,
 locations, quantity units, and product groups. These records are distinct from bookings
-that record activity. `MASTER_DATA_EDIT` is the permission used for editing master data.
-`MASTER_DATA_ADD`, a child of `MASTER_DATA_EDIT`, covers creating products, locations,
-quantity units, product groups, stores and product barcodes. Individual operations can require
-additional permissions.
+that record activity. Each resource has permissions for individual actions, such as
+`PRODUCTS_CREATE` and `LOCATIONS_UPDATE`. `MASTER_DATA_ADD` groups the create permissions
+for products, locations, quantity units, product groups, stores and product barcodes.
+Its parent `MASTER_DATA_EDIT` also grants changes and deletions across those resources.
 See [Roles and permissions](manual/operator/roles-permissions.md).
 
 ### Measured remainder
@@ -295,17 +295,22 @@ user accounts. See [Label printing](manual/operator/label-printing.md).
 
 ### Authorization server
 
-The service that issues OAuth access tokens. Proposed in
-[ADR-0055](adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
-(Proposed, not implemented): one per install, either the built-in authorization server
-(a separate container) or an external identity provider such as Authentik
-([ADR-0056](adr/0056-an-external-identity-provider-replaces-the-built-in-authorization-server.md)).
-Victual is never the authorization server.
+The service that issues OAuth access tokens. Victual uses Keycloak when OAuth
+is enabled. The application and the MCP sidecar check the tokens Keycloak issues.
+See [ADR-0055](adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md).
+
+### Bundle
+
+A permission that includes its descendants in the permission tree. For example,
+`STOCK_VIEW` includes `PRODUCTS_READ` and `STOCK_ENTRIES_READ`. An OAuth scope
+can also group permissions. Its membership comes from the
+[scope table](manual/operator/rest-api.md#access-tokens).
 
 ### Effective permissions
 
 The union of a user's direct grants and assigned role grants, expanded through the
-permission hierarchy. There are no deny grants.
+permission hierarchy. There are no deny grants. An OAuth access token can use only
+permissions that both the user holds and the token's scopes allow.
 See [Roles and permissions](manual/operator/roles-permissions.md).
 
 ### Feature flag
@@ -323,17 +328,15 @@ through the existing booking permissions; there is no automatic confirmation thr
 
 ### Relying party
 
-An application that signs users in through an OIDC provider and trusts its ID tokens.
-Proposed in [ADR-0056](adr/0056-an-external-identity-provider-replaces-the-built-in-authorization-server.md)
-(Proposed, not implemented): Victual is the relying party for browser login when an
-external identity provider is configured.
+An application that uses an OpenID Connect provider to sign users in. For browser
+login, Victual verifies the Keycloak ID token and looks up the account linked to its
+issuer and subject. See [ADR-0067](adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md).
 
 ### Resource server
 
-A service that accepts OAuth access tokens and refuses those not issued for it. Proposed in
-[ADR-0055](adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
-(Proposed, not implemented): Victual's `/api` and the MCP sidecar are two resource servers
-with different audiences.
+A service that accepts OAuth access tokens issued for its audience. Victual's `/api` and
+the MCP sidecar use different audiences. The sidecar exchanges a client's token for one
+issued to the API. See [ADR-0055](adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md).
 
 ### Role
 

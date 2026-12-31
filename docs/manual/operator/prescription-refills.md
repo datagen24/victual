@@ -126,10 +126,17 @@ and voiding a fill and recording an identical one keeps the key, so nobody is no
 
 ## Routes
 
-All routes need `STOCK_VIEW`. Access to a recipe's refill data is the recipe's own: reading needs
-the `read` right and writing the `edit` right. A caller with no share on the recipe gets
-`404 not_found`, the answer for a recipe that does not exist; a caller who can read but lacks the
-`edit` right gets `403 right_missing`.
+All routes need `CONSUMPTION_PRESETS_READ`. For the recipe itself, the owner has
+all rights. A shared user needs the `read` right to view data or acknowledge a notice
+and the `edit` right to change fills, orders or settings. A caller with the required
+permissions but no access to the recipe gets `404 not_found`. A reader who tries to
+edit without the `edit` right gets `403 right_missing`.
+
+- Reading refill state or notices requires `CONSUMPTION_REFILLS_READ`.
+- Recording a fill or placing an order requires `CONSUMPTION_REFILLS_CREATE`.
+- Changing settings, voiding a fill, cancelling an order or acknowledging a notice
+  requires `CONSUMPTION_REFILLS_UPDATE`.
+- Receiving an order also creates a fill and needs both create and update permissions.
 
 | Route | Purpose |
 |---|---|

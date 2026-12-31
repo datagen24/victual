@@ -2,8 +2,8 @@
 
 **`/consumptionrefills`** shows the estimated reorder date of each prescription you can see, the fills
 and orders you recorded for it, and the notices you have not yet marked as seen. A prescription is a
-[medication preset](consumption-recipes.md). The page needs only the `STOCK_VIEW` permission to open,
-and what you can change on a prescription depends on your rights on it.
+[medication preset](consumption-recipes.md). Opening the page requires
+`CONSUMPTION_PRESETS_READ` and `CONSUMPTION_REFILLS_READ`.
 
 The estimate is a date worked out from the fills you enter. It does not say that a pharmacy or an
 insurer will allow a refill on that date, it is separate from the stock you hold, and Victual gives no
@@ -15,8 +15,9 @@ lists the notices; an app such as `victual-kit` can show its own.
 
 Only the owner of a prescription and the users it is shared with can see its refill dates, fills and
 orders. Reading them needs the read right on the prescription, and recording or changing them needs the
-edit right. A member who can only read sees the dates and no forms. An administrator has no automatic
-access. The operator page [Refills](../operator/prescription-refills.md) lists the routes.
+edit right. You also need `CONSUMPTION_REFILLS_CREATE` for a new fill or order and
+`CONSUMPTION_REFILLS_UPDATE` for changes. Receiving an order needs both. Administrators
+need access to the prescription too. See [Refill permissions and routes](../operator/prescription-refills.md#routes).
 
 ## Recording a fill
 

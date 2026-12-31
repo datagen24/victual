@@ -3,8 +3,9 @@
 Another app can report that you consumed something, for example a phone app that reads dose
 events from Apple Health. Victual books each report against stock once, after you approved a
 mapping for that medication. The events it could not book wait in the **medication inbox** at
-`/consumptioninbox`. The page needs the `STOCK_VIEW` permission to open. Resolving an event also
-needs `STOCK_CONSUME`. Without it the buttons are disabled and the page says why.
+`/consumptioninbox`. Opening the inbox requires `CONSUMPTION_EVENTS_READ`. Resolving
+an event also needs `CONSUMPTION_PRESETS_READ` and `CONSUMPTION_EVENTS_UPDATE`.
+Approving a unit needs `CONSUMPTION_MAPPINGS_UPDATE` as well.
 
 Victual records what was reported and what is on hand. It does not schedule anything, remind
 you, judge whether a dose was on time, or give advice. A scheduled, skipped or unanswered
