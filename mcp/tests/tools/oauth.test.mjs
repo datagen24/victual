@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { decodeJwt } from "jose";
 import { buildServer } from "../../dist/server.js";
 import { Issuer } from "../../dist/auth/issuer.js";
 import { permissionsOf, READ_SCOPE, READ_ALL_SCOPE, READ_MEDICATIONS_SCOPE, SCOPES, SCOPE_OF_PERMISSION } from "../../dist/auth/scopes.js";
@@ -32,7 +33,7 @@ beforeEach(async () => {
   config = {
     VICTUAL_BASE_URL: victual.url,
     MCP_PORT: 0,
-    MCP_ENABLED_TOOLS: ["stock_overview", "add_to_shopping_list", "consume_product", "create_product"],
+    MCP_ENABLED_TOOLS: ["stock_overview", "add_to_shopping_list", "consume_product", "create_product", "lookup_barcode"],
     MCP_REQUEST_TIMEOUT_MS: 2000,
     LOG_LEVEL: "debug",
     oauth: {
@@ -207,6 +208,67 @@ test("the medications scope alone runs no tool, and is kept when more is asked f
 test("the narrow read scope is preferred when a token has both", async () => {
   await overview(await idp.mint({ scope: `victual:read.base victual:read.all victual:read.medications victual-grant:${GRANT}` }));
   assert.deepEqual(idp.state.exchanges.map(({ scope }) => scope), [`victual:read.base victual-grant:${GRANT}`]);
+});
+
+// Inspect only tokens issued by the in-process test issuer.
+function forwardedScope({ headers }) {
+  return decodeJwt(headers.authorization.slice("Bearer ".length)).scope;
+}
+
+function barcodeRoutes() {
+  const routes = victual.state.routes;
+  routes.set("/api/stock/products/by-barcode/111", () => [200, { product: { id: 9, name: "Rice" } }]);
+  routes.set("/api/stock/products/by-barcode/222", () => [400, { error_message: "Unknown barcode" }]);
+  routes.set("/api/stock/barcodes/external-lookup/222", (req) =>
+    forwardedScope(req).split(" ").includes("victual:catalog") ? [200, { name: "Beans" }] : [403, {}],
+  );
+}
+
+test("lookup_barcode uses catalog consent only after a local miss and only for the external GET", async () => {
+  barcodeRoutes();
+  for (const read of ["victual:read.base", "victual:read.all"]) {
+    const grant = " victual-grant:" + GRANT;
+    const token = await idp.mint({ scope: read + " victual:shopping victual:catalog" + grant });
+    const lookup = async (barcode) => (await result(await call("lookup_barcode", { barcode }, token))).structuredContent;
+    assert.equal((await lookup("111")).found, "victual");
+    assert.deepEqual(idp.state.exchanges.map((form) => form.scope), [read + grant]);
+    assert.deepEqual(await lookup("222"), { found: "external", product: null, suggestion: { name: "Beans" } });
+    assert.equal((await lookup("111")).found, "victual");
+    const external = read + " victual:catalog" + grant;
+    assert.deepEqual(idp.state.exchanges.splice(0).map((form) => form.scope), [read + grant, external]);
+    assert.deepEqual(victual.state.requests.splice(0).map(forwardedScope), [
+      "profile " + read + grant, "profile " + read + grant, "profile " + external, "profile " + read + grant,
+    ]);
+  }
+});
+
+test("lookup_barcode cannot add catalog consent to a read token", async () => {
+  barcodeRoutes();
+  const token = await idp.mint();
+  const response = await call("lookup_barcode", { barcode: "222" }, token);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("www-authenticate"), null);
+  const answer = await result(response);
+  assert.equal(answer.isError, true);
+  assert.equal(JSON.parse(answer.content[1].text).error, "forbidden");
+  assert.deepEqual(idp.state.exchanges.map((form) => form.scope), ["victual:read.base victual-grant:" + GRANT]);
+  assert.deepEqual(victual.state.requests.map((r) => r.path), [
+    "/api/stock/products/by-barcode/222", "/api/stock/barcodes/external-lookup/222",
+  ]);
+});
+
+test("a failed second exchange stops the external request", async () => {
+  barcodeRoutes();
+  const token = await idp.mint({ scope: "victual:read.base victual:catalog victual-grant:" + GRANT });
+  await result(await call("lookup_barcode", { barcode: "111" }, token));
+  idp.state.answer = [400, { error: "invalid_scope" }];
+  const answer = await result(await call("lookup_barcode", { barcode: "222" }, token));
+  assert.equal(answer.isError, true);
+  assert.match(answer.content[0].text, /could not be exchanged/);
+  assert.equal(idp.state.exchanges.length, 2);
+  assert.deepEqual(victual.state.requests.map((r) => r.path), [
+    "/api/stock/products/by-barcode/111", "/api/stock/products/by-barcode/222",
+  ]);
 });
 
 test("a handshake needs no exchange", async () => {

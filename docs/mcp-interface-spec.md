@@ -395,7 +395,10 @@ after a dev instance with about 270 locations returned all of them.
 `lookup_barcode`'s `product` is `product_id, name, unit, location, in_stock_amount`. The
 product-details answer it reads also carries prices, and none of them leaves the tool.
 `suggestion` is the external lookup's `name` only. Without `add`, the lookup never creates
-a product, and a plugin error (400) is reported as `none`.
+a product, and a plugin error (400) is reported as `none`. The sidecar uses the read
+scope for the local lookup. Only after a miss does it include `victual:catalog` in
+the exchange if the caller already granted it. Without that consent, Victual refuses
+the external lookup and the tool returns `forbidden`.
 
 ## 6. Tools — writes (built 2026-10-08, issue #209)
 

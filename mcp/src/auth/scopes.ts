@@ -1,4 +1,4 @@
-import { ALL_TOOLS } from "../tools/index.js";
+import type { ALL_TOOLS } from "../tools/index.js";
 
 /**
  * The bundle scopes (ADR-0055 decision 5, ADR-0070). services/OAuth/OAuthScopes.php says what each
@@ -19,6 +19,10 @@ export const SCOPES = [
   STOCK_SCOPE,
   CATALOG_SCOPE,
 ] as const;
+
+// Only the fallback GET can contact a provider. OAuthScopes::OPERATIONS requires
+// catalog consent there even without the optional add parameter.
+export const EXTERNAL_LOOKUP_SCOPES = [READ_SCOPE, CATALOG_SCOPE] as const;
 
 const INCLUDED_IN: Readonly<Record<string, string>> = {
   [READ_SCOPE]: READ_ALL_SCOPE,
