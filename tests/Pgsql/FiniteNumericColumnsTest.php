@@ -793,6 +793,42 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::$db->query($rowVersion)->fetchColumn(), 'Submitting the same text did not update the row');
 	}
 
+	public function testMixedProductEditAndUserfieldSaveCommitIndependently(): void
+	{
+		$id = self::product('mixed edit with userfield');
+		$field = (int)self::$db->query("INSERT INTO userfields (entity, name, caption, type)
+			VALUES ('products', 'supplier_note', 'Supplier note', 'text') RETURNING id")->fetchColumn();
+		self::$db->exec("INSERT INTO userfield_values (field_id, object_id, value) VALUES ($field, '$id', 'original note')");
+		$readProduct = "SELECT * FROM products WHERE id = $id";
+		$readNote = "SELECT value FROM userfield_values WHERE field_id = $field AND object_id = '$id'";
+
+		$response = self::send('PUT', "/api/objects/products/$id", [
+			'name' => 'Renamed flour', 'description' => 'Stone ground', 'min_stock_amount' => '2.5',
+			'userfields' => ['supplier_note' => 'ignored by the product edit']
+		]);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		$committed = self::$db->query($readProduct)->fetch(PDO::FETCH_ASSOC);
+		self::assertSame('Renamed flour', $committed['name']);
+		self::assertSame('Stone ground', $committed['description']);
+		self::assertSame(2.5, (float)$committed['min_stock_amount']);
+		self::assertSame('original note', self::$db->query($readNote)->fetchColumn());
+
+		$path = "/api/userfields/products/$id";
+		$response = self::send('PUT', $path);
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($committed, self::$db->query($readProduct)->fetch(PDO::FETCH_ASSOC));
+		self::assertSame('original note', self::$db->query($readNote)->fetchColumn());
+
+		$response = self::send('PUT', $path, ['supplier_note' => 'updated note']);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		self::assertSame($committed, self::$db->query($readProduct)->fetch(PDO::FETCH_ASSOC));
+		self::assertSame('updated note', self::$db->query($readNote)->fetchColumn());
+	}
+
 	public function testProductUpdateChecksFiniteValuesBeforeDuplicateName(): void
 	{
 		$id = self::product('mixed update target');
