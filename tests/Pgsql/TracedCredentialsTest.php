@@ -421,7 +421,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	private static function ConversionEvents(array $response, string $log, string $operation, string $trigger): array
+	private static function ConversionEvents(array $response, string $log, string ...$objects): array
 	{
 		$requestId = $response['headers']['X-Request-Id'][0];
 		preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
@@ -429,7 +429,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		foreach ($found[1] as $line)
 		{
 			$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-			if ($trace['request_id'] === $requestId && in_array($trace['object'], [$operation, $trigger], true))
+			if ($trace['request_id'] === $requestId && in_array($trace['object'], $objects, true))
 			{
 				$events[] = [$trace['object'], $trace['event'], $trace['detail']];
 			}
@@ -484,6 +484,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($unit, 9811, 2) RETURNING id")->fetchColumn();
 		$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
 		$trigger = 'qu_conversions_custom_constraint_upd';
+		$after = 'quantity_unit_conversions_upd';
 		$operation = 'update_conversion_factor';
 		$path = "/api/objects/quantity_unit_conversions/$id";
 
@@ -499,7 +500,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'PUT', $path, $spec, false));
 			$this->assertSame($status, $response['status'], $response['body']);
 			$this->AssertHoldsNoCredential($log);
-			$events = self::ConversionEvents($response, $log, $operation, $trigger);
+			$events = self::ConversionEvents($response, $log, $operation, $trigger, $after);
 			$expected = [];
 			if ($result !== null)
 			{
@@ -508,7 +509,9 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 				{
 					foreach ([$id, $inverse] as $rowId)
 					{
-						$expected[] = [$trigger, 'enter', ['id' => $rowId, 'op' => 'UPDATE', 'table' => 'quantity_unit_conversions']];
+						$detail = ['id' => $rowId, 'op' => 'UPDATE', 'table' => 'quantity_unit_conversions'];
+						$expected[] = [$trigger, 'enter', $detail];
+						$expected[] = [$after, 'enter', $detail];
 					}
 				}
 				$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => $result]];

@@ -699,4 +699,74 @@ PLUGIN);
 		self::assertSame($before, $counts(), 'no product, barcode or conversion was created');
 		self::assertSame($conversions, self::touching([$purchase, $stock, $far]), 'the conversions, their inverses and the cache are unchanged');
 	}
+
+	public static function productChanges(): array
+	{
+		return [
+			'product to product' => [true, true, []],
+			'product to global' => [true, false, []],
+			'global to product with a new factor' => [false, true, ['factor' => 4]],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('productChanges')]
+	public function testChangingProductMovesBothConversionIdsAndRefreshesBothProducts(bool $startsOnProduct, bool $endsOnProduct, array $fields): void
+	{
+		$a = self::unit('Move source');
+		$b = self::unit('Move target');
+		$first = self::productStockedIn($a);
+		$second = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 2, $startsOnProduct ? $first : null);
+		$inverse = (int)self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+		$product = $endsOnProduct ? $second : null;
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['product_id' => $product] + $fields);
+		self::assertSame(204, $response['status']);
+		self::assertSame('', $response['body']);
+
+		$stored = self::$db->prepare('SELECT id, product_id, factor::text FROM quantity_unit_conversions WHERE from_qu_id = ? AND to_qu_id = ?');
+		$cache = self::$db->prepare('SELECT product_id, factor FROM cache__quantity_unit_conversions_resolved WHERE from_qu_id = ? AND to_qu_id = ? ORDER BY product_id');
+		$factor = $fields['factor'] ?? 2;
+		foreach ([[$id, $a, $b, $factor], [$inverse, $b, $a, 1 / $factor]] as [$rowId, $from, $to, $expected])
+		{
+			$stored->execute([$from, $to]);
+			self::assertSame([[$rowId, $product, (string)$expected]], $stored->fetchAll(PDO::FETCH_NUM));
+			$cache->execute([$from, $to]);
+			$cached = $endsOnProduct ? [$second => (string)$expected] : [$first => (string)$expected, $second => (string)$expected];
+			self::assertSame($cached, $cache->fetchAll(PDO::FETCH_KEY_PAIR));
+		}
+	}
+
+	public function testMovingTheInverseKeepsTheOriginalFactorExact(): void
+	{
+		$a = self::unit('Exact source');
+		$b = self::unit('Exact target');
+		$product = self::productStockedIn($b);
+		// Inverting the stored reciprocal of 49 a second time rounds up.
+		$id = self::conversion($a, $b, 49);
+		$inverse = self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$inverse", ['product_id' => $product]);
+
+		self::assertSame(204, $response['status']);
+		self::assertSame(49.0, self::$db->query("SELECT factor FROM quantity_unit_conversions WHERE id = $id AND product_id = $product")->fetchColumn());
+		self::assertSame(49.0, self::$db->query("SELECT factor::double precision FROM cache__quantity_unit_conversions_resolved
+			WHERE from_qu_id = $a AND to_qu_id = $b AND product_id = $product")->fetchColumn());
+	}
+
+	public function testMovingToAnExistingConversionPreservesBothPairsAndTheCache(): void
+	{
+		$a = self::unit('Collision source');
+		$b = self::unit('Collision target');
+		$first = self::productStockedIn($a);
+		$second = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 2, $first);
+		self::conversion($a, $b, 3, $second);
+		$before = self::touching([$a, $b]);
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['product_id' => $second]);
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching([$a, $b]));
+	}
 }
