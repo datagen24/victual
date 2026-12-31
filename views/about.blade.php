@@ -30,7 +30,7 @@
 				id="system-info">
 				<div class="row">
 					<div class="col-auto">
-						{{-- The PHP, database engine and OS rows are absent for a user without ADMIN,
+						{{-- The PHP, database engine and OS rows are absent for a user without SYSTEM_INFO_READ,
 							because ApplicationService::GetSystemInfo() leaves those keys out for them. --}}
 						<table class="table table-borderless table-responsive table-sm text-left">
 							<tr>

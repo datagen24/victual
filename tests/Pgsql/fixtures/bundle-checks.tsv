@@ -39,7 +39,6 @@ public/viewjs/consumptionrecipes.js	LoadRecipes	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayConsumeMealPlanProduct	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayConsumeMealPlanRecipe	STOCK_CONSUME	1
 public/viewjs/mealplan.js	mayConsumeMealPlanRecipe	STOCK_PURCHASE	1
-services/ApplicationService.php	ApplicationService::CallerMaySeeEnvironment	ADMIN	1
 services/ChoresService.php	ChoresService::TrackChore	STOCK_CONSUME	3
 services/ConsumptionEventService.php	ConsumptionEventService::Link	STOCK_EDIT	1
 services/ConsumptionRecipeService.php	ConsumptionRecipeService::Consume	STOCK_CONSUME	1

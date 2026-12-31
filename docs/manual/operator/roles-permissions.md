@@ -68,12 +68,15 @@ Prices are shown when the flag is on *and* the user holds the permission.
 
 ## Server details
 
-The About page and `GET /api/system/info` show the PHP version, the database engine and its
-version, and the operating system only to an account that holds `ADMIN`. Every other account
-and API key sees the Victual version, the database version, the stock booking capability and
-its own client. The About page leaves the other rows out. The API response leaves out
-`php_version`, `sqlite_version`, `database_engine` and `os`, the same way a price field is
-absent rather than `null`.
+Grant `SYSTEM_INFO_READ` to let someone see the PHP version, database engine and operating
+system on the About page and through `GET /api/system/info`. Administrators inherit this
+permission from `ADMIN`. Granting it directly gives no other administrator privileges.
+
+Without this permission, the About page omits those rows. The API omits `php_version`,
+`sqlite_version`, `database_engine` and `os`. The response still includes the Victual
+version, the migration number, the stock booking capability and the client name.
+OAuth access tokens receive only these basic fields, even when the account holds
+`SYSTEM_INFO_READ`.
 
 ## Domain reads
 

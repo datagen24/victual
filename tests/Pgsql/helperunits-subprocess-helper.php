@@ -193,7 +193,7 @@ switch ($spec['task'])
 
 			$service = \Victual\Services\ApplicationService::GetInstance();
 			// GetEnvironmentInfo() rather than GetSystemInfo(): this process authenticates
-			// nobody, and GetSystemInfo() gives the environment fields to ADMIN only.
+			// nobody, and GetSystemInfo() requires SYSTEM_INFO_READ for the environment fields.
 			$info = $service->GetEnvironmentInfo();
 			$time = $service->GetSystemTime((int)($spec['offset'] ?? 0));
 
