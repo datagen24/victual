@@ -1,4 +1,4 @@
-// Role create/edit and direct-vs-inherited grant behavior in a real browser.
+// Role and group administration and direct-vs-inherited grants in a real browser.
 // Run against a disposable authenticated/admin or demo instance: node roles.js <url>.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -99,6 +99,65 @@ const assert = require('node:assert/strict');
 		assert.ok(held.filter(p => p.has_permission && underStockView(p)).every(p => p.permission_name.endsWith('_READ') || p.permission_name.startsWith('CONSUMPTION_')),
 			'STOCK_VIEW confers reads, and the consumption writes plan 42 gates by it alone');
 		await Promise.all([page.waitForNavigation(), page.locator('#permission-save').click()]);
+
+		const groupName = 'Group ' + token;
+		const memberName = 'group-member-' + token + ' <staff>';
+		await api('users', 'POST', { username: 'group-member-' + token + ' &lt;staff&gt;', password: 'test fixture only' });
+		const member = (await api('users')).find(row => row.username === memberName);
+		assert.ok(member, 'the API stores the literal username');
+		await api('users/' + member.id + '/roles', 'PUT', { roles: [] });
+		await api('users/' + member.id + '/permissions', 'PUT', { permissions: [] });
+		await page.goto(base + '/group/new');
+		await page.locator('#group-name').fill(groupName);
+		await Promise.all([page.waitForURL('**/groups'), page.getByRole('button', { name: 'Save group details' }).click()]);
+		const group = (await api('groups')).find(row => row.name === groupName);
+		await page.locator('tr').filter({ hasText: groupName }).locator('a').click();
+
+		const impact = page.locator('.bootbox-body');
+		const confirm = name => page.locator('.bootbox').getByRole('button', { name, exact: true });
+		await page.locator('#group-roles').selectOption(String(id));
+		await page.getByRole('button', { name: 'Preview role changes' }).click();
+		await impact.waitFor();
+		assert.match(await impact.innerText(), /No effective permissions will change/);
+		assert.deepEqual((await api('groups/' + group.id)).roles, []);
+		await Promise.all([page.waitForNavigation(), confirm('Save').click()]);
+		assert.deepEqual((await api('groups/' + group.id)).roles, [Number(id)]);
+
+		await page.locator('#group-members').selectOption(String(member.id));
+		await page.getByRole('button', { name: 'Preview membership changes' }).click();
+		await impact.waitFor();
+		const membershipImpact = await impact.innerText();
+		assert.ok(membershipImpact.includes(memberName));
+		assert.match(membershipImpact, /Permissions gained:/);
+		assert.match(membershipImpact, /API keys affected: 0.*OAuth grants affected: 0/);
+		assert.equal(await impact.locator('staff').count(), 0);
+		await confirm('Cancel').click();
+		await impact.waitFor({ state: 'hidden' });
+		assert.deepEqual((await api('groups/' + group.id)).members, []);
+		await page.getByRole('button', { name: 'Preview membership changes' }).click();
+		await Promise.all([page.waitForNavigation(), confirm('Save').click()]);
+		assert.deepEqual((await api('groups/' + group.id)).members, [Number(member.id)]);
+
+		await page.goto(base + '/role/' + id);
+		await page.locator('[data-permission-name=STOCK_VIEW]').uncheck();
+		await page.locator('#role-description').fill('Pending description ' + token);
+		await page.locator('#role-save').click();
+		await impact.waitFor();
+		assert.ok((await impact.innerText()).includes(memberName));
+		assert.match(await impact.innerText(), /Permissions lost:/);
+		await confirm('Cancel').click();
+		await impact.waitFor({ state: 'hidden' });
+		assert.equal((await api('roles')).find(role => role.id === id).description, roles.find(role => role.id === id).description);
+		assert.equal(await page.locator('#role-save').isEnabled(), true);
+
+		await page.goto(base + '/group/' + group.id);
+		await page.locator('#group-delete').click();
+		await impact.waitFor();
+		assert.ok((await impact.innerText()).includes(memberName));
+		assert.match(await impact.innerText(), /Permissions lost:/);
+		await Promise.all([page.waitForURL('**/groups'), confirm('Delete group').click()]);
+		assert.ok(!(await api('groups')).some(row => row.id === group.id));
+		await api('users/' + member.id, 'DELETE');
 		console.log('ROLE BROWSER CHECKS PASSED');
 	}
 	finally { await browser.close(); }

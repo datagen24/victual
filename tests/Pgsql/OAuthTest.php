@@ -672,6 +672,80 @@ class OAuthTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testMembershipChangesApplyToExistingTokensWithinTheirScopes(): void
+	{
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		$group = self::Number("INSERT INTO user_groups (name) VALUES ('Token membership') RETURNING id");
+		$role = self::Number("INSERT INTO roles (code, name) VALUES ('LOCATIONS_TEST', 'Places') RETURNING id");
+		try
+		{
+			self::$db->exec("INSERT INTO role_permissions (role_id, permission_id) SELECT $role, id FROM permission_hierarchy
+				WHERE name IN ('LOCATIONS_READ', 'LOCATIONS_CREATE', 'GROUPS_READ');
+				INSERT INTO group_roles VALUES ($group, $role)");
+			$read = self::token();
+			$path = '/api/objects/locations';
+			self::assertSame(403, self::withToken($read, path: $path)['status']);
+			self::$db->exec("INSERT INTO group_members VALUES ($group, " . self::USER . ')');
+			self::assertSame(200, self::withToken($read, path: $path)['status']);
+			$permissions = self::withToken($read, path: '/api/user/capabilities')['json']['permissions'];
+			self::assertContains('LOCATIONS_READ', $permissions);
+			self::assertNotContains('LOCATIONS_CREATE', $permissions);
+			self::assertNotContains('GROUPS_READ', $permissions);
+			self::assertSame(403, self::withToken($read, path: '/api/groups')['status']);
+			self::assertSame(200, self::send('GET', '/api/groups', ['VICTUAL-API-KEY' => self::$apiKey])['status']);
+			self::$db->exec("DELETE FROM group_members WHERE group_id = $group");
+			self::assertSame(403, self::withToken($read, path: $path)['status']);
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_groups WHERE id = $group; DELETE FROM roles WHERE id = $role");
+		}
+	}
+
+	public function testGroupEndpointsEnforceSeparateActionAndPreviewReads(): void
+	{
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		$call = fn ($method, $path, $body = null) => self::send($method, '/api/groups' . $path, ['VICTUAL-API-KEY' => self::$apiKey], $body);
+		$name = ['name' => 'Kitchen'];
+		self::assertSame(403, $call('POST', '', $name)['status']);
+		self::grant('GROUPS_CREATE');
+		foreach ([[], ['name' => 1], ['name' => ' '], $name + ['description' => false], $name + ['provider_mapping' => 'external'], $name + ['members' => [9601]]] as $invalid)
+		{
+			self::assertSame(400, $call('POST', '', $invalid)['status']);
+		}
+		$created = $call('POST', '', $name);
+		self::assertSame(200, $created['status'], $created['body']);
+		$id = $created['json']['created_object_id'];
+		try
+		{
+			self::assertSame(403, $call('GET', '')['status']);
+			self::grant('GROUPS_READ');
+			self::assertSame(200, $call('GET', '')['status']);
+			self::assertSame(403, $call('GET', "/$id")['status']);
+			self::grant('USER_ACCOUNTS_READ', 'ROLES_READ');
+			self::assertSame(400, $call('GET', "/{$id}x")['status']);
+			self::assertSame(403, $call('PUT', "/$id", $name)['status']);
+			self::assertSame(403, $call('PUT', "/$id/roles", ['roles' => []])['status']);
+			$members = ['members' => [9601]];
+			self::assertSame(403, $call('PUT', "/$id/members", $members)['status']);
+			self::grant('GROUP_MEMBERS_UPDATE');
+			self::assertSame(400, $call('PUT', "/$id/members", ['members' => ['9601']])['status']);
+			self::assertSame(403, $call('POST', "/$id/members/preview", $members)['status']);
+			self::grant('PERMISSIONS_READ');
+			self::assertSame(['users' => []], $call('POST', "/$id/members/preview", $members)['json']);
+			self::assertSame([], $call('GET', "/$id")['json']['members']);
+			self::assertSame(204, $call('PUT', "/$id/members", $members)['status']);
+			self::assertSame([9601], $call('GET', "/$id")['json']['members']);
+			self::assertSame(403, $call('DELETE', "/$id")['status']);
+			self::grant('GROUPS_DELETE');
+			self::assertSame(204, $call('DELETE', "/$id")['status']);
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_groups WHERE id = $id");
+		}
+	}
+
 	/** Operations that check no permission, or only a view permission, are closed to a token with every scope. */
 	public function testAnOperationNoScopeCoversIsRefused(): void
 	{
@@ -686,6 +760,17 @@ class OAuthTest extends PgsqlSchemaTestCase
 			['GET', '/api/calendar/ical/sharing-link', null],
 			['POST', '/api/consumption/recipes/1/shares', ['user_id' => 9601]],
 			['POST', '/api/users', ['username' => 'planted', 'password' => 'planted-password']],
+			['GET', '/api/groups', null],
+			['GET', '/api/groups/1', null],
+			['POST', '/api/groups', ['name' => 'Refused']],
+			['PUT', '/api/groups/1', ['name' => 'Refused']],
+			['DELETE', '/api/groups/1', null],
+			['PUT', '/api/groups/1/members', ['members' => []]],
+			['PUT', '/api/groups/1/roles', ['roles' => []]],
+			['POST', '/api/groups/1/members/preview', ['members' => []]],
+			['POST', '/api/groups/1/roles/preview', ['roles' => []]],
+			['POST', '/api/groups/1/delete/preview', null],
+			['POST', '/api/roles/1/permissions/preview', ['permissions' => []]],
 			['DELETE', '/api/objects/products/1', null]
 		] as [$method, $path, $body])
 		{
@@ -732,7 +817,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame($key['user_permissions'], $key['permissions'], 'nothing limits a key');
 	}
 
-	/** Every permission a bundle names exists, and none reaches users, roles, keys, labels administration or ADMIN. */
+	/** Every permission a bundle names exists, and none reaches users, roles, groups, keys, labels administration or ADMIN. */
 	public function testTheScopeTableMatchesThePermissionHierarchy(): void
 	{
 		foreach (OAuthScopes::PERMISSIONS as $scope => $permissions)
@@ -742,7 +827,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 			foreach (User::PermissionNamesGrantedBy($ids) as $name)
 			{
-				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|PERMISSIONS_READ|API_KEYS_.*|AUTH_AUDIT_VIEW|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
+				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|GROUPS?_.*|PERMISSIONS_READ|API_KEYS_.*|AUTH_AUDIT_VIEW|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
 			}
 		}
 

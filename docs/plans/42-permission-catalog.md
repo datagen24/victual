@@ -657,6 +657,24 @@ reads and is listed.
 | 13 | The permission UI: leaves grouped by feature and resource, plain-language labels in `localization/permissions.pot` for the 190 new names, bundles shown as "all of these", read prerequisites offered and never added silently (decision 3), and "which leaves, and why" (decision 6). | none | 2, 11 |
 | 14 | The allowed-and-refused probe from [Verification](#verification), per role and workflow, on web, API, generic object routes, MCP and file routes. | all | 3–9 |
 
+### Piece 11 implementation
+
+Migration 0333 added `user_groups`, `group_members` and `group_roles`. The managed
+schema pass installs `user_roles_resolved` and compares access before and after it
+seeds the five group permissions. The comparison uses the existing parents as the
+previous gates. A mismatch rolls back the release. The SQLite importer clears group
+assignments and restores the five permissions after it copies the source hierarchy.
+
+The group editor previews membership changes, role assignments and group deletion.
+The role editor can also preview changes to a role's permissions. The preview removes
+the source under review from the calculation and adds its proposed replacement.
+A second group, a direct role or a direct grant can preserve the same access.
+The write repeats the permission checks under the grant lock.
+
+A provider mapping reserves membership for that provider. Victual assigns the roles.
+This piece adds no provider synchronization, agent provisioning or service packages.
+See [Household groups](../manual/operator/roles-permissions.md#household-groups).
+
 ### Found while building piece 1
 
 - Seven consumption writes sit under `STOCK_VIEW` (preset update and delete, the four share

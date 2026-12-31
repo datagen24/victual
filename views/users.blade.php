@@ -12,6 +12,9 @@
 			@if(\Victual\Controllers\Users\User::HasPermissions('ROLES_READ'))
 			<a class="btn btn-outline-secondary" href="{{ $U('/roles') }}">{{ $__t('Roles') }}</a>
 			@endif
+			@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_GROUPS_READ))
+			<a class="btn btn-outline-secondary" href="{{ $U('/groups') }}">{{ $__t('Groups') }}</a>
+			@endif
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100 m-1 mt-md-0 mb-md-0 float-right"
 				id="related-links">

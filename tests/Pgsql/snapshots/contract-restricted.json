@@ -194,6 +194,18 @@
             "status": "string"
         }
     },
+    "GET /api/groups": {
+        "status": 403,
+        "shape": {
+            "error_message": "string"
+        }
+    },
+    "GET /api/groups/{groupId}": {
+        "status": 403,
+        "shape": {
+            "error_message": "string"
+        }
+    },
     "GET /api/oauth/login-requirement": {
         "status": 403,
         "shape": {

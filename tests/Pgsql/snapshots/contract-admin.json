@@ -41,6 +41,10 @@
         "status": 204,
         "shape": "empty"
     },
+    "DELETE /api/groups/{groupId}": {
+        "status": 204,
+        "shape": "empty"
+    },
     "DELETE /api/user/settings/{settingKey}": {
         "status": 204,
         "shape": "empty"
@@ -438,6 +442,32 @@
         "shape": {
             "__non_json__": true,
             "content_type": "application/pdf"
+        }
+    },
+    "GET /api/groups": {
+        "status": 200,
+        "shape": [
+            {
+                "description": "string",
+                "id": "integer",
+                "managed": "boolean",
+                "name": "string"
+            }
+        ]
+    },
+    "GET /api/groups/{groupId}": {
+        "status": 200,
+        "shape": {
+            "description": "string",
+            "id": "integer",
+            "managed": "boolean",
+            "members": [
+                "integer"
+            ],
+            "name": "string",
+            "roles": [
+                "integer"
+            ]
         }
     },
     "GET /api/oauth/login-requirement": {
@@ -3260,6 +3290,66 @@
         "status": 204,
         "shape": "empty"
     },
+    "POST /api/groups": {
+        "status": 200,
+        "shape": {
+            "created_object_id": "integer"
+        }
+    },
+    "POST /api/groups/{groupId}/delete/preview": {
+        "status": 200,
+        "shape": {
+            "users": [
+                {
+                    "added": {
+                        "__empty_list__": "object"
+                    },
+                    "api_key_count": "integer",
+                    "api_key_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "oauth_grant_count": "integer",
+                    "oauth_grant_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "removed": "object",
+                    "user_id": "integer",
+                    "username": "string"
+                }
+            ]
+        }
+    },
+    "POST /api/groups/{groupId}/members/preview": {
+        "status": 200,
+        "shape": {
+            "users": [
+                {
+                    "added": "object",
+                    "api_key_count": "integer",
+                    "api_key_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "oauth_grant_count": "integer",
+                    "oauth_grant_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "removed": {
+                        "__empty_list__": "object"
+                    },
+                    "user_id": "integer",
+                    "username": "string"
+                }
+            ]
+        }
+    },
+    "POST /api/groups/{groupId}/roles/preview": {
+        "status": 200,
+        "shape": {
+            "users": {
+                "__empty_list__": true
+            }
+        }
+    },
     "POST /api/objects/{entity} (batteries)": {
         "status": 200,
         "shape": {
@@ -3385,6 +3475,29 @@
         "shape": {
             "acknowledged_at": "string(date-time)",
             "notice_key": "string"
+        }
+    },
+    "POST /api/roles/{roleId}/permissions/preview": {
+        "status": 200,
+        "shape": {
+            "users": [
+                {
+                    "added": {
+                        "__empty_list__": "object"
+                    },
+                    "api_key_count": "integer",
+                    "api_key_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "oauth_grant_count": "integer",
+                    "oauth_grant_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "removed": "object",
+                    "user_id": "integer",
+                    "username": "string"
+                }
+            ]
         }
     },
     "POST /api/stock/bookings/{bookingId}/undo": {
@@ -4091,6 +4204,18 @@
         "shape": "empty"
     },
     "PUT /api/files/{group}/{fileName}": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "PUT /api/groups/{groupId}": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "PUT /api/groups/{groupId}/members": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "PUT /api/groups/{groupId}/roles": {
         "status": 204,
         "shape": "empty"
     },

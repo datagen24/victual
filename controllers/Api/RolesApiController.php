@@ -4,6 +4,7 @@ namespace Victual\Controllers\Api;
 
 use Victual\Controllers\Users\User;
 use Victual\Services\RolesService;
+use Victual\Services\GroupsService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -82,6 +83,17 @@ class RolesApiController extends BaseApiController
 		{
 			RolesService::GetInstance()->RequireRole((int)$args['roleId']);
 			return $this->ApiResponse($response, $this->DB->role_permissions()->where('role_id', $args['roleId']));
+		});
+	}
+
+	public function PreviewPermissions(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_ROLE_PERMISSIONS_UPDATE);
+		GroupsService::CheckPreviewReads($request, true);
+		return $this->HandleApiCall($response, function () use ($request, $response, $args)
+		{
+			$ids = RolesService::Ids($request->getParsedBody(), 'permissions');
+			return $this->ApiResponse($response, GroupsService::GetInstance()->PreviewRolePermissions($request, (int)$args['roleId'], $ids));
 		});
 	}
 

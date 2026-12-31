@@ -15,6 +15,7 @@ use Victual\Controllers\Api\OpenApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
+use Victual\Controllers\Api\GroupsApiController;
 use Victual\Controllers\LabelTemplatesController;
 use Victual\Controllers\Api\LabelsApiController;
 use Victual\Controllers\Api\LabelTemplatesApiController;
@@ -90,6 +91,8 @@ $app->group('', function (RouteCollectorProxy $group)
 	$group->get('/connectedapps', [ConnectedAppsController::class, 'ConnectedAppsPage']);
 	$group->post('/oauth/register', [ConnectedAppsController::class, 'Register'])->setName('oauth-register');
 
+	$group->get('/groups', [UsersController::class, 'GroupsList']);
+	$group->get('/group/{groupId}', [UsersController::class, 'GroupEditForm']);
 	$group->get('/roles', [UsersController::class, 'RolesList']);
 	$group->get('/role/{roleId}', [UsersController::class, 'RoleEditForm']);
 
@@ -251,6 +254,10 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->get('/user/connected-apps', [ConnectedAppsApiController::class, 'ListConnectedApps']);
 	$group->post('/user/connected-apps/{grantId}/revoke', [ConnectedAppsApiController::class, 'RevokeConnectedApp']);
 
+	// Household groups
+	$group->get('/groups', [GroupsApiController::class, 'ListGroups']);
+	$group->get('/groups/{groupId}', [GroupsApiController::class, 'GetGroup']);
+
 	// Role bundles
 	$group->get('/roles', [RolesApiController::class, 'ListRoles']);
 	$group->post('/labels/pair', [LabelWorkerApiController::class, 'Dispatch'])->setName('labels-pair');
@@ -314,6 +321,15 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->get('/labels/resolve/{code}', [LabelsApiController::class, 'Resolve']);
 	$group->get('/labels/locations/{locationId}/context', [LabelsApiController::class, 'LocationContext']);
 	$group->get('/labels/{kind:product|stock_entry|recipe|chore|battery}/{id:[0-9]+}/context', [LabelsApiController::class, 'Context']);
+	$group->post('/groups', [GroupsApiController::class, 'CreateGroup']);
+	$group->put('/groups/{groupId}', [GroupsApiController::class, 'EditGroup']);
+	$group->delete('/groups/{groupId}', [GroupsApiController::class, 'DeleteGroup']);
+	$group->put('/groups/{groupId}/members', [GroupsApiController::class, 'SetMembers']);
+	$group->put('/groups/{groupId}/roles', [GroupsApiController::class, 'SetRoles']);
+	$group->post('/groups/{groupId}/members/preview', [GroupsApiController::class, 'PreviewMembers']);
+	$group->post('/groups/{groupId}/roles/preview', [GroupsApiController::class, 'PreviewRoles']);
+	$group->post('/groups/{groupId}/delete/preview', [GroupsApiController::class, 'PreviewDelete']);
+	$group->post('/roles/{roleId}/permissions/preview', [RolesApiController::class, 'PreviewPermissions']);
 	$group->post('/roles', [RolesApiController::class, 'CreateRole']);
 	$group->put('/roles/{roleId}', [RolesApiController::class, 'EditRole']);
 	$group->delete('/roles/{roleId}', [RolesApiController::class, 'DeleteRole']);
