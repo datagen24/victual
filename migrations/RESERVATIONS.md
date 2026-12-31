@@ -142,8 +142,9 @@ answered question 5).
 | 0330 | [Issue 1181](https://github.com/datagen24/victual/issues/1181), versioned database error registry and domain operation result type | claimed (issue 1181) |
 | 0331 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decisions 1 and 3, [plan 47](../docs/plans/47-oauth-implementation.md) piece 8 — `oauth_sessions`, the sessions Keycloak opened, and `oauth_login_settings`, whether it is required | claimed (plan 47) |
 | 0332 | [Issue 1178](https://github.com/datagen24/victual/issues/1178), register the stock booking and label print contracts and version their existing outbox rows | claimed (issue 1178) |
+| 0333 | [Plan 42](../docs/plans/42-permission-catalog.md) piece 11, groups, membership, group roles and five group permissions | claimed (plan 42) |
 
-Updated on 2026-12-30: issue 1178 takes **0332**. The next unclaimed number is **0333**.
+Updated on 2026-12-31. Plan 42 piece 11 takes **0333**. The next unclaimed number is **0334**.
 
 Updated on 2026-12-30: plan 47's sign-in to the browser takes the next free number, **0331**. No other
 claim moves. The next unclaimed number is **0332**.

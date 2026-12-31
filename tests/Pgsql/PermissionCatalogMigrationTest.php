@@ -23,7 +23,9 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 	protected const RUNS_AS_MIGRATOR = true;
 
 	/** Permissions a later migration added, which are no part of what 0320 has to preserve. */
-	private const ADDED_LATER = ['AUTH_AUDIT_VIEW'];
+	private const ADDED_LATER = [
+		'AUTH_AUDIT_VIEW', 'GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE'
+	];
 
 	/**
 	 * The 41 permissions that existed before 0320: User.php's constants less the catalog
@@ -266,5 +268,45 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 		$db->exec("DELETE FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'");
 		DatabaseMigrationService::GetInstance()->MigrateDatabase();
 		self::assertSame(1, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 320')->fetchColumn());
+	}
+
+	/** A failed group seed must roll back the numbered migration and the managed pass together. */
+	public function testGroupUpgradeRollsBackTheTablesAndLeavesTogether(): void
+	{
+		$db = self::Pdo();
+		$db->exec('DROP VIEW uihelper_user_permissions, user_permissions_resolved, user_roles_resolved');
+		$db->exec('DROP TABLE group_roles, group_members, user_groups');
+		$db->exec('DROP FUNCTION permission_group_seed()');
+		$db->exec("DELETE FROM schema_objects WHERE name IN ('user_roles_resolved', 'user_permissions_resolved',
+			'uihelper_user_permissions', 'permission_group_seed', 'group_permissions')");
+		// Give the simulated previous release an older version. Two source checkouts
+		// with the same version and no commit time have no upgrade order (ADR-0060).
+		$db->exec("UPDATE schema_image SET version = '0.0.1'");
+		$db->exec('DELETE FROM migrations WHERE migration = 333');
+		$db->exec("DELETE FROM permission_hierarchy WHERE name IN
+			('GROUPS_READ', 'GROUPS_CREATE', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE')");
+		$db->exec("INSERT INTO permission_hierarchy (name, parent) SELECT 'GROUPS_DELETE', id FROM permission_hierarchy WHERE name = 'USERS_READ'");
+
+		$failure = null;
+		try
+		{
+			DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		}
+		catch (\Throwable $error)
+		{
+			$failure = $error;
+		}
+		self::assertNotNull($failure);
+		self::assertStringContainsString('GROUPS_DELETE must be under USERS_EDIT', $failure->getMessage());
+		self::assertNull($db->query("SELECT to_regclass('user_groups')")->fetchColumn());
+		self::assertSame(0, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 333')->fetchColumn());
+		self::assertSame(0, (int)$db->query("SELECT COUNT(*) FROM permission_hierarchy WHERE name = 'GROUPS_READ'")->fetchColumn());
+
+		$db->exec("DELETE FROM permission_hierarchy WHERE name = 'GROUPS_DELETE'");
+		DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		self::assertSame(1, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 333')->fetchColumn());
+		self::assertContains('GROUPS_READ', self::RoleResolves('ADULT'));
+		self::assertNotContains('GROUPS_DELETE', self::RoleResolves('ADULT'));
+		self::assertContains('GROUPS_DELETE', self::RoleResolves('ADMIN'));
 	}
 }

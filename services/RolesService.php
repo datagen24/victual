@@ -14,7 +14,7 @@ class RolesService extends BaseService
 		return DatabaseService::GetInstance()->InTransaction(function () use ($request, $permission, $work)
 		{
 			DatabaseService::GetInstance()->GetDbConnectionRaw()->exec(
-				'LOCK TABLE user_permissions, user_roles, role_permissions IN SHARE ROW EXCLUSIVE MODE');
+				'LOCK TABLE user_permissions, user_roles, role_permissions, user_groups, group_members, group_roles IN SHARE ROW EXCLUSIVE MODE');
 			User::CheckPermission($request, $permission);
 			return $work();
 		});
@@ -143,15 +143,18 @@ class RolesService extends BaseService
 		}
 	}
 
-	/** Editing or deleting a bundle administers all of its current holders. */
-	public function CheckMayManage($request, int $id): void
+	/** Editing or deleting a bundle administers all of its current holders. Return each holder once for previews. */
+	public function CheckMayManage($request, int $id): array
 	{
 		$this->RequireRole($id);
 		User::CheckMayGrant($request, $this->GetPermissionIds($id));
-		foreach ($this->DB->user_roles()->where('role_id', $id) as $holder)
+		$holders = [];
+		foreach ($this->DB->user_roles_resolved()->where('role_id', $id) as $holder)
 		{
 			User::CheckMayAdminister($request, (int)$holder->user_id);
+			$holders[] = (int)$holder->user_id;
 		}
+		return $holders;
 	}
 
 	/**

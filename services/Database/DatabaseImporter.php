@@ -110,7 +110,7 @@ use Victual\Services\StockService;
  *     rather than a household's data, seeded fresh rather than carried from a source that (for
  *     several of them) predates their existence entirely; db/pgsql/roles-seed.sql,
  *     db/pgsql/prices-seed.sql, db/pgsql/view-leaves-seed.sql,
- *     db/pgsql/master-data-add-seed.sql and migration 0320's permission_catalog_seed() restore, in an import that applies row migrations,
+ *     db/pgsql/master-data-add-seed.sql, permission_catalog_seed() and permission_group_seed() restore, in an import that applies row migrations,
  *     what TRUNCATE ... CASCADE clears via a foreign key into a table that *is* replaced, and the
  *     permission_hierarchy rows migrations added after the frozen SQLite line (see the
  *     `applyRowMigrations` branch below).
@@ -171,10 +171,14 @@ class DatabaseImporter
 	 * identity provider, as `mqtt_published_entities` describes its broker. A registered client still
 	 * exists in Keycloak after an import, and its row holds the only token that can remove it.
 	 *
+	 * A SQLite source cannot supply group memberships or their grants. Skip any tables of
+	 * those names even on a customised source. DERIVED_STATE_TABLES also clears the old rows.
+	 *
 	 * The `schema_*` tables (ADR-0060, migrations/0322.pgsql.php) are the target's own record of
 	 * its views, functions and triggers, for the reason `migrations` is here.
 	 */
-	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps', 'oauth_clients', 'oauth_signing_keys'];
+	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps', 'oauth_clients', 'oauth_signing_keys',
+		'user_groups', 'group_members', 'group_roles'];
 
 	/**
 	 * Target tables that must not survive under a stale reference once the data they are
@@ -247,10 +251,12 @@ class DatabaseImporter
 	 * - `oauth_sessions` and `oauth_login_settings` (0331, plan 47): the sessions Keycloak opened, for
 	 *   the same reason, and whether people have to sign in there. No imported user has a link, so
 	 *   the setting goes back to off.
+	 * - `user_groups`, `group_members` and `group_roles` (0333, plan 42) belong to the
+	 *   household being replaced. Clear them together, including groups with no members.
 	 */
 	const DERIVED_STATE_TABLES = ['mqtt_product_entities', 'login_attempts', 'stock_entry_origins', 'stock_row_lots', 'stock_booking_lots', 'consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events',
 		'stock_booking_idempotency_keys', 'consumption_event_lines', 'consumption_mappings', 'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks',
-		'user_identities', 'oauth_grants', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings'];
+		'user_identities', 'oauth_grants', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings', 'user_groups', 'group_members', 'group_roles'];
 
 	/**
 	 * The SQLite-dialect migration numbers above DatabaseMigrationService::BASELINE_MIGRATION_ID
@@ -1159,6 +1165,8 @@ class DatabaseImporter
 				if ($checkPermissions)
 				{
 					$this->Target->query('SELECT permission_catalog_seed()');
+					// The target must already have 0333. A missing seed must fail the restore.
+					$this->Target->query('SELECT permission_group_seed()');
 					$assert = $this->Target->prepare(
 						'SELECT permission_upgrade_assert(CAST(:snapshot AS JSONB), permission_catalog_gates() || CAST(:gates AS JSONB), '
 						. "permission_catalog_intentional_changes(), 'legacy import')"

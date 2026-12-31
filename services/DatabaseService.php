@@ -212,7 +212,10 @@ class DatabaseService
 			$pdo = $this->GetDbConnectionRaw();
 			$connection = new ChangeTrackingLessQlDatabase($pdo);
 			self::$DbConnection = $connection;
+			$connection->setPrimary('group_members', ['group_id', 'user_id']);
+			$connection->setPrimary('group_roles', ['group_id', 'role_id']);
 			$connection->setPrimary('user_roles', ['user_id', 'role_id']);
+			$connection->setPrimary('user_roles_resolved', ['user_id', 'role_id']);
 			$connection->setPrimary('role_permissions', ['role_id', 'permission_id']);
 
 			$dialect = $this->GetDialect();
