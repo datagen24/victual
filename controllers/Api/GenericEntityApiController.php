@@ -130,6 +130,11 @@ class GenericEntityApiController extends BaseApiController
 						$requestBody = $this->WithDerivedIsFreezer($requestBody);
 					}
 
+					if (self::IsStorageClassTemperatureWrite($args['entity'], $requestBody))
+					{
+						return $this->WriteStorageClassTemperatures($requestBody);
+					}
+
 					$newRow = $this->DB->{$args['entity']}()->createRow($requestBody);
 					$newRow->save();
 
@@ -362,6 +367,14 @@ class GenericEntityApiController extends BaseApiController
 							}
 							$field->update($requestBody);
 						});
+					}
+					elseif (self::IsStorageClassTemperatureWrite($args['entity'], $requestBody))
+					{
+						$changes = $row->setData($requestBody)->getModified();
+						if ($changes !== [])
+						{
+							$this->WriteStorageClassTemperatures($changes, (int)$row->id);
+						}
 					}
 					else
 					{
@@ -610,6 +623,53 @@ class GenericEntityApiController extends BaseApiController
 	 * endpoints, whatever permission it holds. See WithoutServerOwnedColumns().
 	 */
 	private const SERVER_OWNED_COLUMNS = ['id', 'row_created_timestamp', 'import_epoch'];
+
+	private const STORAGE_CLASS_WRITE_COLUMNS = ['min_temp_c', 'max_temp_c', 'name', 'sort_order', 'active', 'treats_as_freezer'];
+
+	private static function IsStorageClassTemperatureWrite(string $entity, array $body): bool
+	{
+		// Nested LessQL rows and unknown columns keep their original save path.
+		return $entity === 'storage_classes'
+			&& (array_key_exists('min_temp_c', $body) || array_key_exists('max_temp_c', $body))
+			&& array_diff(array_keys($body), self::STORAGE_CLASS_WRITE_COLUMNS) === []
+			&& array_filter($body, 'is_array') === [];
+	}
+
+	private function WriteStorageClassTemperatures(array $fields, ?int $id = null): int
+	{
+		$database = DatabaseService::GetInstance();
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForFiniteNumber($pdo);
+
+		$values = [$id];
+		$supplied = [];
+		foreach (self::STORAGE_CLASS_WRITE_COLUMNS as $column)
+		{
+			$value = $fields[$column] ?? null;
+			// LessQL quotes booleans as 0/1 and formats floats before binding.
+			$values[] = is_bool($value) ? (int)$value : $this->DB->format($value);
+			$supplied[] = array_key_exists($column, $fields) ? 'true' : 'false';
+		}
+		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.write_storage_class_temperatures(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		$write->execute(array_merge($values, $supplied));
+		$rows = $write->fetchAll(\PDO::FETCH_ASSOC);
+		if ($id === null)
+		{
+			$id = $mapping->RequireEntityId($rows);
+		}
+		else
+		{
+			$mapping->RequireBooleanPayload($rows, true);
+		}
+
+		// The function writes through PDO, bypassing LessQL's change tracking.
+		if (!$database->IsBookkeeping())
+		{
+			$database->MarkDbChanged();
+			$database->MarkDataChanged();
+		}
+		return $id;
+	}
 
 	/** The same refusal for a caller who may not list users: the count only. */
 	private const MAPPING_LOCATION_REFUSAL_MESSAGE_ANONYMOUS = 'Location is the fixed location of %d consumption mapping(s); ask their owners to change or delete them before deleting the location';

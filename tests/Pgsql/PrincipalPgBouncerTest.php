@@ -71,6 +71,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'067-refill-order.sql',
 			'070-refill-date.sql',
 			'072-refill-states.sql',
+			'077-storage-class-temperatures.sql',
 			'domain-error-registry-access.sql',
 		], array_map('basename', $files));
 

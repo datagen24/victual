@@ -30,6 +30,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 	private static string $apiKey;
 	private static int $locationId;
 	private static int $quId;
+	private static int $storageClassId;
 
 	/** An ADMIN caller with an API key, and the location and quantity unit every product fixture uses. */
 	public static function setUpBeforeClass(): void
@@ -43,6 +44,8 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		$statement = self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, ?, ?, now() + interval '30 days', ?)");
 		$statement->execute([ApiKeyService::HashKey(self::$apiKey), substr(self::$apiKey, -4), self::USER_ID, ApiKeyService::API_KEY_TYPE_DEFAULT]);
 
+		self::$db->exec("INSERT INTO storage_classes (name) VALUES ('finite occupied class')");
+		self::$storageClassId = (int)self::$db->query("INSERT INTO storage_classes (name, min_temp_c, max_temp_c) VALUES ('finite update class', 2, 6) RETURNING id")->fetchColumn();
 		self::$locationId = (int)self::$db->query("INSERT INTO locations (name) VALUES ('finite-location') RETURNING id")->fetchColumn();
 		self::$quId = (int)self::$db->query("INSERT INTO quantity_units (name, name_plural) VALUES ('finite-piece', 'finite-pieces') RETURNING id")->fetchColumn();
 	}
@@ -176,7 +179,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 	/**
 	 * @return array{status: int, body: string}
 	 */
-	private static function send(string $method, string $path, ?array $body = null, ?string $rawBody = null): array
+	private static function send(string $method, string $path, ?array $body = null, ?string $rawBody = null, ?callable $whileRunning = null, float $timeout = 120.0): array
 	{
 		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
 		if ($rawBody !== null)
@@ -199,7 +202,19 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 			'PGPASSWORD' => getenv('PGPASSWORD'),
 			'VICTUAL_ROOT' => VICTUAL_ROOT_PATH
 		]);
-		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env));
+		$process = Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env);
+		try
+		{
+			if ($whileRunning !== null)
+			{
+				$whileRunning();
+			}
+			$finished = Subprocess::Completed($process->finish($timeout));
+		}
+		finally
+		{
+			$process->abort();
+		}
 		$output = $finished['stdout'];
 		$errors = $finished['stderr'];
 
@@ -252,6 +267,179 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertSame(400, $create['status'], $create['body']);
 		self::assertSame(['error_message' => 'The max temp c must be a finite number'], json_decode($create['body'], true, flags: JSON_THROW_ON_ERROR));
 		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM storage_classes WHERE name = " . self::$db->quote($name))->fetchColumn());
+	}
+
+	public static function storageClassRefusals(): array
+	{
+		$max = 'The max temp c must be a finite number';
+		$min = 'The min temp c must be a finite number';
+		$generic = 'The database rejected this request - check that every value it carries suits the field it is for';
+
+		return [
+			'only minimum is non-finite' => [['min_temp_c' => 'NaN'], $min],
+			'minimum supplied first' => [['min_temp_c' => 'NaN', 'max_temp_c' => 'Infinity'], $max],
+			'maximum supplied first' => [['max_temp_c' => 'Infinity', 'min_temp_c' => 'NaN'], $max],
+			'malformed numeric input' => [['max_temp_c' => 'Infinity', 'min_temp_c' => 'cold'], $generic],
+			'null name' => [['max_temp_c' => 'Infinity', 'name' => null], $generic],
+			'active check before temperature' => [['max_temp_c' => 'Infinity', 'active' => 2], $generic],
+			'freezer flag check after temperature' => [['treats_as_freezer' => 2, 'max_temp_c' => 'Infinity'], $max],
+			'duplicate name' => [['name' => 'finite occupied class', 'max_temp_c' => 'Infinity'], $max],
+			'unknown column' => [['max_temp_c' => 'Infinity', 'not_a_column' => 1], $generic],
+			'server-owned columns are dropped' => [['id' => 9999, 'userfields' => [], 'max_temp_c' => 'NaN'], $max],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('storageClassRefusals')]
+	public function testStorageClassRefusalPrecedence(array $fields, string $expected): void
+	{
+		$path = '/api/objects/storage_classes';
+		$fields += ['name' => 'finite new class'];
+		$before = self::storageClasses();
+		foreach (['POST' => $path, 'PUT' => $path . '/' . self::$storageClassId] as $method => $target)
+		{
+			$result = self::send($method, $target, $fields);
+			self::assertSame(400, $result['status'], "$method $target: " . $result['body']);
+			self::assertSame(['error_message' => $expected], json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR), $method);
+			self::assertSame($before, self::storageClasses(), $method);
+		}
+	}
+
+	private static function storageClasses(): array
+	{
+		return self::$db->query('SELECT * FROM storage_classes ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+	}
+
+	public function testStorageClassMissingRowPrecedesFiniteCheck(): void
+	{
+		$before = self::storageClasses();
+		$missingId = (int)self::$db->query('SELECT max(id) + 1 FROM storage_classes')->fetchColumn();
+		$result = self::send('PUT', '/api/objects/storage_classes/' . $missingId, ['max_temp_c' => 'NaN']);
+		self::assertSame(404, $result['status'], $result['body']);
+		self::assertSame(['error_message' => 'Object not found'], json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($before, self::storageClasses());
+	}
+
+	public function testStorageClassNullAndOmittedTemperatures(): void
+	{
+		$path = '/api/objects/storage_classes';
+		$create = self::send('POST', $path, ['name' => 'finite nullable class', 'min_temp_c' => null]);
+		self::assertSame(200, $create['status'], $create['body']);
+		$id = json_decode($create['body'], true, flags: JSON_THROW_ON_ERROR)['created_object_id'];
+		self::assertIsInt($id);
+		$temperatures = self::$db->prepare('SELECT min_temp_c, max_temp_c FROM storage_classes WHERE id = ?');
+		$temperatures->execute([$id]);
+		self::assertSame([null, null], $temperatures->fetch(PDO::FETCH_NUM));
+
+		$update = self::send('PUT', "$path/$id", ['min_temp_c' => -4, 'max_temp_c' => 5]);
+		self::assertSame(204, $update['status'], $update['body']);
+		$temperatures->execute([$id]);
+		self::assertSame(['-4', '5'], $temperatures->fetch(PDO::FETCH_NUM));
+
+		$clear = self::send('PUT', "$path/$id", ['max_temp_c' => null]);
+		self::assertSame(204, $clear['status'], $clear['body']);
+		$temperatures->execute([$id]);
+		self::assertSame(['-4', null], $temperatures->fetch(PDO::FETCH_NUM));
+	}
+
+	public function testStorageClassKeepsNumericPrecisionAndAcceptsLessQlBooleanValues(): void
+	{
+		$path = '/api/objects/storage_classes';
+		$decimal = '0.123456789012345678901234567890123456789';
+		$response = self::send('POST', $path, [
+			'name' => 'finite decimal class', 'min_temp_c' => false, 'max_temp_c' => $decimal, 'active' => false,
+		]);
+		self::assertSame(200, $response['status'], $response['body']);
+		$id = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR)['created_object_id'];
+		$read = self::$db->prepare('SELECT min_temp_c, max_temp_c FROM storage_classes WHERE id = ?');
+		$read->execute([$id]);
+		self::assertSame(['0', $decimal], $read->fetch(PDO::FETCH_NUM));
+
+		$response = self::send('PUT', "$path/$id", ['min_temp_c' => $decimal, 'max_temp_c' => true]);
+		self::assertSame(204, $response['status'], $response['body']);
+		$read->execute([$id]);
+		self::assertSame([$decimal, '1'], $read->fetch(PDO::FETCH_NUM));
+	}
+
+	public function testStorageClassEditTargetsOnlyChangedFieldsAndPropagatesTheSubmittedFreezerFlag(): void
+	{
+		$db = self::MigratorPdo();
+		$id = (int)$db->query("INSERT INTO storage_classes (name, min_temp_c, max_temp_c, treats_as_freezer)
+			VALUES ('finite update columns', 2, 5, 1) RETURNING id")->fetchColumn();
+		$location = (int)$db->query("INSERT INTO locations (name, storage_class_id, is_freezer)
+			VALUES ('finite freezer sync', $id, 0) RETURNING id")->fetchColumn();
+		$db->exec("CREATE FUNCTION refuse_unchanged_temperature() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'unchanged minimum or name was targeted'; END; $$;
+			CREATE TRIGGER refuse_unchanged_temperature BEFORE UPDATE OF min_temp_c, name ON storage_classes
+			FOR EACH ROW EXECUTE FUNCTION refuse_unchanged_temperature()");
+		try
+		{
+			$path = "/api/objects/storage_classes/$id";
+			$noChanges = self::send('PUT', $path, ['min_temp_c' => '2']);
+			self::assertSame(204, $noChanges['status'], $noChanges['body']);
+			$edit = self::send('PUT', $path, ['min_temp_c' => '2', 'max_temp_c' => '6']);
+			self::assertSame(204, $edit['status'], $edit['body']);
+			self::assertSame('6', $db->query("SELECT max_temp_c FROM storage_classes WHERE id = $id")->fetchColumn());
+			$sync = self::send('PUT', $path, ['min_temp_c' => '2', 'treats_as_freezer' => 1]);
+			self::assertSame(204, $sync['status'], $sync['body']);
+			self::assertSame(1, (int)$db->query("SELECT is_freezer FROM locations WHERE id = $location")->fetchColumn());
+		}
+		finally
+		{
+			$db->exec('DROP TRIGGER refuse_unchanged_temperature ON storage_classes; DROP FUNCTION refuse_unchanged_temperature()');
+		}
+	}
+
+	public function testStorageClassRefusesNonFiniteUpdateWhileDeleteIsUncommitted(): void
+	{
+		$id = self::$storageClassId;
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("DELETE FROM storage_classes WHERE id = $id");
+			$response = self::send('PUT', "/api/objects/storage_classes/$id", ['max_temp_c' => 'Infinity'], timeout: 10);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'The max temp c must be a finite number'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
+	public function testStorageClassUpdateAffectsZeroRowsAfterConcurrentDeleteCommits(): void
+	{
+		$id = (int)self::$db->query("INSERT INTO storage_classes (name) VALUES ('finite concurrently deleted') RETURNING id")->fetchColumn();
+		$db = self::MigratorPdo();
+		$db->beginTransaction();
+		try
+		{
+			// Pause after EditObject's lookup, before the temperature decision.
+			$db->exec('LOCK TABLE victual_auth.error_registry IN ACCESS EXCLUSIVE MODE');
+			$response = self::send('PUT', "/api/objects/storage_classes/$id", ['max_temp_c' => 'NaN'], whileRunning: function () use ($db, $id)
+			{
+				$deadline = microtime(true) + 10;
+				while (!$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+				{
+					if (microtime(true) >= $deadline)
+					{
+						self::fail('the request did not reach the registry');
+					}
+					usleep(20000);
+				}
+				$db->exec("DELETE FROM storage_classes WHERE id = $id");
+				$db->commit();
+			});
+		}
+		finally
+		{
+			if ($db->inTransaction())
+			{
+				$db->rollBack();
+			}
+		}
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		self::assertFalse(self::$db->query("SELECT id FROM storage_classes WHERE id = $id")->fetchColumn());
 	}
 
 	/** Finite numbers, as a numeric string and as a JSON number, are written as before. */

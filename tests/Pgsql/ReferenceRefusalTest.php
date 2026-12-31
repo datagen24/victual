@@ -394,6 +394,79 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testCreatedEntityIdsMustBeSignedIntegers(): void
+	{
+		$mapping = DomainResult::ForFiniteNumber(self::$db);
+		$row = ['ok' => true, 'code' => null, 'context' => '{}'];
+		foreach ([-2147483648, -1, 0, 1, 2147483647] as $id)
+		{
+			self::assertSame($id, $mapping->RequireEntityId([['payload' => (string)$id] + $row]));
+		}
+		foreach (['-2147483649', '2147483648', '1.0', '"1"', 'false', 'null', null] as $payload)
+		{
+			try
+			{
+				$mapping->RequireEntityId([['payload' => $payload] + $row]);
+				self::fail('The created entity id must be a signed integer');
+			}
+			catch (\Error $error)
+			{
+				self::assertSame('The database returned an invalid domain operation result', $error->getMessage());
+			}
+		}
+	}
+
+	public static function invalidFiniteResults(): array
+	{
+		return [
+			'empty' => ['{}'],
+			'null' => [null],
+			'unexpected column' => ['{"column":"price"}'],
+			'wrong type' => ['{"column":true}'],
+			'unknown parameter' => ['{"column":"max_temp_c","extra":0}'],
+			'wrong code' => ['{"column":"min_temp_c"}', 'VQ001'],
+			'refusal with a payload' => ['{"column":"min_temp_c"}', 'VQ003', 'true'],
+			'success with context' => ['{"column":"max_temp_c"}', null, 'true'],
+		];
+	}
+
+	#[DataProvider('invalidFiniteResults')]
+	public function testFiniteRefusalAcceptsOnlyTheDeclaredColumnContext(?string $context, ?string $code = 'VQ003', ?string $payload = null): void
+	{
+		$mapping = DomainResult::ForFiniteNumber(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireBooleanPayload([['ok' => $code === null, 'code' => $code, 'context' => $context, 'payload' => $payload]], true);
+	}
+
+	public static function incompatibleFiniteMappings(): array
+	{
+		return [
+			'empty schema' => ["context_schema = DEFAULT"],
+			'no substitution' => ["message_template = 'Invalid number'"],
+			'wrong substitution' => ["message_template = 'The {field} is invalid'"],
+			'repeated substitution' => ["message_template = '{column} {column}'"],
+		];
+	}
+
+	#[DataProvider('incompatibleFiniteMappings')]
+	public function testFiniteMappingRequiresOneColumnAndOneSubstitution(string $change): void
+	{
+		$migrator = self::MigratorPdo();
+		$migrator->beginTransaction();
+		try
+		{
+			$migrator->exec("UPDATE victual_auth.error_registry SET $change WHERE version = 1 AND code = 'VQ003'");
+			$this->expectException(\Error::class);
+			$this->expectExceptionMessage('The database error registry is incompatible with this host');
+			DomainResult::ForFiniteNumber($migrator);
+		}
+		finally
+		{
+			$migrator->rollBack();
+		}
+	}
+
 	public function testLocationDeleteRejectsAnIncompatibleValidationMappingBeforeItDeletes(): void
 	{
 		$id = self::insertRow('locations', ['name' => 'Incompatible location delete mapping']);
