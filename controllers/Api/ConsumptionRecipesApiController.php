@@ -11,7 +11,7 @@ use Victual\Services\ConsumptionRecipeService;
 /**
  * Private consumption recipes (ADR-0040) and the manual consumption events they create (ADR-0041).
  *
- * Every route needs STOCK_VIEW before the service is reached, so a caller with no grants gets 403
+ * Every route needs the preset read permission before the service is reached, so a caller with no grants gets 403
  * (RbacTest). Past that, access is the share and ownership rules inside ConsumptionRecipeService:
  * a recipe the caller holds no share on answers 404, exactly as one that does not exist.
  */
@@ -67,7 +67,7 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the list recipes route and returns the JSON or empty response. */
 	public function ListRecipes(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->ListRecipes((int)VICTUAL_USER_ID)));
 	}
@@ -75,8 +75,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the create recipe route and returns the JSON or empty response. */
 	public function CreateRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
-		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_CREATE);
 		$body = $this->Body($request);
 
 		return $this->Run($request, $response, function () use ($response, $body)
@@ -90,7 +90,7 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the get recipe route and returns the JSON or empty response. */
 	public function GetRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->GetRecipe(self::RecipeId($args), (int)VICTUAL_USER_ID)));
 	}
@@ -98,7 +98,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the update recipe route and returns the JSON or empty response. */
 	public function UpdateRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_UPDATE);
 		$body = $this->Body($request);
 
 		return $this->Run($request, $response, function () use ($response, $args, $body)
@@ -112,7 +113,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the delete recipe route and returns the JSON or empty response. */
 	public function DeleteRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_DELETE);
 
 		return $this->Run($request, $response, function () use ($response, $args)
 		{
@@ -125,7 +127,7 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the consume recipe route and returns the JSON or empty response. */
 	public function ConsumeRecipe(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
 		$body = $this->Body($request);
 
@@ -141,7 +143,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the list events route and returns the JSON or empty response. */
 	public function ListEvents(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->ListEvents(self::RecipeId($args), (int)VICTUAL_USER_ID)));
 	}
@@ -149,8 +152,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the undo event route and returns the JSON or empty response. */
 	public function UndoEvent(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
-		User::CheckPermission($request, User::PERMISSION_STOCK_EDIT);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_STOCK_BOOKINGS_UNDO);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->UndoConsumption(self::RecipeId($args), (int)$args['eventId'], (int)VICTUAL_USER_ID)));
 	}
@@ -158,7 +161,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the list shares route and returns the JSON or empty response. */
 	public function ListShares(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_SHARES_READ);
 
 		return $this->Run($request, $response, fn() => $this->ApiResponse($response, $this->Service()->ListShares(self::RecipeId($args), (int)VICTUAL_USER_ID)));
 	}
@@ -178,7 +182,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Adds a share for `user_id` or `username` in the body. Answers 204 whether or not that user exists. */
 	public function AddShare(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_SHARES_CREATE);
 		$body = $this->Body($request);
 
 		return $this->Run($request, $response, function () use ($response, $args, $body)
@@ -205,7 +210,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the set share rights route and returns the JSON or empty response. */
 	public function SetShareRights(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_SHARES_UPDATE);
 		$body = $this->Body($request);
 
 		return $this->Run($request, $response, function () use ($response, $args, $body)
@@ -219,7 +225,8 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the remove share route and returns the JSON or empty response. */
 	public function RemoveShare(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_SHARES_DELETE);
 
 		return $this->Run($request, $response, function () use ($response, $args)
 		{
@@ -232,7 +239,9 @@ class ConsumptionRecipesApiController extends BaseApiController
 	/** Handles the transfer ownership route and returns the JSON or empty response. */
 	public function TransferOwnership(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_READ);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_PRESETS_UPDATE);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_SHARES_UPDATE);
 		$body = $this->Body($request);
 
 		return $this->Run($request, $response, function () use ($response, $args, $body)

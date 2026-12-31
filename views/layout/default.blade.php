@@ -315,9 +315,9 @@
 				     Bootstrap collapse the "Manage master data" entry uses, expanded when the current page is one of its children. --}}
 				@php
 				$medicationChildren = array_filter([
-				['view' => 'consumptionrecipes', 'url' => '/consumptionrecipes', 'label' => $__t('Medication presets'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW), 'permissionClass' => 'permission-STOCK_VIEW'],
-				['view' => 'consumptioninbox', 'url' => '/consumptioninbox', 'label' => $__t('Medication inbox'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW), 'permissionClass' => 'permission-STOCK_VIEW'],
-				['view' => 'consumptionrefills', 'url' => '/consumptionrefills', 'label' => $__t('Refills'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_STOCK_VIEW), 'permissionClass' => 'permission-STOCK_VIEW'],
+				['view' => 'consumptionrecipes', 'url' => '/consumptionrecipes', 'label' => $__t('Medication presets'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_PRESETS_READ), 'permissionClass' => 'permission-CONSUMPTION_PRESETS_READ'],
+				['view' => 'consumptioninbox', 'url' => '/consumptioninbox', 'label' => $__t('Medication inbox'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_EVENTS_READ), 'permissionClass' => 'permission-CONSUMPTION_EVENTS_READ'],
+				['view' => 'consumptionrefills', 'url' => '/consumptionrefills', 'label' => $__t('Refills'), 'visible' => \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_PRESETS_READ, \Victual\Controllers\Users\User::PERMISSION_CONSUMPTION_REFILLS_READ), 'permissionClass' => 'permission-CONSUMPTION_REFILLS_READ'],
 				], fn($child) => $child['visible']);
 				$medicationOpen = in_array($viewName, array_column($medicationChildren, 'view'));
 				@endphp

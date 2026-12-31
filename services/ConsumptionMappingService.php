@@ -71,7 +71,7 @@ class ConsumptionMappingService extends BaseService
 	{
 		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $sourceSystem, $medicationRef, $input)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_MAPPINGS_UPDATE);
 			$this->ValidateIdentity($sourceSystem, $medicationRef);
 			$clean = $this->ValidatedInput($input);
 
@@ -125,6 +125,7 @@ class ConsumptionMappingService extends BaseService
 
 	public function Get(int $userId, string $sourceSystem, string $medicationRef): array
 	{
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_MAPPINGS_READ);
 		$row = $this->FindForUser($userId, $sourceSystem, $medicationRef);
 		if ($row === null)
 		{
@@ -137,6 +138,7 @@ class ConsumptionMappingService extends BaseService
 	/** Every mapping of the user, by source system and medication reference. */
 	public function ListMappings(int $userId): array
 	{
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_MAPPINGS_READ);
 		$statement = $this->Db()->prepare('SELECT *, ' . self::Wire('effective_from', 'effective_from_wire') . ' FROM consumption_mappings WHERE user_id = ? ORDER BY source_system, medication_ref');
 		$statement->execute([$userId]);
 
@@ -151,6 +153,7 @@ class ConsumptionMappingService extends BaseService
 	{
 		DatabaseService::GetInstance()->InTransaction(function () use ($userId, $sourceSystem, $medicationRef)
 		{
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_MAPPINGS_DELETE);
 			$statement = $this->Db()->prepare('SELECT id FROM consumption_mappings WHERE user_id = ? AND source_system = ? AND medication_ref = ? FOR UPDATE');
 			$statement->execute([$userId, $sourceSystem, $medicationRef]);
 			$mappingId = $statement->fetchColumn();
@@ -160,8 +163,14 @@ class ConsumptionMappingService extends BaseService
 				throw new ConsumptionException(404, 'not_found', 'Consumption mapping does not exist');
 			}
 
-			$this->Db()->prepare("DELETE FROM consumption_events WHERE user_id = ? AND source_system = ? AND medication_ref = ? AND state IN ('voided', 'dismissed')")
-				->execute([$userId, $sourceSystem, $medicationRef]);
+			$events = $this->Db()->prepare("DELETE FROM consumption_events WHERE user_id = ? AND source_system = ? AND medication_ref = ? AND state IN ('voided', 'dismissed')");
+			$events->execute([$userId, $sourceSystem, $medicationRef]);
+			if ($events->rowCount() > 0)
+			{
+				// Roll back the whole deletion if it would also remove event history.
+				$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_EVENTS_DELETE);
+			}
+
 			$this->Db()->prepare('DELETE FROM consumption_mappings WHERE id = ?')->execute([$mappingId]);
 		});
 	}

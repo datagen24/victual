@@ -3,6 +3,13 @@
 // response. Text from the server reaches the page only through .text(), never as markup.
 (function ()
 {
+	/** Tells whether the signed-in user holds the named permission. */
+	function HasPermission(name)
+	{
+		return (Victual.UserPermissions || []).some(function (p) { return p.permission_name === name && Number(p.has_permission) === 1; });
+	}
+
+	var hasReferences = HasPermission('PRODUCTS_READ') && HasPermission('LOCATIONS_READ') && HasPermission('QUANTITY_UNITS_READ');
 	var products = [];
 	var productsById = {};
 	var locations = [];
@@ -110,12 +117,12 @@
 				row.append($('<td>').text(recipe.line_count));
 				row.append($('<td>').text(recipe.is_owner ? __t('Owner') : RightsText(recipe.rights)));
 				var actions = $('<td>');
-				if (recipe.rights.consume) actions.append(Button(__t('Record consumption'), 'btn-success consumption-consume-button', function () { OpenConsume(recipe.id); }));
-				if (recipe.rights.edit) actions.append(Button(__t('Edit'), 'btn-outline-primary consumption-edit-button', function () { OpenEdit(recipe.id); }));
-				if (recipe.rights.share) actions.append(Button(__t('Share'), 'btn-outline-secondary consumption-share-button', function () { OpenShare(recipe.id); }));
-				actions.append(Button(__t('History'), 'btn-outline-secondary consumption-history-button', function () { OpenHistory(recipe.id); }));
-				if (recipe.is_owner) actions.append(Button(__t('Delete'), 'btn-outline-danger consumption-delete-button', function () { DeleteRecipe(recipe); }));
-				else actions.append(Button(__t('Remove my access'), 'btn-outline-danger consumption-leave-button', function () { LeaveRecipe(recipe); }));
+				if (recipe.rights.consume && HasPermission('STOCK_CONSUME')) actions.append(Button(__t('Record consumption'), 'btn-success consumption-consume-button', function () { OpenConsume(recipe.id); }));
+				if (recipe.rights.edit && hasReferences && HasPermission('CONSUMPTION_PRESETS_UPDATE')) actions.append(Button(__t('Edit'), 'btn-outline-primary consumption-edit-button', function () { OpenEdit(recipe.id); }));
+				if (recipe.rights.share && (HasPermission('CONSUMPTION_SHARES_READ') || HasPermission('CONSUMPTION_SHARES_CREATE'))) actions.append(Button(__t('Share'), 'btn-outline-secondary consumption-share-button', function () { OpenShare(recipe.id); }));
+				if (HasPermission('CONSUMPTION_EVENTS_READ')) actions.append(Button(__t('History'), 'btn-outline-secondary consumption-history-button', function () { OpenHistory(recipe.id); }));
+				if (recipe.is_owner && HasPermission('CONSUMPTION_PRESETS_DELETE')) actions.append(Button(__t('Delete'), 'btn-outline-danger consumption-delete-button', function () { DeleteRecipe(recipe); }));
+				if (!recipe.is_owner && HasPermission('CONSUMPTION_SHARES_DELETE')) actions.append(Button(__t('Remove my access'), 'btn-outline-danger consumption-leave-button', function () { LeaveRecipe(recipe); }));
 				row.append(actions);
 				body.append(row);
 			});
@@ -174,6 +181,7 @@
 	/** Calls back with the unit conversions of one product, sharing one request among all lines for that product. */
 	function ConversionsOf(productId, done)
 	{
+		if (!HasPermission('QUANTITY_UNIT_CONVERSIONS_READ')) { done([]); return; }
 		var request = conversionRequests[productId];
 		if (request && request.rows) { done(request.rows); return; }
 		if (request) { request.waiting.push(done); return; }
@@ -312,6 +320,7 @@
 	/** Loads and renders the share rows of the preset open in the share dialog. */
 	function LoadShares()
 	{
+		if (!HasPermission('CONSUMPTION_SHARES_READ')) return;
 		var recipe = recipes.filter(function (r) { return r.id === sharing; })[0];
 		Victual.Api.Get('consumption/recipes/' + sharing + '/shares', function (shares)
 		{
@@ -323,21 +332,21 @@
 				var boxes = {};
 				['consume', 'edit', 'undo', 'share'].forEach(function (right)
 				{
-					boxes[right] = $('<input type="checkbox">').prop('checked', !!share.rights[right]).prop('disabled', right === 'share' && !(recipe && recipe.is_owner));
+					boxes[right] = $('<input type="checkbox">').prop('checked', !!share.rights[right]).prop('disabled', !HasPermission('CONSUMPTION_SHARES_UPDATE') || (right === 'share' && !(recipe && recipe.is_owner)));
 					row.append($('<td>').append(boxes[right]));
 				});
 				var actions = $('<td>');
-				actions.append(Button(__t('Save'), 'btn-outline-primary consumption-share-save', function ()
+				if (HasPermission('CONSUMPTION_SHARES_UPDATE')) actions.append(Button(__t('Save'), 'btn-outline-primary consumption-share-save', function ()
 				{
 					var rights = {};
 					Object.keys(boxes).forEach(function (r) { rights[r] = boxes[r].prop('checked'); });
 					Victual.Api.Put('consumption/recipes/' + sharing + '/shares/' + share.user_id, rights, function () { $('#consumption-share-error').text(''); LoadShares(); }, ShareFailed);
 				}));
-				actions.append(Button(__t('Remove'), 'btn-outline-danger consumption-share-remove', function ()
+				if (HasPermission('CONSUMPTION_SHARES_DELETE')) actions.append(Button(__t('Remove'), 'btn-outline-danger consumption-share-remove', function ()
 				{
 					Victual.Api.Delete('consumption/recipes/' + sharing + '/shares/' + share.user_id, {}, function () { LoadShares(); }, ShareFailed);
 				}));
-				if (recipe && recipe.is_owner)
+				if (recipe && recipe.is_owner && HasPermission('CONSUMPTION_SHARES_UPDATE') && HasPermission('CONSUMPTION_PRESETS_UPDATE'))
 				{
 					actions.append(Button(__t('Make owner'), 'btn-outline-secondary consumption-share-transfer', function ()
 					{
@@ -401,7 +410,7 @@
 				row.append($('<td>').text(booked));
 				row.append($('<td>').text(states[event.state] || event.state));
 				var actions = $('<td>');
-				if (event.state === 'booked' && recipe && recipe.rights.undo)
+				if (event.state === 'booked' && recipe && recipe.rights.undo && HasPermission('STOCK_BOOKINGS_UNDO'))
 				{
 					actions.append(Button(__t('Undo'), 'btn-outline-danger consumption-undo', function ()
 					{
@@ -421,6 +430,12 @@
 	$('#consumption-share-add').on('click', AddShare);
 
 	// The product and location lists feed every dialog, so creating is offered once they are loaded.
+	if (!hasReferences)
+	{
+		$('#consumption-new').hide();
+		LoadRecipes();
+		return;
+	}
 	$('#consumption-new').prop('disabled', true);
 	LoadReferenceData(function ()
 	{

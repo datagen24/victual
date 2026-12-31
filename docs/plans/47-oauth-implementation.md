@@ -133,11 +133,9 @@ requires.
 
 ### Scopes and the permission catalog
 
-ADR-0057 decision 9 defines a bundle scope as a named set of leaves. Most code still checks the
-older parent permissions, though, and a set of leaves does not satisfy a check on a parent. Until
-plan 42 pieces 3 to 9 move a check, the scope that covers it must contain the permission that is
-checked today. The expansion is therefore one table in code, tested against
-`permission_hierarchy`, and each of those pieces updates it with its own checks.
+ADR-0057 decision 9 defines a bundle scope as a named set of leaves.
+`OAuthScopes` lists the permissions each scope covers. The tests compare
+the list with `permission_hierarchy`.
 
 Plan 42 piece 3 limits `victual:catalog` to the create and update permissions of the twelve
 resources in the object write table. The token cannot delete master data. The first release
@@ -149,7 +147,6 @@ A booking or correction needs `victual:read.base` to return its rows. Undo needs
 `victual:stock`. Neither scope permits thermal printing or product merges.
 `STOCK_PURCHASE` and `STOCK_CONSUME` remain the booking actions even though the hierarchy
 also puts other permissions below them. The operation list still excludes medication writes.
-Only medication routes use the `STOCK_VIEW` grant from `victual:read.medications`.
 A catalog edit can trigger automatic shopping list updates only when the token also
 covers stock reads and shopping list writes.
 
@@ -165,6 +162,9 @@ No scope grants access to other users' pictures or permits uploads or deletions.
 On label routes, piece 7 limits both read scopes to the resource permissions
 needed to resolve a label or read its context. No scope grants label
 administration or printing rights.
+
+Plan 42 piece 8 limits OAuth to the permissions each scope names. The stock booking
+actions no longer give a token the medication permissions below them in the hierarchy.
 
 ### The sidecar
 
@@ -582,7 +582,10 @@ with `victual:read.base`, `victual:read.medications` and `victual:read.all`. Whe
 say `victual:read`, read `victual:read.base`. The realm change is
 [configuration version 6](43-keycloak-realm-configuration.md#configuration-version-6-the-split-read-scope-2026-12-30).
 
-Medication routes still check `STOCK_VIEW`. Victual selects their scope by path. A test
+Victual selects the medication scope by path. Plan 42 piece 8 gives
+`victual:read.medications` the five read permissions for presets, shares, refills,
+events and mappings. The base scope has none of them. The user's own permissions
+and the rights on each record still apply. A test
 goes through every `GET` route and fails when one that names consumption, refills or medication is
 left to `victual:read.base`.
 

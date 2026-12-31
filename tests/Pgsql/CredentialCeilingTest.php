@@ -244,7 +244,7 @@ class CredentialCeilingTest extends PgsqlSchemaTestCase
 			catch (ConsumptionException $e)
 			{
 				self::assertSame(403, $e->status);
-				self::assertStringContainsString(User::PERMISSION_STOCK_VIEW, $e->getMessage());
+				self::assertStringContainsString(User::PERMISSION_CONSUMPTION_PRESETS_READ, $e->getMessage());
 			}
 		}
 	}

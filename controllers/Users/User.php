@@ -306,9 +306,10 @@ class User
 	private static ?array $CredentialCeiling = null;
 
 	/**
-	 * Limits the acting credential to the given permissions and everything they confer
+	 * Limits the acting credential to the given permissions. By default this includes their grants
 	 * through the hierarchy, for the rest of the request (ADR-0044 decisions 2 and 3,
-	 * ADR-0055 decision 5).
+	 * ADR-0055 decision 5). OAuth lists exact permissions because booking actions also have
+	 * unrelated descendants, including medication writes.
 	 *
 	 * The one path for every credential that carries less than its user: a scoped API key
 	 * (plan 37), and a token's scopes and its grant's ceiling (plan 47). It can only narrow. A
@@ -321,7 +322,7 @@ class User
 	 *
 	 * @param string[] $permissionNames
 	 */
-	public static function LimitCredentialTo(array $permissionNames): void
+	public static function LimitCredentialTo(array $permissionNames, bool $includeChildren = true): void
 	{
 		$ids = [];
 
@@ -334,6 +335,10 @@ class User
 		}
 
 		$allowed = array_fill_keys(self::PermissionNamesGrantedBy($ids), true);
+		if (!$includeChildren)
+		{
+			$allowed = array_intersect_key($allowed, array_flip($permissionNames));
+		}
 
 		self::$CredentialCeiling = self::$CredentialCeiling === null
 			? $allowed

@@ -16,7 +16,7 @@ class ConsumptionInboxController extends BaseController
 {
 	public function Overview(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 
 		return $this->RenderPage($response, 'consumptioninbox');
 	}

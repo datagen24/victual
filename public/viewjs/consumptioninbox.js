@@ -27,7 +27,7 @@
 		return (Victual.UserPermissions || []).some(function (p) { return p.permission_name === name && Number(p.has_permission) === 1; });
 	}
 
-	var canResolve = HasPermission('STOCK_CONSUME');
+	var canResolve = HasPermission('CONSUMPTION_PRESETS_READ') && HasPermission('CONSUMPTION_EVENTS_UPDATE');
 
 	/** Returns the server's error_message from a failed request, or a generic sentence when the body has none. */
 	function ErrorText(xhr)
@@ -113,7 +113,7 @@
 		var actions = [];
 		if (state === 'needs_mapping' || state === 'needs_review') actions.push('retry');
 		if (state === 'undone' || (state === 'needs_review' && reason === 'partially_undone')) actions.push('rebook');
-		if (state === 'needs_review' && reason === 'unit_unconfirmed') actions.push('approve_unit');
+		if (state === 'needs_review' && reason === 'unit_unconfirmed' && HasPermission('CONSUMPTION_MAPPINGS_UPDATE')) actions.push('approve_unit');
 		if (state === 'needs_review' && reason === 'source_deleted') { actions.push('void'); actions.push('keep'); }
 		// Dismiss is for an event with no live booking. A needs_review event that still holds a booking (the
 		// source deleted it, some bookings were undone, a correction was refused) is refused by the server.
@@ -145,6 +145,7 @@
 	/** Loads products, locations and quantity units so booked lines show names, then calls back. */
 	function LoadReferenceData(done)
 	{
+		if (!(HasPermission('PRODUCTS_READ') && HasPermission('LOCATIONS_READ') && HasPermission('QUANTITY_UNITS_READ'))) { done(); return; }
 		Victual.Api.Get('objects/products', function (rows)
 		{
 			productsById = {};
@@ -477,6 +478,7 @@
 	LoadReferenceData(function ()
 	{
 		LoadEvents();
+		if (!HasPermission('CONSUMPTION_MAPPINGS_READ')) return;
 		// The medication references that have a mapping complete the bulk field's suggestions.
 		Victual.Api.Get('consumption/mappings', function (mappings)
 		{

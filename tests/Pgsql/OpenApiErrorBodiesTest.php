@@ -298,7 +298,7 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 		// checks first and outside the ConsumptionException catch, so the body has no `error`.
 		$response = self::Send('GET', '/api/consumption/capabilities', null, self::$nobodyKey);
 
-		self::AssertBody($response, 'GET', '/consumption/capabilities', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_STOCK_VIEW]);
+		self::AssertBody($response, 'GET', '/consumption/capabilities', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_CONSUMPTION_PRESETS_READ]);
 	}
 
 	/**
@@ -309,7 +309,7 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	{
 		$response = self::Send('DELETE', '/api/consumption/events/errbodies/evt-1', null, self::$operatorKey);
 
-		self::AssertBody($response, 'DELETE', '/consumption/events/{source_system}/{source_event_id}', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_STOCK_CONSUME]);
+		self::AssertBody($response, 'DELETE', '/consumption/events/{source_system}/{source_event_id}', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_CONSUMPTION_EVENTS_DELETE]);
 	}
 
 	/**
@@ -1172,10 +1172,10 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	{
 		$response = self::Send('GET', '/api/consumption/recipes', null, self::$nobodyKey);
 
-		self::AssertBody($response, 'GET', '/consumption/recipes', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_STOCK_VIEW]);
+		self::AssertBody($response, 'GET', '/consumption/recipes', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_CONSUMPTION_PRESETS_READ]);
 
 		$refill = self::Send('GET', '/api/consumption/recipes/1/refill', null, self::$nobodyKey);
 
-		self::AssertBody($refill, 'GET', '/consumption/recipes/{recipeId}/refill', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_STOCK_VIEW]);
+		self::AssertBody($refill, 'GET', '/consumption/recipes/{recipeId}/refill', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_CONSUMPTION_PRESETS_READ]);
 	}
 }

@@ -123,24 +123,24 @@ class ConsumptionRecipeService extends BaseService
 		return [$recipe, $rights];
 	}
 
-	private function RequireRefillPermission(int $userId): void
+	private function RequireRefillPermission(int $userId, string $permission = User::PERMISSION_CONSUMPTION_REFILLS_READ, string ...$additional): void
 	{
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, $permission, ...$additional);
 	}
 
 	/**
 	 * Locks a recipe and requires a right on it, for the refill records that belong to it
 	 * (ADR-0042 section 1): `read` for reading a recipe's refill data, `edit` for recording or
-	 * changing it. The global permission both need is STOCK_VIEW. Called inside the caller's
+	 * changing it. Both also require the corresponding global permissions. Called inside the caller's
 	 * transaction, so the share is judged under the same recipe lock as every other act on the
 	 * recipe (ADR-0040 rule 8), and a revoke that wins the lock leaves the caller with the 404.
 	 *
 	 * @param string|null $right null for read, or 'edit'
 	 * @return array{0: array, 1: array} the recipe row and the user's rights
 	 */
-	public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate): array
+	public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate, string $permission, string ...$additional): array
 	{
-		$this->RequireRefillPermission($userId);
+		$this->RequireRefillPermission($userId, $permission, ...$additional);
 
 		return $this->Authorise($recipeId, $userId, $right, $forUpdate);
 	}
@@ -185,7 +185,7 @@ class ConsumptionRecipeService extends BaseService
 	public function ListRecipes(?int $userId = null): array
 	{
 		$userId = self::Actor($userId);
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 
 		$statement = $this->Db()->prepare('SELECT r.*, ' . self::Wire('r.row_created_timestamp', 'created_wire') . ', ' . self::Wire('r.row_updated_timestamp', 'updated_wire') . ', rights.is_owner, rights.can_consume, rights.can_edit, rights.can_undo, rights.can_share,
 				(SELECT count(*) FROM consumption_recipe_lines l WHERE l.recipe_id = r.id) AS line_count
@@ -232,7 +232,7 @@ class ConsumptionRecipeService extends BaseService
 		$userId = self::Actor($userId);
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 			[$recipe, $rights] = $this->Authorise($recipeId, $userId, null, false);
 
 			return $this->Summary($recipe, $rights) + ['lines' => $this->Lines($recipeId)];
@@ -261,7 +261,7 @@ class ConsumptionRecipeService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $name, $note, $lines)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_PRESETS_CREATE);
 			$lines = $this->ValidatedLines($lines);
 
 			$statement = $this->Db()->prepare('INSERT INTO consumption_recipes (owner_user_id, name, note) VALUES (?, ?, ?) RETURNING id');
@@ -280,7 +280,7 @@ class ConsumptionRecipeService extends BaseService
 
 		DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $changes, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_PRESETS_UPDATE);
 			[$recipe] = $this->Authorise($recipeId, $userId, 'edit', true);
 
 			$name = array_key_exists('name', $changes) ? $this->CleanName((string)$changes['name']) : $recipe['name'];
@@ -305,7 +305,7 @@ class ConsumptionRecipeService extends BaseService
 
 		DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_PRESETS_DELETE);
 			[, $rights] = $this->Authorise($recipeId, $userId, null, true);
 
 			if (!$rights['owner'])
@@ -451,7 +451,7 @@ class ConsumptionRecipeService extends BaseService
 	 */
 	public function LinesForExternalConsumption(int $recipeId, int $userId): ?array
 	{
-		$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME);
+		$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_STOCK_CONSUME);
 
 		if (!$this->MayConsume($recipeId, $userId))
 		{
@@ -498,7 +498,7 @@ class ConsumptionRecipeService extends BaseService
 		{
 			return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $requestId, $locationId, $occurred, $usedDate, $userId, $payloadHash)
 			{
-				$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_CONSUME);
+				$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_STOCK_CONSUME);
 
 				$statement = $this->Db()->prepare("INSERT INTO consumption_events (user_id, source_system, source_event_id, recipe_id, state, occurred_at, payload_hash)
 					VALUES (?, 'manual', ?, NULL, 'received', ?, ?) ON CONFLICT (user_id, source_system, source_event_id) DO NOTHING RETURNING id");
@@ -668,7 +668,7 @@ class ConsumptionRecipeService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_EVENTS_READ);
 			$this->Authorise($recipeId, $userId, null, false);
 
 			$statement = $this->Db()->prepare('SELECT id FROM consumption_events WHERE user_id = ? AND recipe_id = ? ORDER BY occurred_at DESC, id DESC LIMIT 100');
@@ -680,7 +680,7 @@ class ConsumptionRecipeService extends BaseService
 
 	/**
 	 * Undoes the stock transaction of one of the caller's own events through the recipe. A stock
-	 * holder with STOCK_EDIT can still undo the same bookings through the stock routes (ADR-0040
+	 * holder with STOCK_BOOKINGS_UNDO can still undo the same bookings through the stock routes (ADR-0040
 	 * rule 2); this route is the recipe's own and needs the `undo` right.
 	 */
 	public function UndoConsumption(int $recipeId, int $eventId, ?int $userId = null): array
@@ -691,7 +691,7 @@ class ConsumptionRecipeService extends BaseService
 		{
 			return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $eventId, $userId)
 			{
-				$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW, User::PERMISSION_STOCK_EDIT);
+				$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_STOCK_BOOKINGS_UNDO);
 				$this->Authorise($recipeId, $userId, 'undo', false);
 
 				$statement = $this->Db()->prepare('SELECT * FROM consumption_events WHERE id = ? AND user_id = ? AND recipe_id = ? FOR UPDATE');
@@ -743,7 +743,7 @@ class ConsumptionRecipeService extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_SHARES_READ);
 			[$recipe, $rights] = $this->Authorise($recipeId, $userId, 'share', false);
 
 			$statement = $this->Db()->prepare('SELECT s.*, ' . self::Wire('s.granted_at', 'granted_wire') . ', u.username FROM consumption_recipe_shares s JOIN users u ON u.id = s.user_id WHERE s.recipe_id = ? ORDER BY lower(u.username), s.user_id');
@@ -803,7 +803,7 @@ class ConsumptionRecipeService extends BaseService
 
 		DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $target, $wanted, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ);
 			[$recipe, $actor] = $this->Authorise($recipeId, $userId, 'share', true);
 			// Rights first, so a refusal never depends on whether the target exists.
 			if (!$actor['owner'])
@@ -824,21 +824,26 @@ class ConsumptionRecipeService extends BaseService
 				return;
 			}
 
-			if (!$actor['owner'])
+			if (!$actor['owner'] && $targetUserId === $userId)
 			{
-				if ($targetUserId === $userId)
-				{
-					throw new ConsumptionException(403, 'right_missing', 'You cannot change your own share');
-				}
+				throw new ConsumptionException(403, 'right_missing', 'You cannot change your own share');
+			}
 
-				$current = $this->Db()->prepare('SELECT * FROM consumption_recipe_shares WHERE recipe_id = ? AND user_id = ?');
-				$current->execute([$recipeId, $targetUserId]);
-				$existing = $current->fetch(\PDO::FETCH_ASSOC);
-				// A share the caller may not change is one ListShares hides from them. Answer it as an unknown user, so a guessed name or id cannot reveal it (#737).
-				if ($existing !== false && !$this->MayChangeShare($actor, $existing))
-				{
-					return;
-				}
+			// POST and PUT both upsert. Decide which grant the write needs under the recipe lock.
+			$current = $this->Db()->prepare('SELECT * FROM consumption_recipe_shares WHERE recipe_id = ? AND user_id = ?');
+			$current->execute([$recipeId, $targetUserId]);
+			$existing = $current->fetch(\PDO::FETCH_ASSOC);
+			if ($existing !== false && !$actor['owner'] && !$this->MayChangeShare($actor, $existing))
+			{
+				// Keep a hidden share indistinguishable from an unknown user (#737).
+				return;
+			}
+
+			// Keep the same answer for missing users and targets this upsert cannot change.
+			$permission = $existing === false ? User::PERMISSION_CONSUMPTION_SHARES_CREATE : User::PERMISSION_CONSUMPTION_SHARES_UPDATE;
+			if (!User::UserHasPermission($userId, $permission))
+			{
+				return;
 			}
 
 			$this->Db()->prepare('INSERT INTO consumption_recipe_shares (recipe_id, user_id, can_consume, can_edit, can_undo, can_share, granted_by_user_id)
@@ -856,7 +861,7 @@ class ConsumptionRecipeService extends BaseService
 
 		DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $targetUserId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_SHARES_DELETE);
 			[, $actor] = $this->Authorise($recipeId, $userId, null, true);
 
 			$current = $this->Db()->prepare('SELECT * FROM consumption_recipe_shares WHERE recipe_id = ? AND user_id = ?');
@@ -891,7 +896,7 @@ class ConsumptionRecipeService extends BaseService
 
 		DatabaseService::GetInstance()->InTransaction(function () use ($recipeId, $newOwnerId, $userId)
 		{
-			$this->RequireGlobal($userId, User::PERMISSION_STOCK_VIEW);
+			$this->RequireGlobal($userId, User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_PRESETS_UPDATE, User::PERMISSION_CONSUMPTION_SHARES_UPDATE);
 			[, $actor] = $this->Authorise($recipeId, $userId, null, true);
 
 			if (!$actor['owner'])

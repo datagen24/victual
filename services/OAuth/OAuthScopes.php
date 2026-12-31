@@ -9,16 +9,10 @@ use Victual\Controllers\Users\User;
 /**
  * What the bundle scopes allow (ADR-0055 decision 5, ADR-0057 decision 9, ADR-0070).
  *
- * Two tables, because permissions alone do not contain a token. PERMISSIONS is the ceiling a
- * token's scopes put on its user's permissions. Several operations that change something check
- * only a view permission or none at all: sharing a consumption recipe checks STOCK_VIEW, and
- * saving a user setting or deleting one's own API key checks nothing. So OPERATIONS lists every
- * operation a token may use to change something, and any other is refused. An operation added
- * later is closed to tokens until it is listed.
- *
- * Most code still checks the older parent permissions, so a bundle names the permission that is
- * checked today, and its children come with it. Plan 42 pieces 3 to 9 update both tables as they
- * move the checks.
+ * PERMISSIONS lists the exact grants a token can use, subject to the user's own permissions.
+ * OPERATIONS separately lists the writes available to tokens. This also covers routes without
+ * a permission check, such as saving a personal setting. A new write stays closed to tokens
+ * until it is listed.
  */
 class OAuthScopes
 {
@@ -33,8 +27,7 @@ class OAuthScopes
 	private const INCLUDES = [self::READ_ALL => [self::READ_BASE, self::READ_MEDICATIONS]];
 
 	/**
-	 * The routes that serve medication records (ADR-0070 decision 2). They still check
-	 * STOCK_VIEW until plan 42 piece 8, so keep the path check independent of the ceiling.
+	 * The routes that serve medication records (ADR-0070 decision 2).
 	 */
 	private const MEDICATION_ROUTES = '#^/api/(consumption|refills)(/|$)#';
 
@@ -66,14 +59,17 @@ class OAuthScopes
 		User::PERMISSION_USEROBJECTS_READ
 	];
 
-	// Labels and other unmigrated reads still need the parent until pieces 7 and 8.
-	private const READS = [User::PERMISSION_STOCK_VIEW, ...self::RESOURCE_READS];
+	private const MEDICATION_READS = [
+		User::PERMISSION_CONSUMPTION_PRESETS_READ, User::PERMISSION_CONSUMPTION_SHARES_READ,
+		User::PERMISSION_CONSUMPTION_REFILLS_READ, User::PERMISSION_CONSUMPTION_EVENTS_READ,
+		User::PERMISSION_CONSUMPTION_MAPPINGS_READ
+	];
 
-	/** Scope => the permissions it confers, before permission_hierarchy adds their children. */
+	/** Each scope names its exact permissions, including any booking actions. */
 	public const PERMISSIONS = [
-		self::READ_BASE => self::READS,
-		self::READ_MEDICATIONS => [User::PERMISSION_STOCK_VIEW],
-		self::READ_ALL => self::READS,
+		self::READ_BASE => self::RESOURCE_READS,
+		self::READ_MEDICATIONS => self::MEDICATION_READS,
+		self::READ_ALL => [...self::RESOURCE_READS, ...self::MEDICATION_READS],
 		self::SHOPPING => [
 			User::PERMISSION_SHOPPING_LISTS_CREATE, User::PERMISSION_SHOPPING_LISTS_UPDATE, User::PERMISSION_SHOPPING_LISTS_DELETE,
 			User::PERMISSION_SHOPPING_LIST_ITEMS_CREATE, User::PERMISSION_SHOPPING_LIST_ITEMS_UPDATE, User::PERMISSION_SHOPPING_LIST_ITEMS_DELETE
@@ -223,11 +219,9 @@ class OAuthScopes
 	 */
 	public static function PermissionsOf(array $scopes, string $pattern = ''): array
 	{
-		// STOCK_VIEW also grants stock entry reads. A medication scope must never
-		// supply those to a catalog write that can trigger automatic shopping updates.
-		if (preg_match(self::MEDICATION_ROUTES, $pattern) !== 1)
+		if (preg_match(self::MEDICATION_ROUTES, $pattern) === 1)
 		{
-			$scopes = array_diff($scopes, [self::READ_MEDICATIONS]);
+			return in_array(self::READ_MEDICATIONS, self::Expand($scopes), true) ? self::MEDICATION_READS : [];
 		}
 
 		$baseRead = in_array(self::READ_BASE, self::Expand($scopes), true);

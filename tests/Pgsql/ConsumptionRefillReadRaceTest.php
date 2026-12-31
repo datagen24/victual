@@ -286,7 +286,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 				{
 					self::assertSame(1, $db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::READER . ' AND permission_id = ' . $permission));
 				});
-				self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: STOCK_VIEW'], $result, $method);
+				self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: CONSUMPTION_PRESETS_READ'], $result, $method);
 			}
 			finally
 			{
@@ -326,7 +326,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		}, $reader);
 
 		self::assertFalse($result['ok']);
-		self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: STOCK_VIEW'], $result);
+		self::assertSame(['ok' => false, 'status' => 403, 'code' => 'permission_missing', 'message' => 'Permission missing: CONSUMPTION_PRESETS_READ'], $result);
 	}
 
 	/** A Notices read paused while a fill that clears the due date is committed raises no notice for the recipe. */
@@ -353,7 +353,7 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 			/** Return the refusal from the candidate lock and permission check. */
 			public function LockReadableRefillRecipeIds(int $userId): array
 			{
-				throw new ConsumptionException(403, 'permission_missing', 'Permission missing: STOCK_VIEW');
+				throw new ConsumptionException(403, 'permission_missing', 'Permission missing: CONSUMPTION_PRESETS_READ');
 			}
 		};
 
@@ -390,9 +390,9 @@ class ConsumptionRefillReadRaceTest extends PgsqlSchemaTestCase
 		{
 			public bool $shareRemoved = false;
 
-			public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate): array
+			public function AuthoriseRefill(int $recipeId, int $userId, ?string $right, bool $forUpdate, string $permission, string ...$additional): array
 			{
-				$locked = parent::AuthoriseRefill($recipeId, $userId, $right, $forUpdate);
+				$locked = parent::AuthoriseRefill($recipeId, $userId, $right, $forUpdate, $permission, ...$additional);
 				// Another transaction would wait on the recipe lock. Remove the share in this one.
 				$this->RemoveShare($recipeId, $userId, $userId);
 				$this->shareRemoved = true;
