@@ -91,7 +91,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 	}
 
 	/** One request through the real middleware as the ADMIN caller, in its own process. */
-	private static function send(string $method, string $path, ?array $body = null, array $environment = []): array
+	private static function send(string $method, string $path, ?array $body = null, array $environment = [], ?callable $whileRunning = null): array
 	{
 		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
 		if ($body !== null)
@@ -102,14 +102,29 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 			'RBAC_TEST_SCHEMA' => self::Schema(), 'PHPUNIT_DB_NAME' => getenv('PHPUNIT_DB_NAME'), 'VICTUAL_DATAPATH' => getenv('VICTUAL_DATAPATH'),
 			'PGHOST' => getenv('PGHOST'), 'PGPORT' => getenv('PGPORT'), 'PGUSER' => getenv('PGUSER'), 'PGPASSWORD' => getenv('PGPASSWORD'), 'VICTUAL_ROOT' => VICTUAL_ROOT_PATH,
 		], $environment);
-		$finished = Subprocess::Completed(Subprocess::run([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env));
+		$process = Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))], $env);
+		try
+		{
+			if ($whileRunning !== null)
+			{
+				$whileRunning();
+			}
+			$finished = Subprocess::Completed($process->finish());
+		}
+		finally
+		{
+			$process->abort();
+		}
 		$output = $finished['stdout'];
 		$errors = $finished['stderr'];
 
 		$start = strrpos($output, '{"status"');
 		$result = $start === false ? null : json_decode(substr($output, $start), true);
 		self::assertIsArray($result, "the request helper printed no JSON for $method $path. stdout: $output\nstderr: $errors");
-		$result['body'] = json_decode((string)$result['body'], true);
+		if ($result['body'] !== '')
+		{
+			$result['body'] = json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR);
+		}
 
 		return $result;
 	}
@@ -153,6 +168,36 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertRangeRefusal($response, 'a factor whose chain overflows', 'a conversion it is chained with');
 		self::assertSame($before, self::touching([$a, $b, $c]), 'neither the conversion, its inverse nor a cache row was written');
 		self::assertNull(self::refusal($a, $b, 1e290), 'a chain that stays in range, 1e300, is accepted');
+	}
+
+	/** Two inserts can each pass the BEFORE trigger before the other commits. */
+	public function testDuplicateConversionPrecedesTheDirectFactorRefusal(): void
+	{
+		$a = self::unit('Duplicate source');
+		$b = self::unit('Duplicate target');
+		$other = \Victual\Tests\Support\SuiteConnection::AsApplication();
+		$other->exec("SET lock_timeout = '2s'");
+		self::$db->beginTransaction();
+		try
+		{
+			$id = self::conversion($a, $b, 2.0);
+			$other->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($a, $b, 3)");
+			self::$db->commit();
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		$before = self::touching([$a, $b]);
+		self::assertCount(4, $before['conversions']);
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => '1e-310']);
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching([$a, $b]));
 	}
 
 	/** The reciprocal: B→C at 1e-10 and A→B at 1e-300 would resolve A→C at 1e-310, a subnormal. Refused too. */
@@ -266,10 +311,116 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$cached = self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $b")->fetchColumn();
 		self::assertSame(2.0, (float)$cached, 'the original conversion is cached');
 
-		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 2.0 ** 1023]);
+		foreach ([2.0 ** 1023, '2.225073858507201e-308'] as $factor)
+		{
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => $factor]);
 
-		self::assertRangeRefusal($response, 'an edit with an out-of-range direct factor', 'its own factor');
-		self::assertSame($before, self::touching([$a, $b]), 'the conversion, its inverse and the cache are unchanged');
+			self::assertRangeRefusal($response, "an edit with factor $factor", 'its own factor');
+			self::assertSame($before, self::touching([$a, $b]), 'the conversion, its inverse and the cache are unchanged');
+		}
+	}
+
+	public function testFactorOnlyEditRoundTripsTheBoundaryAndUpdatesItsInverseAndCache(): void
+	{
+		$a = self::unit('Boundary source');
+		$b = self::unit('Boundary target');
+		$product = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 2.0, $product);
+		$path = "/api/objects/quantity_unit_conversions/$id";
+		$original = self::send('GET', $path);
+		self::assertSame(200, $original['status']);
+		$expected = $original['body'];
+		$expected['factor'] = PHP_FLOAT_MIN;
+		$cache = self::$db->prepare('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+
+		foreach (['first edit', 'repeated edit'] as $attempt)
+		{
+			$response = self::send('PUT', $path, ['factor' => '2.2250738585072014e-308']);
+			self::assertSame(204, $response['status'], $attempt);
+			self::assertSame('', $response['body']);
+			$read = self::send('GET', $path);
+			self::assertSame(200, $read['status']);
+			self::assertSame($expected, $read['body'], 'only the factor changes');
+			$inverse = self::$db->query("SELECT factor FROM quantity_unit_conversions WHERE product_id = $product AND from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+			self::assertSame(1.0 / PHP_FLOAT_MIN, (float)$inverse);
+			foreach ([[$a, $b, PHP_FLOAT_MIN], [$b, $a, 1.0 / PHP_FLOAT_MIN]] as [$from, $to, $factor])
+			{
+				$cache->execute([$product, $from, $to]);
+				self::assertSame($factor, (float)$cache->fetchColumn(), "cached factor from $from to $to");
+			}
+		}
+		// LessQL quotes a true boolean as 1.
+		$response = self::send('PUT', $path, ['factor' => true]);
+		self::assertSame(204, $response['status']);
+		self::assertSame(1.0, (float)self::$db->query("SELECT factor FROM quantity_unit_conversions WHERE id = $id")->fetchColumn());
+	}
+
+	public function testInvalidFactorsKeepTheNativeRefusalAndPreserveTheConversionAndCache(): void
+	{
+		$a = self::unit('Invalid source');
+		$b = self::unit('Invalid target');
+		$product = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 2.0, $product);
+		$before = self::touching([$a, $b]);
+		foreach ([null, false, 0, -1, 'Infinity', 'not a factor', '1e309'] as $factor)
+		{
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => $factor]);
+			self::assertSame(400, $response['status'], json_encode($factor));
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+	}
+
+	public function testFactorOnlyEditWaitsForConcurrentDeleteAndUpdatesZeroRows(): void
+	{
+		$this->assertFactorEditWaitsForRemoval(false);
+	}
+
+	public function testFactorOnlyEditWaitsForProductMergeBeforeCheckingTheRow(): void
+	{
+		$this->assertFactorEditWaitsForRemoval(true);
+	}
+
+	private function assertFactorEditWaitsForRemoval(bool $merge): void
+	{
+		$a = self::unit('Deleted source');
+		$b = self::unit('Deleted target');
+		$empty = self::touching([$a, $b]);
+		$id = self::conversion($a, $b, 2.0);
+		self::$db->beginTransaction();
+		try
+		{
+			// MergeProducts takes SHARE before it removes redundant conversions (#930).
+			$delete = "DELETE FROM quantity_unit_conversions WHERE id = $id";
+			self::$db->exec($merge ? 'LOCK TABLE quantity_unit_conversions IN SHARE MODE' : $delete);
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => '1e308'], whileRunning: function () use ($merge, $delete)
+			{
+				$deadline = microtime(true) + 10;
+				while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+				{
+					if (microtime(true) >= $deadline)
+					{
+						self::fail('the conversion edit did not wait for the concurrent writer');
+					}
+					usleep(20000);
+				}
+				if ($merge)
+				{
+					self::$db->exec($delete);
+				}
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(204, $response['status']);
+		self::assertSame('', $response['body']);
+		self::assertSame($empty, self::touching([$a, $b]));
 	}
 
 	#[\PHPUnit\Framework\Attributes\DataProvider('namedChains')]

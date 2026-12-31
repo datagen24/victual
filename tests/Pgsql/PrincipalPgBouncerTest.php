@@ -76,6 +76,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'077-storage-class-temperatures.sql',
 			'078-product-numbers.sql',
 			'080-product-creation.sql',
+			'081-conversion-factor.sql',
 			'domain-error-registry-access.sql',
 		], array_map('basename', $files));
 

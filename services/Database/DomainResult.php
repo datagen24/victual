@@ -44,6 +44,11 @@ final class DomainResult
 		return self::ForValidation($database, 'VQ003', 'number.non_finite', 400, null, self::PRODUCT_NUMBER_COLUMNS);
 	}
 
+	public static function ForConversionFactor(PDO $database): self
+	{
+		return self::ForValidation($database, 'VQ954', 'conversion.range.factor', 400, null);
+	}
+
 	private static function ForValidation(PDO $database, string $code, string $key, int $status, ?string $wireError, array $finiteColumns = []): self
 	{
 		// Only VQ003 interpolates a column. All other supported v1 messages are fixed.
