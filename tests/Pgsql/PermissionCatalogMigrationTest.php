@@ -77,6 +77,34 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 		self::assertSame(41 + 190 + count(self::ADDED_LATER), $count, 'The tree holds the 41 permissions, the 190 rows 0320 adds and what came later');
 	}
 
+	/** The published tree shows each grant once under its actual parent. */
+	public function testPermissionDiagramMatchesTheMigratedHierarchy(): void
+	{
+		$expected = self::Pdo()->query("SELECT c.name, COALESCE(p.name, '-') FROM permission_hierarchy c
+			LEFT JOIN permission_hierarchy p ON p.id = c.parent")->fetchAll(\PDO::FETCH_KEY_PAIR);
+
+		ksort($expected);
+		$rows = [];
+		foreach ($expected as $name => $parent)
+		{
+			$rows[] = "$name\t$parent";
+		}
+		self::assertSame($rows, file(VICTUAL_ROOT_PATH . '/.devtools/diagrams/permissions.tsv', FILE_IGNORE_NEW_LINES));
+
+		$html = file_get_contents(VICTUAL_ROOT_PATH . '/docs/diagrams/permission-tree.html');
+		self::assertSame(1, preg_match('~<svg\b.*?</svg>~s', $html, $match));
+		$svg = new \DOMDocument();
+		self::assertTrue($svg->loadXML($match[0], LIBXML_NONET));
+		$shown = [];
+		foreach ((new \DOMXPath($svg))->query('//*[@data-parent]') as $node)
+		{
+			self::assertArrayNotHasKey($node->textContent, $shown);
+			$shown[$node->textContent] = $node->getAttribute('data-parent');
+		}
+		ksort($shown);
+		self::assertSame($expected, $shown, 'Refresh the permission tree as described in .devtools/diagrams/README.md');
+	}
+
 	/**
 	 * Proves the ADMIN role still resolves every row of permission_hierarchy.
 	 */

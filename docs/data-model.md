@@ -39,7 +39,7 @@ Two facts shape every diagram below:
 ## The diagrams
 
 Each file is a self-contained HTML page — open it in a browser, no server and no build
-step. They render at 1100px or wider and scroll horizontally below that.
+step. Scroll horizontally on a narrow screen to see the full diagram.
 
 | Diagram | Shows |
 |---|---|
@@ -49,7 +49,8 @@ step. They render at 1100px or wider and scroll horizontally below that.
 | [Places](diagrams/erd-locations.html) | Locations and their tree, storage classes, stores, shopping lists, and per-location minimums. |
 | [Recipes & meal plan](diagrams/erd-recipes.html) | Recipes, their line items, recipe nesting, and the meal plan. |
 | [Identity](diagrams/erd-identity.html) | Users, sessions, API keys (type, read-only flag, rotation), and user settings. |
-| [Access](diagrams/erd-access.html) | Roles, the permission tree, and `permission_fields` — the field-level policy behind price redaction. |
+| [Access](diagrams/erd-access.html) | Tables for role assignments, direct grants, permission inheritance and field visibility. |
+| [Permission tree](diagrams/permission-tree.html) | Every permission and its immediate parent. Select a parent to see the permissions it grants. |
 | [Household](diagrams/erd-household.html) | Chores, tasks, batteries, and the userfields pair that can attach to any of them. |
 | [Labels](diagrams/erd-labels.html) | Label identity, templates and their versions, media profiles, captures, render requests and artifacts. |
 | [Printing](diagrams/erd-printing.html) | Workers, drivers, printers, print jobs, attempts, and evidence. |

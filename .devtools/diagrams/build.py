@@ -1097,6 +1097,126 @@ def erd_refills():
         "\n".join(b), min_width=1100))
 
 
+# ============================================================ Permission tree
+
+def permission_tree():
+    """One linked detail panel per parent. Never abbreviate a grant name."""
+    parents = {}
+    for row in pathlib.Path(__file__).with_name("permissions.tsv").read_text().splitlines():
+        name, parent = row.split("\t")
+        if name in parents:
+            raise ValueError(f"Duplicate permission {name}")
+        parents[name] = parent
+
+    children = {}
+    for name, parent in parents.items():
+        children.setdefault(parent, []).append(name)
+    if children.get("-") != ["ADMIN"]:
+        raise ValueError("Expected ADMIN as the only root")
+
+    def ordered(name):
+        return sorted(children[name], key=lambda item: (item not in children, item))
+
+    def branch(name):
+        yield name
+        for child in ordered(name):
+            if child in children:
+                yield from branch(child)
+
+    sections = list(branch("ADMIN"))
+    if len(sections) != len(children) - 1:
+        raise ValueError("A permission branch does not descend from ADMIN")
+
+    parts = []
+    add = parts.append
+
+    def text(x, y, value, size=14, color=INK, weight=500, anchor="start", font=MONO, data=""):
+        add(f'<text x="{x}" y="{y}" fill="{color}" font-family="{font}" font-size="{size}" '
+            f'font-weight="{weight}" text-anchor="{anchor}"{data}>{esc(value)}</text>')
+
+    def link(name):
+        add(f'<a href="#perm-{name}" aria-label="Go to {name}">')
+
+    def line(path):
+        add(f'<path d="{path}" fill="none" stroke="{SOFT}" stroke-width="1.25"/>')
+
+    def box(x, y, w, h, fill, stroke):
+        add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}"/>')
+
+    leaves = len(parents) - len(sections)
+    text(32, 36, f"{len(parents)} permissions    /    {len(sections)} parents    /    {leaves} leaves", 16, INK, 600)
+    text(32, 68, "A grant includes every permission below it. Select a green parent to see its direct children.", 17, font=SANS)
+    text(32, 94, "A leaf grants no siblings or ancestors. An operation can require several permissions.", 16, MUTED, font=SANS)
+    y = 128
+    for name in sections:
+        entries = ordered(name)
+        # Keep each group, including its parent, within 24 nodes.
+        for start in range(0, len(entries), 23):
+            group = entries[start:start + 23]
+            rows = math.ceil(len(group) / 3)
+            cols = math.ceil(len(group) / rows)
+            if not start:
+                add(f'<g id="perm-{name}" role="group" aria-label="{name} and its direct children">')
+            line(f"M32 {y} H1168")
+            if name != "ADMIN":
+                path = []
+                ancestor = parents[name]
+                while ancestor != "-":
+                    path.insert(0, ancestor)
+                    ancestor = parents[ancestor]
+                x = 32
+                for ancestor in path:
+                    link(ancestor)
+                    text(x, y + 32, ancestor, 14, LINK, 600)
+                    add('</a>')
+                    x += 9 * len(ancestor) + 8
+                    text(x, y + 32, "/", 14, MUTED)
+                    x += 20
+            else:
+                text(32, y + 32, "ROOT", 14, MUTED, 600)
+            count = f"{len(entries)} direct " + ("child" if len(entries) == 1 else "children")
+            if len(entries) > 23:
+                count += f"   ·   {start + 1}–{start + len(group)}"
+            text(1168, y + 32, count, 14, MUTED, 500, "end")
+
+            y += 48
+            # A shared bus across columns feeds a short vertical rail in each one.
+            left = 24 + (3 - cols) * 192
+            last = left + (cols - 1) * 384
+            line(f"M600 {y + 44} V{y + 64} M{left} {y + 64} H{max(last, 600)}")
+            box(408, y, 384, 44, ACC_10 if name == "ADMIN" else WHITE, ACCENT if name == "ADMIN" else INK)
+            text(600, y + 28, name, 17, INK, 600, "middle",
+                 data=' data-parent="-"' if name == "ADMIN" else "")
+            y += 84
+            for col in range(cols):
+                items = group[col * rows:(col + 1) * rows]
+                if not items:
+                    continue
+                x = left + col * 384
+                line(f"M{x} {y - 20} V{y + 16 + 40 * (len(items) - 1)}")
+                for i, child in enumerate(items):
+                    top = y + i * 40
+                    line(f"M{x} {top + 16} h16")
+                    parent = child in children
+                    if parent:
+                        link(child)
+                    box(x + 16, top, 352, 32, INK if parent else WHITE, INK if parent else INK_22)
+                    text(x + 28, top + 21, child, 16, WHITE if parent else INK, 600 if parent else 500,
+                         data=f' data-parent="{name}"')
+                    if parent:
+                        text(x + 356, top + 21, f"{len(children[child])} ↓", 14, PAPER, 500, "end")
+                        add('</a>')
+            y += 40 * rows + 32
+        add('</g>')
+
+    write("permission-tree.html", page(
+        "permission-tree", "ACCESS · VICTUAL", "Permission inheritance", f"0 0 1200 {y}",
+        "Victual permission tree",
+        "ADMIN is the root. Each branch lists its direct children. Select a green parent to open "
+        "its branch or an ancestor above the branch to return. The number on a parent counts its direct children.",
+        "\n".join(parts), min_width=900))
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     orm()
@@ -1106,6 +1226,7 @@ if __name__ == "__main__":
     erd_recipes()
     erd_identity()
     erd_access()
+    permission_tree()
     erd_household()
     erd_labels()
     erd_printing()

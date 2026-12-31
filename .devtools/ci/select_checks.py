@@ -35,6 +35,8 @@ KNOWN = [
     ("tests/*.md", {"consumption"}),
     ("*.md", set()),
     ("tests/Pgsql/fixtures/bundle-checks.tsv", {"rbac"}),
+    (".devtools/diagrams/permissions.tsv", {"rbac"}),
+    ("docs/diagrams/permission-tree.html", {"rbac"}),
     ("tests/Pgsql/snapshots/*", {"contract"}),
     (".devtools/pgtap/*", {"pgtap", "usercontext"}),
     ("public/viewjs/labelprintjobs.js", {"labelservices"}),

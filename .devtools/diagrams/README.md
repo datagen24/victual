@@ -1,6 +1,6 @@
 # Diagram generator
 
-Emits the twelve HTML diagrams linked from [docs/data-model.md](../../docs/data-model.md).
+Emits the thirteen HTML diagrams linked from [docs/data-model.md](../../docs/data-model.md).
 The entity lists, box coordinates, and connector routes are a Python spec in `build.py`;
 the output files are self-contained HTML with inline SVG and no build step of their own.
 
@@ -8,9 +8,26 @@ the output files are self-contained HTML with inline SVG and no build step of th
 python3 .devtools/diagrams/build.py docs/diagrams
 ```
 
-Nothing is read from the schema at run time. The generator is a layout tool, not a schema
-introspector: it will happily emit a diagram that no longer matches `db/pgsql/`. Changing
-what a diagram says means editing the spec.
+The generator reads the permission tree from `permissions.tsv`. It takes the other diagrams
+from the layout and entity lists in `build.py`. You can rebuild them without a database.
+
+## Refresh the permission tree
+
+After a permission or its parent changes, export the hierarchy from a migrated PostgreSQL
+database. From the repository root, use the connection settings for that database.
+
+```bash
+psql -X -v ON_ERROR_STOP=1 -At -F $'\t' -c "
+  SELECT c.name, COALESCE(p.name, '-')
+  FROM permission_hierarchy c LEFT JOIN permission_hierarchy p ON p.id = c.parent
+  ORDER BY c.name COLLATE \"C\"" > .devtools/diagrams/permissions.tsv
+python3 .devtools/diagrams/build.py docs/diagrams
+.devtools/pgsql/run-tests.sh rbac
+```
+
+The first column names the permission. The second names its parent, with `-` for the root.
+`PermissionCatalogMigrationTest` compares the rendered names and parents with the migrated
+database. Links in the diagram open each branch and return to its ancestors.
 
 ## After a schema change
 
