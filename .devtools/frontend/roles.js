@@ -15,8 +15,23 @@ const assert = require('node:assert/strict');
 		await page.locator('#role-name').fill(payload);
 		await page.locator('#role-code').fill('TEST_' + token);
 		await page.locator('[data-permission-name=STOCK_VIEW]').check();
+		// Fail only the grants step. A creator can retry it without editing the new role.
+		const saves = [];
+		page.on('request', request =>
+		{
+			const path = new URL(request.url()).pathname;
+			if (path.startsWith('/api/roles') && request.method() !== 'GET') saves.push(request.method() + ' ' + path);
+		});
+		await page.route('**/api/roles/*/permissions', route => route.fulfill({
+			status: 500, contentType: 'application/json', body: '{"error_message":"forced"}'
+		}), { times: 1 });
+		await page.locator('#role-save').click();
+		await page.waitForFunction(() => Victual.EditObjectId && !document.querySelector('#role-save').disabled);
+		const id = await page.evaluate(() => Victual.EditObjectId);
+		for (const field of ['code', 'name', 'description']) assert.equal(await page.locator('#role-' + field).isDisabled(), true);
 		await page.locator('#role-save').click();
 		await page.waitForURL('**/roles');
+		assert.deepEqual(saves, ['POST /api/roles', 'PUT /api/roles/' + id + '/permissions', 'PUT /api/roles/' + id + '/permissions']);
 		assert.equal(await page.evaluate(() => window.__xss), undefined);
 		const row = page.locator('tr').filter({ hasText: 'TEST_' + token });
 		await row.locator('.role-delete-button').click();

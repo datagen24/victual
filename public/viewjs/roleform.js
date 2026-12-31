@@ -7,6 +7,8 @@ $('#role-save').on('click', function ()
 	function failed(xhr)
 	{
 		Victual.FrontendHelpers.EndUiBusy('role-form');
+		$('#role-code').prop('disabled', !!Victual.EditObjectId);
+		$('#role-name, #role-description').prop('disabled', !Victual.CanEditRole);
 		Victual.Api.DefaultErrorHandler(xhr);
 	}
 	function saveGrants()
@@ -32,7 +34,9 @@ $('#role-save').on('click', function ()
 		Victual.Api.Post('roles', data, function (result)
 		{
 			Victual.EditObjectId = result.created_object_id;
-			$('#role-code').prop('disabled', true);
+			// A retry should only save the pending grants. Creating a role does not
+			// confer permission to update the role that now exists.
+			Victual.CanEditRole = false;
 			saveGrants();
 		}, failed);
 	}

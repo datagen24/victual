@@ -1381,6 +1381,26 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		$this->expectStatus(fn () => self::$users->UserEditForm(self::request(), self::response(), ['userId' => 'new']), 403, 'GET /user/new with USERS_EDIT_SELF only');
 	}
 
+	public function testCreatingAnAccountWithoutListAccessSkipsTheRoleLookupAndListRedirect(): void
+	{
+		$grants = ['USER_ACCOUNTS_CREATE', 'USER_ROLES_UPDATE', 'ROLES_READ'];
+		$form = fn () => self::render(fn () => self::$users->UserEditForm(self::request(), self::response(), ['userId' => 'new']), 'GET /user/new');
+		foreach ([['USER_ACCOUNTS_CREATE'], $grants] as $withoutList)
+		{
+			self::grant($withoutList);
+			$html = $form();
+			self::assertStringNotContainsString('id="user-roles"', $html);
+			self::assertStringContainsString('Victual.CanReadUsers = false;', $html);
+			$this->expectStatus(fn () => self::$users->UserSettings(self::request(), self::response(), []), 200, 'GET /usersettings');
+		}
+
+		self::grant([...$grants, 'USER_ACCOUNTS_READ']);
+		$html = $form();
+		self::assertStringContainsString('id="user-roles"', $html);
+		self::assertStringContainsString('Victual.CanReadUsers = true;', $html);
+		self::assertStringContainsString('Victual.CanReadUserGrants = false;', $html);
+	}
+
 	/** The create form offers a labelled Roles picker with the default roles pre-selected, and the edit form does not carry it. */
 	public function testUserCreateFormOffersRolesPickerWithDefaultsPreselected(): void
 	{
