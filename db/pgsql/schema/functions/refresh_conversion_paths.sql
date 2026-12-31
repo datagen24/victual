@@ -53,20 +53,25 @@ BEGIN
 		PERFORM raise_quantity_unit_conversion_out_of_range('a conversion it is chained with');
 	END;
 
-	IF FOUND THEN
-		PERFORM raise_quantity_unit_conversion_out_of_range(
-			'the conversion from ' || COALESCE(offender.from_qu_name, '?') || ' to ' || COALESCE(offender.to_qu_name, '?'));
+	IF NOT FOUND THEN
+		SELECT from_qu_name, to_qu_name, product_id INTO offender
+		FROM cache__quantity_unit_conversions_resolved
+		WHERE (path LIKE '%/' || a::text || '/%' OR path LIKE '%/' || b::text || '/%'
+			OR product_id IN (SELECT unnest(p_products)))
+			AND NOT quantity_unit_conversion_factor_in_range(factor::double precision)
+		ORDER BY product_id NULLS FIRST, from_qu_id, to_qu_id
+		LIMIT 1;
 	END IF;
 
-	SELECT from_qu_name, to_qu_name, product_id INTO offender
-	FROM cache__quantity_unit_conversions_resolved
-	WHERE (path LIKE '%/' || a::text || '/%' OR path LIKE '%/' || b::text || '/%'
-		OR product_id IN (SELECT unnest(p_products)))
-		AND NOT quantity_unit_conversion_factor_in_range(factor::double precision)
-	ORDER BY product_id NULLS FIRST, from_qu_id, to_qu_id
-	LIMIT 1;
-
 	IF FOUND THEN
+		-- The API reads the first line of the diagnostic. Quote a multiline name
+		-- as a JSON string so its line breaks and any literal backslashes survive.
+		IF strpos(offender.from_qu_name, chr(10)) > 0 THEN
+			offender.from_qu_name := to_json(offender.from_qu_name)::text;
+		END IF;
+		IF strpos(offender.to_qu_name, chr(10)) > 0 THEN
+			offender.to_qu_name := to_json(offender.to_qu_name)::text;
+		END IF;
 		PERFORM raise_quantity_unit_conversion_out_of_range(
 			'the conversion from ' || COALESCE(offender.from_qu_name, '?') || ' to ' || COALESCE(offender.to_qu_name, '?')
 			|| CASE WHEN offender.product_id IS NULL THEN '' ELSE ' for product ' || offender.product_id::text END);
