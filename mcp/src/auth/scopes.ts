@@ -68,14 +68,11 @@ type AnyTool = (typeof ALL_TOOLS)[number];
 
 /** Every permission the tool's REST calls check. */
 export function permissionsOf(tool: AnyTool): readonly string[] {
-  return [tool.permission, ...((tool as { alsoRequires?: readonly string[] }).alsoRequires ?? [])];
+  return [tool.permission, ...(tool.alsoRequires ?? [])];
 }
 
-/**
- * The scopes a call of the tool needs. The read scope is always one of them: the write tools
- * also read, to resolve units, look for a taken name or answer with the booked rows.
- */
+/** Only mandatory REST calls can trigger a request for more scope. */
 export function scopesOf(tool: AnyTool): readonly string[] {
-  const needed = new Set([READ_SCOPE, ...permissionsOf(tool).map((name) => SCOPE_OF_PERMISSION[name])]);
+  const needed = new Set(permissionsOf(tool).map((name) => SCOPE_OF_PERMISSION[name]));
   return SCOPES.filter((scope) => needed.has(scope));
 }

@@ -230,6 +230,12 @@ Scoping and revocation therefore live in exactly one place, the key row — no n
 | `502` | The exchange failed for a reason a new login would not change. The log says which | None |
 | `503` | The issuer cannot be reached | None |
 
+The sidecar requests the scopes for the permissions each tool requires. Adding or checking
+off a shopping list item needs only `victual:shopping`. Undo needs only `victual:stock`.
+Other stock writes also need `victual:read.base` for their receipts. Catalog writes need
+only `victual:catalog`. If the token already allows household reads, `create_product`
+also uses that scope to check for a duplicate name (§6.1).
+
 If the user does not hold the permission either, the call goes to Victual and comes back as an
 ordinary `forbidden` tool error (§7). `lookup_barcode` needs only `victual:read.base`, but its external
 lookup also needs `victual:catalog`, as it needs a key that is not read-only.
