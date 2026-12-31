@@ -82,7 +82,7 @@ export async function startVictual() {
     const path = new URL(req.url, "http://x").pathname;
     state.requests.push({ path, method: req.method, headers: req.headers, body: await body(req) });
     const [status, value] =
-      state.routes.get(req.url)?.(req) ??
+      state.routes.get(req.url) ??
       (path === "/api/user/capabilities" ? [state.capabilitiesStatus, state.capabilities] : req.method === "GET" ? [200, []] : [403, {}]);
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(value));

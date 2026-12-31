@@ -215,13 +215,11 @@ function forwardedScope({ headers }) {
   return decodeJwt(headers.authorization.slice("Bearer ".length)).scope;
 }
 
-function barcodeRoutes() {
+function barcodeRoutes(external = [200, { name: "Beans" }]) {
   const routes = victual.state.routes;
-  routes.set("/api/stock/products/by-barcode/111", () => [200, { product: { id: 9, name: "Rice" } }]);
-  routes.set("/api/stock/products/by-barcode/222", () => [400, { error_message: "Unknown barcode" }]);
-  routes.set("/api/stock/barcodes/external-lookup/222", (req) =>
-    forwardedScope(req).split(" ").includes("victual:catalog") ? [200, { name: "Beans" }] : [403, {}],
-  );
+  routes.set("/api/stock/products/by-barcode/111", [200, { product: { id: 9, name: "Rice" } }]);
+  routes.set("/api/stock/products/by-barcode/222", [400, { error_message: "Unknown barcode" }]);
+  routes.set("/api/stock/barcodes/external-lookup/222", external);
 }
 
 test("lookup_barcode uses catalog consent only after a local miss and only for the external GET", async () => {
@@ -243,7 +241,7 @@ test("lookup_barcode uses catalog consent only after a local miss and only for t
 });
 
 test("lookup_barcode cannot add catalog consent to a read token", async () => {
-  barcodeRoutes();
+  barcodeRoutes([403, {}]);
   const token = await idp.mint();
   const response = await call("lookup_barcode", { barcode: "222" }, token);
   assert.equal(response.status, 200);
@@ -251,6 +249,7 @@ test("lookup_barcode cannot add catalog consent to a read token", async () => {
   const answer = await result(response);
   assert.equal(answer.isError, true);
   assert.equal(JSON.parse(answer.content[1].text).error, "forbidden");
+  assert.equal(forwardedScope(victual.state.requests.at(-1)), "profile victual:read.base victual-grant:" + GRANT);
   assert.deepEqual(idp.state.exchanges.map((form) => form.scope), ["victual:read.base victual-grant:" + GRANT]);
   assert.deepEqual(victual.state.requests.map((r) => r.path), [
     "/api/stock/products/by-barcode/222", "/api/stock/barcodes/external-lookup/222",
