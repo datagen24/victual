@@ -5,6 +5,7 @@
 @section('title', $__t('Equipment'))
 
 @section('content')
+@php $mayReadManuals = \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_EQUIPMENT_MANUALS_READ); @endphp
 <div class="row">
 	<div class="col-12 col-md-4 pb-3">
 		<div class="title-related-links border-bottom mb-2 py-1">
@@ -121,13 +122,15 @@
 
 	<div class="col-12 col-md-8">
 		<ul class="nav nav-tabs victual-tabs mb-1">
+			@if($mayReadManuals)
 			<li class="nav-item">
 				<a class="nav-link active"
 					data-toggle="tab"
 					href="#instruction-manual-tab">{{ $__t('Instruction manual') }}</a>
 			</li>
+			@endif
 			<li class="nav-item">
-				<a class="nav-link"
+				<a class="nav-link @if(!$mayReadManuals) active @endif"
 					data-toggle="tab"
 					href="#description-tab">{{ $__t('Notes') }}</a>
 			</li>
@@ -142,6 +145,7 @@
 			@endforeach
 		</ul>
 		<div class="tab-content victual-tabs">
+			@if($mayReadManuals)
 			<div class="tab-pane fade show active"
 				id="instruction-manual-tab">
 				<div class="card selectedEquipmentInstructionManualCard">
@@ -172,6 +176,7 @@
 					</div>
 				</div>
 			</div>
+			@endif
 			@foreach($userfields as $userfield)
 			@if($userfield->type == \Victual\Services\UserfieldsService::USERFIELD_TYPE_FILE)
 			<div class="tab-pane fade"
@@ -206,7 +211,7 @@
 			</div>
 			@endif
 			@endforeach
-			<div class="tab-pane fade"
+			<div class="tab-pane fade @if(!$mayReadManuals) show active @endif"
 				id="description-tab">
 				<div id="selectedEquipmentDescriptionCard"
 					class="card">

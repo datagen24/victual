@@ -1649,4 +1649,46 @@ class StockPagesTest extends PgsqlSchemaTestCase
 		self::assumeGrants([...$overview, 'MEAL_PLAN_SECTIONS_READ', 'MEAL_PLAN_ENTRIES_READ']);
 		self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, self::recipesPage('MealPlan'));
 	}
+
+	#[Depends('testFixturesAreCreated')]
+	public function testPictureControlsRequireTheirOwnActions(): void
+	{
+		$reads = ['PRODUCTS_READ', 'LOCATIONS_READ', 'QUANTITY_UNITS_READ', 'PRODUCT_GROUPS_READ', 'STORES_READ',
+			'PRODUCT_BARCODES_READ', 'PRODUCT_SUBSTITUTIONS_READ', 'RECIPES_READ', 'RECIPE_INGREDIENTS_READ',
+			'RECIPE_NESTINGS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ'];
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE products SET picture_file_name = 'test.png' WHERE id = " . self::PRODUCT_STOCKED);
+			self::$db->exec("UPDATE recipes SET picture_file_name = 'test.png' WHERE id = " . self::RECIPE_FULFILLED);
+			foreach ([
+				'product' => fn () => self::stockPage('ProductEditForm', ['productId' => self::PRODUCT_STOCKED]),
+				'recipe' => fn () => self::recipesPage('RecipeEditForm', ['recipeId' => self::RECIPE_FULFILLED])
+			] as $kind => $render)
+			{
+				$resource = strtoupper($kind) . '_PICTURES';
+				$overview = $kind === 'product' ? fn () => self::stockPage('ProductsList') : fn () => self::recipesPage('Overview');
+				$pictureUrl = '/api/files/' . $kind . 'pictures/' . base64_encode('test.png');
+				$disabled = '/<input[^>]*disabled[^>]*id="' . $kind . '-picture"/';
+				self::assumeGrants([...$reads, $resource . '_READ']);
+				$html = $render();
+				self::assertStringContainsString('id="current-' . $kind . '-picture"', $html);
+				self::assertMatchesRegularExpression($disabled, $html);
+				self::assertStringContainsString($pictureUrl, $overview());
+				self::assertStringNotContainsString('id="delete-current-' . $kind . '-picture-button"', $html);
+
+				self::assumeGrants([...$reads, $resource . '_CREATE', $resource . '_DELETE']);
+				$html = $render();
+				self::assertStringContainsString('id="' . $kind . '-picture"', $html);
+				self::assertDoesNotMatchRegularExpression($disabled, $html);
+				self::assertStringNotContainsString($pictureUrl, $overview());
+				self::assertStringNotContainsString('id="current-' . $kind . '-picture"', $html);
+				self::assertStringContainsString('id="delete-current-' . $kind . '-picture-button"', $html);
+			}
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
 }

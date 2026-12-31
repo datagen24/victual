@@ -106,12 +106,14 @@
 						@if(VICTUAL_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING)<strong>{{ $__t('Average shelf life') }}:</strong> <span id="productcard-product-average-shelf-life"></span><br>@endif
 						<strong>{{ $__t('Spoil rate') }}:</strong> <span id="productcard-product-spoil-rate"></span>
 
+						@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_PRODUCT_PICTURES_READ))
 						<p class="w-75 mt-3 mx-auto">
 							<img id="productcard-product-picture"
 								class="img-fluid img-thumbnail d-none"
 								src=""
 								loading="lazy">
 						</p>
+						@endif
 
 						@if($pricesVisible)
 						<h5 class="mt-3">{{ $__t('Price history') }}</h5>

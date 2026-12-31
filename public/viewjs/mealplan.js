@@ -297,7 +297,7 @@ $(".calendar").each(function()
 					</h5> \
 				</div>');
 
-				if (recipe.picture_file_name)
+				if (recipe.picture_file_name && userHasPermission("RECIPE_PICTURES_READ"))
 				{
 					element.prepend('<div class="mx-auto mb-1"><img src="' + U("/api/files/recipepictures/") + btoa(recipe.picture_file_name) + '?force_serve_as=picture&best_fit_width=400" class="img-fluid rounded-circle" loading="lazy"></div>')
 				}
@@ -476,7 +476,7 @@ $(".calendar").each(function()
 					</h5> \
 				</div>');
 
-				if (productDetails.product.picture_file_name)
+				if (productDetails.product.picture_file_name && userHasPermission("PRODUCT_PICTURES_READ"))
 				{
 					element.prepend('<div class="mx-auto mb-1"><img src="' + U("/api/files/productpictures/") + btoa(productDetails.product.picture_file_name) + '?force_serve_as=picture&best_fit_width=400" class="img-fluid rounded-circle" loading="lazy"></div>')
 				}

@@ -2045,4 +2045,69 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::grant(['EQUIPMENT_READ']);
 		$this->expectStatus(fn () => self::$equipment->Overview(self::request(), self::response(), []), 200, 'Equipment read');
 	}
+
+	public function testManualAndUserfileControlsFollowDistinctPermissions(): void
+	{
+		$id = self::$ids['Equipment listed'];
+		$overview = fn () => self::render(fn () => self::$equipment->Overview(self::request(), self::response(), []), 'Equipment overview');
+		$render = fn () => self::render(fn () => self::$equipment->EditForm(self::request(), self::response(), ['equipmentId' => $id]), 'Equipment form');
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE equipment SET instruction_manual_file_name = 'manual.pdf' WHERE id = $id");
+			self::$db->exec("INSERT INTO userfields(entity, name, caption, type) VALUES ('equipment', 'document', 'Document', 'file'), ('equipment', 'photo', 'Photo', 'image')");
+			self::grant(['EQUIPMENT_READ', 'EQUIPMENT_MANUALS_READ', 'USERFILES_CREATE', 'USERFILES_DELETE']);
+			$html = $render();
+			self::assertStringContainsString('id="current-equipment-instruction-manual"', $html);
+			self::assertStringContainsString('id="instruction-manual-tab"', $overview());
+			self::assertStringNotContainsString('id="delete-current-instruction-manual-button"', $html);
+			self::assertMatchesRegularExpression('/<input[^>]*disabled[^>]*id="instruction-manual"/', $html);
+			self::assertSame(2, preg_match_all('/<input[^>]*class="custom-file-input userfield-input"[^>]*disabled/', $html));
+			self::assertStringNotContainsString('userfield-file-delete', $html, 'File grants alone cannot set the userfield');
+
+			self::grant(['EQUIPMENT_READ', 'EQUIPMENT_MANUALS_DELETE', 'USERFIELD_VALUES_UPDATE', 'USERFILES_CREATE']);
+			$html = $render();
+			self::assertStringNotContainsString('id="current-equipment-instruction-manual"', $html);
+			self::assertStringNotContainsString('id="instruction-manual-tab"', $overview());
+			self::assertStringContainsString('id="delete-current-instruction-manual-button"', $html);
+			self::assertDoesNotMatchRegularExpression('/<input[^>]*class="custom-file-input userfield-input"[^>]*disabled/', $html);
+			self::assertStringNotContainsString('userfield-file-delete', $html);
+
+			self::grant(['EQUIPMENT_READ', 'EQUIPMENT_MANUALS_CREATE', 'USERFIELD_VALUES_UPDATE', 'USERFILES_DELETE']);
+			$html = $render();
+			self::assertDoesNotMatchRegularExpression('/<input[^>]*disabled[^>]*id="instruction-manual"/', $html);
+			self::assertSame(2, substr_count($html, 'userfield-file-delete'));
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
+	public function testUserPictureWritesRespectTheOwnersPermissions(): void
+	{
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE users SET picture_file_name = 'owner.png' WHERE id = 9001");
+			self::$db->exec("INSERT INTO user_permissions(user_id, permission_id) SELECT 9001, id FROM permission_hierarchy WHERE name = 'ADMIN'");
+			self::grant(['USERS_EDIT', 'USERS_EDIT_SELF']);
+			$html = self::render(fn () => self::$users->UserEditForm(self::request(), self::response(), ['userId' => 9001]), 'Another profile');
+			self::assertStringContainsString('id="current-user-picture"', $html);
+			self::assertMatchesRegularExpression('/<input[^>]*disabled[^>]*id="user-picture"/', $html);
+			self::assertStringNotContainsString('id="delete-current-user-picture-button"', $html);
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
+	public function testSelfEditorMayStillChooseAnAvatar(): void
+	{
+		self::grant(['USERS_EDIT_SELF']);
+		$html = self::render(fn () => self::$users->UserEditForm(self::request(), self::response(), ['userId' => 9000]), 'Own profile');
+		self::assertStringContainsString('id="user-picture"', $html);
+		self::assertDoesNotMatchRegularExpression('/<input[^>]*disabled[^>]*id="user-picture"/', $html);
+	}
 }

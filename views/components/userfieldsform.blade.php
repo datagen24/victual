@@ -7,6 +7,11 @@
 @endonce
 
 @if(count($userfields) > 0)
+@php
+$maySetValue = \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USERFIELD_VALUES_UPDATE);
+$mayUploadFile = $maySetValue && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USERFILES_CREATE);
+$mayDeleteFile = $maySetValue && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USERFILES_DELETE);
+@endphp
 
 <div id="userfields-form"
 	data-entity="{{ $entity }}"
@@ -178,6 +183,7 @@
 			<div class="custom-file">
 				<input type="file"
 					class="custom-file-input userfield-input"
+					@if(!$mayUploadFile) disabled @endif
 					data-userfield-name="{{ $userfield->name }}"
 					@if($userfield->input_required == 1) required @endif>
 				<label class="custom-file-label"
@@ -186,9 +192,11 @@
 				</label>
 				<div class="invalid-feedback">{{ $__t('Mandatory Userfield') }}</div>
 			</div>
+			@if($mayDeleteFile)
 			<div class="input-group-append userfield-file-delete">
 				<span class="input-group-text"><i class="fa-solid fa-trash"></i></span>
 			</div>
+			@endif
 			<div class="input-group-append">
 				<a href="#"
 					target="_blank"
@@ -203,6 +211,7 @@
 			<div class="custom-file">
 				<input type="file"
 					class="custom-file-input userfield-input"
+					@if(!$mayUploadFile) disabled @endif
 					data-userfield-name="{{ $userfield->name }}"
 					@if($userfield->input_required == 1) required @endif>
 				<label class="custom-file-label"
@@ -211,9 +220,11 @@
 				</label>
 				<div class="invalid-feedback">{{ $__t('Mandatory Userfield') }}</div>
 			</div>
+			@if($mayDeleteFile)
 			<div class="input-group-append userfield-file-delete">
 				<span class="input-group-text"><i class="fa-solid fa-trash"></i></span>
 			</div>
+			@endif
 		</div>
 		<img src=""
 			alt="{{ $userfield->name }}"
