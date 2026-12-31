@@ -11,17 +11,14 @@ use Victual\Tests\Support\Subprocess;
  * Issue #952 (maintainer decision 2026-10-18, option A), migration 0318: a quantity unit
  * conversion write is refused when it would make a factor the resolver evaluates, or that
  * factor's inverse, anything but a positive, finite, normal double, that is outside
- * 2^-1022..2^1022. The write rolls back, and the API answers 400 with a message that names the
- * range rather than the generic database rejection.
+ * 2^-1022..2^1022. The write rolls back. The API names the range and answers 400 for POST,
+ * PUT and barcode lookup.
  *
  * Every case builds its own quantity units, so a global conversion one case writes cannot reach
  * another. Factors are sent as %.17g strings cast to float8, which round-trip every double.
  */
 class ConversionChainRangeTest extends PgsqlSchemaTestCase
 {
-	private const REFUSAL_PREFIX = 'This quantity unit conversion would make ';
-	private const GENERIC_REJECTION = 'The database rejected this request';
-
 	private static PDO $db;
 	private static string $apiKey = '';
 	private static int $locationId = 0;
@@ -49,11 +46,22 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		return (int)$statement->fetchColumn();
 	}
 
-	/** A global conversion written directly; throws the driver's exception on a refusal. */
-	private static function conversion(int $from, int $to, float $factor, ?int $productId = null): void
+	/** A product with the same quantity unit for buying, stocking, consuming and pricing. */
+	private static function productStockedIn(int $unit): int
 	{
-		self::$db->prepare('INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (?, ?, CAST(? AS DOUBLE PRECISION), ?)')
-			->execute([$from, $to, sprintf('%.17g', $factor), $productId]);
+		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
+		$statement->execute(["CCR product stocked in $unit", self::$locationId, $unit, $unit, $unit, $unit]);
+
+		return (int)$statement->fetchColumn();
+	}
+
+	/** A conversion written directly. Returns its id or throws the driver's exception on a refusal. */
+	private static function conversion(int $from, int $to, float $factor, ?int $productId = null): int
+	{
+		$statement = self::$db->prepare('INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (?, ?, CAST(? AS DOUBLE PRECISION), ?) RETURNING id');
+		$statement->execute([$from, $to, sprintf('%.17g', $factor), $productId]);
+
+		return (int)$statement->fetchColumn();
 	}
 
 	/** The SQLSTATE a direct conversion write raises, or null when it is accepted. */
@@ -77,8 +85,8 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$ids = implode(',', array_map('intval', $unitIds));
 
 		return [
-			'conversions' => (int)self::$db->query("SELECT count(*) FROM quantity_unit_conversions WHERE from_qu_id IN ($ids) OR to_qu_id IN ($ids)")->fetchColumn(),
-			'cache' => (int)self::$db->query("SELECT count(*) FROM cache__quantity_unit_conversions_resolved WHERE from_qu_id IN ($ids) OR to_qu_id IN ($ids)")->fetchColumn(),
+			'conversions' => self::$db->query("SELECT * FROM quantity_unit_conversions WHERE from_qu_id IN ($ids) OR to_qu_id IN ($ids) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
+			'cache' => self::$db->query("SELECT * FROM cache__quantity_unit_conversions_resolved WHERE from_qu_id IN ($ids) OR to_qu_id IN ($ids) ORDER BY id")->fetchAll(PDO::FETCH_ASSOC),
 		];
 	}
 
@@ -106,16 +114,19 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		return $result;
 	}
 
-	/** Asserts a 400 whose message is the range refusal, not the generic database rejection. */
-	private static function assertRangeRefusal(array $response, string $what, ?string $subject = null): void
+	/** Asserts the status and exact JSON body of a range refusal. */
+	private static function assertRangeRefusal(array $response, string $what, string $subject): void
 	{
 		self::assertSame(400, $response['status'], "$what is refused: " . json_encode($response['body']));
-		self::assertStringStartsWith(self::REFUSAL_PREFIX, $response['body']['error_message'] ?? '', "$what says why");
-		self::assertStringNotContainsString(self::GENERIC_REJECTION, $response['body']['error_message']);
-		if ($subject !== null)
-		{
-			self::assertSame(['error_message' => "This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022"], $response['body']);
-		}
+		self::assertSame(['error_message' => "This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022"], $response['body'], "$what says why");
+	}
+
+	private static function namedConversionSubject(int $fromId, int $toId, ?int $product = null): string
+	{
+		$from = self::$db->query("SELECT name FROM quantity_units WHERE id = $fromId")->fetchColumn();
+		$to = self::$db->query("SELECT name FROM quantity_units WHERE id = $toId")->fetchColumn();
+
+		return "the conversion from $from to $to" . ($product === null ? '' : " for product $product");
 	}
 
 	public function testAnOutOfRangeDirectFactorIsRefusedBeforeResolvingAChain(): void
@@ -151,11 +162,13 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$b = self::unit('CCR b');
 		$c = self::unit('CCR c');
 		self::conversion($b, $c, 1e-10);
+		$before = self::touching([$a, $b, $c]);
 
 		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 1e-300]);
 
-		self::assertRangeRefusal($response, 'a factor whose chain is subnormal');
-		self::assertSame(0, self::touching([$a])['conversions'], 'nothing was written');
+		self::assertRangeRefusal($response, 'a factor whose chain is subnormal', 'a conversion it is chained with');
+		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
+		self::assertSame([], self::touching([$a])['conversions'], 'nothing was written');
 	}
 
 	public static function namedChains(): array
@@ -174,22 +187,13 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$a = self::unit($fromName);
 		$b = self::unit('Box');
 		$c = self::unit($toName);
-		$product = null;
-		if ($productSpecific)
-		{
-			$insert = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-			$insert->execute(["Named range product $a", self::$locationId, $c, $c, $c, $c]);
-			$product = (int)$insert->fetchColumn();
-		}
+		$product = $productSpecific ? self::productStockedIn($c) : null;
 		self::conversion($b, $c, 2.0 ** 511, $product);
 		$before = self::touching([$a, $b, $c]);
 
 		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $product]);
 
-		$from = self::$db->query("SELECT name FROM quantity_units WHERE id = $a")->fetchColumn();
-		$to = self::$db->query("SELECT name FROM quantity_units WHERE id = $c")->fetchColumn();
-		$subject = "the conversion from $from to $to" . ($productSpecific ? " for product $product" : '');
-		self::assertRangeRefusal($response, 'a named chain', $subject);
+		self::assertRangeRefusal($response, 'a named chain', self::namedConversionSubject($a, $c, $product));
 		self::assertSame($before, self::touching([$a, $b, $c]));
 	}
 
@@ -224,9 +228,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		// The cache holds chains per product, so a product stocked in C is what makes the resolver
 		// resolve A→C. Every unit of it is C: a purchase unit of A would give it a direct A→C of 1
 		// of its own, which wins over the chain
-		$statement = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
-		$statement->execute(['CCR boundary product ' . bin2hex(random_bytes(8)), self::$locationId, $c, $c, $c, $c]);
-		$product = (int)$statement->fetchColumn();
+		$product = self::productStockedIn($c);
 		self::conversion($b, $c, 2.0 ** 511);
 		self::conversion($a, $b, 2.0 ** 511);
 
@@ -243,13 +245,52 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$b = self::unit('CCR b');
 		$c = self::unit('CCR c');
 		self::conversion($b, $c, 1e10);
-		self::conversion($a, $b, 1e200);
-		$id = (int)self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $a AND to_qu_id = $b")->fetchColumn();
+		$id = self::conversion($a, $b, 1e200);
+		$before = self::touching([$a, $b, $c]);
 
 		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 1e300]);
 
-		self::assertRangeRefusal($response, 'an edit whose chain overflows');
+		self::assertRangeRefusal($response, 'an edit whose chain overflows', 'a conversion it is chained with');
 		self::assertSame(1e200, (float)self::$db->query("SELECT factor FROM quantity_unit_conversions WHERE id = $id")->fetchColumn(), 'the stored factor is unchanged');
+		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
+	}
+
+	public function testAnEditWithAnOutOfRangeDirectFactorPreservesTheConversionAndItsInverse(): void
+	{
+		$a = self::unit('Direct source');
+		$b = self::unit('Direct target');
+		$product = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 2.0);
+		$before = self::touching([$a, $b]);
+		self::assertCount(2, $before['conversions'], 'the conversion and its inverse exist');
+		$cached = self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $b")->fetchColumn();
+		self::assertSame(2.0, (float)$cached, 'the original conversion is cached');
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 2.0 ** 1023]);
+
+		self::assertRangeRefusal($response, 'an edit with an out-of-range direct factor', 'its own factor');
+		self::assertSame($before, self::touching([$a, $b]), 'the conversion, its inverse and the cache are unchanged');
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('namedChains')]
+	public function testRefusedEditNamesTheChainAndPreservesConversionsAndCache(bool $productSpecific, string $fromName, string $toName): void
+	{
+		$a = self::unit($fromName);
+		$b = self::unit('Box');
+		$c = self::unit($toName);
+		$product = self::productStockedIn($c);
+		$scope = $productSpecific ? $product : null;
+		self::conversion($b, $c, 2.0 ** 511, $scope);
+		$id = self::conversion($a, $b, 2.0 ** 511, $scope);
+		$before = self::touching([$a, $b, $c]);
+		self::assertCount(4, $before['conversions'], 'the two conversions and their inverses exist');
+		$cached = self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $c")->fetchColumn();
+		self::assertSame(2.0 ** 1022, (float)$cached, 'the original chain is cached');
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 2.0 ** 512]);
+
+		self::assertRangeRefusal($response, 'an edit that puts the named chain out of range', self::namedConversionSubject($a, $c, $scope));
+		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
 	}
 
 	/**
@@ -291,6 +332,7 @@ class {$class} extends \\Victual\\Helpers\\BaseBarcodeLookupPlugin
 PLUGIN);
 		$counts = fn () => array_map(fn ($table) => (int)self::$db->query("SELECT count(*) FROM $table")->fetchColumn(), ['products' => 'products', 'product_barcodes' => 'product_barcodes', 'quantity_unit_conversions' => 'quantity_unit_conversions']);
 		$before = $counts();
+		$conversions = self::touching([$purchase, $stock, $far]);
 
 		try
 		{
@@ -301,7 +343,8 @@ PLUGIN);
 			@unlink("$directory/$class.php");
 		}
 
-		self::assertRangeRefusal($response, 'a lookup whose conversion chain overflows');
+		self::assertRangeRefusal($response, 'a lookup whose conversion chain overflows', 'a conversion it is chained with');
 		self::assertSame($before, $counts(), 'no product, barcode or conversion was created');
+		self::assertSame($conversions, self::touching([$purchase, $stock, $far]), 'the conversions, their inverses and the cache are unchanged');
 	}
 }

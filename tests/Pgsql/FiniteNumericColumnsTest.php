@@ -442,6 +442,387 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertFalse(self::$db->query("SELECT id FROM storage_classes WHERE id = $id")->fetchColumn());
 	}
 
+	private static function newProductFields(string $name): array
+	{
+		return ['name' => $name, 'location_id' => self::$locationId, 'qu_id_purchase' => self::$quId, 'qu_id_stock' => self::$quId];
+	}
+
+	public static function productCreateRefusals(): array
+	{
+		$generic = 'The database rejected this request - check that every value it carries suits the field it is for';
+		$calories = 'The calories must be a finite number';
+		return [
+			'first finite column despite body order' => [['tare_weight' => 'NaN', 'calories' => '-Infinity'], $calories, 1],
+			'nullable calories before invalid minimum' => [['calories' => null, 'min_stock_amount' => 'NaN'], 'The min stock amount must be a finite number', 1],
+			'consume before open' => [['quick_open_amount' => 'NaN', 'quick_consume_amount' => 'inf'], 'The quick consume amount must be a finite number', 1],
+			'open before refill' => [['quick_refill_amount' => 'NaN', 'quick_open_amount' => 'Infinity'], 'The quick open amount must be a finite number', 1],
+			'refill before tare' => [['tare_weight' => 'NaN', 'quick_refill_amount' => '-Infinity'], 'The quick refill amount must be a finite number', 1],
+			'last finite check before later flag check' => [['treat_opened_as_out_of_stock' => 2, 'tare_weight' => 'NaN'], 'The tare weight must be a finite number', 1],
+			'required nonnumeric field' => [['name' => null, 'calories' => 'NaN'], $generic, 1],
+			'required numeric field with a default' => [['quick_refill_amount' => null, 'calories' => 'NaN'], $generic, 1],
+			'first flag check before calories' => [['calories' => 'NaN', 'active' => 2], $generic, 1],
+			'calories before due type' => [['due_type' => 4, 'calories' => 'NaN'], $calories, 1],
+			'due type before minimum' => [['min_stock_amount' => 'NaN', 'due_type' => 4], $generic, 1],
+			'freezing flag before tare' => [['tare_weight' => 'NaN', 'should_not_be_frozen' => 2], $generic, 1],
+			'foreign key after finite checks' => [['location_id' => 2147483647, 'calories' => 'NaN'], $calories, 1],
+			'non-numeric text for integer' => [['calories' => 'NaN', 'due_type' => 'several'], $generic, 0],
+			'non-numeric text for double' => [['calories' => 'NaN', 'tare_weight' => 'heavy'], $generic, 0],
+			'case-sensitive column spelling' => [['calories' => 'NaN', 'CALORIES' => 'NaN'], $generic, 0],
+			'legacy tare enable' => [['calories' => 'NaN', 'enable_tare_weight_handling' => 1],
+				'enable_tare_weight_handling can no longer be enabled - weigh an opened purchased container on the stock entry instead (docs/plans/landed/28-open-container-measurement.md), or a refillable vessel on its location (docs/plans/landed/29-working-container-replenishment.md)', 0],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('productCreateRefusals')]
+	public function testProductCreateRefusalPrecedence(array $changes, string $message, int $consumedIds): void
+	{
+		$lastId = self::product('create sequence marker');
+		$count = self::$db->query('SELECT count(*) FROM products')->fetchColumn();
+		$response = self::send('POST', '/api/objects/products', $changes + self::newProductFields('refused creation'));
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($count, self::$db->query('SELECT count(*) FROM products')->fetchColumn());
+		self::assertSame($lastId + $consumedIds, (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn());
+	}
+
+	public function testProductCreateChecksNestingAndMissingColumnsBeforeFiniteValues(): void
+	{
+		$root = self::product('create root');
+		$child = self::product('create child');
+		self::$db->exec("UPDATE products SET parent_product_id = $root WHERE id = $child");
+		$fields = self::newProductFields('refused nesting') + ['calories' => 'NaN'];
+		$missing = $fields;
+		unset($missing['qu_id_purchase']);
+		foreach ([$missing, ['parent_product_id' => $child] + $fields] as $body)
+		{
+			$response = self::send('POST', '/api/objects/products', $body);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'],
+				json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+
+		// A parent id has no foreign key. An existing row can name the next generated id.
+		$nextId = (int)self::$db->query('SELECT last_value + 1 FROM products_id_seq')->fetchColumn();
+		self::$db->exec("UPDATE products SET parent_product_id = $nextId WHERE id = $child");
+		$response = self::send('POST', '/api/objects/products', ['parent_product_id' => $root] + $fields);
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'],
+			json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($nextId, (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn());
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM products WHERE name = 'refused nesting'")->fetchColumn());
+	}
+
+	public function testProductCreateWaitsForTableWriterBeforeDecidingNestingAndTakingId(): void
+	{
+		$root = self::product('concurrent create root');
+		$parent = self::product('concurrent create parent');
+		$fields = self::newProductFields('refused concurrent create') + ['parent_product_id' => $parent, 'calories' => 'NaN'];
+		$db = self::$db;
+		$db->beginTransaction();
+		try
+		{
+			$db->exec('LOCK TABLE products IN SHARE ROW EXCLUSIVE MODE');
+			$response = self::send('POST', '/api/objects/products', $fields, whileRunning: function () use ($db, $root, $parent)
+			{
+				$deadline = microtime(true) + 10;
+				$waiting = "SELECT EXISTS (SELECT FROM pg_locks WHERE relation = 'public.products'::regclass
+					AND mode = 'RowExclusiveLock' AND NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))";
+				while (!$db->query($waiting)->fetchColumn())
+				{
+					if (microtime(true) >= $deadline)
+					{
+						self::fail('the product creation did not wait for the table writer');
+					}
+					usleep(20000);
+				}
+				self::assertSame($parent, (int)$db->query('SELECT last_value FROM products_id_seq')->fetchColumn());
+				$db->exec("UPDATE products SET parent_product_id = $root WHERE id = $parent");
+				$db->commit();
+			});
+		}
+		finally
+		{
+			if ($db->inTransaction())
+			{
+				$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'],
+			json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($parent + 1, (int)$db->query('SELECT last_value FROM products_id_seq')->fetchColumn());
+		self::assertSame(0, (int)$db->query("SELECT count(*) FROM products WHERE name = 'refused concurrent create'")->fetchColumn());
+	}
+
+	public function testProductCreateChecksFiniteValuesBeforeDuplicateName(): void
+	{
+		$id = self::product('duplicate finite name');
+		$name = self::$db->query("SELECT name FROM products WHERE id = $id")->fetchColumn();
+		$response = self::send('POST', '/api/objects/products', self::newProductFields($name) + ['quick_open_amount' => 'NaN']);
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'The quick open amount must be a finite number'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+	}
+
+	public function testProductCreateKeepsParentAndColumnDefaultsExplicitNullsAndTypedId(): void
+	{
+		$parent = self::product('creation defaults parent');
+		$fields = self::newProductFields('creation defaults child') + [
+			'id' => 1000000, 'parent_product_id' => $parent, 'qu_id_consume' => null, 'qu_id_price' => 0,
+			'calories' => null, 'quick_consume_amount' => false, 'quick_open_amount' => true,
+			'quick_refill_amount' => '6.25', 'not_check_stock_fulfillment_for_recipes' => null,
+			'picture_file_name' => "Jo's peas & beans.png"
+		];
+		unset($fields['qu_id_stock']);
+		$response = self::send('POST', '/api/objects/products', $fields);
+		self::assertSame(200, $response['status'], $response['body']);
+		self::assertSame(['created_object_id' => $parent + 1], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		$row = self::$db->query("SELECT qu_id_stock, qu_id_consume, qu_id_price, active, calories::text, min_stock_amount::text,
+			quick_consume_amount::text, quick_open_amount::text, quick_refill_amount::text, tare_weight::text, not_check_stock_fulfillment_for_recipes, picture_file_name
+			FROM products WHERE name = 'creation defaults child'")->fetch(PDO::FETCH_NUM);
+		self::assertSame([self::$quId, self::$quId, self::$quId, 1, null, '0', '0', '1', '6.25', '0', null, "Jo's peas & beans.png"], $row);
+	}
+
+	public function testProductCreateCommitsOrRollsBackWithItsShoppingListItem(): void
+	{
+		$list = (int)self::$db->query("INSERT INTO shopping_lists (name) VALUES ('Numeric product list') RETURNING id")->fetchColumn();
+		$user = self::USER_ID;
+		self::$db->exec("INSERT INTO user_settings (user_id, key, value) VALUES
+			($user, 'shopping_list_auto_add_below_min_stock_amount', '1'),
+			($user, 'shopping_list_auto_add_below_min_stock_amount_list_id', '$list')");
+		try
+		{
+			$response = self::send('POST', '/api/objects/products', self::newProductFields('add to shopping') + ['min_stock_amount' => '3']);
+			self::assertSame(200, $response['status'], $response['body']);
+			$product = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR)['created_object_id'];
+			self::assertIsInt($product);
+			self::assertSame('3', self::$db->query("SELECT amount::text FROM shopping_list WHERE shopping_list_id = $list AND product_id = $product")->fetchColumn());
+
+			self::$db->exec("UPDATE user_settings SET value = '2147483647' WHERE user_id = $user AND key = 'shopping_list_auto_add_below_min_stock_amount_list_id'");
+			$response = self::send('POST', '/api/objects/products', self::newProductFields('roll back numeric product') + ['min_stock_amount' => '4']);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'Shopping list does not exist'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM products WHERE name = 'roll back numeric product'")->fetchColumn());
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_settings WHERE user_id = $user AND key IN ('shopping_list_auto_add_below_min_stock_amount', 'shopping_list_auto_add_below_min_stock_amount_list_id')");
+		}
+	}
+
+	public function testProductCreateBodyGuardsAndPermissionPrecedeFiniteValues(): void
+	{
+		$path = '/api/objects/products';
+		foreach ([
+			['', 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			['{"calories":NaN}', 'Bad Request: the request body must be a JSON object'],
+			['{"id":1,"userfields":{}}', 'The request body sets no column of this entity, so there is nothing to create']
+		] as [$body, $message])
+		{
+			$response = self::send('POST', $path, null, $body);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+
+		$grants = self::$db->query('DELETE FROM user_permissions WHERE user_id = ' . self::USER_ID . ' RETURNING permission_id')->fetchAll(PDO::FETCH_COLUMN);
+		try
+		{
+			$response = self::send('POST', $path, ['calories' => 'NaN']);
+			self::assertSame(403, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'Permission missing: PRODUCTS_CREATE'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+		finally
+		{
+			$restore = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) VALUES (?, ?)');
+			foreach ($grants as $grant)
+			{
+				$restore->execute([self::USER_ID, $grant]);
+			}
+		}
+	}
+
+	public static function productNumericRefusals(): array
+	{
+		$generic = 'The database rejected this request - check that every value it carries suits the field it is for';
+		$calories = 'The calories must be a finite number';
+		return [
+			'calories after another invalid field' => [['tare_weight' => 'NaN', 'calories' => 'Infinity'], $calories],
+			'calories before another invalid field' => [['calories' => '-Infinity', 'min_stock_amount' => 'NaN'], $calories],
+			'minimum before quick amounts' => [['quick_open_amount' => 'NaN', 'min_stock_amount' => 'inf'], 'The min stock amount must be a finite number'],
+			'consume before open' => [['quick_open_amount' => 'NaN', 'quick_consume_amount' => 'NaN'], 'The quick consume amount must be a finite number'],
+			'open before refill' => [['quick_refill_amount' => 'NaN', 'quick_open_amount' => 'NaN'], 'The quick open amount must be a finite number'],
+			'refill before tare' => [['tare_weight' => 'NaN', 'quick_refill_amount' => '-Infinity'], 'The quick refill amount must be a finite number'],
+			'null calories pass the check' => [['calories' => null, 'tare_weight' => 'NaN'], 'The tare weight must be a finite number'],
+			'malformed double' => [['calories' => 'NaN', 'tare_weight' => 'heavy'], $generic],
+			'non-nullable double' => [['calories' => 'NaN', 'quick_refill_amount' => null], $generic],
+			'mixed with a text edit' => [['name' => 'must roll back', 'calories' => 'NaN'], $calories],
+			'quoted column names are case sensitive' => [['CALORIES' => 'NaN', 'min_stock_amount' => 'NaN'], $generic],
+			'retired tare flag' => [['calories' => 'NaN', 'enable_tare_weight_handling' => 1],
+				'enable_tare_weight_handling can no longer be enabled - weigh an opened purchased container on the stock entry instead (docs/plans/landed/28-open-container-measurement.md), or a refillable vessel on its location (docs/plans/landed/29-working-container-replenishment.md)'],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('productNumericRefusals')]
+	public function testProductNumericUpdateRefusalPrecedence(array $fields, string $message): void
+	{
+		$id = self::product('finite refusal ' . uniqid());
+		$before = self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+		$response = self::send('PUT', "/api/objects/products/$id", $fields);
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($before, self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC));
+	}
+
+	public function testProductNumericUpdateDistinguishesMissingBodyFromInvalidJsonAndExplicitNull(): void
+	{
+		$id = self::product('finite body');
+		self::$db->exec("UPDATE products SET calories = 123 WHERE id = $id");
+		$path = "/api/objects/products/$id";
+		$before = self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+		foreach ([
+			['', 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			['{"calories":NaN}', 'Bad Request: the request body must be a JSON object'],
+			['{"calories":"NaN"}', 'The calories must be a finite number']
+		] as [$body, $message])
+		{
+			$response = self::send('PUT', $path, null, $body);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame($before, self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC));
+		}
+
+		$response = self::send('PUT', $path, null, '{"calories":null}');
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertNull(self::$db->query("SELECT calories FROM products WHERE id = $id")->fetchColumn());
+	}
+
+	public function testProductNumericUpdateChecksPermissionAndRowBeforeFiniteValues(): void
+	{
+		$id = self::product('finite permission');
+		$missing = $id + 1000000;
+		$grants = self::$db->query('DELETE FROM user_permissions WHERE user_id = ' . self::USER_ID . ' RETURNING permission_id')->fetchAll(PDO::FETCH_COLUMN);
+		try
+		{
+			foreach ([$id, $missing] as $target)
+			{
+				$response = self::send('PUT', "/api/objects/products/$target", ['calories' => 'NaN']);
+				self::assertSame(403, $response['status'], $response['body']);
+				self::assertSame(['error_message' => 'Permission missing: PRODUCTS_UPDATE'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			}
+		}
+		finally
+		{
+			$restore = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) VALUES (?, ?)');
+			foreach ($grants as $grant)
+			{
+				$restore->execute([self::USER_ID, $grant]);
+			}
+		}
+		$response = self::send('PUT', "/api/objects/products/$missing", ['calories' => 'NaN']);
+		self::assertSame(404, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'Object not found'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+	}
+
+	public function testProductNumericUpdatesKeepBooleansNullAndOmittedFields(): void
+	{
+		$id = self::product('finite product values', '2.5');
+		$path = "/api/objects/products/$id";
+		$fields = ['calories' => '4.5', 'quick_consume_amount' => false, 'quick_open_amount' => true, 'quick_refill_amount' => '6.25', 'tare_weight' => '-0.5'];
+		$response = self::send('PUT', $path, $fields);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		$values = "SELECT calories::text, min_stock_amount::text, quick_consume_amount::text, quick_open_amount::text, quick_refill_amount::text, tare_weight::text FROM products WHERE id = $id";
+		self::assertSame(['4.5', '2.5', '0', '1', '6.25', '-0.5'], self::$db->query($values)->fetch(PDO::FETCH_NUM));
+		$response = self::send('PUT', $path, ['calories' => null]);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame([null, '2.5', '0', '1', '6.25', '-0.5'], self::$db->query($values)->fetch(PDO::FETCH_NUM));
+
+		foreach (array_keys($fields + ['min_stock_amount' => null]) as $column)
+		{
+			self::assertSame('23514', self::sqlState("UPDATE products SET $column = 'NaN' WHERE id = $id"), $column);
+		}
+	}
+
+	public function testProductNumericUpdateRunsChildMinimumTriggerOnlyForChangedRows(): void
+	{
+		$parent = self::product('finite parent', '3');
+		$child = self::product('finite child', '5');
+		self::$db->exec("UPDATE products SET cumulate_min_stock_amount_of_sub_products = 1 WHERE id = $parent");
+		self::$db->exec("UPDATE products SET parent_product_id = $parent WHERE id = $child");
+		$minimum = "SELECT min_stock_amount::text FROM products WHERE id = $child";
+		self::assertSame('5', self::$db->query($minimum)->fetchColumn());
+		$response = self::send('PUT', "/api/objects/products/$parent", ['id' => $parent]);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('5', self::$db->query($minimum)->fetchColumn());
+		// The purifier converts JSON 3 to text. LessQL therefore considers it changed
+		// even though PostgreSQL stores the same double before and after the edit.
+		$response = self::send('PUT', "/api/objects/products/$parent", ['min_stock_amount' => 3]);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('0', self::$db->query($minimum)->fetchColumn());
+		self::$db->exec("UPDATE products SET min_stock_amount = 5 WHERE id = $child");
+		$response = self::send('PUT', "/api/objects/products/$parent", ['calories' => '10.5']);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('0', self::$db->query($minimum)->fetchColumn());
+	}
+
+	public function testProductNumericUpdatePreservesEarlierNestingRefusal(): void
+	{
+		$first = self::product('finite first parent');
+		$second = self::product('finite second parent');
+		// Each update sees the other product as a root until the first commits.
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE products SET parent_product_id = $second WHERE id = $first");
+			self::MigratorPdo()->exec("UPDATE products SET parent_product_id = $first WHERE id = $second");
+			self::$db->commit();
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		$response = self::send('PUT', "/api/objects/products/$first", ['calories' => 'NaN']);
+		self::assertSame(400, $response['status'], $response['body']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'],
+			json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		self::assertNull(self::$db->query("SELECT calories FROM products WHERE id = $first")->fetchColumn());
+	}
+
+	public function testProductNumericUpdateWaitsForConcurrentDelete(): void
+	{
+		$id = self::product('finite deleted product');
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("DELETE FROM products WHERE id = $id");
+			$response = self::send('PUT', "/api/objects/products/$id", ['calories' => 'NaN'], whileRunning: function ()
+			{
+				$deadline = microtime(true) + 10;
+				while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+				{
+					if (microtime(true) >= $deadline)
+					{
+						self::fail('the product update did not wait for the deleting transaction');
+					}
+					usleep(20000);
+				}
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = $id")->fetchColumn());
+	}
+
 	/** Finite numbers, as a numeric string and as a JSON number, are written as before. */
 	public function testFiniteValuesStillWrite(): void
 	{

@@ -269,6 +269,7 @@ its plan, a function by the tuples it reads (see the next section).
 | `write_stock_transfer_destination` | function | Transfers check the destination and move a whole entry or insert the split portion. | `scaling/023-stock-transfer-destination.sql` |
 | `write_stock_edit` | function | Stock entry edits check the location and update the entry. | `scaling/024-stock-edit.sql` |
 | `insert_stock_at_default` | function | An opening or undo inserts stock at the product default. | `scaling/025-stock-default-location.sql` |
+| `insert_preferred_stock_at_default` | function | A stock undo tries its recorded row id before retrying at the current product default. | `scaling/026-preferred-stock.sql` |
 | `delete_location` | function | Location deletion checks current stock. | `scaling/013-delete-location.sql` |
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
 | `mqtt_state_earliest` | view | MQTT chore, battery and task schedules | `scaling/014-mqtt-state-earliest.sql` |
@@ -518,6 +519,9 @@ that is new or changed since 0322 names the issue instead.
 | `trg_consumption_event_transaction_roles` (trigger `consumption_event_transaction_roles`) | function + trigger | 0310 | `035-consumption-event-transaction-roles.sql` |
 | `chores_consume_product_on_execution_check` | check constraint | 0312 | `036-chores-consume-flag.sql` |
 | `write_storage_class_temperatures` | function | #1181 | `077-storage-class-temperatures.sql` |
+| `update_product_numbers` | function | #1181 | `078-product-numbers.sql` |
+| `create_product_with_numbers` | function | #1181 | `080-product-creation.sql` |
+| `assert_product_nesting_level` | function | #1181 | `013-product-nesting-guard.sql`, `078-product-numbers.sql` |
 | `stock_booking_event_facts` | function | #1171 | `068-stock-booking-event.sql`, `scaling/017-stock-booking-event.sql` |
 | `stock_booking_idempotency_keys` primary key and checks, `stock_log_transaction_id_idx` | table, constraints, indexes | 0314 | `037-stock-booking-idempotency-keys.sql` |
 | `mark_legacy_zero_prices` | function | 0315 | `038-legacy-zero-price.sql` |
@@ -529,6 +533,7 @@ that is new or changed since 0322 names the issue instead.
 | `write_stock_transfer_destination` | function | #1181 | `074-stock-transfer-destination.sql`, `scaling/023-stock-transfer-destination.sql` |
 | `write_stock_edit` | function | #1181 | `075-stock-edit.sql`, `scaling/024-stock-edit.sql` |
 | `insert_stock_at_default` | function | #1181 | `076-stock-default-location.sql`, `scaling/025-stock-default-location.sql` |
+| `insert_preferred_stock_at_default` | function | #1181 | `079-preferred-stock.sql`, `scaling/026-preferred-stock.sql` |
 | `delete_location` | function | managed file | `064-delete-location.sql`, `scaling/013-delete-location.sql` |
 | `raise_quantity_unit_conversion_out_of_range` | function | 0318 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |

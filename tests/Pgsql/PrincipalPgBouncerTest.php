@@ -69,10 +69,13 @@ class PrincipalPgBouncerTest extends TestCase
 			'074-stock-transfer-destination.sql',
 			'075-stock-edit.sql',
 			'076-stock-default-location.sql',
+			'079-preferred-stock.sql',
 			'067-refill-order.sql',
 			'070-refill-date.sql',
 			'072-refill-states.sql',
 			'077-storage-class-temperatures.sql',
+			'078-product-numbers.sql',
+			'080-product-creation.sql',
 			'domain-error-registry-access.sql',
 		], array_map('basename', $files));
 

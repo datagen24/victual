@@ -1216,19 +1216,24 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 		self::assertSame(['error_message' => $expectedMessage], json_decode($result['body'], true));
 	}
 
-	public static function invalidUndoSnapshots(): array
+	public static function invalidUndoSnapshots(): iterable
 	{
-		return [
+		$snapshots = [
 			'positive consume' => [1, null, null, null],
 			'opened amount without unit' => [-1, 0.5, null, self::PAST_DATE],
 			'unit without opened amount' => [-1, null, 2, self::PAST_DATE],
 			'measured but unopened' => [-1, 0.5, 2, null],
 			'measured amount within tolerance but not one' => [-1.00000000001, 0.5, 2, self::PAST_DATE],
 		];
+		foreach ($snapshots as $name => $snapshot)
+		{
+			yield "$name, fresh id" => [...$snapshot, false];
+			yield "$name, free preferred id" => [...$snapshot, true];
+		}
 	}
 
 	#[DataProvider('invalidUndoSnapshots')]
-	public function testDefaultLocationDeletionDoesNotMaskInvalidUndoSnapshot(float $amount, ?float $openedAmount, ?int $openedUnit, ?string $openedDate): void
+	public function testDefaultLocationDeletionDoesNotMaskInvalidUndoSnapshot(float $amount, ?float $openedAmount, ?int $openedUnit, ?string $openedDate, bool $preferId): void
 	{
 		$product = self::insertProduct('Historical consume ' . $this->dataName());
 		$oldDefault = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Invalid restore default') RETURNING id")->fetchColumn();
@@ -1238,7 +1243,8 @@ class StockConcurrencyTest extends PgsqlSchemaTestCase
 			VALUES (?, 'invalid-restore', 'consume', ?, ?, ?, ?, 9000) RETURNING id");
 		$history->execute([$product, $amount, $openedAmount, $openedUnit, $openedDate]);
 		$booking = (int)$history->fetchColumn();
-		self::$db->prepare('UPDATE stock_log SET location_id = NULL, stock_row_id = NULL WHERE id = ?')->execute([$booking]);
+		$preferred = $preferId ? (int)self::$db->query("SELECT nextval(pg_get_serial_sequence('stock', 'id'))")->fetchColumn() : null;
+		self::$db->prepare('UPDATE stock_log SET location_id = NULL, stock_row_id = ? WHERE id = ?')->execute([$preferred, $booking]);
 		$before = self::stockWriteState();
 
 		$received = '';
