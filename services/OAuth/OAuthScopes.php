@@ -38,14 +38,14 @@ class OAuthScopes
 	 */
 	private const MEDICATION_ROUTES = '#^/api/(consumption|refills)(/|$)#';
 
-	// Only these routes still check the old domain reads, until plan 42 pieces 6 and 7.
-	private const FILE_READS = [User::PERMISSION_RECIPES_VIEW, User::PERMISSION_EQUIPMENT_VIEW];
+	// User pictures stay outside the token's grants. Userfiles check their owners.
+	private const FILE_READS = [
+		User::PERMISSION_PRODUCT_PICTURES_READ, User::PERMISSION_RECIPE_PICTURES_READ, User::PERMISSION_EQUIPMENT_MANUALS_READ
+	];
 	private const LABEL_READS = [User::PERMISSION_RECIPES_VIEW, User::PERMISSION_CHORES_VIEW, User::PERMISSION_BATTERIES_VIEW];
 
-	/** What every read scope but the medications one confers. */
-	private const READS = [
-		// Files, labels and other unmigrated reads still need the parent until pieces 6–8.
-		User::PERMISSION_STOCK_VIEW,
+	/** Individual reads also used to authorize the records that own userfiles. */
+	private const RESOURCE_READS = [
 		User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_STOCK_JOURNAL_READ,
 		User::PERMISSION_PRODUCTS_READ, User::PERMISSION_PRODUCT_BARCODES_READ,
 		User::PERMISSION_LOCATIONS_READ, User::PERMISSION_PRODUCT_GROUPS_READ,
@@ -66,6 +66,9 @@ class OAuthScopes
 		User::PERMISSION_USERENTITIES_READ,
 		User::PERMISSION_USEROBJECTS_READ
 	];
+
+	// Labels and other unmigrated reads still need the parent until pieces 7 and 8.
+	private const READS = [User::PERMISSION_STOCK_VIEW, ...self::RESOURCE_READS];
 
 	/** Scope => the permissions it confers, before permission_hierarchy adds their children. */
 	public const PERMISSIONS = [
@@ -228,17 +231,16 @@ class OAuthScopes
 			$scopes = array_diff($scopes, [self::READ_MEDICATIONS]);
 		}
 
-		$permissions = array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
-		if (in_array(self::READ_BASE, self::Expand($scopes), true))
+		$baseRead = in_array(self::READ_BASE, self::Expand($scopes), true);
+		if (str_starts_with($pattern, '/api/files/'))
 		{
-			if (str_starts_with($pattern, '/api/files/'))
-			{
-				return [...$permissions, ...self::FILE_READS];
-			}
-			if (str_starts_with($pattern, '/api/labels/'))
-			{
-				return [...$permissions, ...self::LABEL_READS];
-			}
+			return $baseRead ? [...self::RESOURCE_READS, ...self::FILE_READS] : [];
+		}
+
+		$permissions = array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
+		if ($baseRead && str_starts_with($pattern, '/api/labels/'))
+		{
+			return [...$permissions, ...self::LABEL_READS];
 		}
 
 		return $permissions;

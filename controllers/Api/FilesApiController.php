@@ -19,9 +19,9 @@ use Slim\Psr7\Stream;
  * the FileGroups defined in the OpenAPI spec and the {fileName} route argument
  * is expected to be BASE64 encoded.
  *
- * Writing is gated by the permission that governs the records the group belongs to,
- * and both the extension and, for images, the content are checked before a file is
- * kept. Serving answers with a type from a fixed list or hands the file over as a
+ * Each group has separate upload and deletion permissions. Uploads also check
+ * the extension and, for images, the content before the file is kept.
+ * Serving answers with a type from a fixed list or hands the file over as a
  * download, never with a sniffed type inline. Sweep finding S2.
  *
  * Reading is gated fail-closed by GROUP_READ_PERMISSIONS: a group absent from that
@@ -41,64 +41,28 @@ class FilesApiController extends BaseApiController
 	 */
 	const CONSUMED_MEDIA_TYPES = ['application/json', 'application/x-www-form-urlencoded', 'application/xml', 'text/xml', 'multipart/form-data'];
 
-	/**
-	 * Which permission lets a caller upload to or delete from a group. Holding any one
-	 * of the listed permissions is enough. These mirror the permission that governs the
-	 * record the file hangs off: equipment manuals follow equipment, recipe pictures
-	 * follow recipes, and userfield files follow the userfield write path, which
-	 * GenericEntityApiController::SetUserfields gates on MASTER_DATA_EDIT.
-	 */
+	// Replacing a file takes two operations. Neither permission implies the other.
 	const GROUP_WRITE_PERMISSIONS = [
-		'productpictures' => [User::PERMISSION_MASTER_DATA_EDIT],
-		'recipepictures' => [User::PERMISSION_RECIPES],
-		'equipmentmanuals' => [User::PERMISSION_EQUIPMENT],
-		'userfiles' => [User::PERMISSION_MASTER_DATA_EDIT],
-		// The route carries no user id, so this is "may edit some user" rather than
-		// "may edit this user". Binding a picture to its owner needs the id in the
-		// request and belongs with the user permission work in plan 15 / sweep S6.
-		'userpictures' => [User::PERMISSION_USERS_EDIT, User::PERMISSION_USERS_EDIT_SELF]
+		'productpictures' => ['PUT' => User::PERMISSION_PRODUCT_PICTURES_CREATE, 'DELETE' => User::PERMISSION_PRODUCT_PICTURES_DELETE],
+		'recipepictures' => ['PUT' => User::PERMISSION_RECIPE_PICTURES_CREATE, 'DELETE' => User::PERMISSION_RECIPE_PICTURES_DELETE],
+		'equipmentmanuals' => ['PUT' => User::PERMISSION_EQUIPMENT_MANUALS_CREATE, 'DELETE' => User::PERMISSION_EQUIPMENT_MANUALS_DELETE],
+		'userfiles' => ['PUT' => User::PERMISSION_USERFILES_CREATE, 'DELETE' => User::PERMISSION_USERFILES_DELETE],
+		'userpictures' => ['PUT' => User::PERMISSION_USER_PICTURES_CREATE, 'DELETE' => User::PERMISSION_USER_PICTURES_DELETE]
 	];
 
-	/**
-	 * The GROUP_READ_PERMISSIONS value of a group with no leaf of its own, whose files are
-	 * readable by whoever UserfileOwnerPolicy says. Not a permission name.
-	 */
 	const OWNER_GOVERNED = 'OWNER_GOVERNED';
 
 	/**
-	 * Which permission lets a caller read a file from a group. Fail-closed: a group
-	 * missing from this table is refused rather than falling through to authentication
-	 * alone. Sweep finding S32 - before this table existed, ServeFile gated
-	 * productpictures and recipepictures with a hardcoded pair of checks and let every
-	 * other group, including one nobody had decided about yet, through to any
-	 * authenticated caller.
-	 *
-	 * null is a decided "no further permission needed"; no group is null at the moment.
-	 * 'userfiles' is OWNER_GOVERNED (#905): file and image user fields render through
-	 * /api/files/userfiles/ on pages gated by the read leaf of the record the field hangs
-	 * off, so a file follows the record(s) that reference it rather than a leaf of its own -
-	 * see UserfileOwnerPolicy for the rule. It is not tied to EntityReadPolicy as a whole:
-	 * 'userobjects' there requires MASTER_DATA_EDIT (#869), and gating this group the same
-	 * way would break the pages of every other owner. equipmentmanuals maps to
-	 * EQUIPMENT_VIEW, the leaf ADR-0035 requires for the equipment pages and APIs and EntityReadPolicy now requires for 'equipment'
-	 * (#847): a manual is equipment data and must not be readable by a caller who is
-	 * refused the equipment record. userpictures maps to USERS_READ for the same reason 'users' => USERS_READ
-	 * there; CheckGroupReadPermission carries its own exception for a caller's own
-	 * picture, the read equivalent of CheckUserPictureDeletion's exception below, since
-	 * every authenticated user's own avatar renders in the nav bar regardless of
-	 * USERS_READ.
-	 *
-	 * This is also the canonical list of valid file groups: all three routes below
-	 * consult it (via CheckGroupIsKnown) in place of checking the OpenAPI FileGroups
-	 * enum directly, so a group that reaches the enum without a row here is refused
-	 * everywhere, not only on read. The pgsql RBAC suite asserts the two lists agree.
+	 * All three routes reject groups absent from this map (S32). A userfile needs
+	 * authorization from every owning record, even for a thumbnail (ADR-0048).
+	 * The caller's own avatar has a separate exception in CheckGroupReadPermission.
 	 */
 	const GROUP_READ_PERMISSIONS = [
-		'productpictures' => User::PERMISSION_STOCK_VIEW,
-		'recipepictures' => User::PERMISSION_RECIPES_VIEW,
-		'equipmentmanuals' => User::PERMISSION_EQUIPMENT_VIEW,
+		'productpictures' => User::PERMISSION_PRODUCT_PICTURES_READ,
+		'recipepictures' => User::PERMISSION_RECIPE_PICTURES_READ,
+		'equipmentmanuals' => User::PERMISSION_EQUIPMENT_MANUALS_READ,
 		'userfiles' => self::OWNER_GOVERNED,
-		'userpictures' => User::PERMISSION_USERS_READ
+		'userpictures' => User::PERMISSION_USER_PICTURES_READ
 	];
 
 	/**
@@ -148,29 +112,29 @@ class FilesApiController extends BaseApiController
 	 */
 	const ALLOWED_BEST_FIT_SIZES = [32, 64, 250, 400, 800];
 
-	/**
-	 * Throws unless the caller may write to the given group.
-	 *
-	 * @throws PermissionMissingException
-	 */
-	protected function CheckGroupWritePermission(Request $request, string $group): void
+	/** Check the operation before looking up a file or reading an upload body. */
+	private function AuthorizedWriteName(Request $request, array $args, string $operation): string
 	{
-		$permissions = self::GROUP_WRITE_PERMISSIONS[$group] ?? null;
-		if ($permissions === null)
+		$group = $args['group'];
+		$this->CheckGroupIsKnown($group);
+		$permission = self::GROUP_WRITE_PERMISSIONS[$group][$operation];
+		$selfEditor = $group === 'userpictures' && User::HasPermissions(User::PERMISSION_USERS_EDIT_SELF);
+		if (!$selfEditor)
 		{
-			// A group in the OpenAPI enum with no entry here is a mistake, not a free pass
-			throw new \Exception('No write permission is defined for this file group');
+			User::CheckPermission($request, $permission);
 		}
 
-		foreach ($permissions as $permission)
+		if ($operation === 'PUT')
 		{
-			if (User::HasPermissions($permission))
-			{
-				return;
-			}
+			$this->CheckUploadMediaType($request);
+		}
+		$fileName = $this->CheckFileName($args['fileName']);
+		if ($group === 'userpictures')
+		{
+			$this->CheckUserPictureWrite($request, $fileName, $operation, $selfEditor);
 		}
 
-		throw new PermissionMissingException($request, $permissions[0]);
+		return $fileName;
 	}
 
 	/**
@@ -191,10 +155,8 @@ class FilesApiController extends BaseApiController
 	 * CheckGroupIsKnown; a mapped null permission is a decided "open to any
 	 * authenticated caller", and OWNER_GOVERNED defers to UserfileOwnerPolicy.
 	 *
-	 * $fileName carries the same own-picture exception CheckUserPictureDeletion
-	 * enforces on delete: every authenticated user's own avatar renders in the nav bar
-	 * regardless of whether they hold USERS_READ, so reading it needs no permission
-	 * beyond being logged in.
+	 * The nav bar displays the caller's own avatar even without USER_PICTURES_READ.
+	 * The same ownership check applies when deleting a personal picture.
 	 *
 	 * VICTUAL_USER_PICTURE_FILE_NAME is users.picture_file_name for the caller, and
 	 * PUT /api/users/{self} lets USERS_EDIT_SELF write that column verbatim with no
@@ -204,7 +166,7 @@ class FilesApiController extends BaseApiController
 	 * asks is deliberately "does any *other* row claim it", not "does fetch() turn up
 	 * a row of mine" - the latter can land on the caller's own duplicate of a name
 	 * someone else also claims and grant the read anyway. Same property
-	 * CheckUserPictureDeletion's owner lookup enforces on delete.
+	 * CheckUserPictureWrite's owner lookup enforces on delete.
 	 *
 	 * @throws PermissionMissingException
 	 */
@@ -260,23 +222,7 @@ class FilesApiController extends BaseApiController
 	{
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
-			$this->CheckGroupIsKnown($args['group']);
-
-			$this->CheckGroupWritePermission($request, $args['group']);
-
-			if (IsValidFileName(base64_decode($args['fileName'])))
-			{
-				$fileName = base64_decode($args['fileName']);
-			}
-			else
-			{
-				throw new EInvalidApiQuery('Invalid filename');
-			}
-
-			if ($args['group'] === 'userpictures')
-			{
-				$this->CheckUserPictureDeletion($request, $fileName);
-			}
+			$fileName = $this->AuthorizedWriteName($request, $args, 'DELETE');
 
 			if ($args['group'] === 'userfiles')
 			{
@@ -384,13 +330,7 @@ class FilesApiController extends BaseApiController
 	{
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
-			$this->CheckGroupIsKnown($args['group']);
-
-			$this->CheckGroupWritePermission($request, $args['group']);
-
-			$this->CheckUploadMediaType($request);
-
-			$fileName = $this->CheckFileName($args['fileName']);
+			$fileName = $this->AuthorizedWriteName($request, $args, 'PUT');
 			$this->CheckFileExtension($args['group'], $fileName);
 
 			// A stored name in the derivative form is served as the cached resize of its
@@ -440,57 +380,24 @@ class FilesApiController extends BaseApiController
 	}
 
 	/**
-	 * Refuses the deletion of somebody else's user picture.
-	 *
-	 * The route carries no user id, so the group permission alone is "may edit some user"
-	 * rather than "may edit this user" - and USERS_EDIT_SELF is a natural grant, since it
-	 * is what lets a person change their own password. Without this check it would also
-	 * let them delete every other user's picture. Uploading needs no equivalent check: the
-	 * name is new, so there is nothing to take away.
-	 *
-	 * The owner is recovered from users.picture_file_name, which is what makes this a
-	 * route gap rather than a model gap - the id is missing from the request, not from the
-	 * data. On top of "may edit some user" the caller has to be able to administer the one
-	 * whose picture this is, which is the same subset rule EditUser applies (sweep finding
-	 * S6). The sweep left that as an open question in either direction; it is answered
-	 * yes, because deleting the avatar of someone whose permissions you do not hold is the
-	 * same act of administering them, and because answering no would make this the one
-	 * place the rule does not reach.
-	 *
-	 * A picture no user row claims is orphaned, and deleting it needs USERS_EDIT and
-	 * nothing more: there is no owner to compare against.
-	 *
-	 * VICTUAL_USER_PICTURE_FILE_NAME is caller-writable (PUT /api/users/{self} under
-	 * USERS_EDIT_SELF), so - the same issue #177 gap CheckGroupReadPermission's read
-	 * exception had - a caller could claim another user's real picture name as their
-	 * own and have this early return delete it with no USERS_EDIT/administer check at
-	 * all. Settled the same way: the exception only holds when no other user row
-	 * claims $fileName.
-	 *
-	 * $otherOwners is fetched once, by the same "someone other than the caller" query
-	 * that decides the exception, and reused for the administer check below rather than
-	 * refetched with a bare where('picture_file_name', ...) - picture_file_name has no
-	 * uniqueness constraint, so a second, caller-inclusive fetch() could turn up the
-	 * caller's own row instead of the other owner it was found to have moments earlier,
-	 * and CheckMayAdminister would then check the caller against themselves. A caller
-	 * who holds both USERS_EDIT and USERS_EDIT_SELF and shares a filename with someone
-	 * they may not administer is exactly the case that refetch let through. Every
-	 * matching non-caller owner is checked, not just one, in case duplicates are ever
-	 * more than a coincidence of two.
-	 *
-	 * @throws PermissionMissingException
+	 * A self editor can upload a fresh name before attaching it, or delete their own
+	 * picture. A filename is caller-writable and non-unique (#177). If another user
+	 * claims it, require the operation's grant and authority over every other owner.
 	 */
-	private function CheckUserPictureDeletion(Request $request, string $fileName): void
+	private function CheckUserPictureWrite(Request $request, string $fileName, string $operation, bool $selfEditor): void
 	{
-		$otherOwners = $this->DB->users()->where('picture_file_name = :1 AND id != :2', $fileName, (int)VICTUAL_USER_ID)->fetchAll();
-
-		if (defined('VICTUAL_USER_PICTURE_FILE_NAME') && $fileName === VICTUAL_USER_PICTURE_FILE_NAME && count($otherOwners) === 0)
+		$otherOwners = $this->DB->users()->where('picture_file_name', FilesService::DerivativeChain($fileName))
+			->where('id != ?', (int)VICTUAL_USER_ID)->fetchAll();
+		$own = defined('VICTUAL_USER_PICTURE_FILE_NAME') && $fileName === VICTUAL_USER_PICTURE_FILE_NAME;
+		if (count($otherOwners) === 0 && ($operation === 'PUT' || $own))
 		{
-			// Own picture, and no other user claims the same name - the group permission was enough
 			return;
 		}
 
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		if ($selfEditor)
+		{
+			User::CheckPermission($request, self::GROUP_WRITE_PERMISSIONS['userpictures'][$operation]);
+		}
 
 		foreach ($otherOwners as $owner)
 		{

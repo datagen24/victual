@@ -1043,7 +1043,7 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 		$token = $this->fixtureFile($backend, 'bytes.txt', 'original bytes');
 		self::reference('batteries', (string)self::$batteryId, 'bytes.txt', 'file', 'battery_doc');
 
-		self::grant(['MASTER_DATA_EDIT']);
+		self::grant(['USERFILES_CREATE', 'USERFILES_DELETE']);
 		self::assertSame(403, self::deleteFile($token), 'deleting needs the battery');
 		self::assertSame('original bytes', stream_get_contents(FileStorage::GetInstance()->Read('userfiles', 'bytes.txt')));
 		self::assertSame(403, self::uploadFile($token, 'replacement'), 'an upload under the name is refused before it can say the name exists');
@@ -1053,7 +1053,10 @@ class UserfileOwnerReadTest extends PgsqlSchemaTestCase
 		self::reference('batteries', (string)self::$batteryId, 'missing-bytes.txt', 'file', 'battery_doc2');
 		self::assertSame(403, self::uploadFile($missing, 'new'));
 
-		self::grant(['MASTER_DATA_EDIT', 'BATTERIES_VIEW']);
+		self::grant(['USERFILES_CREATE', 'BATTERIES_READ']);
+		self::assertSame(403, self::deleteFile($token), 'owner access and create cannot delete');
+		self::assertSame(204, self::uploadFile($missing, 'new'));
+		self::grant(['USERFILES_DELETE', 'BATTERIES_READ']);
 		self::assertSame(204, self::deleteFile($token), 'a battery reader may delete it');
 	}
 

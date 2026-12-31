@@ -343,6 +343,46 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------ scopes
 
+	public function testFileScopesUseIndividualReadsAndExcludeAccountPicturesAndWrites(): void
+	{
+		$pattern = '/api/files/{group}/{fileName}';
+		$reads = ['productpictures' => 'PRODUCT_PICTURES_READ', 'recipepictures' => 'RECIPE_PICTURES_READ', 'equipmentmanuals' => 'EQUIPMENT_MANUALS_READ'];
+		$path = fn ($group) => '/api/files/' . $group . '/' . base64_encode('unclaimed.png');
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant('PRODUCTS_READ', 'RECIPES_READ', 'EQUIPMENT_READ', 'USER_PICTURES_READ');
+		$token = self::token();
+		foreach ($reads as $group => $read)
+		{
+			self::assertSame(403, self::withToken($token, 'GET', $path($group))['status'], "$group needs its own read");
+		}
+
+		self::grant(...array_values($reads));
+		foreach ([OAuthScopes::READ_BASE, OAuthScopes::READ_ALL] as $scope)
+		{
+			$permissions = OAuthScopes::PermissionsOf([$scope], $pattern);
+			self::assertSame([], array_diff($reads, $permissions));
+			self::assertContains('PRODUCTS_READ', $permissions, 'Userfiles still check the owning product');
+			self::assertSame([], array_intersect(['STOCK_VIEW', 'RECIPES_VIEW', 'EQUIPMENT_VIEW', 'USER_PICTURES_READ'], $permissions));
+			$token = self::token([$scope]);
+			foreach (array_keys($reads) as $group)
+			{
+				self::assertSame(404, self::withToken($token, 'GET', $path($group))['status'], "$scope permits lookup of $group");
+			}
+			self::assertSame(403, self::withToken($token, 'GET', $path('userpictures'))['status']);
+			self::assertSame(403, self::withToken($token, 'GET', $path('userfiles'))['status']);
+		}
+
+		self::assertSame(403, self::withToken(self::token([OAuthScopes::READ_MEDICATIONS]), 'GET', $path('productpictures'))['status']);
+		self::assertSame([], OAuthScopes::PermissionsOf([OAuthScopes::CATALOG, OAuthScopes::STOCK], $pattern));
+		self::assertNotContains('PRODUCTS_CREATE', OAuthScopes::PermissionsOf(self::ALL_SCOPES, $pattern));
+		self::grant('PRODUCT_PICTURES_CREATE', 'PRODUCT_PICTURES_DELETE');
+		foreach (['PUT', 'DELETE'] as $method)
+		{
+			self::assertNull(OAuthScopes::Requirements($method, $pattern, null));
+			self::assertSame(403, self::withToken(self::token(self::ALL_SCOPES), $method, $path('productpictures'))['status']);
+		}
+	}
+
 	public function testHouseholdScopesUseIndividualReadsAndLeaveWritesClosed(): void
 	{
 		$reads = ['RECIPES_READ', 'RECIPE_INGREDIENTS_READ', 'RECIPE_NESTINGS_READ', 'MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ',
@@ -352,7 +392,6 @@ class OAuthTest extends PgsqlSchemaTestCase
 			$permissions = OAuthScopes::PermissionsOf([$scope], '/api/chores');
 			self::assertSame([], array_diff($reads, $permissions));
 			self::assertSame([], array_intersect(['RECIPES_VIEW', 'MEALPLAN_VIEW', 'CHORES_VIEW', 'TASKS_VIEW', 'BATTERIES_VIEW', 'EQUIPMENT_VIEW', 'CHORES_ASSIGN', 'CHORES_MERGE'], $permissions));
-			self::assertContains('EQUIPMENT_VIEW', OAuthScopes::PermissionsOf([$scope], '/api/files/{group}/{fileName}'));
 			self::assertContains('CHORES_VIEW', OAuthScopes::PermissionsOf([$scope], '/api/labels/resolve/{code}'));
 		}
 		self::assertNotContains('CHORES_VIEW', OAuthScopes::PermissionsOf([OAuthScopes::READ_MEDICATIONS], '/api/labels/resolve/{code}'));

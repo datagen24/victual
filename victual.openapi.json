@@ -1535,7 +1535,7 @@
 		"/files/{group}/{fileName}": {
 			"get": {
 				"summary": "Serves the given file",
-				"description": "With proper Content-Type header. Each group needs the read permission of the records it belongs to: STOCK_VIEW for productpictures, RECIPES_VIEW for recipepictures, EQUIPMENT_VIEW for equipmentmanuals and USERS_READ for userpictures (a user may always read their own picture). A file in userfiles is readable only by a caller whom every record that references it admits, by the read permission that record requires; a file no record references, or one whose referencing record no longer exists, is readable by ADMIN only. The refusal is the same 403 in every case, so it does not reveal whether the file exists or what owns it.",
+				"description": "With proper Content-Type header. The read permissions are PRODUCT_PICTURES_READ for productpictures, RECIPE_PICTURES_READ for recipepictures, EQUIPMENT_MANUALS_READ for equipmentmanuals and USER_PICTURES_READ for userpictures. Users can read their own picture when no other user claims the name. A file in userfiles is readable only by a caller whom every record that references it admits, by the read permission that record requires; a file no record references, or one whose referencing record no longer exists, is readable by ADMIN only. The refusal is the same 403 in every case, so it does not reveal whether the file exists or what owns it.",
 				"tags": [
 					"Files"
 				],
@@ -1686,7 +1686,7 @@
 			},
 			"put": {
 				"summary": "Uploads a single file",
-				"description": "The file will be stored at /data/storage/{group}/{file_name} (you need to remember the group and file name to get or delete it again). A name in the form of a resized picture (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400 in every group. In the userfiles group, a name some record references needs read permission on every such record, or the upload answers 403 \"Permission missing: USERFILE_OWNER_READ\" whether or not the name exists (issue #920).",
+				"description": "Upload requires the corresponding PRODUCT_PICTURES_CREATE, RECIPE_PICTURES_CREATE, EQUIPMENT_MANUALS_CREATE, USERFILES_CREATE or USER_PICTURES_CREATE permission. USERS_EDIT_SELF permits uploading a new personal picture. The file will be stored at /data/storage/{group}/{file_name} (you need to remember the group and file name to get or delete it again). A name in the form of a resized picture (\"<name>__downscaledto<h>x<w>.<ext>\") is refused with 400 in every group. In the userfiles group, a name some record references needs read permission on every such record, or the upload answers 403 \"Permission missing: USERFILE_OWNER_READ\" whether or not the name exists (issue #920).",
 				"tags": [
 					"Files"
 				],
@@ -1845,7 +1845,7 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "In the userfiles group, a file some record references needs read permission on every such record, or the delete answers 403 \"Permission missing: USERFILE_OWNER_READ\" and the file stays (issue #920). An unreferenced file keeps the group's write permission."
+				"description": "Deletion requires the corresponding PRODUCT_PICTURES_DELETE, RECIPE_PICTURES_DELETE, EQUIPMENT_MANUALS_DELETE, USERFILES_DELETE or USER_PICTURES_DELETE permission. USERS_EDIT_SELF permits deleting a personal picture if no other user claims it. In the userfiles group, a file some record references needs read permission on every such record, or the delete answers 403 \"Permission missing: USERFILE_OWNER_READ\" and the file stays (issue #920). An unreferenced userfile needs only USERFILES_DELETE."
 			}
 		},
 		"/users": {
