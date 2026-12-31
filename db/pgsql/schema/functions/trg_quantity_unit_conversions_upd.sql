@@ -33,6 +33,12 @@ BEGIN
 		AND id <> NEW.id;
 
 	PERFORM refresh_quantity_unit_conversion_cache(NEW.from_qu_id, NEW.to_qu_id);
+	-- A shared endpoint selects both cached directions of the old pair in the refresh above.
+	-- For disjoint pairs, check paths through the old units after the new pair passes.
+	IF OLD.from_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id)
+		AND OLD.to_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id) THEN
+		PERFORM refresh_quantity_unit_conversion_cache(OLD.from_qu_id, OLD.to_qu_id);
+	END IF;
 
 	PERFORM set_config('victual.in_quc_upd', '0', true);
 	RETURN NULL;
