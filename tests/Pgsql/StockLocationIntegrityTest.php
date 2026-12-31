@@ -620,6 +620,34 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame([], self::$db->query('SELECT * FROM stock_lineage_violations(501)')->fetchAll());
 	}
 
+	public function testUndoRollsBackAPreferredIdRestoreWhenAnEarlierTransferHasAnInconsistentAmount(): void
+	{
+		$rowId = self::insertStock(501, 1);
+		// A malformed imported transfer has a positive source amount. Reusing this row
+		// would take it below zero. Undo must not insert a replacement at the default.
+		$id = self::log('transfer_from', 2, 501, $rowId);
+		self::$db->exec("UPDATE stock SET location_id = NULL WHERE id = $rowId");
+		self::$db->exec("UPDATE stock_log SET location_id = NULL WHERE id = $id");
+
+		// Undo restores the newer consume first, under its original id at the current default.
+		$preferred = self::insertStock(501, 1);
+		self::$db->exec("DELETE FROM stock WHERE id = $preferred");
+		$consume = self::log('consume', -1, 501, $preferred);
+		self::$db->exec("UPDATE stock_log SET stock_id = 'consumed', location_id = NULL WHERE id = $consume");
+
+		$before = self::state();
+		$response = self::$api->UndoTransaction(self::request(), new Response(), ['transactionId' => 'undo-group']);
+		self::assertError($response, 'Booking cannot be undone: its source stock entry holds less than this booking removed');
+		self::assertSame($before, self::state());
+
+		// Correct only the malformed amount. The same undo can now commit both bookings.
+		self::$db->exec("UPDATE stock_log SET amount = -2 WHERE id = $id");
+		StockService::GetInstance()->UndoTransaction('undo-group');
+		self::assertSame([[$rowId, null, 3.0], [$preferred, 502, 1.0]],
+			self::$db->query('SELECT id, location_id, amount FROM stock ORDER BY id')->fetchAll(PDO::FETCH_NUM));
+		self::assertSame(2, (int)self::$db->query('SELECT count(*) FROM stock_log WHERE undone = 1')->fetchColumn());
+	}
+
 	public function testUnpairedTransferRestoresOneMeasuredUnitAtTheCurrentDefault(): void
 	{
 		$id = self::log('transfer_from', -1, 501);
