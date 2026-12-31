@@ -1569,6 +1569,38 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		$this->expectStatus(fn () => self::$users->RoleEditForm(self::request(), self::response(), ['roleId' => 'new']), 403, 'GET /role/new without USERS_READ');
 	}
 
+	public function testServicesPageRequiresManagementAndNeverShowsSecretMaterial(): void
+	{
+		$page = fn () => self::$users->Services(self::request(), self::response(), []);
+		self::$db->beginTransaction();
+		try
+		{
+			self::grant([]);
+			$this->expectStatus($page, 403, 'The service page requires the management leaf');
+			$about = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about');
+			self::assertStringNotContainsString('/services"', $about);
+
+			self::grant(['SERVICE_ACCOUNTS_MANAGE']);
+			self::$db->exec("INSERT INTO victual_auth.service_accounts (name) VALUES ('Kitchen <staff>');
+				INSERT INTO api_keys (user_id, api_key, key_type, expires)
+				VALUES (9000, 'calendar-browser-secret', 'special-purpose-calendar-ical', now() + interval '1 day')");
+			$html = self::render($page, 'GET /services');
+			self::assertStringContainsString('/services"', $html);
+			self::assertStringContainsString('Kitchen &lt;staff&gt;', $html);
+			self::assertStringContainsString('special-key/calendar-sharing', $html);
+			self::assertStringContainsString('Publish version', $html);
+			self::assertStringContainsString('Preview changes', $html);
+			self::assertStringContainsString('Revoke credential', $html);
+			self::assertSame(1, substr_count($html, 'revoke-account'), 'Only a custom account can be revoked');
+			self::assertStringNotContainsString('calendar-browser-secret', $html);
+			self::assertStringNotContainsString('id="service-bind"', $html);
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
 	public function testGroupPagesShowManualAndProviderManagedGroups(): void
 	{
 		$manual = (int)self::$db->query("INSERT INTO user_groups(name, description) VALUES ('Weekend <cooks>', 'Cooking group') RETURNING id")->fetchColumn();

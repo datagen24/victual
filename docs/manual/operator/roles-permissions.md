@@ -87,6 +87,72 @@ synchronize membership with an identity provider.
 | `HOUSEHOLD_MANAGER` | Start with the Adult grants plus `MASTER_DATA_EDIT`. This includes managing products and printing labels. |
 | `ADMIN` | Inherit every permission. Private medication records still require ownership or a share. |
 
+## Service accounts
+
+Open **Service accounts** at `/services` with `SERVICE_ACCOUNTS_MANAGE`. Each account
+represents a workload. Each credential on the account uses one version of a permission
+package. The page shows credential IDs and assignments. It never displays keys or tokens.
+
+### Bind a Keycloak workload
+
+1. In the Keycloak realm that Victual trusts, create a dedicated client for the client
+   credentials grant. Use the API audience and a token lifetime of at most five minutes.
+   Have Keycloak include the Boolean claim `victual_service: true` in the signed access
+   token. Keep user scopes, `victual_client` and `act` out of the token.
+2. Enter a name and choose **Create service account**. Victual does not create
+   Keycloak clients or pair devices on this page.
+3. Enter a package name and permission names. For example, give a location reader
+   `LOCATIONS_READ`. Choose **Publish version** and check **Show permissions**.
+   You must hold every catalog permission you include. Packages cannot grant administration.
+4. Open **Bind a Keycloak workload**. Select the account and package version.
+   Enter the client ID (`azp`) and the service account subject (`sub`) from Keycloak.
+   For a label package, enter the active worker ID too. Choose **Bind credential**.
+   The client and subject must each be unique, even after revocation.
+
+Use the workload's access token as a bearer token. For the location reader,
+`GET /api/objects/locations` should succeed and `GET /api/objects/products` should
+return `403`. A custom package permits only `GET` and `HEAD` on
+`/api/objects/{entity}` and `/api/objects/{entity}/{objectId}`. Each entity requires
+its read permission. The supported entities are `locations`, `products`,
+`product_groups`, `product_barcodes`, `quantity_units`, `shopping_locations`,
+`storage_classes`, `quantity_unit_conversions`, `product_substitutions` and
+`product_location_min_stock`. Label tokens work only on the assigned worker's
+permitted label operations.
+
+### Built-in accounts and classic keys
+
+Existing calendar links and label worker, verifier and renderer keys keep their
+permissions in version 1 of the matching `special-key/` package. New classic keys
+start on version 1. Rotating a label key preserves its assigned version. A built-in
+account accepts only its own key type. To restrict a key, copy its package and
+remove unwanted permissions. Label packages require `LABEL_WORKERS_UPDATE` in
+addition to `SERVICE_ACCOUNTS_MANAGE`.
+
+Only a static key can serve a calendar subscription. Keep `CALENDAR_VIEW` in every
+calendar version. The feed uses the sharing user's settings and permissions, limited
+by the package. Disabling that user blocks the feed. Deleting the user deletes the
+subscription key. A revoked link stays revoked when the user reopens the sharing
+dialog.
+
+### Change or end access
+
+Publishing freezes the permissions in a bundle as they stand that day. Existing
+credentials keep their assigned version. Choose a credential and a new version,
+then **Preview changes**. Check the affected IDs and the permissions gained or lost
+before you save. To reduce access for all credentials on a version in one operation,
+select **All credentials** for that version. The destination must remove permissions
+from the same package without adding any.
+
+You must be able to grant both the current and proposed versions. Revoking a
+credential or retiring a version also requires permission to grant that version.
+Before retiring a version, move or revoke every credential using it. Built-in
+version 1 stays available for new keys.
+
+Choose **Revoke credential** to stop one credential or **Revoke account** to stop
+every credential on a custom account. Revoke built-in credentials individually.
+Victual checks revocation on the next request, even for an unexpired token.
+Disable the corresponding client in Keycloak separately to stop token issuance.
+
 ## Disabling a user
 
 Disable a user to keep them out without losing what they recorded. Use the **Disable user**
@@ -94,14 +160,15 @@ button on `/user/{id}`, or `POST /api/users/{userId}/disable`. **Enable user** a
 `POST /api/users/{userId}/enable` undo it.
 
 From their next request on, a disabled user is refused whatever they use: password, session, API
-key, calendar link, label worker credential or a proxy-supplied identity. Their sessions
+key, calendar link or a proxy-supplied identity. Their sessions
 end. Their records, permissions and API keys stay, and the keys work again once the user is
 enabled.
 
 - Changing another user's status requires `USER_ACCOUNTS_UPDATE` and every permission
   that user holds. Opening the edit page also requires `USER_ACCOUNTS_READ`.
-- A label worker uses the credential of the user who set it up, so it stops printing when that user is
-  disabled. To keep it, set it up again from another account first.
+- Label credentials belong to a [service account](#service-accounts). Disabling or
+  deleting the person who set up a worker leaves it running. Revoke the credential
+  or deactivate the worker to stop it.
 - The last enabled administrator with a usable local password cannot be disabled. An account
   created without a password, such as one created by an authenticating proxy, does not count
   until a password is set. Victual did not record this before migration 0323, so an older account of that

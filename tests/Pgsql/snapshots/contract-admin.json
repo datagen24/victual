@@ -1584,6 +1584,42 @@
             }
         ]
     },
+    "GET /api/service-accounts": {
+        "status": 200,
+        "shape": {
+            "accounts": [
+                {
+                    "builtin_package": "null|string",
+                    "id": "integer",
+                    "name": "string",
+                    "revoked": "boolean"
+                }
+            ],
+            "credentials": [
+                {
+                    "api_key_id": "null",
+                    "client_id": "string",
+                    "id": "integer",
+                    "issuer": "string",
+                    "maximum_package": "null",
+                    "package": "string",
+                    "revoked": "boolean",
+                    "service_account_id": "integer",
+                    "subject": "string",
+                    "version": "integer",
+                    "worker_id": "null"
+                }
+            ],
+            "versions": [
+                {
+                    "leaves": "object",
+                    "package": "string",
+                    "retired": "boolean",
+                    "version": "integer"
+                }
+            ]
+        }
+    },
     "GET /api/stock": {
         "status": 200,
         "shape": [
@@ -3499,6 +3535,96 @@
                 }
             ]
         }
+    },
+    "POST /api/service-accounts": {
+        "status": 200,
+        "shape": {
+            "created_object_id": "integer"
+        }
+    },
+    "POST /api/service-accounts/credentials": {
+        "status": 200,
+        "shape": {
+            "created_object_id": "integer"
+        }
+    },
+    "POST /api/service-accounts/credentials/move": {
+        "status": 200,
+        "shape": {
+            "added": {
+                "__empty_list__": true
+            },
+            "confirmation": "string",
+            "credential_ids": [
+                "integer"
+            ],
+            "removed": [
+                "string"
+            ]
+        }
+    },
+    "POST /api/service-accounts/credentials/move/preview": {
+        "status": 200,
+        "shape": {
+            "added": {
+                "__empty_list__": true
+            },
+            "confirmation": "string",
+            "credential_ids": [
+                "integer"
+            ],
+            "removed": [
+                "string"
+            ]
+        }
+    },
+    "POST /api/service-accounts/credentials/revoke": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/service-accounts/packages": {
+        "status": 200,
+        "shape": {
+            "version": "integer"
+        }
+    },
+    "POST /api/service-accounts/packages/narrow": {
+        "status": 200,
+        "shape": {
+            "added": {
+                "__empty_list__": true
+            },
+            "confirmation": "string",
+            "credential_ids": [
+                "integer"
+            ],
+            "removed": [
+                "string"
+            ]
+        }
+    },
+    "POST /api/service-accounts/packages/narrow/preview": {
+        "status": 200,
+        "shape": {
+            "added": {
+                "__empty_list__": true
+            },
+            "confirmation": "string",
+            "credential_ids": [
+                "integer"
+            ],
+            "removed": [
+                "string"
+            ]
+        }
+    },
+    "POST /api/service-accounts/packages/retire": {
+        "status": 204,
+        "shape": "empty"
+    },
+    "POST /api/service-accounts/revoke": {
+        "status": 204,
+        "shape": "empty"
     },
     "POST /api/stock/bookings/{bookingId}/undo": {
         "status": 204,

@@ -158,6 +158,55 @@ const assert = require('node:assert/strict');
 		await Promise.all([page.waitForURL('**/groups'), confirm('Delete group').click()]);
 		assert.ok(!(await api('groups')).some(row => row.id === group.id));
 		await api('users/' + member.id, 'DELETE');
+
+		// An actual static pin exercises the same preview and confirmation as a Keycloak credential.
+		const services = () => api('service-accounts');
+		const calendar = 'special-key/calendar-sharing';
+		const secret = new URL((await api('calendar/ical/sharing-link')).url, base).searchParams.get('secret');
+		const credential = (await services()).credentials.find(item => item.package === calendar && !item.revoked);
+		assert.ok(secret && credential);
+		await page.goto(base + '/services');
+		assert.ok(!(await page.content()).includes(secret), 'the services page must not disclose a sharing secret');
+		const serviceName = 'Sync ' + token + ' <staff>';
+		await page.locator('#service-name').fill(serviceName);
+		await Promise.all([page.waitForNavigation(), page.locator('#service-create button').click()]);
+		const serviceRow = page.locator('#service-accounts tr').filter({ hasText: serviceName });
+		assert.equal(await serviceRow.locator('staff').count(), 0);
+		await serviceRow.locator('.revoke-account').click();
+		await Promise.all([page.waitForNavigation(), confirm('Confirm').click()]);
+		assert.ok((await services()).accounts.find(item => item.name === serviceName).revoked);
+
+		const original = page.locator('#service-versions tr[data-package="special-key/calendar-sharing"][data-version="1"]');
+		await original.locator('.copy-version').click();
+		assert.equal(await page.locator('#package-name').inputValue(), calendar);
+		assert.ok((await page.locator('#package-permissions').inputValue()).includes('STOCK_VIEW'));
+		await page.locator('#package-permissions').fill('CALENDAR_VIEW');
+		await Promise.all([page.waitForNavigation(), page.locator('#service-publish button').click()]);
+		const versions = (await services()).versions.filter(item => item.package === calendar);
+		const narrowed = versions[versions.length - 1].version;
+		const pin = async () => (await services()).credentials.find(item => item.id === credential.id).version;
+		assert.equal(await pin(), credential.version, 'publishing a package does not move the subscription');
+		async function previewPin(version)
+		{
+			await page.locator('#move-source').selectOption('credential-' + credential.id);
+			await page.locator('#move-destination').selectOption({ label: calendar + ' · ' + version });
+			await page.locator('#service-move button').click();
+			await impact.waitFor();
+			assert.ok((await impact.innerText()).includes('Credential IDs: ' + credential.id));
+		}
+		await previewPin(narrowed);
+		await confirm('Cancel').click();
+		await impact.waitFor({ state: 'hidden' });
+		assert.equal(await pin(), credential.version);
+		await previewPin(narrowed);
+		await Promise.all([page.waitForNavigation(), confirm('Save').click()]);
+		assert.equal(await pin(), narrowed);
+		await previewPin(credential.version);
+		await Promise.all([page.waitForNavigation(), confirm('Save').click()]);
+		assert.equal(await pin(), credential.version);
+		await page.locator('#service-versions tr[data-package="special-key/calendar-sharing"][data-version="' + narrowed + '"] .retire-version').click();
+		await Promise.all([page.waitForNavigation(), confirm('Confirm').click()]);
+		assert.ok((await services()).versions.find(item => item.package === calendar && item.version === narrowed).retired);
 		console.log('ROLE BROWSER CHECKS PASSED');
 	}
 	finally { await browser.close(); }
