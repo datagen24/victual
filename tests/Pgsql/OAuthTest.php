@@ -675,6 +675,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 	public function testOnlyAnAuthorizedUserMayManageServiceCredentials(): void
 	{
 		$path = '/api/service-accounts';
+		$packages = '/packages';
 		$key = ['VICTUAL-API-KEY' => self::$apiKey];
 		$send = fn ($tail, $body) => self::send('POST', $path . $tail, $key, $body);
 		self::assertSame(403, self::send('GET', $path, $key)['status']);
@@ -683,8 +684,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('id="service-bind"', self::send('GET', '/services', cookie: 'oauth-session')['body']);
 		self::assertSame(200, self::send('GET', $path, $key)['status']);
 		$package = ['package' => 'named-reader', 'permissions' => ['SYSTEM_INFO_READ']];
-		self::assertSame(400, $send('/packages', $package)['status']);
-		self::assertSame(400, $send('/packages', ['package' => 'invalid', 'permissions' => 'LOCATIONS_READ'])['status']);
+		self::assertSame(400, $send($packages, $package)['status']);
+		self::assertSame(400, $send($packages, ['package' => 'invalid', 'permissions' => 'LOCATIONS_READ'])['status']);
 		self::assertSame(400, $send('', ['name' => 'Test', 'builtin_package' => 'special-key/label-worker'])['status']);
 		foreach (['1', true, 0, null] as $invalid)
 		{
@@ -694,8 +695,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$token = self::token(self::ALL_SCOPES);
 		self::assertNotContains('SERVICE_ACCOUNTS_MANAGE', self::withToken($token, path: '/api/user/capabilities')['json']['permissions']);
 		self::assertSame(403, self::withToken($token, path: $path)['status']);
-		foreach (['', '/credentials', '/packages', '/credentials/move', '/credentials/move/preview',
-			'/packages/narrow', '/packages/narrow/preview', '/credentials/revoke', '/revoke', '/packages/retire'] as $tail)
+		foreach (['', '/credentials', $packages, '/credentials/move', '/credentials/move/preview',
+			$packages . '/narrow', $packages . '/narrow/preview', '/credentials/revoke', '/revoke', $packages . '/retire'] as $tail)
 		{
 			self::assertSame(403, self::withToken($token, 'POST', $path . $tail, ['name' => 'Denied'])['status'], $tail);
 		}

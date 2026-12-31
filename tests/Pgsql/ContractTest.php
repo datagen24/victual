@@ -915,11 +915,12 @@ class ContractTest extends PgsqlSchemaTestCase
 		};
 		$account = $operation('', 'CreateAccount', ['name' => 'Contract service'])['created_object_id'];
 		$version = ['package' => 'inventory'];
-		$operation('/packages', 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ', 'PRODUCTS_READ']]);
+		$packages = '/packages';
+		$operation($packages, 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ', 'PRODUCTS_READ']]);
 		$credential = $operation('/credentials', 'IssueCredential', $version + [
 			'service_account_id' => $account, 'client_id' => 'contract-reader', 'subject' => 'contract-service', 'version' => 1
 		])['created_object_id'];
-		$operation('/packages', 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ']]);
+		$operation($packages, 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ']]);
 		$move = $version + ['credential_id' => $credential, 'version' => 2];
 		$preview = $operation('/credentials/move/preview', 'PreviewMove', $move);
 		$operation('/credentials/move', 'MoveCredential', $move + ['confirmation' => $preview['confirmation']]);
@@ -927,9 +928,9 @@ class ContractTest extends PgsqlSchemaTestCase
 			'service_account_id' => $account, 'client_id' => 'contract-second', 'subject' => 'contract-other', 'version' => 1
 		]);
 		$reduce = $version + ['from_version' => 1, 'to_version' => 2];
-		$preview = $operation('/packages/narrow/preview', 'PreviewReduction', $reduce);
-		$operation('/packages/narrow', 'NarrowVersion', $reduce + ['confirmation' => $preview['confirmation']]);
-		$operation('/packages/retire', 'RetireVersion', $version + ['version' => 1]);
+		$preview = $operation($packages . '/narrow/preview', 'PreviewReduction', $reduce);
+		$operation($packages . '/narrow', 'NarrowVersion', $reduce + ['confirmation' => $preview['confirmation']]);
+		$operation($packages . '/retire', 'RetireVersion', $version + ['version' => 1]);
 		self::invokeAdmin('GET /api/service-accounts', fn() => $services->Inventory(self::request(), new Response(), []));
 		$operation('/credentials/revoke', 'RevokeCredential', ['credential_id' => $credential]);
 		$operation('/revoke', 'RevokeAccount', ['service_account_id' => $account]);
