@@ -1,7 +1,7 @@
 var selectedPermissions = Victual.PermissionTree(Victual.CanEditPermissions);
 $('#role-save').on('click', function ()
 {
-	if (!Victual.FrontendHelpers.ValidateForm('role-form', true)) return;
+	if (Victual.CanEditRole && !Victual.FrontendHelpers.ValidateForm('role-form', true)) return;
 	Victual.FrontendHelpers.BeginUiBusy('role-form');
 	var data = { name: $('#role-name').val(), description: $('#role-description').val() };
 	function failed(xhr)
@@ -11,9 +11,18 @@ $('#role-save').on('click', function ()
 	}
 	function saveGrants()
 	{
+		if (!Victual.CanEditPermissions)
+		{
+			window.location.href = U('/roles');
+			return;
+		}
 		Victual.Api.Put('roles/' + Victual.EditObjectId + '/permissions', { permissions: selectedPermissions() }, function () { window.location.href = U('/roles'); }, failed);
 	}
-	if (Victual.EditObjectId)
+	if (!Victual.CanEditRole)
+	{
+		saveGrants();
+	}
+	else if (Victual.EditObjectId)
 	{
 		Victual.Api.Put('roles/' + Victual.EditObjectId, data, saveGrants, failed);
 	}

@@ -19,11 +19,13 @@ class UsersController extends BaseController
 {
 	/**
 	 * Serves the permission list view for one user (route GET /user/{userId}/permissions).
-	 * Requires the USERS_READ permission.
+	 * Requires the user account and grant reads.
 	 */
 	public function PermissionList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
+		User::CheckGrantReads($request);
+		$mayAdminister = User::MayAdminister((int)$args['userId']);
 		$direct = [];
 		foreach ($this->DB->user_permissions()->where('user_id', $args['userId']) as $grant)
 		{
@@ -40,14 +42,15 @@ class UsersController extends BaseController
 			'directIds' => $direct,
 			'roles' => RolesService::GetInstance()->GetRoles()->fetchAll(),
 			'assignedIds' => $assigned,
-			'canEdit' => User::HasPermissions(User::PERMISSION_USERS_EDIT) && User::MayAdminister((int)$args['userId'])
+			'canEdit' => $mayAdminister && User::HasPermissions(User::PERMISSION_USER_PERMISSIONS_UPDATE),
+			'canSetRoles' => $mayAdminister && User::HasPermissions(User::PERMISSION_USER_ROLES_UPDATE)
 		]);
 	}
 
 	/**
 	 * Serves the user create/edit form (route GET /user/{userId}).
-	 * Requires USERS_CREATE for creating, USERS_EDIT_SELF when editing the own
-	 * user and USERS_EDIT when editing others - except a flagged account viewing
+	 * Requires USER_ACCOUNTS_CREATE for creating, USERS_EDIT_SELF when editing the own
+	 * user and USER_ACCOUNTS_READ and USER_ACCOUNTS_UPDATE when editing others - except a flagged account viewing
 	 * its own id, which needs neither: BaseAuthMiddleware redirects exactly such an
 	 * account here (?changepw=true) to resolve must_change_password, and a flagged
 	 * account can hold no permissions at all, by definition of why the flag exists.
@@ -61,12 +64,12 @@ class UsersController extends BaseController
 	{
 		if ($args['userId'] == 'new')
 		{
-			User::CheckPermission($request, User::PERMISSION_USERS_CREATE);
+			User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_CREATE);
 			// The Roles picker is offered only to a caller that may set roles at all
-			// (PUT /users/{id}/roles needs USERS_EDIT), so a denied caller never sees a
+			// (PUT /users/{id}/roles needs USER_ROLES_UPDATE), so a denied caller never sees a
 			// control whose save would fail. The defaults are pre-selected because the
 			// chosen roles replace what CreateUser assigns.
-			$canSetRoles = User::HasPermissions(User::PERMISSION_USERS_EDIT);
+			$canSetRoles = User::HasPermissions(User::PERMISSION_USER_ROLES_UPDATE, User::PERMISSION_ROLES_READ);
 			return $this->RenderPage($response, 'userform', [
 				'mode' => 'create',
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
@@ -86,7 +89,8 @@ class UsersController extends BaseController
 			}
 			else
 			{
-				User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+				User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_UPDATE);
+				User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 			}
 
 			return $this->RenderPage($response, 'userform', [
@@ -124,42 +128,52 @@ class UsersController extends BaseController
 
 	/**
 	 * Serves the user management list view (route GET /users).
-	 * Requires the USERS_READ permission.
+	 * Requires USER_ACCOUNTS_READ.
 	 */
 	public function UsersList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 		return $this->RenderPage($response, 'users', [
 			'users' => $this->DB->users()->orderBy('username'),
-			'rolesService' => RolesService::GetInstance(),
+			'rolesService' => User::HasPermissions(User::PERMISSION_USER_ROLES_READ, User::PERMISSION_ROLES_READ) ? RolesService::GetInstance() : null,
+			'canReadGrants' => User::HasPermissions(...User::GRANT_READS),
+			'canCreate' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_CREATE),
+			'canEdit' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_UPDATE),
+			'canDelete' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_DELETE),
+			'canEditSelf' => User::HasPermissions(User::PERMISSION_USERS_EDIT_SELF),
 			'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
 			'userfieldValues' => UserfieldsService::GetInstance()->GetAllValues('users')
 		]);
 	}
 
 	/**
-	 * Serves the roles list view (route GET /roles). Requires the USERS_READ permission.
+	 * Serves the roles list view (route GET /roles). Requires ROLES_READ.
 	 */
 	public function RolesList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLES_READ);
 		return $this->RenderPage($response, 'roles', [
 			'roles' => RolesService::GetInstance()->GetRoles(),
-			'canEdit' => User::HasPermissions(User::PERMISSION_USERS_EDIT)
+			'canCreate' => User::HasPermissions(User::PERMISSION_ROLES_CREATE),
+			'canDelete' => User::HasPermissions(User::PERMISSION_ROLES_DELETE),
+			'canReadUsers' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ)
 		]);
 	}
 
 	/**
 	 * Serves the role create/edit form (route GET /role/{roleId}); roleId is a role id or the literal 'new'.
-	 * Requires the USERS_READ permission; the controls are editable only with USERS_EDIT.
+	 * Role details and role grants have separate read and write permissions.
 	 */
 	public function RoleEditForm(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLES_READ);
 		$id = $args['roleId'];
 		$role = $id === 'new' ? null : RolesService::GetInstance()->RequireRole((int)$id);
+		$canEditRole = User::HasPermissions($role === null ? User::PERMISSION_ROLES_CREATE : User::PERMISSION_ROLES_UPDATE);
+		$showGrants = User::HasPermissions(User::PERMISSION_PERMISSIONS_READ)
+			&& ($role === null || User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_READ));
 		$rows = [];
-		foreach ($this->DB->permission_hierarchy() as $permission)
+		foreach ($showGrants ? $this->DB->permission_hierarchy() : [] as $permission)
 		{
 			$rows[] = (object)['permission_id' => $permission->id, 'permission_name' => $permission->name,
 				'parent' => $permission->parent, 'via_roles' => null];
@@ -167,8 +181,10 @@ class UsersController extends BaseController
 		return $this->RenderPage($response, 'roleform', [
 			'role' => $role,
 			'permissionRows' => $rows,
-			'directIds' => $role === null ? [] : RolesService::GetInstance()->GetPermissionIds((int)$id),
-			'canEdit' => User::HasPermissions(User::PERMISSION_USERS_EDIT)
+			'directIds' => !$showGrants || $role === null ? [] : RolesService::GetInstance()->GetPermissionIds((int)$id),
+			'showGrants' => $showGrants,
+			'canEditRole' => $canEditRole,
+			'canEdit' => $showGrants && ($role !== null || $canEditRole) && User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_UPDATE)
 		]);
 	}
 }

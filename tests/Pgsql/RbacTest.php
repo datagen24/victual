@@ -707,4 +707,67 @@ CREATE TRIGGER rbac_fail_grant BEFORE INSERT ON role_permissions FOR EACH ROW EX
 		[$exit, $output, $errors] = self::runSubprocess(['UNKNOWN']);
 		self::assertSame(0, $exit, "Default roles UNKNOWN: $output $errors");
 	}
+	#[Depends('testSeedFixtureUsers')]
+	public function testAccountAndRoleReadsDoNotOpenEachOther(): void
+	{
+		$roles = fn () => self::$roleApi->ListRoles(self::request(), new Response(), []);
+		$users = fn () => self::$userApi->GetUsers(self::request(), new Response(), []);
+		$grants = fn () => self::$userApi->ListPermissions(self::request(), new Response(), ['userId' => 9000]);
+		$assigned = fn () => self::$roleApi->ListUserRoles(self::request(), new Response(), ['userId' => 9000]);
+		self::grant(['USER_ACCOUNTS_READ']);
+		$this->expectStatus($users, 200, 'Account reader');
+		$this->expectStatus($roles, 403, 'No role list');
+		$this->expectStatus($grants, 403, 'No effective grants');
+		self::grant(['ROLES_READ']);
+		$this->expectStatus($roles, 200, 'Role reader');
+		$this->expectStatus($users, 403, 'No account list');
+		$this->expectStatus($assigned, 403, 'No assignments');
+		self::grant(['ROLES_READ', 'USER_ROLES_READ']);
+		$this->expectStatus($assigned, 200, 'Assignment reader');
+		self::grant(['USER_PERMISSIONS_READ', 'PERMISSIONS_READ', 'ROLES_READ', 'USER_ROLES_READ']);
+		$this->expectStatus($grants, 403, 'No inherited role grants');
+		self::grant(['USER_PERMISSIONS_READ', 'PERMISSIONS_READ', 'ROLES_READ', 'USER_ROLES_READ', 'ROLE_PERMISSIONS_READ']);
+		$this->expectStatus($grants, 200, 'Effective grants and their role sources');
+	}
+
+	#[Depends('testSeedFixtureUsers')]
+	public function testDelegatedRoleWritesAreIndependentAndStillBoundBySubset(): void
+	{
+		$create = fn () => self::$roleApi->CreateRole(self::request('POST', ['name' => 'Leaf role', 'code' => 'LEAF_ROLE']), new Response(), []);
+		self::grant(['ROLES_CREATE']);
+		$result = $this->expectStatus($create, 200, 'Create without user editing');
+		$id = json_decode((string)$result->getBody(), true)['created_object_id'];
+		$edit = fn () => self::$roleApi->EditRole(self::request('PUT', ['name' => 'Changed']), new Response(), ['roleId' => $id]);
+		$delete = fn () => self::$roleApi->DeleteRole(self::request('DELETE'), new Response(), ['roleId' => $id]);
+		$set = fn (array $ids) => self::$roleApi->SetPermissions(self::request('PUT', ['permissions' => $ids]), new Response(), ['roleId' => $id]);
+		$this->expectStatus($edit, 403, 'Create does not edit');
+		self::grant(['ROLES_UPDATE']);
+		$this->expectStatus($edit, 204, 'Edit role details');
+		$this->expectStatus(fn () => $set([]), 403, 'Editing does not replace role grants');
+		$this->expectStatus($delete, 403, 'Editing does not delete');
+		self::grant(['ROLE_PERMISSIONS_UPDATE', 'PRODUCTS_READ']);
+		$this->expectStatus(fn () => $set([self::permissionId('ADMIN')]), 403, 'Cannot confer a stronger permission');
+		$this->expectStatus(fn () => $set([self::permissionId('PRODUCTS_READ')]), 204, 'Grant a held permission');
+		self::grant(['ROLES_DELETE']);
+		$this->expectStatus($delete, 403, 'Cannot manage a stronger role');
+		self::grant(['ROLES_DELETE', 'PRODUCTS_READ']);
+		$this->expectStatus($delete, 204, 'Delete manageable role');
+	}
+
+	#[Depends('testSeedFixtureUsers')]
+	public function testDirectGrantsAndAssignmentsKeepTheirOwnWriteChecks(): void
+	{
+		$target = ['userId' => 9000];
+		$direct = fn () => self::$userApi->SetPermissions(self::request('PUT', ['permissions' => [self::permissionId('ADMIN')]]), new Response(), $target);
+		$assign = fn (int $userId) => self::$roleApi->SetUserRoles(self::request('PUT', ['roles' => []]), new Response(), ['userId' => $userId]);
+		self::grant(['USER_PERMISSIONS_UPDATE']);
+		$this->expectStatus($direct, 403, 'Cannot add ADMIN to oneself');
+		$this->expectStatus(fn () => $assign(9000), 403, 'Cannot assign roles with direct grant update');
+		self::grant(['USER_ROLES_UPDATE']);
+		$this->expectStatus(fn () => $assign(9002), 403, 'Cannot strip a stronger target');
+		$this->expectStatus(fn () => $assign(9000), 204, 'Can set own assignments within the subset');
+		self::grant(['USER_PERMISSIONS_UPDATE']);
+		$this->expectStatus(fn () => self::$userApi->SetPermissions(self::request('PUT', ['permissions' => []]), new Response(), $target), 204, 'Can clear own direct grants');
+	}
+
 }

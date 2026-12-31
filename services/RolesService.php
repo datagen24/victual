@@ -155,11 +155,11 @@ class RolesService extends BaseService
 	}
 
 	/**
-	 * Replaces the roles of a user with the given ones; needs USERS_EDIT and is bounded by what the caller may administer and assign.
+	 * Replaces the roles of a user with the given ones; needs USER_ROLES_UPDATE and is bounded by what the caller may administer and assign.
 	 */
 	public function SetUserRoles($request, int $userId, array $ids): void
 	{
-		$this->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($request, $userId, $ids)
+		$this->Mutate($request, User::PERMISSION_USER_ROLES_UPDATE, function () use ($request, $userId, $ids)
 		{
 			if ($this->DB->users($userId) === null)
 			{
@@ -176,11 +176,11 @@ class RolesService extends BaseService
 	}
 
 	/**
-	 * Replaces the permissions of a role with the given ones; needs USERS_EDIT and is bounded by what the caller may grant.
+	 * Replaces the permissions of a role with the given ones; needs ROLE_PERMISSIONS_UPDATE and is bounded by what the caller may grant.
 	 */
 	public function SetPermissions($request, int $id, array $ids): void
 	{
-		$this->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($request, $id, $ids)
+		$this->Mutate($request, User::PERMISSION_ROLE_PERMISSIONS_UPDATE, function () use ($request, $id, $ids)
 		{
 			$this->CheckMayManage($request, $id);
 			User::CheckMayGrant($request, $ids);

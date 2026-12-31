@@ -177,8 +177,8 @@ class GenericEntityApiController extends BaseApiController
 	/**
 	 * DELETE /api/objects/{entity}/{objectId} - deletes the given object.
 	 * Requires an entity-dependent permission (as in AddObject), answered with 403
-	 * when missing; api_keys need no such permission, but non-admins can only delete
-	 * their own keys.
+	 * when missing; owners can revoke their own keys. Other keys require API_KEYS_DELETE
+	 * and the right to administer their owner.
 	 * Returns 204 on success, 404 when the object does not exist, or a 400 error
 	 * response for an invalid/undeletable entity or a location that still has child
 	 * locations.
@@ -194,13 +194,13 @@ class GenericEntityApiController extends BaseApiController
 				return $this->GenericErrorResponse($response, 'Object not found', 404);
 			}
 
-			// API keys can only be deleted by their owner (or by any admin), otherwise
+			// For another owner, check both the deletion grant and the target. Otherwise
 			// anybody could delete anybody's keys, as the ids are sequential.
 			// Keys of other users are answered with the same "not found" response as
 			// non-existing ones, so that this can't be used to enumerate valid ids.
 			if ($args['entity'] == 'api_keys' && $row->user_id != VICTUAL_USER_ID)
 			{
-				if (!User::HasPermissions(User::PERMISSION_ADMIN))
+				if (!User::HasPermissions(User::PERMISSION_API_KEYS_DELETE) || !User::MayAdminister((int)$row->user_id))
 				{
 					return $this->GenericErrorResponse($response, 'Object not found', 404);
 				}
