@@ -112,7 +112,7 @@ serve rather than guessing.
 
 | Setting | Default | Notes |
 |---|---|---|
-| `ENTRY_PAGE` | `stock` | One of `stock`, `shoppinglist`, `recipes`, `chores`, `tasks`, `batteries`, `equipment`, `calendar`, `mealplan` — which page `/` redirects to. A signed-in user who may not view that page (for example, no `STOCK_VIEW` for `stock`) is sent to `/about` instead; a signed-out visitor is sent to the page and from there to the login form. |
+| `ENTRY_PAGE` | `stock` | Redirect `/` to `stock`, `shoppinglist`, `recipes`, `chores`, `tasks`, `batteries`, `equipment`, `calendar` or `mealplan`. A signed-in user without the [required reads](operator/roles-permissions.md#domain-reads) goes to `/about`. Signed-out visitors reach the login form through the selected page. |
 
 ## Authentication {: #authentication }
 
@@ -127,7 +127,7 @@ serve rather than guessing.
 | `LOGIN_THROTTLE_MAX_ATTEMPTS` | `10` | Failed logins allowed against one username inside the window below before further attempts are refused — answered exactly like a wrong password, so hitting the limit tells nothing to whoever is guessing. `0` disables the throttle. The count is per username, not per source address, and lives in the database so it survives the process scaling to zero. |
 | `LOGIN_THROTTLE_WINDOW_MINUTES` | `15` | The window the above count resets over; a successful login also clears it. |
 | `API_KEY_MAX_LIFETIME_DAYS` | `365` | The longest lifetime a regular API key may be given at creation (issue #130). The manage-keys screen offers a lifetime up to this many days; a value beyond it is clamped rather than refused. |
-| `DEFAULT_PERMISSIONS` | `[]` | Permission constants (see [Roles and permissions](operator/roles-permissions.md)) granted to every newly created user. Empty by default and deliberately so — a nonempty default here grants every new account that set of permissions the moment it exists. |
+| `DEFAULT_PERMISSIONS` | `[]` | Additional direct grants for new users. Every new user also receives `USERFIELDS_READ` and `USERENTITIES_READ`. See [Roles and permissions](operator/roles-permissions.md). |
 | `DEFAULT_ROLES` | `[]` | Immutable role codes assigned to new users, e.g. `['CHILD']`. |
 | `CONSUMPTION_AUTO_VOID_DAYS` | `7` | Days after a dose within which a source's report that it was not taken (entered in error, not logged, skipped) restores stock without a person. An older report waits for a person. See [External consumption events](operator/external-consumption.md). |
 | `CONSUMPTION_DUPLICATE_WINDOW_MINUTES` | `30` | Minutes either side of an imported dose within which a manual or direct consumption of the same product is listed as a possible duplicate. It is a suggestion only. |

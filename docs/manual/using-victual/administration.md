@@ -4,10 +4,11 @@ Users, roles, custom data, and the pages that don't belong to any one household 
 
 ## Users
 
-- **`/users`** / **`/user/{id}`** — the user list and edit form. Requires `USERS_READ` to
-  view a list, `USERS_CREATE`/`USERS_EDIT` to change one — see
-  [Roles and permissions](../operator/roles-permissions.md) for what each permission
-  actually gates.
+- **`/users`** lists accounts with `USER_ACCOUNTS_READ`. Creating an account needs
+  `USER_ACCOUNTS_CREATE`. Opening another person's form at `/user/{id}` requires
+  `USER_ACCOUNTS_READ` and `USER_ACCOUNTS_UPDATE`. See
+  [Account and role permissions](../operator/roles-permissions.md#account-and-role-permissions)
+  for the permissions needed to change roles and grants.
 - **Disabling a user** — the **Disable user** button on `/user/{id}`. See
   [Disabling a user](../operator/roles-permissions.md#disabling-a-user).
 - **`/user/{id}/permissions`** — the individual permission grants for one user, separate
@@ -41,7 +42,12 @@ Two related but distinct extension mechanisms:
 - **Userentities** (**`/userentities`**, **`/userentity/{id}`**) define an entirely new
   object type of your own, with its own set of fields. Once defined, **`/userobjects/{name}`**
   lists its objects and **`/userobject/{name}/{id}`** edits one. A userentity you define
-  also gets its own entry in the main navigation automatically.
+  appears in the main navigation for users with the required reads.
+
+`USERFIELDS_READ` and `USERENTITIES_READ` let you see definitions. To list the objects
+of a custom type you also need `USEROBJECTS_READ`. Creating or changing an object
+requires `USEROBJECTS_CREATE` or `USEROBJECTS_UPDATE` respectively. Saving its field
+values also requires `USERFIELD_VALUES_UPDATE`.
 
 ## Other administration pages
 

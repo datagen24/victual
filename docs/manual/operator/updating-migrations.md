@@ -418,9 +418,10 @@ existing data, so the upgrade preflight has nothing to refuse and there is nothi
 | 0306 | Source mappings, and the columns on `consumption_events` that record an event reported by an external client. |
 | 0307 | Refill history, reorder rules, orders and notice acknowledgements for a medication preset, with the triggers that keep a fill immutable and a closed order final. |
 
-After the upgrade the pages `/consumptionrecipes`, `/consumptioninbox` and `/consumptionrefills`
-appear for a user with `STOCK_VIEW`, and the routes under `/api/consumption` and `/api/refills`
-answer. An instance that never creates a recipe holds empty tables.
+On current installations, `/consumptionrecipes` requires `CONSUMPTION_PRESETS_READ`,
+`/consumptioninbox` requires `CONSUMPTION_EVENTS_READ` and `/consumptionrefills` needs
+`CONSUMPTION_PRESETS_READ` and `CONSUMPTION_REFILLS_READ`. The `STOCK_VIEW` bundle
+includes these reads. See [Medication presets](roles-permissions.md#medication-presets).
 
 A `helm rollback` to a release before 0.4.0 is not a recovery once these migrations have run;
 see [Rolling back a Helm release](#rolling-back-a-helm-release). Restore from a backup taken

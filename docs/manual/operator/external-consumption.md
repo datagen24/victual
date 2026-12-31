@@ -43,8 +43,11 @@ event.
 
 ## Routes
 
-All routes are under `/api/consumption`. Reads need `STOCK_VIEW`. Writes need `STOCK_VIEW` and
-`STOCK_CONSUME`.
+All routes are under `/api/consumption`. Use `CONSUMPTION_EVENTS_READ` to read events
+and `CONSUMPTION_MAPPINGS_READ` to read mappings. The capabilities route and all writes
+need `CONSUMPTION_PRESETS_READ`. Reporting or resolving events also requires
+`CONSUMPTION_EVENTS_UPDATE`. See [Consumption events and mappings](roles-permissions.md#consumption-events-and-mappings)
+for the other operations and their permissions.
 
 | Route | Purpose |
 |---|---|
@@ -70,12 +73,13 @@ An event books only through a mapping that the same user approved for its `sourc
 `medication_ref`. Victual does not guess a product from a medication name, a conversion from a
 strength, or a location from a schedule. A mapping holds:
 
-- **A target.** One medication preset the user may consume, or one product. A product target
+- **A target.** One medication preset the user may consume, or one product. Booking
+  through a preset also requires `STOCK_CONSUME`. A product target
   can name `qu_id`, the unit the event quantity is in, and a `quantity_factor`. A unit other
   than the product's stock unit needs a conversion to the stock unit that the household entered,
   or the mapping is refused with `422 invalid_mapping`. The stock unit itself needs none. The
-  product and the conversion are master data. Adding the product needs `MASTER_DATA_ADD` and adding
-  the conversion needs `MASTER_DATA_EDIT`; see
+  product and the conversion are master data. Adding the product needs `PRODUCTS_CREATE`.
+  Adding the conversion needs `QUANTITY_UNIT_CONVERSIONS_CREATE`. See
   [Adding a product, unit or location](roles-permissions.md#adding-a-product-unit-or-location).
 - **`unit_labels`.** The unit strings the person confirmed. An event whose `unit_label` is not
   on the list is not booked. It becomes `needs_review` with reason `unit_unconfirmed` and

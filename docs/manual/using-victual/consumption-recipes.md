@@ -2,7 +2,7 @@
 
 A medication preset is a list of product quantities that you consume together, such as a
 prescription you have entered. **`/consumptionrecipes`** lists the recipes you own or that someone
-shared with you. It needs only the `STOCK_VIEW` permission to open. The Medication menu, which holds this page, appears when
+shared with you. Opening the page requires `CONSUMPTION_PRESETS_READ`. The Medication menu appears when
 `FEATURE_FLAG_STOCK` is on, which it is by default. As for the other stock pages, the page
 itself stays reachable by its address when the flag is off. What you can do on a recipe depends
 on your rights on it (see [Sharing](#sharing)).
@@ -104,8 +104,8 @@ particular organizer through the stock route sends `location_id`.
 The location, product and stock entry labels an organizer household prints carry the fields in the
 label field catalogue: names, dates, amounts and location names. A scan answers with the target's
 id, name and path. None of them includes a medication preset, its note, a consumption event or a
-refill date, whatever the stock has been through, and a reader with only `STOCK_VIEW` sees the
-same. `OrganizerLabelDisclosureTest` and `OrganizerApiTest` check this for captures, live and
+refill date. Scanning a location requires `LOCATIONS_READ`. A product requires
+`PRODUCTS_READ` and a stock entry also requires `STOCK_ENTRIES_READ`. `OrganizerLabelDisclosureTest` and `OrganizerApiTest` check this for captures, live and
 sample previews, print jobs, scans, context reads and the snapshot a retired label keeps.
 
 ### Checking an installation
@@ -122,11 +122,10 @@ before the later transfers, or correct the amount with an inventory booking.
 
 ## History and undo
 
-**History** lists your own recorded consumptions of the recipe. Other users' consumptions of a
-shared recipe are not shown to you. **Undo** reverses a consumption using the amounts it
-booked, not the recipe's current lines. It needs the *undo* right on the recipe and the
-`STOCK_EDIT` permission. Anyone with `STOCK_EDIT` can also undo the same bookings from the
-stock journal.
+**History** requires `CONSUMPTION_EVENTS_READ` and lists only your own recorded
+consumptions of the recipe. **Undo** reverses the amounts booked at the time. It needs
+the *undo* right on the recipe and `STOCK_BOOKINGS_UNDO`. Someone with access to the
+stock journal and `STOCK_BOOKINGS_UNDO` can also reverse the bookings there.
 
 ## Sharing
 
@@ -140,9 +139,10 @@ The owner shares a recipe with a user by username and chooses rights:
 | Undo | Undoing your own recorded consumptions. |
 | Share | Adding, changing and removing shares of the other rights. |
 
-A share confers no permission. Recording a consumption also needs `STOCK_CONSUME`, undoing
-needs `STOCK_EDIT`, and every action needs `STOCK_VIEW`; a share to a user who lacks the
-permission is accepted and does nothing until they hold it. A user with the *share* right can
+A share grants rights on one preset. The user also needs the
+[account permissions](../operator/roles-permissions.md#medication-presets) for each action.
+For example, recording consumption requires `CONSUMPTION_PRESETS_READ` and `STOCK_CONSUME`.
+A user with the *share* right can
 grant only rights they hold, never the *share* right itself, and cannot change a share that
 holds a right they lack.
 

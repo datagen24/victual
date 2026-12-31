@@ -2,20 +2,54 @@
 
 ## The model
 
-A user's effective permissions are the union of their direct grants and every role
-assigned to them, expanded through the hierarchy below — there is no deny grant, so
-assigning a role never takes anything away. Role codes are immutable once created; display
-names can be edited, and the built-in roles cannot be deleted. Managing roles or another
-user's direct grants requires `USERS_EDIT`; merely inspecting them requires `USERS_READ`. A
-caller must already hold everything a grant would confer and everything the target user
-already holds — you cannot grant, via a role or directly, a permission you do not have
-yourself.
+Grant the permissions for the records and actions someone needs. For example,
+`LOCATIONS_READ` lets a client list locations and `LOCATIONS_CREATE` lets it add one.
+Neither permission lets it change an existing location. Web pages often need several
+reads to display related records. See [Domain reads](#domain-reads).
 
-Assign roles and direct grants on a user's edit page (`/user/{id}`) or its permission list
-(`/user/{id}/permissions`); manage the role bundles themselves at `/roles` and `/role/{id}`.
-`DEFAULT_PERMISSIONS` and `DEFAULT_ROLES` ([Configuration](../configuration.md#authentication))
-set what a newly created user starts with — empty by default, deliberately, so creating a
-user grants nothing until someone chooses to grant it.
+A permission with children is a bundle. Granting it includes every permission below
+it in the tree. For example, `MASTER_DATA_ADD` gives access to six create operations,
+including `LOCATIONS_CREATE`. Granting a child gives no access to its parent or siblings.
+Direct grants and grants from every assigned role add together. To remove access, check
+each source, including parent permissions. Adding a more restrictive role never removes
+an existing grant.
+
+Assign roles and direct grants on `/user/{id}/permissions`. Manage roles at `/roles`.
+You can change a role's display name but not its code. Built-in roles cannot be deleted.
+You must hold every permission you grant. To administer another user, you must also
+hold every permission they have.
+
+### Account and role permissions
+
+| Task | Permissions |
+|---|---|
+| List accounts or create one | `USER_ACCOUNTS_READ` to list, `USER_ACCOUNTS_CREATE` to create |
+| Open another account's edit form | `USER_ACCOUNTS_READ` and `USER_ACCOUNTS_UPDATE` |
+| Delete an account | `USER_ACCOUNTS_DELETE` |
+| Open a user's permission list in the browser | `USER_ACCOUNTS_READ`, `USER_PERMISSIONS_READ`, `PERMISSIONS_READ`, `USER_ROLES_READ`, `ROLES_READ` and `ROLE_PERMISSIONS_READ` |
+| Change direct grants or role assignments | `USER_PERMISSIONS_UPDATE` for direct grants, `USER_ROLES_UPDATE` for assignments |
+| List, create, rename or delete roles | `ROLES_READ`, `ROLES_CREATE`, `ROLES_UPDATE` or `ROLES_DELETE` respectively |
+| Inspect or change a role's grants | `ROLE_PERMISSIONS_READ` to inspect, `ROLE_PERMISSIONS_UPDATE` to change |
+
+The API route `GET /api/users/{userId}/permissions` checks the same five grant and
+role reads as the permission list. The browser also needs `USER_ACCOUNTS_READ` to
+display the account. To list one user's roles through the API, use `USER_ROLES_READ`
+and `ROLES_READ`.
+
+New accounts receive `USERFIELDS_READ` and `USERENTITIES_READ` directly. These allow
+reading custom field and object definitions. You can revoke them, but check the user's
+roles for the same grants. [Configuration](../configuration.md#authentication) lets you
+add `DEFAULT_PERMISSIONS` and `DEFAULT_ROLES`. Both lists start empty.
+
+### Built-in roles
+
+| Role | Examples of what the initial grants allow |
+|---|---|
+| `GUEST` | View stock, recipes and the meal plan without seeing prices. |
+| `CHILD` | Also consume and open stock, add or change shopping items, track chores and complete tasks. |
+| `ADULT` | Book purchases, view prices, manage shopping lists and delete tasks. |
+| `HOUSEHOLD_MANAGER` | Start with the Adult grants plus `MASTER_DATA_EDIT`. This includes managing products and printing labels. |
+| `ADMIN` | Inherit every permission. Private medication records still require ownership or a share. |
 
 ## Disabling a user
 
@@ -28,8 +62,8 @@ key, calendar link, label worker credential or a proxy-supplied identity. Their 
 end. Their records, permissions and API keys stay, and the keys work again once the user is
 enabled.
 
-- It needs `USER_ACCOUNTS_UPDATE`, which `USERS_EDIT` includes, and every permission the user
-  holds. The button is on the edit page, which itself needs `USERS_EDIT`.
+- Changing another user's status requires `USER_ACCOUNTS_UPDATE` and every permission
+  that user holds. Opening the edit page also requires `USER_ACCOUNTS_READ`.
 - A label worker uses the credential of the user who set it up, so it stops printing when that user is
   disabled. To keep it, set it up again from another account first.
 - The last enabled administrator with a usable local password cannot be disabled. An account
@@ -40,31 +74,19 @@ enabled.
 
 ## Prices
 
-Prices are their own permission, `STOCK_PRICES_VIEW`, which sits under `STOCK_PURCHASE` —
-so anyone who records purchases sees what things cost, and an account holding `STOCK` or
-`ADMIN` is unaffected. The seeded Child and Guest roles hold neither, so they see no prices
-anywhere:
+`STOCK_PRICES_VIEW` controls price visibility. `STOCK_PURCHASE` includes it, so
+users with `STOCK` or `ADMIN` inherit it too. The initial Child and Guest grants omit
+prices. Someone with either role can still see prices if another grant permits it.
 
-- the stock overview, the entries list, the shopping list, the meal plan, a recipe, the
-  product card, and the product form's barcode table
-- an API response, where a field you may not see is absent from the JSON rather than
-  `null`
-- filtering: naming the field in `query[]` or `order` is answered `400`, so it cannot be
-  found that way either
+Without the permission, web pages omit price fields and API responses omit the
+corresponding JSON keys. Naming a hidden price field in `query[]` or `order` returns
+`400`. The price history route and the Spendings report require price access.
+`GET /api/stock/products/{productId}/price-history` also needs `STOCK_JOURNAL_READ`
+and `STORES_READ`.
 
-`GET /stock/products/{productId}/price-history` and the Spendings report answer `403`,
-because they are entirely prices.
-
-Two things this does *not* do. It is not a deny grant: an account that still holds `STOCK`,
-`STOCK_PURCHASE` or `ADMIN` directly keeps seeing prices whatever role you also assign, so
-narrowing an upgraded user means removing the direct grant deliberately. And upgrading does
-not take a field from anyone who already held `STOCK` or `ADMIN` — what changes on upgrade
-is the account whose only stock grant is `STOCK_VIEW`, which could read every price before
-and cannot now.
-
-`FEATURE_FLAG_STOCK_PRICE_TRACKING` ([Configuration](../configuration.md#feature-flags)) is
-the other half and is independent: it says whether this installation tracks prices at all.
-Prices are shown when the flag is on *and* the user holds the permission.
+`FEATURE_FLAG_STOCK_PRICE_TRACKING` ([Configuration](../configuration.md#feature-flags))
+controls tracking for the installation. Viewing prices requires both tracking and the
+permission.
 
 ## Server details
 
@@ -80,210 +102,182 @@ OAuth access tokens receive only these basic fields, even when the account holds
 
 ## Domain reads
 
-Nine domains have a read permission: `STOCK_VIEW`, `SHOPPINGLIST_VIEW`, `CHORES_VIEW`,
-`TASKS_VIEW`, `RECIPES_VIEW`, `MEALPLAN_VIEW`, `BATTERIES_VIEW`, `CALENDAR_VIEW` and
-`EQUIPMENT_VIEW`. Prices have the additional `STOCK_PRICES_VIEW` gate described above.
-The calendar includes only events from domains the caller can read.
+The following pages require all the reads in their row. An account can hold these
+permissions directly or through a bundle such as `STOCK_VIEW`.
 
-The original six domain leaves were granted to existing users when introduced.
-The battery, calendar and equipment leaves follow a different upgrade rule under
-[ADR-0035](../../adr/0035-batteries-equipment-calendar-and-custom-entities-require-view-permissions.md):
-each is a child of its domain permission. An account holding `BATTERIES`, `CALENDAR`,
-`EQUIPMENT` or `ADMIN` inherits the corresponding read permission. The upgrade does not
-grant these three leaves directly to every existing user.
+| Page | Required reads |
+|---|---|
+| Products | `PRODUCTS_READ`, `LOCATIONS_READ`, `QUANTITY_UNITS_READ`, `PRODUCT_GROUPS_READ` and `STORES_READ` |
+| Stock overview | All Products reads plus `STOCK_ENTRIES_READ` and `PRODUCT_BARCODES_READ` |
+| Stock journal | `STOCK_JOURNAL_READ`, `PRODUCTS_READ`, `QUANTITY_UNITS_READ` and `LOCATIONS_READ` |
+| Shopping list | `SHOPPING_LISTS_READ` and `SHOPPING_LIST_ITEMS_READ` |
+| Recipes | `RECIPES_READ`, `RECIPE_INGREDIENTS_READ`, `RECIPE_NESTINGS_READ`, `PRODUCTS_READ`, `QUANTITY_UNITS_READ` and `QUANTITY_UNIT_CONVERSIONS_READ` |
+| Meal plan | All Recipes reads plus `MEAL_PLAN_ENTRIES_READ` and `MEAL_PLAN_SECTIONS_READ` |
+| Chores | `CHORES_READ`. The journal also needs `CHORE_LOG_READ`. |
+| Tasks | `TASKS_READ` and `TASK_CATEGORIES_READ` |
+| Batteries | `BATTERIES_READ`. The journal also needs `BATTERY_CHARGE_CYCLES_READ`. |
+| Equipment | `EQUIPMENT_READ`. Downloading a manual needs `EQUIPMENT_MANUALS_READ`. |
+| Calendar | `CALENDAR_VIEW`. Each event also depends on access to its source records. |
 
-`BATTERIES_VIEW` permits battery pages, current battery state, details and generic battery
-and charge-cycle reads. `EQUIPMENT_VIEW` permits equipment pages, generic equipment reads
-and equipment manual downloads. These read grants do not confer write permissions.
+`CALENDAR_VIEW` also permits session-based iCal access and creating or reading a
+calendar sharing link. Treat that link as a credential. A client with a valid sharing
+secret can read the feed without signing in.
 
-`CALENDAR_VIEW` permits the calendar page, session-based iCal access and creating or reading
-a calendar sharing link. An external calendar client holding a valid sharing secret can
-read the iCal feed without a separate permission check. Treat that link as a credential.
+### Stock bookings
 
-A stock booking through the API also needs `STOCK_VIEW`, because its answer lists the
-`stock_log` rows it wrote. This covers purchase, consume, transfer, open and inventory, their
-by-barcode forms, editing or measuring a stock entry, and weighing a location. A caller that
-holds the booking permission but not `STOCK_VIEW` gets `403` and nothing is booked. Every seeded
-role holds `STOCK_VIEW`, so only an account with custom direct grants is affected. A by-barcode
-form checks both permissions before it looks the barcode up, so a caller that lacks either gets
-`403` whether or not the barcode exists.
+API bookings require `STOCK_ENTRIES_READ` for the receipt as well as the action
+permission. The purchase, consume, transfer, open and inventory routes check
+`STOCK_PURCHASE`, `STOCK_CONSUME`, `STOCK_TRANSFER`, `STOCK_OPEN` and `STOCK_INVENTORY`
+respectively. Their barcode variants check both permissions before looking up the
+barcode. Missing either returns `403` and leaves stock unchanged.
+
+Editing or measuring an entry and weighing a location require `STOCK_ENTRIES_UPDATE`
+and `STOCK_ENTRIES_READ`. Undoing a booking or transaction requires `STOCK_BOOKINGS_UNDO`.
+Reading its journal record requires `STOCK_JOURNAL_READ`.
 
 ## Medication presets
 
-A [medication preset](../using-victual/consumption-recipes.md) is visible only to its owner
-and the users it is shared with. A share names a user and the rights they hold on that one
-recipe (view, record consumption, edit, undo, share). It confers no permission and changes
-no one's effective permissions, so it needs no entry in the permission tree and the rules for
-granting permissions do not apply to it. A right works only together with the permission the
-same act needs elsewhere:
+`CONSUMPTION_PRESETS_READ` is required for every operation on a
+[medication preset](../using-victual/consumption-recipes.md). A user must also own the
+preset or have a share with the appropriate right. A share applies only to one preset
+and grants no account permissions. Even an administrator needs access to that preset.
 
-| Act on a recipe | Share right | Also needs |
+| Task | Right on an existing preset | Additional permission |
 |---|---|---|
-| List or open | Any share, or ownership | `STOCK_VIEW` |
-| Create | None | `STOCK_VIEW` and `STOCK_CONSUME` |
-| Record consumption | Record consumption | `STOCK_VIEW` and `STOCK_CONSUME` |
-| Edit | Edit | `STOCK_VIEW` |
-| Undo through the recipe | Undo | `STOCK_VIEW` and `STOCK_EDIT` |
-| Share, or change a share | Share | `STOCK_VIEW` |
-| Delete, or transfer ownership | Ownership | `STOCK_VIEW` |
+| List or open | Read | None |
+| Create | None | `CONSUMPTION_PRESETS_CREATE` |
+| Edit | Edit | `CONSUMPTION_PRESETS_UPDATE` |
+| Delete | Ownership | `CONSUMPTION_PRESETS_DELETE` |
+| Record consumption | Record consumption | `STOCK_CONSUME` |
+| View your history | Read | `CONSUMPTION_EVENTS_READ` |
+| Undo your consumption | Undo | `STOCK_BOOKINGS_UNDO` |
+| List shares | Share | `CONSUMPTION_SHARES_READ` |
+| Add, change or remove another person's share | Share | `CONSUMPTION_SHARES_CREATE`, `CONSUMPTION_SHARES_UPDATE` or `CONSUMPTION_SHARES_DELETE` respectively |
+| Give up your share | Read | `CONSUMPTION_SHARES_DELETE` |
+| Transfer ownership | Ownership | `CONSUMPTION_PRESETS_UPDATE` and `CONSUMPTION_SHARES_UPDATE` |
 
-Sharing a recipe does not reveal which accounts exist. `POST` and `PUT` on `/api/consumption/recipes/{id}/shares` answer
-`204` for every authorised caller, whether the target is a real user, an unknown username or user id,
-or the owner; only a real, shareable user gets a row. A right the caller lacks is refused with `403`
-whether or not the target exists.
-`DELETE` on a share the caller may not remove answers `404`, the same as a user who holds no share,
-and removes nothing.
+The web editor also uses `PRODUCTS_READ`, `LOCATIONS_READ` and `QUANTITY_UNITS_READ`
+to load choices. See [Refills](prescription-refills.md#routes) for the permissions on
+fills, orders and notices.
 
-`ADMIN` and the `USERS_*` permissions give no access to a recipe. An account administrator who
-can change a user's password can sign in as that user
-([ADR-0014](../../adr/0014-administering-a-user-is-a-subset-question.md)), which this model
-accepts for a household instance.
+Both `POST` and `PUT` can create or update a share. If the operation changes an existing
+share through `POST` or creates one through `PUT`, it needs both create and update
+permissions. A successful `204` does not reveal whether the target exists. An unknown
+username, an unknown user ID or the owner receives no share.
 
 ## Consumption events and mappings
 
-An [external consumption event](external-consumption.md) and the mapping it books through belong
-to one user. Nothing is shared: no share, role or administrator permission lets another user
-read or act on them, and another user's event answers `404`.
+Only the user who owns an [external consumption event](external-consumption.md) or
+mapping can read or change it. A request for another user's event returns `404`.
 
-| Act | Needs |
+| Task | Required permissions |
 |---|---|
-| Read events, mappings and capabilities | `STOCK_VIEW` |
-| Report, delete or resolve an event; write or delete a mapping | `STOCK_VIEW` and `STOCK_CONSUME` |
-| Map to a medication preset | The right to record consumption on that recipe |
-| Link an event to a transaction that another user recorded | `STOCK_EDIT` as well |
+| Read events | `CONSUMPTION_EVENTS_READ` |
+| Read mappings | `CONSUMPTION_MAPPINGS_READ` |
+| Read capabilities | `CONSUMPTION_PRESETS_READ` |
+| Report or resolve an event | `CONSUMPTION_PRESETS_READ` and `CONSUMPTION_EVENTS_UPDATE` |
+| Delete an event | `CONSUMPTION_PRESETS_READ` and `CONSUMPTION_EVENTS_DELETE` |
+| Save a mapping | `CONSUMPTION_PRESETS_READ` and `CONSUMPTION_MAPPINGS_UPDATE` |
+| Delete a mapping | `CONSUMPTION_PRESETS_READ` and `CONSUMPTION_MAPPINGS_DELETE` |
 
-The bookings an event makes are stock bookings made as the signed-in user, and anyone who can
-see the stock journal sees them.
+Approving a unit also changes the mapping and needs `CONSUMPTION_MAPPINGS_UPDATE`.
+Deleting a mapping that removes voided or dismissed events also needs
+`CONSUMPTION_EVENTS_DELETE`. A preset target requires the right to record consumption
+on that preset. Booking through the preset also needs `STOCK_CONSUME`. Linking an
+event to another user's booking still requires `STOCK_EDIT`.
+The resulting bookings are visible to anyone who can read the stock journal.
 
 ## Adding a product, unit or location
 
-Creating a product, product barcode, location, quantity unit, product group or store needs
-`MASTER_DATA_ADD`. Editing or deleting any of those six needs `MASTER_DATA_EDIT`. `MASTER_DATA_ADD`
-is a child of `MASTER_DATA_EDIT` in the permission hierarchy, so every account that holds
-`MASTER_DATA_EDIT` or `ADMIN` already holds it. A narrower account can hold `MASTER_DATA_ADD`
-alone and add those records without being able to change or remove any of them. No seeded role
-gets `MASTER_DATA_ADD` automatically. Grant it to an account or a role when a household wants
-members to add products without editing them.
+For the generic object API, grant the resource permission that matches the operation.
+A client that only adds products through `POST /api/objects/products` can use
+`PRODUCTS_CREATE` alone. To let it check for duplicates, add `PRODUCTS_READ`.
+Use the same pattern for the other resources in the [permission reference](#permission-reference).
 
-The generic object routes (`/api/objects/{entity}`), which the web forms save through, apply
-these gates:
+| Object | Read | Create | Change | Delete |
+|---|---|---|---|---|
+| Product | `PRODUCTS_READ` | `PRODUCTS_CREATE` | `PRODUCTS_UPDATE` | `PRODUCTS_DELETE` |
+| Quantity unit | `QUANTITY_UNITS_READ` | `QUANTITY_UNITS_CREATE` | `QUANTITY_UNITS_UPDATE` | `QUANTITY_UNITS_DELETE` |
+| Location | `LOCATIONS_READ` | `LOCATIONS_CREATE` | `LOCATIONS_UPDATE` | `LOCATIONS_DELETE` |
 
-| Operation | Entities | Permission |
-|---|---|---|
-| Create | Products, product barcodes, locations, quantity units, product groups, stores | `MASTER_DATA_ADD` |
-| Edit, delete | The same six | `MASTER_DATA_EDIT` |
-| Create, edit | Chores | `CHORES` |
-| Create, edit | Tasks | `TASKS` |
-| Delete | Chores and tasks | `MASTER_DATA_EDIT` |
-| Merge | Chores (`POST /chores/{keep}/merge/{remove}`) | `MASTER_DATA_EDIT` |
-| Create, edit, delete | Quantity unit conversions, batteries, task categories | `MASTER_DATA_EDIT` |
-| Create, edit, delete | Userfield and user entity definitions | `ADMIN` |
-| Save values | Userfield values on an object | `MASTER_DATA_EDIT` |
-
-The shopping list, recipes, meal plan and equipment have their own permissions. Nothing in a
-stock, consumption or recipe permission lets an account add a product.
-
-An account with `MASTER_DATA_EDIT` and without `CHORES` or `TASKS` can no longer create or edit
-chores or tasks. Those two domain permissions gate create and edit for every chore and task,
-whoever created it. The seeded Adult role holds `CHORES` and `TASKS`, so it can create and edit
-both. The Child role cannot.
-
-Quantity unit conversions stay under `MASTER_DATA_EDIT`. Two exceptions apply. Creating a product
-by any route also creates the default conversions that the database makes for it
-(`products_default_qu_conversions_INS`), so check their factors as in step 3 below. The barcode
-lookup described below can also set the purchase-to-stock conversion of the product it creates.
+`MASTER_DATA_ADD` includes creation of products, barcodes, locations, quantity units,
+product groups and stores. Its parent `MASTER_DATA_EDIT` also includes changing and
+deleting those records, managing conversions and printing labels. A grant applies to
+all records of its type, including those another person created.
 
 ### Barcode lookup
 
-`GET /api/stock/barcodes/external-lookup/{barcode}` needs `STOCK_VIEW` for a lookup that creates
-nothing. With `add=true` it also needs `MASTER_DATA_ADD`, because it creates a product and a
-product barcode. A read-only API key is refused either way.
+`GET /api/stock/barcodes/external-lookup/{barcode}` requires `PRODUCTS_READ`.
+With `add=true`, it also requires `PRODUCTS_CREATE`. A read-only API key cannot
+use this route. When the lookup creates a product, it can also attach a barcode,
+store a picture under an unused name and set the purchase-to-stock conversion.
 
-- **Picture.** A fetched picture is stored only for the product the lookup creates, and never
-  replaces an existing file. If a file of that name exists, Victual creates the product without a
-  picture and leaves the existing file as it was.
-- **Conversion.** The lookup can set the new product's purchase-to-stock factor when it creates
-  the product. It never changes a conversion of another product or a global conversion.
-- **Shopping list.** Creating a product can add below-minimum-stock products to the shopping
-  list, depending on the creating user's setting. That side effect happens only when the account
-  also holds `SHOPPINGLIST_ITEMS_ADD`. The product is created either way.
+If the user's settings enable automatic shopping list updates, Victual also checks
+`STOCK_ENTRIES_READ`, `SHOPPING_LIST_ITEMS_CREATE` and `SHOPPING_LIST_ITEMS_UPDATE`.
+Without all three, it skips the list update and still creates the product.
 
 ### Limits of the web product form
 
-The web product form is not part of `MASTER_DATA_ADD`. Uploading a picture, saving userfield
-values and adding quantity unit conversions from the form still need `MASTER_DATA_EDIT`. An
-account that holds only `MASTER_DATA_ADD` can create a product through the API or the lookup,
-and can use the new-record buttons that this permission shows. It cannot finish the parts of the
-form that need `MASTER_DATA_EDIT`.
+Opening the new product form needs the [Products page reads](#domain-reads) and
+`PRODUCT_BARCODES_READ`. Editing an existing product also loads conversions and
+substitutions, so it needs `QUANTITY_UNIT_CONVERSIONS_READ` and
+`PRODUCT_SUBSTITUTIONS_READ`. Each save checks its own permission. For example,
+adding a barcode requires `PRODUCT_BARCODES_CREATE`, uploading a picture requires
+`PRODUCT_PICTURES_CREATE` and saving userfield values requires `USERFIELD_VALUES_UPDATE`.
 
-Merging two products needs both `STOCK_EDIT` and `MASTER_DATA_EDIT`. A merge moves the stock,
-history and references of one product onto the other and then deletes the first product, and it
-cannot be undone. An account that lacks either permission gets `403` and nothing changes. The
-seeded Adult role holds `STOCK_EDIT` but not `MASTER_DATA_EDIT`, so it cannot merge. The products
-page disables the Merge menu item for an account that lacks either permission.
+Merging products requires `PRODUCTS_MERGE` and `STOCK_ENTRIES_UPDATE`. A merge moves
+stock, history and references to the retained product and deletes the other product.
+You cannot undo it.
 
-The seeded Adult, Child and Guest roles hold neither `MASTER_DATA_EDIT` nor `MASTER_DATA_ADD`, so
-on a household set up with those roles only an administrator can add a medication or vitamin.
-`ADMIN` is not required: an account that holds `MASTER_DATA_ADD` can add the product, and an
-account that holds `MASTER_DATA_EDIT` can also edit it and add conversions. Such an account cannot
-record a dose or save a consumption mapping unless it also holds `STOCK_VIEW` and `STOCK_CONSUME`.
-
-Master data is shared by every account, and the permission covers every product, not only the
-ones its holder added. A medication preset's owner has no extra right to the products on it.
-
-To let a client map a new medication:
-
-1. An account that holds `MASTER_DATA_EDIT` adds the product in the web interface. An account
-   that holds only `MASTER_DATA_ADD` can create the product through the API, but the web form
-   still needs `MASTER_DATA_EDIT` for the picture, userfields and conversions. Give the product
-   the quantity unit the medication is counted in ("tablet", "mL") as its stock unit, because a
-   mapping in the stock unit needs no conversion.
-2. Add a quantity unit conversion for the product only if the client reports in another unit,
-   for example milligrams for a product counted in tablets. The conversion is the amount of the
-   product's stock unit in one of the other unit. Adding it needs `MASTER_DATA_EDIT`.
-3. Check the factor of any conversion Victual created when it saved the product. A purchase,
-   consume or price unit that differs from the stock unit gets a conversion of factor 1 unless a
-   default conversion already applies.
-4. The household member opens the client, approves the mapping and reviews the first dose.
-
-A client that cannot create master data names the missing product or conversion and stops. See
-[External consumption events](external-consumption.md#mappings).
+For a [medication mapping](external-consumption.md#mappings), use the stock unit when
+possible. Adding a separate conversion requires `QUANTITY_UNIT_CONVERSIONS_CREATE`.
+Check any default conversions that product creation supplied before approving the mapping.
 
 ## Shopping lists
 
-A shopping list and the items on it use the same permissions. Adding an item, creating a list and
-renaming a list need `SHOPPINGLIST_ITEMS_ADD`. Removing an item and deleting a list need
-`SHOPPINGLIST_ITEMS_DELETE`. There is no separate permission for lists themselves.
+Grant list and item access separately. For example, `SHOPPING_LIST_ITEMS_UPDATE` allows
+checking off an item. Renaming the list requires `SHOPPING_LISTS_UPDATE`. The initial
+Child role includes `SHOPPINGLIST_ITEMS_ADD`, which grants create and update for both
+resources. It grants neither delete permission.
 
-The seeded Child role holds `SHOPPINGLIST_ITEMS_ADD` and not `SHOPPINGLIST_ITEMS_DELETE`. A
-Child account can therefore create and rename shopping lists but cannot delete them, or delete
-items from them. This is deliberate for v0.5.0. A separate permission for lists would need its own
-design decision.
+Adding a product through `POST /api/stock/shoppinglist/add-product` requires
+`SHOPPING_LIST_ITEMS_CREATE`. Increasing an existing quantity also requires
+`SHOPPING_LIST_ITEMS_UPDATE`. Thermal printing needs `SHOPPING_LISTS_PRINT` and
+`SHOPPING_LIST_ITEMS_READ`.
 
 ## Permission reference
 
-`ADMIN` implies every other permission. The rest, by domain:
+For the resources below, append `_READ`, `_CREATE`, `_UPDATE` or `_DELETE` to the
+name to get the permission for that operation. For example, `TASKS_DELETE` lets
+the Adult role delete tasks. `CHORES_DELETE` belongs to `MASTER_DATA_EDIT`, so
+the Adult role alone cannot delete chores.
 
-| Domain | Permissions |
+| Domain | Resource names |
 |---|---|
-| Stock | `STOCK_VIEW`, `STOCK`, `STOCK_PURCHASE`, `STOCK_PRICES_VIEW`, `STOCK_CONSUME`, `STOCK_TRANSFER`, `STOCK_INVENTORY`, `STOCK_OPEN`, `STOCK_EDIT` |
-| Shopping lists | `SHOPPINGLIST_VIEW`, `SHOPPINGLIST`, `SHOPPINGLIST_ITEMS_ADD`, `SHOPPINGLIST_ITEMS_DELETE` |
-| Chores | `CHORES_VIEW`, `CHORES`, `CHORE_TRACK_EXECUTION`, `CHORE_UNDO_EXECUTION` |
-| Tasks | `TASKS_VIEW`, `TASKS`, `TASKS_MARK_COMPLETED`, `TASKS_UNDO_EXECUTION` |
-| Recipes | `RECIPES_VIEW`, `RECIPES` |
-| Meal plan | `MEALPLAN_VIEW`, `RECIPES_MEALPLAN` |
-| Batteries | `BATTERIES_VIEW` (pages, current state, details and generic reads), `BATTERIES`, `BATTERIES_TRACK_CHARGE_CYCLE` (works without `BATTERIES_VIEW`, such as for a charger integration; without it the response carries only the new charge cycle's id), `BATTERIES_UNDO_CHARGE_CYCLE` (works without `BATTERIES_VIEW`) |
-| Equipment | `EQUIPMENT_VIEW` (pages, generic reads and manual downloads), `EQUIPMENT` |
-| Calendar | `CALENDAR_VIEW` (page, session iCal and sharing-link access), `CALENDAR` |
-| Master data | `MASTER_DATA_ADD` (create products, locations, quantity units, barcodes, stores and product groups; a child of `MASTER_DATA_EDIT`), `MASTER_DATA_EDIT` (edit and delete of products, locations, quantity units, barcodes, stores and product groups, quantity unit conversions, batteries, task categories and userfield values, delete and merge of chores, delete of tasks, and — with the label subsystem — printing itself; see [Adding a product, unit or location](#adding-a-product-unit-or-location)) |
-| Users | `USERS`, `USERS_READ`, `AUTH_AUDIT_VIEW` (read the [authentication audit](#authentication-audit); a child of `USERS_READ`), `USERS_CREATE`, `USERS_EDIT`, `USERS_EDIT_SELF` |
-| Everything | `ADMIN` |
+| Products | `PRODUCTS`, `PRODUCT_BARCODES`, `PRODUCT_GROUPS`, `PRODUCT_SUBSTITUTIONS`, `PRODUCT_MINIMUM_STOCK`, `MQTT_PRODUCT_ENTITIES` |
+| Locations, stores and units | `LOCATIONS`, `STORAGE_CLASSES`, `STORES`, `QUANTITY_UNITS`, `QUANTITY_UNIT_CONVERSIONS` |
+| Shopping | `SHOPPING_LISTS`, `SHOPPING_LIST_ITEMS` |
+| Recipes and meal plan | `RECIPES`, `RECIPE_INGREDIENTS`, `RECIPE_NESTINGS`, `MEAL_PLAN_ENTRIES`, `MEAL_PLAN_SECTIONS` |
+| Household | `CHORES`, `TASKS`, `TASK_CATEGORIES`, `BATTERIES`, `EQUIPMENT` |
+| Custom data | `USERFIELDS`, `USERENTITIES`, `USEROBJECTS` |
+| Administration | `USER_ACCOUNTS`, `ROLES`, `LABEL_PRINTERS` |
 
-Two shapes recur across domains: a bare domain permission (`STOCK`, `CHORES`, …) generally
-gates viewing and managing that domain's master data and history, while the `_VIEW` leaf
-specifically is the narrower "read the current state" grant introduced for domain reads. A
-caller who can print a label needs `MASTER_DATA_EDIT` *and* the relevant domain's `_VIEW`
-leaf together — see [Label printing](label-printing.md).
+Other actions have specific permissions.
+
+| Action | Permission |
+|---|---|
+| Track or undo a chore | `CHORE_TRACK_EXECUTION` or `CHORE_UNDO_EXECUTION` |
+| Assign or merge chores | `CHORES_ASSIGN` or `CHORES_MERGE` |
+| Complete or reopen a task | `TASKS_MARK_COMPLETED` or `TASKS_UNDO_EXECUTION` |
+| Record or undo a battery charge | `BATTERIES_TRACK_CHARGE_CYCLE` or `BATTERIES_UNDO_CHARGE_CYCLE` |
+| Upload or delete a userfield file | `USERFILES_CREATE` or `USERFILES_DELETE`. Reading it requires access to every owning record. |
+| Print, reprint, promote or cancel | See [Label printing](label-printing.md). |
+
+For files under `productpictures`, `recipepictures`, `equipmentmanuals` and
+`userpictures`, the corresponding prefixes are `PRODUCT_PICTURES`, `RECIPE_PICTURES`,
+`EQUIPMENT_MANUALS` and `USER_PICTURES`. Each has separate `_READ`, `_CREATE` and
+`_DELETE` permissions. Replacing a file needs both delete and create access.
+Your own profile picture has separate self-service rules.
 
 ## Keycloak accounts {: #keycloak-accounts }
 

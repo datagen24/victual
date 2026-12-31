@@ -12,9 +12,12 @@ casually, and existing contracts are stable across releases.
 
 ## API keys
 
-**`/manageapikeys`** issues and revokes keys for your own account (an administrator sees
-everyone's). A key is shown once, at creation — copy it then, because it is not retrievable
-afterward. Send it on every request as the `VICTUAL-API-KEY` header. A request authenticates
+Use `/manageapikeys` to issue and revoke your own keys. Viewing other users' key
+metadata requires `API_KEYS_READ`. Revoking another user's key requires `API_KEYS_DELETE`
+and the right to administer its owner. Only `ADMIN` can rotate a key for someone else.
+Copy the key at creation. Victual shows the secret only once.
+
+Send the key on every request as the `VICTUAL-API-KEY` header. A request authenticates
 with a valid session cookie (the browser frontend) or a valid API key. An installation with
 [an OAuth issuer configured](../configuration.md#oauth-access-tokens) also accepts access tokens,
 described [below](#access-tokens).
@@ -52,18 +55,20 @@ to](roles-permissions.md#keycloak-accounts), narrowed by its scopes:
 
 | Scope | Allows |
 |---|---|
-| `victual:read.base` | Reading what the user can see, except medication records |
+| `victual:read.base` | Reading authorized household data such as stock, lists and recipes. Excludes medication records and server environment details. |
 | `victual:read.medications` | Reading the medication records the user can see: the `GET` routes under `/api/consumption` and `/api/refills` |
 | `victual:read.all` | Both of these |
 | `victual:shopping` | Adding, changing and removing shopping lists and their items |
 | `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and editing a stock entry |
 | `victual:catalog` | Creating and editing master data, and the external barcode lookup |
 
-These operations need `victual:read.base` or `victual:read.all` as well as the scope in the table:
+These operations also require `victual:read.base` or `victual:read.all`.
 
-- all stock operations of `victual:stock`
-- the external barcode lookup
-- adding missing products, or the missing ingredients of a recipe, to a shopping list
+- Stock bookings and entry corrections require read access for the receipt.
+  Undo needs `victual:stock` alone.
+- The external barcode lookup requires both catalog and read access.
+- Adding missing products or missing recipe ingredients to a shopping list requires
+  both shopping and read access.
 
 A medication that is kept as a product is ordinary stock. `victual:read.base` shows its name, amount,
 due date and bookings, and who booked it.
@@ -106,26 +111,22 @@ what the server fixtures do and do not show.
 
 The routes under `/api/consumption/recipes/{recipeId}/refill`, `/api/refills`,
 `/api/refills/notices` and `/api/refills/notices/ack` hold fills, orders, reorder rules and
-notices for a medication preset. A recipe the key's user cannot read answers `404`. Reads need
-`STOCK_VIEW` and a read share, and writes need the edit share. Every read takes an optional
+notices for a medication preset. Reads require `CONSUMPTION_PRESETS_READ`,
+`CONSUMPTION_REFILLS_READ` and ownership or a read share. A preset that the user
+cannot access returns `404`. Every read takes an optional
 `as_of` calendar date. See [Refills](prescription-refills.md) for the routes, the
 estimate and the notices. Victual sends nothing; a client polls the notices route.
 
 ## What a key can do
 
-An API key inherits exactly its owning user's permissions; it is not a separate,
-narrower-scoped credential. A read-only key (above) is the one narrowing: the same
-permissions, minus every write. Revoking the user's access, or deleting the user, revokes every
-key they hold. See [Roles and permissions](roles-permissions.md) for what a permission
-actually gates.
+Regular and MCP keys inherit their owner's current permissions. A read-only key
+also blocks writes. Disabling the owner blocks use of their keys until you enable
+the account again. See [Roles and permissions](roles-permissions.md).
 
-That includes field-level reads, which matters when you are writing a client: a field the
-key's owner may not see is **absent from the response object**, not `null`. The distinction
-is deliberate — `stock_log.price` is legitimately `null` for a consumption, and "there was
-no price" has to stay tellable from "you may not see it" — so read such a field with a
-presence check rather than a null check, or arithmetic over it produces `NaN`. Naming one
-in `query[]` or `order` is answered `400` rather than applied. Today the only fields this
-applies to are prices; [Prices](roles-permissions.md#prices) lists them.
+Check for a field's presence before using it. Victual omits [prices](roles-permissions.md#prices)
+and [server details](roles-permissions.md#server-details) the caller cannot see. A visible
+`stock_log.price` can still be `null` for a consumption. Filtering or sorting on a hidden
+price field with `query[]` or `order` returns `400`.
 
 ## Undo responses
 

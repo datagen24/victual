@@ -15,8 +15,12 @@ than re-running whatever booking produced it.
 
 **In the browser:**
 
-- **`/labeltemplates`** and **`/labeltemplate/{id}`** — the label designer. Requires
-  `ADMIN`, since templates and printers are administration while printing itself is not.
+- **`/labeltemplates`** lists templates with `LABEL_TEMPLATES_READ` and
+  `LABEL_TEMPLATE_VERSIONS_READ`. The designer at `/labeltemplate/{id}` also requires
+  `LABEL_PRINTERS_READ`, `LABEL_MEDIA_PROFILES_READ`, `LABEL_DRIVERS_READ` and
+  `LABEL_ASSETS_READ`. Creating a template requires `LABEL_TEMPLATES_CREATE`. Editing,
+  previewing and publishing require `LABEL_TEMPLATES_UPDATE`. Uploading assets and
+  adding starter fonts require `LABEL_ASSETS_CREATE`.
   A template is validated against its own document model on every save; the designer
   cannot produce anything the validator would reject. Creating a template asks for the
   entity kind it is for — one of the six above. A text element needs a stored font, because
@@ -77,9 +81,15 @@ than re-running whatever booking produced it.
   - *Shrink, to a floor* makes the type smaller, down to the smallest size, then refuses.
 
   A refused preview or print names the element in the designer and on the job.
-- **`/labelprinters`** — register and edit workers and printers, issue worker credentials,
-  renderer credentials or pairing material, and revoke them. Requires `ADMIN`.
-- **`/labelprintjobs`** — the job queue, with the printer each job targets. States include
+- **`/labelprinters`** requires `LABEL_WORKERS_READ`, `LABEL_PRINTERS_READ` and
+  `LABEL_DRIVERS_READ`. Register a worker with `LABEL_WORKERS_CREATE`. Editing a
+  worker, issuing credentials, pairing and revoking access require `LABEL_WORKERS_UPDATE`.
+  Creating or changing a printer requires `LABEL_PRINTERS_CREATE` or `LABEL_PRINTERS_UPDATE`
+  respectively, plus the media profile, driver and asset reads above. Deleting a printer
+  requires `LABEL_PRINTERS_DELETE`.
+- **`/labelprintjobs`** shows the queue and the printer each job targets. It requires
+  `PRINT_JOBS_READ`, `PRINT_ATTEMPTS_READ`, `LABEL_PRINTERS_READ`,
+  `LABEL_PRINTER_STATUS_READ` and `LABEL_RENDER_REQUESTS_READ`. States include
   `awaiting_artifact`, `queued`, `claimed`, `sent`, `reported`, `failed`, `blocked`,
   `uncertain`, `uncertain_but_reported`, `awaiting_authorization`, `cancelled` and
   `dead_lettered`. A `printed` outcome appears as `reported` in this view.
@@ -109,14 +119,17 @@ The entity pages expose printing without typing these paths. Locations also reta
 add `/print-subtree` for the batch above. Its body takes `include_root`,
 `reprint_existing` and `dry_run`, each `false` unless sent.
 
-Printing new or revised data requires `MASTER_DATA_EDIT` *and* the domain read permission
-for what is being printed — `STOCK_VIEW`
-for a location, product or stock entry, `RECIPES_VIEW`, `CHORES_VIEW`, or `BATTERIES_VIEW` —
-because printing a physical, hard-to-recall label is treated as editing master data, not as a
-read. A reprint, a promotion and a cancellation check only `MASTER_DATA_EDIT`: none of the
-three reads a fresh value, so the domain grant a capture needs does not apply. A print call
-answers 202: the job exists, but it is not finished until a worker has produced bytes Victual
-has verified.
+New and revised prints require `LABELS_PRINT` and access to the record. A location,
+product, recipe, chore or battery requires `LOCATIONS_READ`, `PRODUCTS_READ`,
+`RECIPES_READ`, `CHORES_READ` or `BATTERIES_READ` respectively. A stock entry needs
+both `STOCK_ENTRIES_READ` and `PRODUCTS_READ`. Victual also checks the fields the
+template uses. A stock entry label with the unit name needs `QUANTITY_UNITS_READ`,
+for example.
+
+Reprinting retained bytes requires `LABEL_JOBS_REPRINT`, cancelling a job requires
+`LABEL_JOBS_CANCEL` and promoting a preview requires `LABEL_ARTIFACTS_PROMOTE`.
+These operations capture no fresh data. A print request returns `202` when the job
+exists. A worker still has to produce bytes that Victual verifies.
 
 **Purchasing.** The purchase and inventory-correction forms carry their own "label per
 booking" / "label per unit" choice (the `stock_label_type` field). When a booking adds
@@ -157,14 +170,13 @@ Some labels are never restored and are not mentioned in the notice: labels retir
 this version, and labels retired by deleting a product or undoing a purchase. A scan of them
 still answers `retired`. A refused undo changes no label and shows no label message.
 
-Undoing needs `STOCK_EDIT` and nothing else. Scanning a restored label still needs
-`STOCK_VIEW`. A print job that existed when the label retired is not printed after the label
-comes back, even if a retry was authorized; request a new print or reprint instead. API clients
+Undoing a stock booking requires `STOCK_BOOKINGS_UNDO`. Scanning a restored stock
+entry label needs `STOCK_ENTRIES_READ` and `PRODUCTS_READ`. Restoring a label does
+not restart old jobs, even after an authorized retry. Request a new print or reprint. API clients
 read the same counts from the `Victual-Label-Revival` response header of the three undo
 operations ([REST API](rest-api.md)).
 
-**Registering a printer and a worker.** Use the forms on `/labelprinters` (`ADMIN`), in
-this order:
+**Registering a printer and a worker.** On `/labelprinters`, follow these steps.
 
 1. Save a worker in declared or paired mode in the worker form.
 2. Select the worker. **Issue credential or pairing material** issues the worker key

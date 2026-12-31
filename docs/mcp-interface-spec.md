@@ -158,12 +158,9 @@ and it is small:
    (default/MCP) and the read-only checkbox for MCP keys.
 5. **A self-describing capabilities endpoint**, `GET /api/user/capabilities`: returns
    `{ key_type, read_only, permissions: [...] }` for the *acting* credential, callable
-   by any authenticated key about itself. This exists because capability-reflecting
-   tool listing (§5, Open question 2) needs it and nothing provides it today —
-   `GET /api/users/{id}/permissions` is ADMIN-gated
-   (`controllers/Api/UsersApiController.php:210`), so an ordinary key cannot learn its
-   own permission set. New endpoint rather than new fields on `GET /api/user`, per the
-   roadmap's additive-API ground rule.
+   by any authenticated key about itself. The sidecar uses this endpoint to list tools.
+   `GET /api/users/{id}/permissions` checks the account and role grant reads in
+   `User::GRANT_READS` and is unnecessary for a key checking its own access.
 
 > **Amended 2026-09-19, as built (issue #208).**
 >
@@ -181,8 +178,8 @@ and it is small:
 >    → rejected" row would have nothing to hold it. The header only narrows: a type
 >    outside regular and MCP matches nothing.
 > 4. **`GET /api/user/capabilities`** answers `key_type: null` and `read_only: false` for
->    a session. Its `permissions` are the resolved `*_VIEW`-style names from
->    `controllers/Users/User.php`, sorted.
+>    a session. Its `permissions` are the sorted, resolved permission names.
+>    Tools check each required action and read permission, such as `STOCK_ENTRIES_READ`.
 > 5. **MCP keys otherwise behave like regular keys:** hashed at rest, finite expiry,
 >    rotatable. Rotation keeps the type and the read-only flag.
 
@@ -653,7 +650,8 @@ Decided for [plan 22](plans/landed/22-medication-tracking.md) and recorded in
 - **Medications appear as ordinary stock.** A medication product and its quantity are visible
   to `stock_overview`, `expiring_soon`, `missing_products` and `find_product`, and
   `consume_product` can book any product, because Victual's stock routes do not distinguish
-  them and shared stock is visible to every `STOCK_VIEW` holder. The sidecar adds no
+  them. Reading shared stock needs `STOCK_ENTRIES_READ` and `PRODUCTS_READ`.
+  Tools that resolve unit names also need `QUANTITY_UNITS_READ`. The sidecar adds no
   medication filter. A deployment that does not want a medication product seen by an
   assistant should not issue that assistant's key to a user who can see it.
 - **`recipes_i_can_cook` reads food recipes only.** Consumption recipes are separate tables and
