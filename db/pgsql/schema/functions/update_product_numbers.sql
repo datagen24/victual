@@ -4,6 +4,7 @@ LANGUAGE plpgsql VOLATILE SECURITY INVOKER AS $$
 DECLARE
 	result victual_auth.domain_result := (true, NULL, '{}'::jsonb, 'true'::jsonb);
 	field record;
+	amount double precision;
 	amounts double precision[] := '{}';
 	assignments text[] := '{}';
 	invalid_column text;
@@ -20,17 +21,18 @@ BEGIN
 
 	-- Cast all supplied values before deciding a refusal. PostgreSQL evaluates
 	-- the finite CHECKs in constraint-name order after checking NOT NULL.
-	FOR field IN SELECT key, value::double precision AS amount
+	FOR field IN SELECT key, value
 		FROM jsonb_each_text(p_fields) ORDER BY key COLLATE "C"
 	LOOP
 		IF field.key NOT IN ('calories', 'min_stock_amount', 'quick_consume_amount', 'quick_open_amount', 'quick_refill_amount', 'tare_weight') THEN
 			RAISE EXCEPTION 'Unknown product numeric field' USING ERRCODE = '22023';
 		END IF;
-		amounts := array_append(amounts, field.amount);
+		amount := field.value::double precision;
+		amounts := array_append(amounts, amount);
 		assignments := array_append(assignments, format('%I = $1[%s]', field.key, cardinality(amounts)));
-		IF field.amount IS NULL AND field.key <> 'calories' THEN
+		IF amount IS NULL AND field.key <> 'calories' THEN
 			required_is_null := true;
-		ELSIF invalid_column IS NULL AND NOT (field.amount > '-Infinity' AND field.amount < 'Infinity') THEN
+		ELSIF invalid_column IS NULL AND NOT (amount > '-Infinity' AND amount < 'Infinity') THEN
 			invalid_column := field.key;
 		END IF;
 	END LOOP;
