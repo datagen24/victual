@@ -471,9 +471,9 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	// ============================================================ workers
 
 	/**
-	 * A non-administrator creating a worker gets 403 and no worker row is written.
+	 * Creating a worker without LABEL_WORKERS_CREATE returns 403 and writes no row.
 	 */
-	public function testWorkerCreationRefusesACallerWithoutAdmin(): void
+	public function testWorkerCreationRequiresWorkerCreate(): void
 	{
 		$before = self::Counts();
 		$response = self::Send('POST', '/api/labels/workers', ['name' => 'Smuggled worker', 'configuration_mode' => 'declared'], self::$operatorKey);
@@ -883,10 +883,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * The driver schema route answers 403 to a caller without admin.
+	 * The driver schema route answers 403 to a caller without LABEL_DRIVERS_READ.
 	 */
 	#[Depends('testWorkerRegistersItsDriverVersions')]
-	public function testTheDriverSchemaRouteRefusesANonAdmin(): void
+	public function testTheDriverSchemaRouteRequiresDriverRead(): void
 	{
 		self::assertSame(403, self::Send('GET', '/api/labels/drivers/brother.ql/schemas/1.0', null, self::$operatorKey)['status']);
 	}
@@ -921,10 +921,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A non-administrator creating a printer gets 403 and no printer row is written.
+	 * Creating a printer without LABEL_PRINTERS_CREATE returns 403 and writes no row.
 	 */
 	#[Depends('testWorkerRegistersItsDriverVersions')]
-	public function testPrinterCreationRefusesACallerWithoutAdmin(): void
+	public function testPrinterCreationRequiresPrinterCreate(): void
 	{
 		$before = self::Counts();
 
@@ -1022,9 +1022,9 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	// ============================================================ templates
 
 	/**
-	 * Listing and creating templates both answer 403 to a non-administrator, and no template row is written.
+	 * Listing and creating templates both answer 403 to a print-only operator, and no template row is written.
 	 */
-	public function testTemplateRoutesRefuseACallerWithoutAdmin(): void
+	public function testTemplateRoutesRequireTemplateGrants(): void
 	{
 		$before = self::Counts();
 
@@ -1356,9 +1356,9 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Listing and uploading assets both answer 403 to a non-administrator.
+	 * Listing and uploading assets both answer 403 to a print-only operator.
 	 */
-	public function testTheAssetRoutesRefuseACallerWithoutAdmin(): void
+	public function testTheAssetRoutesRequireAssetGrants(): void
 	{
 		self::assertSame(403, self::Send('GET', '/api/labels/assets', null, self::$operatorKey)['status']);
 		self::assertSame(403, self::Send('POST', '/api/labels/assets', ['name' => 'X'], self::$operatorKey)['status']);
@@ -1897,7 +1897,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * An administrator can fetch an artifact's preview PNG, a non-administrator gets 403 and an unknown artifact is refused with not_found.
+	 * An administrator can fetch an artifact's preview PNG, an operator with only print and target grants gets 403 and an unknown artifact is refused with not_found.
 	 */
 	#[Depends('testTheRendererClaimsRendersAndAttachesAnArtifactToTheWaitingJob')]
 	public function testThePreviewImageRouteRequiresRenderAccess(): void
@@ -2220,7 +2220,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	// The three states this view is read for are each put there by a different test: the
 	// cancellation, the printed outcome, and the name the printer was given.
 	/**
-	 * The job list reports the printed job as reported with its printer's current name and shows the cancelled job as cancelled; a non-administrator gets 403.
+	 * The job list reports the printed job as reported with its printer's current name and shows the cancelled job as cancelled; an operator with only print and target grants gets 403.
 	 */
 	#[Depends('testCancellingAnUnclaimedJobDeadLettersItsOutboxRow')]
 	#[Depends('testTheWorkerReportsAPrintAndTheJobIsCompleted')]
@@ -2409,7 +2409,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A preview without a usable printer is refused with inactive_printer, and a non-administrator gets 403.
+	 * A preview without a usable printer is refused with inactive_printer, and an operator with only print and target grants gets 403.
 	 */
 	#[Depends('testASamplePreviewInventsItsValuesAndCannotBePromoted')]
 	public function testAPreviewNeedsAResolvablePrinter(): void

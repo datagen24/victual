@@ -85,9 +85,9 @@ class RbacTest extends PgsqlSchemaTestCase
 		'SystemApiController' => 'GetConfig is a deliberate, documented allowlist of non-sensitive settings (SystemApiController::EXPOSED_SETTINGS); GetSystemInfo/GetSystemTime/GetDbChangedTime/GetLocalizationStrings carry no household data either, and GetSystemInfo leaves its server environment fields out for a caller without ADMIN (ApplicationService::ENVIRONMENT_FIELDS)',
 		'OpenApiController' => 'ApiKeysList is the caller\'s own keys (self-scoped); DocumentationSpec/DocumentationUi describe the API shape, not data',
 
-		// Explicitly ADMIN-gated - verified by grep for User::CheckPermission(...PERMISSION_ADMIN) in each file.
-		'LabelPrintJobsController' => 'Both GET methods (Index, Printers) require PERMISSION_ADMIN directly',
-		'LabelTemplatesController' => 'Both GET methods (TemplatesList, TemplateEditor) require PERMISSION_ADMIN directly',
+		// Label page permissions are exercised by HouseholdPagesTest.
+		'LabelPrintJobsController' => 'The monitor and printer pages check the reads in LabelPermissions',
+		'LabelTemplatesController' => 'The list and editor check the reads in LabelPermissions',
 
 		// Mixed gated/self-scoped controllers: the gated methods are individually verified
 		// (grep for User::CheckPermission), and the self-scoped ones return only the calling
@@ -101,9 +101,9 @@ class RbacTest extends PgsqlSchemaTestCase
 		'ConnectedAppsController' => 'ConnectedAppsPage lists the caller\'s own connected apps (self-scoped)',
 		'ConnectedAppsApiController' => 'ListConnectedApps is the caller\'s own data (self-scoped)',
 		'RolesApiController' => 'ListRoles/ListPermissions/ListUserRoles all require USERS_READ directly',
-		'LabelsApiController' => 'LocationContext requires STOCK_VIEW and Context requires FieldCatalogue::DomainPermission($kind); Resolve is the public grocycode/label lookup, deliberately reachable pre-authentication (it has to resolve a scanned label before anyone is logged in)',
-		'LabelPrintersApiController' => 'Dispatch requires PERMISSION_ADMIN before routing to any sub-action',
-		'LabelTemplatesApiController' => 'Dispatch and PreviewImage both require PERMISSION_ADMIN directly',
+		'LabelsApiController' => 'Context and resolution check the target reads. Operate checks each action and fresh captures check each field',
+		'LabelPrintersApiController' => 'Dispatch checks printer, worker, driver or job grants by route name',
+		'LabelTemplatesApiController' => 'Dispatch checks template and asset grants by route name. PreviewImage checks render and live data reads',
 
 		// Machine-credential authenticated, not household-permission gated - the paired
 		// render worker's own crypto material stands in for a permission check, the same

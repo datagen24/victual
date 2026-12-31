@@ -21,8 +21,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
  * stock entry) say nothing about a private consumption recipe, its note, its events or any refill
  * date, whatever the stock under them has been through.
  *
- * Every read below is made with the permission an ordinary stock reader holds (STOCK_VIEW) and
- * nothing else. The surfaces covered are the ones a label has: the capture a print or a live
+ * Captures use only the stock and catalog reads needed by the fields.
+ * The tests cover the capture a print or a live
  * preview takes, the sample capture a preview invents, the print job and its outbox event, the
  * render request, the scan (`LabelIdentityService::Resolve()`), the context read, and the
  * snapshot a retired label keeps. The scan and context routes are also read over HTTP in
@@ -124,10 +124,12 @@ class OrganizerLabelDisclosureTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	/** What an ordinary stock reader may do: read stock, and nothing else. */
+	/** The five resources named in the stock, product and location field catalogues. */
 	private static function reader(): \Closure
 	{
-		return static fn (string $permission): bool => $permission === 'STOCK_VIEW';
+		return static fn (string $permission): bool => in_array($permission, [
+			'LOCATIONS_READ', 'PRODUCTS_READ', 'PRODUCT_GROUPS_READ', 'STOCK_ENTRIES_READ', 'QUANTITY_UNITS_READ'
+		], true);
 	}
 
 	private static function target(string $kind): int
@@ -223,7 +225,33 @@ class OrganizerLabelDisclosureTest extends PgsqlSchemaTestCase
 			'the stock entry label shows what the organizer holds after the recipe consumption');
 	}
 
-	public function testACallerWithoutStockViewCannotCaptureAnyKind(): void
+	public function testRelatedFieldsRequireTheirOwnReads(): void
+	{
+		$reader = self::reader();
+		foreach ([
+			'product.group' => 'PRODUCT_GROUPS_READ',
+			'stock_entry.product_name' => 'PRODUCTS_READ',
+			'stock_entry.qu_name' => 'QUANTITY_UNITS_READ',
+			'stock_entry.location_name' => 'LOCATIONS_READ',
+		] as $field => $required)
+		{
+			$kind = explode('.', $field)[0];
+			$capture = new LabelCaptureService(self::$db, static fn (string $permission): bool => $permission !== $required && $reader($permission));
+			try
+			{
+				self::tx(fn () => $capture->Capture($kind, self::target($kind), null, [$field], 'en', 'UTC', 9000));
+				self::fail("Captured $field without $required");
+			}
+			catch (LabelValidationException $error)
+			{
+				self::assertSame('forbidden', $error->errorCode);
+				self::assertSame($field, $error->field);
+				self::assertStringContainsString($required, $error->getMessage());
+			}
+		}
+	}
+
+	public function testACallerWithoutReadsCannotCaptureAnyKind(): void
 	{
 		$nobody = new LabelCaptureService(self::$db, static fn (string $permission): bool => false);
 
@@ -233,7 +261,7 @@ class OrganizerLabelDisclosureTest extends PgsqlSchemaTestCase
 			try
 			{
 				self::tx(fn () => $nobody->Capture($kind, self::target($kind), null, [$field], 'en', 'UTC', 9000));
-				self::fail("$kind: a caller without STOCK_VIEW captured $field");
+				self::fail("$kind: a caller without read grants captured $field");
 			}
 			catch (LabelValidationException $error)
 			{
