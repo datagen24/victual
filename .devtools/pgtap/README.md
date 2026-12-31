@@ -137,6 +137,10 @@ The refusal cases check that an unlisted gain or loss raises SQLSTATE VP057
 naming the account and each leaf, that the seed refuses a catalog leaf under the wrong parent, and
 that a custom role holding the household manager's name is left alone.
 
+The [group tests](group-permissions.sql) check the five leaves in plan 42 piece 11,
+the upgrade comparison for users, roles and keys, and the permissions a member keeps
+when a group or role is removed.
+
 The last block reads `pg_proc` for `IMMUTABLE`
 and `PARALLEL SAFE`, and counts this transaction's table scans in `pg_stat_xact_user_tables` around a
 sample of every kind of input. A control read of `products` shows that the counter moves.
@@ -550,6 +554,9 @@ that is new or changed since 0322 names the issue instead.
 | `permission_snapshot_record` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_differences` | function | 0320 | `042-permission-catalog.sql` |
 | `permission_upgrade_assert` | function | 0320 | `042-permission-catalog.sql` |
+| `permission_group_seed` | function | 0333, issue #1111 | `group-permissions.sql` |
+| `user_roles_resolved`, `user_permissions_resolved`, `uihelper_user_permissions` | views | 0333, issue #1111 | `group-permissions.sql` |
+| `user_groups`, `group_members`, `group_roles` | tables | 0333 | `group-permissions.sql` |
 | `victual_auth.record` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_session` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_api_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |

@@ -248,6 +248,13 @@ class OAuthScopes
 		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
 	}
 
+	/** For impact previews only. File reads apply on file routes, never as a general token ceiling. */
+	public static function PermissionsAcrossRoutes(array $scopes): array
+	{
+		$permissions = self::PermissionsOf($scopes);
+		return in_array(self::READ_BASE, self::Expand($scopes), true) ? [...$permissions, ...self::FILE_READS] : $permissions;
+	}
+
 	/** Whether the scopes allow no write, which makes the token read-only (ADR-0055 decision 5). */
 	public static function AreReadOnly(array $scopes): bool
 	{

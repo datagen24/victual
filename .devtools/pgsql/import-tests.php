@@ -828,6 +828,11 @@ unlink($precisionSource);
 // not expect, which must make the import refuse.
 echo PHP_EOL . 'I. Permission comparison on import (ADR-0057 decision 2, migration 0320)' . PHP_EOL;
 
+$target = Target($dbName);
+$target->exec("INSERT INTO user_groups (id, name) VALUES (8100, 'prior group')");
+$target->exec("INSERT INTO group_members (group_id, user_id) SELECT 8100, id FROM users WHERE id = 1");
+$target->exec("INSERT INTO group_roles (group_id, role_id) SELECT 8100, id FROM roles WHERE code = 'ADMIN'");
+$target = null;
 $permissionSource = $scratch . '/permissions.db';
 copy($fixture, $permissionSource);
 $source = new \PDO('sqlite:' . $permissionSource);
@@ -836,6 +841,10 @@ $source->exec("INSERT INTO users (id, username, password) VALUES (8101, 'p42-tas
 $source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8101, id FROM permission_hierarchy WHERE name = 'TASKS'");
 $source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8102, id FROM permission_hierarchy WHERE name = 'MASTER_DATA_EDIT'");
 $source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8104, id FROM permission_hierarchy WHERE name = 'STOCK'");
+$source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8101, id FROM permission_hierarchy WHERE name = 'USERS_READ'");
+$source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8102, id FROM permission_hierarchy WHERE name = 'USERS_EDIT'");
+$source->exec("CREATE TABLE user_groups (id INTEGER PRIMARY KEY, name TEXT)");
+$source->exec("INSERT INTO user_groups VALUES (8101, 'custom source group')");
 
 $source = null;
 [$code, $output] = RunImport($dataPath, $permissionSource, ['--force']);
@@ -846,6 +855,17 @@ $checkLine = implode('', array_filter($messages, fn($m) => str_contains($m, 'per
 Check('the comparison ran and passed', $permissionFailure === '' && $checkLine !== '',
 	'a permission check line, no exception', $permissionFailure !== '' ? $permissionFailure : ($checkLine === '' ? 'no permission check line' : trim($checkLine)));
 $resolves = fn(int $userId, string $leaf) => (int)Scalar($target, "SELECT COUNT(*) FROM user_permissions_resolved WHERE user_id = $userId AND permission_name = '$leaf'");
+foreach (['user_groups', 'group_members', 'group_roles'] as $table)
+{
+	$count = (int)Scalar($target, "SELECT COUNT(*) FROM $table");
+	Check("no old or source group data remains in $table", $count === 0, '0 rows', "$count rows");
+}
+Check('USERS_READ gives read-only access to groups', $resolves(8101, 'GROUPS_READ') === 1 && $resolves(8101, 'GROUP_MEMBERS_UPDATE') === 0,
+	'1 and 0', $resolves(8101, 'GROUPS_READ') . ' and ' . $resolves(8101, 'GROUP_MEMBERS_UPDATE'));
+foreach (['GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE'] as $leaf)
+{
+	Check("USERS_EDIT gives the imported account $leaf", $resolves(8102, $leaf) === 1, '1', (string)$resolves(8102, $leaf));
+}
 Check('a TASKS holder gains task delete, change (a)', $resolves(8101, 'TASKS_DELETE') === 1, '1', (string)$resolves(8101, 'TASKS_DELETE'));
 Check('a MASTER_DATA_EDIT holder without TASKS loses it, change (a)', $resolves(8102, 'TASKS_DELETE') === 0, '0', (string)$resolves(8102, 'TASKS_DELETE'));
 Check('a MASTER_DATA_EDIT holder keeps chore delete', $resolves(8102, 'CHORES_DELETE') === 1, '1', (string)$resolves(8102, 'CHORES_DELETE'));
@@ -865,6 +885,18 @@ Check('an unexpected tree makes the import refuse', str_contains($permissionFail
 	'the misplaced leaf named', $permissionFailure === '' ? 'no exception' : (str_contains($permissionFailure, 'PRODUCTS_READ (expected') ? 'named' : substr($permissionFailure, -300)));
 Check('the refused restore left no catalog row behind', (int)Scalar($target, "SELECT COUNT(*) FROM permission_hierarchy WHERE name = 'LABELS_ADMIN'") === 0,
 	'0 rows', Scalar($target, "SELECT COUNT(*) FROM permission_hierarchy WHERE name = 'LABELS_ADMIN'") . ' rows');
+
+// The later group seed must abort the entire permission restore, including 0320.
+$source = new \PDO('sqlite:' . $permissionSource);
+$source->exec("DELETE FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'");
+$source->exec("INSERT INTO permission_hierarchy (name, parent) SELECT 'GROUPS_DELETE', id FROM permission_hierarchy WHERE name = 'USERS_READ'");
+$source = null;
+[$code, $output] = RunImport($dataPath, $permissionSource, ['--force']);
+$refused = $code !== 0 && str_contains($output, 'GROUPS_DELETE must be under USERS_EDIT');
+Check('the import refuses a misplaced group permission', $refused,
+	'the misplaced leaf named', $refused ? 'named' : substr($output, -300));
+$restored = (int)Scalar($target, "SELECT COUNT(*) FROM permission_hierarchy WHERE name IN ('LABELS_ADMIN', 'GROUPS_READ')");
+Check('a refused group seed also rolls back the catalog', $restored === 0, '0 rows', "$restored rows");
 $target = null;
 unlink($permissionSource);
 

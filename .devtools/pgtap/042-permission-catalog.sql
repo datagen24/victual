@@ -22,8 +22,8 @@ SELECT is((SELECT COUNT(*)::INTEGER FROM permission_catalog_leaves()), 190,
 	'catalog: 180 resource leaves, 9 action leaves and LABELS_ADMIN');
 SELECT is((SELECT COUNT(*)::INTEGER FROM permission_catalog_leaves() WHERE name ~ '_(CREATE|READ|UPDATE|DELETE)$'), 180,
 	'catalog: 180 resource leaves, as plan 42 counts them');
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 232,
-	'tree: the 41 existing permissions, the 190 new rows and AUTH_AUDIT_VIEW of 0327');
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 237,
+	'tree: the 41 existing permissions, the 190 new rows, AUTH_AUDIT_VIEW and five group leaves');
 SELECT is((SELECT COUNT(*)::INTEGER FROM permission_catalog_leaves() c
 	LEFT JOIN permission_hierarchy ph ON ph.name = c.name
 	LEFT JOIN permission_hierarchy pp ON pp.id = ph.parent
@@ -31,7 +31,7 @@ SELECT is((SELECT COUNT(*)::INTEGER FROM permission_catalog_leaves() c
 	'tree: every catalog leaf sits under the parent the catalog gives it');
 SELECT is((SELECT COUNT(*)::INTEGER FROM (SELECT name FROM permission_catalog_leaves() GROUP BY name HAVING COUNT(*) > 1) d), 0,
 	'catalog: no leaf is listed twice');
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_tree WHERE id = (SELECT id FROM permission_hierarchy WHERE name = 'ADMIN')), 232,
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_tree WHERE id = (SELECT id FROM permission_hierarchy WHERE name = 'ADMIN')), 237,
 	'tree: ADMIN resolves every row, so holding ADMIN is still holding every leaf');
 
 CREATE FUNCTION pg_temp.parent_of(leaf TEXT) RETURNS TEXT LANGUAGE sql AS
@@ -49,9 +49,8 @@ SELECT is(pg_temp.parent_of('USERFIELDS_READ'), 'ADMIN', 'tree: the open definit
 SELECT is(pg_temp.parent_of('SHOPPING_LISTS_CREATE'), 'SHOPPINGLIST_ITEMS_ADD', 'tree: list header create under today''s item gate');
 SELECT is(pg_temp.parent_of('STOCK_BOOKINGS_UNDO'), 'STOCK_EDIT', 'tree: the undo action under STOCK_EDIT');
 SELECT is(pg_temp.parent_of('MASTER_DATA_ADD'), 'MASTER_DATA_EDIT', 'tree: existing permissions keep their parents');
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy WHERE name IN
-	('GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE', 'SERVICE_ACCOUNTS_MANAGE')), 0,
-	'tree: group and service leaves wait for the resources they gate');
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy WHERE name = 'SERVICE_ACCOUNTS_MANAGE'), 0,
+	'tree: service accounts wait for piece 12');
 
 -- Other files here commit users of their own after the migration ran, so only the bootstrap
 -- administrator is known to have existed then; part 2 checks every user after its own seed.
@@ -75,7 +74,7 @@ DELETE FROM user_permissions WHERE permission_id IN (SELECT ph.id FROM permissio
 DELETE FROM roles WHERE code = 'HOUSEHOLD_MANAGER';
 DELETE FROM permission_hierarchy WHERE name IN (SELECT name FROM permission_catalog_leaves() WHERE name <> 'LABELS_ADMIN');
 DELETE FROM permission_hierarchy WHERE name = 'LABELS_ADMIN';
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 42, 'rehearsal: the tree is back to its 41 permissions and AUTH_AUDIT_VIEW');
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 47, 'rehearsal: the tree holds the original 41 permissions and six later leaves');
 
 -- 9701 Adult, 9702 Child, 9703 Guest, 9704 direct MASTER_DATA_EDIT without TASKS,
 -- 9705 direct TASKS only, 9706 no grants, 9707 ADMIN role; keys on 9701 and 9704; a custom role
@@ -97,7 +96,7 @@ CREATE TEMPORARY TABLE before_guest AS SELECT permission_name FROM user_permissi
 CREATE TEMPORARY TABLE snap AS SELECT permission_snapshot_record() AS s;
 SELECT cmp_ok(jsonb_array_length((SELECT s->'principals' FROM snap)), '>=', 12, 'rehearsal: the snapshot records every user, role and key');
 SELECT lives_ok($$ SELECT permission_catalog_seed() $$, 'rehearsal: the seed runs');
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 232, 'rehearsal: the seed restores all 190 rows');
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 237, 'rehearsal: the seed restores all 190 rows');
 SELECT is((SELECT COUNT(*)::INTEGER FROM users u WHERE NOT EXISTS (
 	SELECT 1 FROM user_permissions up JOIN permission_hierarchy p ON p.id = up.permission_id
 	WHERE up.user_id = u.id AND p.name = 'USERFIELDS_READ')), 0,
@@ -138,7 +137,7 @@ SELECT set_eq($$ SELECT permission_name FROM user_permissions_resolved WHERE use
 	$$ SELECT permission_name FROM before_guest $$, 'Guest: the same existing permissions after as before');
 
 SELECT lives_ok($$ SELECT permission_catalog_seed() $$, 'seed: a second run succeeds');
-SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 232, 'seed: a second run adds no row');
+SELECT is((SELECT COUNT(*)::INTEGER FROM permission_hierarchy), 237, 'seed: a second run adds no row');
 
 -- Part 3: refusals ---------------------------------------------------------------------------------
 
