@@ -2,6 +2,8 @@
 --
 -- Updates the inverse conversion and rebuilds the affected cache rows, refusing an out-of-range factor
 CREATE OR REPLACE FUNCTION trg_quantity_unit_conversions_UPD() RETURNS TRIGGER AS $$
+DECLARE
+	disjoint boolean;
 BEGIN
 	IF victual_tracing() THEN
 		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id));
@@ -32,12 +34,26 @@ BEGIN
 		AND product_id IS NOT DISTINCT FROM OLD.product_id
 		AND id <> NEW.id;
 
+	-- A shared endpoint selects both direct directions of the old pair.
+	disjoint := OLD.from_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id)
+		AND OLD.to_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id);
+	IF disjoint THEN
+		-- Wait before either refresh takes its snapshot. A concurrent edit
+		-- can replace a cache row while DELETE waits, leaving two copies
+		-- when the wider rebuild inserts that product's paths again.
+		LOCK TABLE cache__quantity_unit_conversions_resolved IN SHARE ROW EXCLUSIVE MODE;
+	END IF;
+
 	PERFORM refresh_quantity_unit_conversion_cache(NEW.from_qu_id, NEW.to_qu_id);
-	-- A shared endpoint selects both cached directions of the old pair in the refresh above.
-	-- For disjoint pairs, check paths through the old units after the new pair passes.
-	IF OLD.from_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id)
-		AND OLD.to_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id) THEN
-		PERFORM refresh_quantity_unit_conversion_cache(OLD.from_qu_id, OLD.to_qu_id);
+	IF disjoint THEN
+		-- A replacement path can avoid both old units. Global paths can also
+		-- omit intermediate units. Rebuild both directions for the affected
+		-- products while the cache still identifies the old pair.
+		PERFORM public.refresh_conversion_paths(OLD.from_qu_id, OLD.to_qu_id, ARRAY(
+			SELECT DISTINCT product_id FROM cache__quantity_unit_conversions_resolved
+			WHERE from_qu_id IN (OLD.from_qu_id, OLD.to_qu_id, NEW.from_qu_id, NEW.to_qu_id)
+				OR to_qu_id IN (OLD.from_qu_id, OLD.to_qu_id, NEW.from_qu_id, NEW.to_qu_id)
+		));
 	END IF;
 
 	PERFORM set_config('victual.in_quc_upd', '0', true);
