@@ -197,7 +197,7 @@
 			'targetName' => $location->name,
 			'printLabel' => $__t('Print a label for this location'),
 		])
-		@if(VICTUAL_FEATURE_FLAG_LABELS && isset($labelPrinters) && count($labelPrinters) > 0 && Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT))
+		@if(VICTUAL_FEATURE_FLAG_LABELS && isset($labelPrinters) && count($labelPrinters) > 0)
 		{{-- A batch over everything under this location, on the printer chosen above. Preview
 		first: it lists what would print and what is skipped, and Print queues exactly that.
 		A location that already has a valid label is skipped unless reprinting is ticked. --}}

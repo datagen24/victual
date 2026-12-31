@@ -1,6 +1,11 @@
 (function ()
 {
  var workers = [], printers = [], drivers = [];
+ function May(permission)
+ {
+  return (Victual.UserPermissions || []).some(function (row) { return row.permission_name === permission && Number(row.has_permission) === 1; });
+ }
+ var configurationReads = ['LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ'].every(May);
  /** Parses a JSON column that the objects API may return as a string. */
  function Decode(value) { return typeof value === 'string' ? JSON.parse(value) : value; }
  /** Shows a status line above the forms. */
@@ -121,6 +126,9 @@
  $('#label-printer-select').on('change', function ()
  {
   var value = $(this).val(), printer = value === '' ? null : printers[Number(value)];
+  var maySave = configurationReads && May(printer ? 'LABEL_PRINTERS_UPDATE' : 'LABEL_PRINTERS_CREATE');
+  $('#label-printer-form button[type=submit]').prop('disabled', !maySave);
+  $('#label-printer-move').prop('disabled', !printer || !maySave);
   $('#label-printer-name').val(printer ? printer.name : ''); $('#label-printer-connection').val(printer ? printer.connection : '');
   $('#label-printer-active').prop('checked', !printer || !!printer.active); $('#label-printer-default').prop('checked', !!printer && !!printer.is_default);
   if (!printer) return;
@@ -138,6 +146,8 @@
  $('#label-worker-select').on('change', function ()
  {
   var worker = SelectedWorker();
+  $('#label-worker-form button[type=submit]').prop('disabled', !May(worker ? 'LABEL_WORKERS_UPDATE' : 'LABEL_WORKERS_CREATE'));
+  $('#label-worker-credential, #label-renderer-credential, #label-worker-revoke').prop('disabled', !worker);
   $('#label-worker-name').val(worker ? worker.name : ''); $('#label-worker-mode').val(worker ? worker.configuration_mode : 'declared').prop('disabled', !!worker);
   $('#label-worker-active').prop('checked', !worker || !!worker.active); $('#label-worker-secret').text('');
   $('#label-worker-registered').text(!worker ? '' : worker.last_registered_at ? __t('Last registration: %s', worker.last_registered_at) : __t('This worker has not registered yet.'));

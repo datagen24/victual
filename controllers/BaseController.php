@@ -170,4 +170,16 @@ class BaseController
 
 		return $this->Render($response, $viewName, $data);
 	}
+
+	/** Return only the choices needed to print a label for this page's target. */
+	protected function LabelPrintersFor(string ...$reads): array
+	{
+		if (!VICTUAL_FEATURE_FLAG_LABELS || !User::HasPermissions(User::PERMISSION_LABELS_PRINT, ...$reads))
+		{
+			return [];
+		}
+
+		return iterator_to_array($this->DB->label_printers()->select('id, name, is_default')
+			->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'));
+	}
 }

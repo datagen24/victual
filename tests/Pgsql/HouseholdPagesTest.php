@@ -1984,6 +1984,29 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		];
 	}
 
+	#[\PHPUnit\Framework\Attributes\DataProvider('labelPrintingPages')]
+	public function testHouseholdPrintControlsRequireThePrintGrant(string $path, string $marker): void
+	{
+		$page = fn () => self::sendThroughTheStack('GET', $path, ['VICTUAL_FEATURE_FLAG_LABELS' => '1'], 'household-entry-narrow');
+		try
+		{
+			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name IN ('CHORES_READ', 'BATTERIES_READ')");
+			$reader = $page();
+			self::assertSame(200, $reader['status'], $path);
+			self::assertStringNotContainsString($marker, $reader['body']);
+			self::assertStringNotContainsString('Household label printer', $reader['body']);
+			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name = 'LABELS_PRINT'");
+			$operator = $page();
+			self::assertSame(200, $operator['status'], $path);
+			self::assertStringContainsString($marker, $operator['body']);
+			self::assertStringContainsString('Household label printer', $operator['body']);
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_permissions WHERE user_id = 9011 AND permission_id IN (SELECT id FROM permission_hierarchy WHERE name IN ('CHORES_READ', 'BATTERIES_READ', 'LABELS_PRINT'))");
+		}
+	}
+
 	/** The chore and battery pages render without a print action while the labels feature flag is off, and with it on offer the print action and name the configured printer. */
 	#[\PHPUnit\Framework\Attributes\DataProvider('labelPrintingPages')]
 	public function testChoreAndBatteryPagesOfferPrintingOnlyWhenLabelsAreEnabled(string $path, string $marker): void

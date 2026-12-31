@@ -273,9 +273,7 @@ class RecipesController extends BaseController
 			'selectedRecipeTotalCalories' => $totalCalories,
 			'mealplanSections' => User::HasPermissions(User::PERMISSION_MEAL_PLAN_SECTIONS_READ)
 				? $this->DB->meal_plan_sections()->orderBy('sort_number') : [],
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_RECIPES_READ)
 		];
 
 		if ($selectedRecipe)
@@ -350,9 +348,7 @@ class RecipesController extends BaseController
 			'recipeNestings' => $this->DB->recipes_nestings()->where('recipe_id', $recipeId),
 			'userfields' => UserfieldsService::GetInstance()->GetFields('recipes'),
 			'quantityUnitConversionsResolved' => $this->DB->cache__quantity_unit_conversions_resolved(),
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_RECIPES_READ)
 		]);
 	}
 

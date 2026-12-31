@@ -242,7 +242,7 @@
 									data-href="{{ $U('/product/') }}{{ $stockEntry->product_id }}">
 									{{ $__t('Edit product') }}
 								</a>
-								@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0 && Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT))
+								@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0)
 								<div class="dropdown-divider"></div>
 								<a class="dropdown-item stockentry-label-print"
 									data-target-id="{{ $stockEntry->id }}"

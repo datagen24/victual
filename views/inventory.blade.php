@@ -109,7 +109,7 @@
 			))
 			@endif
 
-			@if(VICTUAL_FEATURE_FLAG_LABELS)
+			@if(VICTUAL_FEATURE_FLAG_LABELS && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_LABELS_PRINT))
 			<div class="form-group">
 				<label for="stock_label_type">
 					{{ $__t('Stock entry label') }}

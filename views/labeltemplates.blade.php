@@ -4,6 +4,10 @@
 @section('viewJsName', 'labeltemplates')
 
 @section('content')
+@php
+$configurationReads = \Victual\Controllers\Users\User::HasPermissions('LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ');
+$mayDesign = $configurationReads && \Victual\Controllers\Users\User::HasPermissions('LABEL_PRINTERS_READ');
+@endphp
 <div class="row">
 	<div class="col">
 		<h1>{{ $__t('Label templates') }}</h1>
@@ -11,6 +15,7 @@
 			{{ $__t('A template is a design. Printing pins a published version of it, so a change here affects new labels and never one that has already been queued or printed.') }}
 		</p>
 
+		@if($configurationReads && \Victual\Controllers\Users\User::HasPermissions('LABEL_TEMPLATES_CREATE'))
 		<div class="form-inline mb-3">
 			<input type="text"
 				class="form-control mr-2"
@@ -25,11 +30,12 @@
 				<option value="battery">{{ $__t('Battery') }}</option>
 			</select>
 			<button class="btn btn-success"
-				id="create-template-button">
+				id="create-template-button" data-design="{{ $mayDesign ? 1 : 0 }}">
 				<i class="fa-solid fa-plus"></i>&nbsp;{{ $__t('Create a label template') }}
 			</button>
 		</div>
 
+		@endif
 		<div id="label-templates-message"
 			role="status"
 			aria-live="polite"></div>
@@ -48,10 +54,12 @@
 				@foreach($templates as $template)
 				<tr @if($template['archived_at'] !== null) class="text-muted" @endif>
 					<td class="fit-content">
+						@if($mayDesign)
 						<a class="btn btn-info btn-sm"
 							href="{{ $U('/labeltemplate/') }}{{ $template['id'] }}">
 							<i class="fa-solid fa-edit"></i>&nbsp;{{ $__t('Design') }}
 						</a>
+						@endif
 					</td>
 					<td>{{ $template['name'] }}</td>
 					<td>{{ $template['entity_kind'] }}</td>
