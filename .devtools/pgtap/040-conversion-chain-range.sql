@@ -8,9 +8,66 @@
 
 BEGIN;
 
-SELECT plan(17);
+SELECT plan(25);
 
-INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94012) g;
+INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94018) g;
+
+-- Moving 13→15 exposes 13→14→15 at 2^1023. If the move also makes 16→17→18
+-- out of range, the existing refusal for the new pair takes precedence.
+INSERT INTO locations (id, name) VALUES (94017, 'P40 shelf');
+INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+VALUES (94017, 'P40 product', 94017, 94017, 94017, 94017, 94017);
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (94013, 94015, 1);
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (94014, 94015, power(2::double precision, 511));
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (94013, 94014, power(2::double precision, 512));
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (94017, 94018, power(2::double precision, 512));
+CREATE TEMP TABLE conversions_before_move AS TABLE quantity_unit_conversions;
+CREATE TEMP TABLE cache_before_move AS TABLE cache__quantity_unit_conversions_resolved;
+
+SELECT throws_ok($$UPDATE quantity_unit_conversions SET from_qu_id = 94016, to_qu_id = 94017, factor = power(2::double precision, 511)
+	WHERE from_qu_id = 94013 AND to_qu_id = 94015$$, 'VQ952',
+	'This quantity unit conversion would make the conversion from P40 unit 94016 to P40 unit 94018 too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022',
+	'move: the invalid chain at the new pair is reported first');
+SELECT throws_ok($$UPDATE quantity_unit_conversions SET from_qu_id = 94016, to_qu_id = 94017
+	WHERE from_qu_id = 94013 AND to_qu_id = 94015$$, 'VQ952', NULL,
+	'move: a valid new pair is refused when removing the old pair exposes an invalid chain');
+SELECT bag_eq('SELECT * FROM quantity_unit_conversions', 'SELECT * FROM conversions_before_move',
+	'move: the refused update preserves the conversions and their inverses');
+SELECT bag_eq('SELECT * FROM cache__quantity_unit_conversions_resolved', 'SELECT * FROM cache_before_move',
+	'move: the refused update rolls back cache changes at the new pair');
+
+-- The product has two routes from 31 to 34. Moving 32→33 removes the shorter one.
+INSERT INTO quantity_units (id, name) SELECT g, 'P40 route unit ' || g FROM generate_series(94031, 94046) g;
+INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+VALUES (94031, 'P40 alternate route', 94017, 94031, 94031, 94031, 94031);
+INSERT INTO quantity_unit_conversions (product_id, from_qu_id, to_qu_id, factor)
+SELECT 94031, a, b, 1 FROM (VALUES (94031, 94032), (94032, 94033), (94033, 94034),
+	(94031, 94035), (94035, 94036), (94036, 94037), (94037, 94034)) AS edges(a, b);
+CREATE TEMP VIEW alternate_route AS SELECT from_qu_id, to_qu_id, factor, path
+FROM cache__quantity_unit_conversions_resolved WHERE product_id = 94031
+	AND (from_qu_id, to_qu_id) IN ((94031, 94034), (94034, 94031));
+SELECT bag_eq('SELECT path FROM alternate_route',
+	$$VALUES ('/94031/94032/94033/94034/'::text), ('/94034/94033/94032/94031/')$$,
+	'move: both product-specific directions initially use the shorter route');
+UPDATE quantity_unit_conversions SET from_qu_id = 94038, to_qu_id = 94039
+WHERE product_id = 94031 AND from_qu_id = 94032 AND to_qu_id = 94033;
+SELECT bag_eq('SELECT from_qu_id, to_qu_id, factor, path FROM alternate_route',
+	$$VALUES (94031, 94034, '1'::text, '/94031/94035/94036/94037/94034/'::text),
+		(94034, 94031, '1', '/94034/94037/94036/94035/94031/')$$,
+	'move: the remaining product-specific route supplies both cached factors');
+
+-- A global chain is cached with only its endpoints. Moving the middle edge disconnects them.
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (94041, 94042, 1), (94042, 94043, 1), (94043, 94044, 1);
+INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+VALUES (94041, 'P40 global route', 94017, 94041, 94041, 94041, 94041);
+CREATE TEMP VIEW global_route AS SELECT path FROM cache__quantity_unit_conversions_resolved WHERE product_id = 94041
+	AND (from_qu_id, to_qu_id) IN ((94041, 94044), (94044, 94041));
+SELECT bag_eq('SELECT path FROM global_route', $$VALUES ('/94041/94044/'::text), ('/94044/94041/')$$,
+	'move: both cached global directions contain only the endpoints');
+UPDATE quantity_unit_conversions SET from_qu_id = 94045, to_qu_id = 94046
+WHERE product_id IS NULL AND from_qu_id = 94042 AND to_qu_id = 94043;
+SELECT is_empty('SELECT path FROM global_route', 'move: both global directions disappear when their middle edge moves');
 
 -- The rule itself, at and just past both ends
 SELECT ok(quantity_unit_conversion_factor_in_range(power(2::double precision, -1022)), '2^-1022 is in range');

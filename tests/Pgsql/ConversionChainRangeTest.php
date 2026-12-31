@@ -259,6 +259,88 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testMovingBothUnitsKeepsTheConversionIdsAndReplacesBothCachedDirections(): void
+	{
+		$a = self::unit('Old source');
+		$b = self::unit('Old target');
+		$c = self::unit('New source');
+		$d = self::unit('New target');
+		$oldProduct = self::productStockedIn($b);
+		$newProduct = self::productStockedIn($d);
+		$id = self::conversion($a, $b, 4.0);
+		$inverseId = self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+		$cache = fn () => self::$db->query("SELECT product_id, from_qu_id, to_qu_id, factor::double precision
+			FROM cache__quantity_unit_conversions_resolved WHERE product_id IN ($oldProduct, $newProduct)
+			AND from_qu_id <> to_qu_id ORDER BY product_id, from_qu_id")->fetchAll(PDO::FETCH_NUM);
+		self::assertSame([[$oldProduct, $a, $b, 4.0], [$oldProduct, $b, $a, 0.25]], $cache());
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['from_qu_id' => $c, 'to_qu_id' => $d]);
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame('', $response['body']);
+		self::assertSame([[$id, $c, $d], [$inverseId, $d, $c]], self::$db->query("SELECT id, from_qu_id, to_qu_id
+			FROM quantity_unit_conversions WHERE from_qu_id IN ($a, $b, $c, $d) ORDER BY from_qu_id")->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([[$newProduct, $c, $d, 4.0], [$newProduct, $d, $c, 0.25]], $cache());
+	}
+
+	public function testMovingBothUnitsRefusesAnInvalidChainAtTheOldPair(): void
+	{
+		$a = self::unit('Former source');
+		$b = self::unit('Intermediate unit');
+		$c = self::unit('Former target');
+		$d = self::unit('Replacement source');
+		$e = self::unit('Replacement target');
+		self::productStockedIn($c);
+		$id = self::conversion($a, $c, 1.0);
+		self::conversion($b, $c, 2.0 ** 511);
+		self::conversion($a, $b, 2.0 ** 512);
+		$units = [$a, $b, $c, $d, $e];
+		$before = self::touching($units);
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['from_qu_id' => $d, 'to_qu_id' => $e]);
+
+		self::assertRangeRefusal($response, 'a move that exposes an out-of-range path', self::namedConversionSubject($a, $c));
+		self::assertSame($before, self::touching($units));
+	}
+
+	public function testMovingBothUnitsKeepsOneCacheRowPerDirectionAfterAConcurrentFactorEdit(): void
+	{
+		$a = self::unit('Moving source');
+		$b = self::unit('Moving target');
+		$c = self::unit('Replacement source');
+		$d = self::unit('Replacement target');
+		$e = self::unit('Unrelated source');
+		$f = self::unit('Unrelated target');
+		$product = self::productStockedIn($b);
+		$move = self::conversion($a, $b, 2, $product);
+		$edit = self::conversion($e, $f, 3, $product);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE quantity_unit_conversions SET factor = 4 WHERE id = $edit");
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$move", [
+				'from_qu_id' => $c, 'to_qu_id' => $d,
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame([[$c, $d, 2.0], [$d, $c, 0.5], [$e, $f, 4.0], [$f, $e, 0.25]],
+			self::$db->query("SELECT from_qu_id, to_qu_id, factor::double precision FROM cache__quantity_unit_conversions_resolved
+				WHERE product_id = $product AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_NUM));
+	}
+
 	public function testAnOutOfRangeDirectFactorIsRefusedBeforeResolvingAChain(): void
 	{
 		$a = self::unit('Direct source');
