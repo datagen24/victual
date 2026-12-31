@@ -114,6 +114,7 @@ nav:
           - ER · recipes and meal plan: development/diagrams/erd-recipes.md
           - ER · identity: development/diagrams/erd-identity.md
           - ER · access: development/diagrams/erd-access.md
+          - Permission tree: development/diagrams/permission-tree.md
           - ER · household: development/diagrams/erd-household.md
           - ER · labels: development/diagrams/erd-labels.md
           - ER · printing: development/diagrams/erd-printing.md

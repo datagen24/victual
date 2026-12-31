@@ -17,10 +17,11 @@ Documentation for someone changing Victual. Read in this order: the
 
 ## The data model
 
-- **[Data model](data-model.md)** — 85 tables by cluster, and the path from a request to
+- **[Data model](data-model.md)** — tables by cluster and the path from a request to
   the engine.
 - **Diagrams** — [data access](diagrams/orm-stack.md), the
-  [schema map](diagrams/schema-map.md), and ten entity-relationship models:
+  [schema map](diagrams/schema-map.md), the [permission tree](diagrams/permission-tree.md)
+  and ten entity-relationship models:
   [stock](diagrams/erd-stock.md), [places](diagrams/erd-locations.md),
   [recipes](diagrams/erd-recipes.md), [identity](diagrams/erd-identity.md),
   [access](diagrams/erd-access.md), [household](diagrams/erd-household.md),

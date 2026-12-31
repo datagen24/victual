@@ -358,11 +358,11 @@ def stage_diagram_pages(out: Path) -> None:
         min_width = int(width.group(1)) if width else 1100
         title = re.sub(r"<[^>]+>", "", heading.group(1)).strip()
         (staged / f"{html.stem}.md").write_text(
+            "---\nhide:\n  - toc\n---\n\n"
             f"# {title}\n\n"
+            f"[Open the full-width diagram]({html.name})\n\n"
             f'<div class="diagram" style="--diagram-min-width: {min_width}px">\n'
-            f"{svg.group(1)}\n</div>\n\n"
-            f"[Open this diagram on its own page]({html.name}), without the site around "
-            "it.\n",
+            f"{svg.group(1)}\n</div>\n",
             encoding="utf-8",
         )
 

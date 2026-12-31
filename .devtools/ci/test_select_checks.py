@@ -48,6 +48,10 @@ class SelectPhasesTests(unittest.TestCase):
     def test_a_phase_master_has_not_run_is_always_selected(self):
         self.assertEqual(chosen("services/LabelService.php", phases=[*PHASES, "fresh"]), ["rbac", "labels", "fresh"])
 
+    def test_permission_diagram_and_source_select_the_catalog_test(self):
+        for path in ("docs/diagrams/permission-tree.html", ".devtools/diagrams/permissions.tsv"):
+            self.assertEqual(chosen(path), ["rbac"])
+
     def test_changes_no_phase_depends_on(self):
         self.assertEqual(chosen("README.md", "docs/plans/1.md"), [])
         self.assertEqual(chosen("nix/checks.nix"), [])

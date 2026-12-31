@@ -1,5 +1,8 @@
 # Roles and permissions
 
+Open the [permission tree](../../diagrams/permission-tree.html) to see what a grant includes.
+Select a parent to follow its branch or search the page for a permission name.
+
 ## The model
 
 Grant the permissions for the records and actions someone needs. For example,
