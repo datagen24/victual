@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildServer } from "../../dist/server.js";
 import { Issuer } from "../../dist/auth/issuer.js";
-import { permissionsOf, SCOPE_OF_PERMISSION } from "../../dist/auth/scopes.js";
+import { permissionsOf, READ_SCOPE, READ_ALL_SCOPE, READ_MEDICATIONS_SCOPE, SCOPES, SCOPE_OF_PERMISSION } from "../../dist/auth/scopes.js";
 import { createLogger } from "../../dist/log.js";
 import { ALL_TOOLS } from "../../dist/tools/index.js";
 import { API_AUDIENCE, GRANT, MCP_AUDIENCE, startIssuer, startVictual } from "../support/issuer.mjs";
@@ -428,17 +428,41 @@ test("an account Victual does not accept is a 401 that says so", async () => {
   assert.match((await response.json()).message, /administrator can check its link/);
 });
 
-test("every permission a tool names has the scope that Victual says confers it", async () => {
+// Read the same PHP table as the API without requiring PHP in the sidecar test job.
+// Entries can be inline lists, named lists, or a combination of spread lists.
+async function scopePermissions() {
   const php = await readFile(new URL("../../../services/OAuth/OAuthScopes.php", import.meta.url), "utf8");
-  const table = php.slice(php.indexOf("const PERMISSIONS = ["), php.indexOf("private const LIST_ADD"));
-  const nameOf = Object.fromEntries([...php.matchAll(/const (\w+) = '(victual:[^']+)'/g)].map(([, constant, name]) => [constant, name]));
-  const reads = /const READS = \[[^\]]*\]/.exec(php)[0];
-  const confers = Object.fromEntries(
-    [...table.replaceAll("self::READS", reads.slice(reads.indexOf("["))).matchAll(/self::(\w+) => \[([^\]]*)\]/g)].map(([, scope, names]) => [
-      nameOf[scope],
-      [...names.matchAll(/PERMISSION_(\w+)/g)].map(([, name]) => name),
-    ]),
-  );
+  const table = /public const PERMISSIONS\s*=\s*\[([\s\S]*?)\];/.exec(php);
+  assert.ok(table, "OAuthScopes::PERMISSIONS must be a scope table");
+  const nameOf = new Map([...php.matchAll(/const (\w+) = '(victual:[^']+)'/g)].map(([, key, name]) => [key, name]));
+  const lists = new Map([...php.matchAll(/private const (\w+)\s*=\s*\[([^\]]*)\];/g)].map(([, key, body]) => [key, body]));
+  const confers = {};
+  for (const [, scope, value] of table[1].matchAll(/self::(\w+)\s*=>\s*(self::\w+|\[[^\]]*\])/g)) {
+    const expanded = value.replace(/self::(\w+)/g, (_, key) => {
+      assert.ok(lists.has(key), `Unknown permission list ${key} in ${scope}`);
+      return lists.get(key);
+    });
+    confers[nameOf.get(scope)] = [...expanded.matchAll(/User::PERMISSION_(\w+)/g)].map(([, name]) => name);
+  }
+  assert.deepEqual(new Set(Object.keys(confers)), new Set(SCOPES));
+  return confers;
+}
+
+test("the base and medication read scopes are separate and together cover read.all", async () => {
+  const confers = await scopePermissions();
+  const base = confers[READ_SCOPE];
+  const medications = confers[READ_MEDICATIONS_SCOPE];
+  assert.ok(base.includes("STOCK_ENTRIES_READ"));
+  assert.ok(base.every((name) => !name.startsWith("CONSUMPTION_") && name !== "STOCK_VIEW"));
+  assert.deepEqual(new Set(medications), new Set([
+    "CONSUMPTION_PRESETS_READ", "CONSUMPTION_SHARES_READ", "CONSUMPTION_REFILLS_READ",
+    "CONSUMPTION_EVENTS_READ", "CONSUMPTION_MAPPINGS_READ",
+  ]));
+  assert.deepEqual(new Set(confers[READ_ALL_SCOPE]), new Set([...base, ...medications]));
+});
+
+test("every permission a tool names has the scope that Victual says confers it", async () => {
+  const confers = await scopePermissions();
   const used = new Set(ALL_TOOLS.flatMap(permissionsOf));
   assert.deepEqual(new Set(Object.keys(SCOPE_OF_PERMISSION)), used);
   for (const permission of used) assert.ok(confers[SCOPE_OF_PERMISSION[permission]].includes(permission), permission);

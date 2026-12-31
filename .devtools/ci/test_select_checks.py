@@ -67,6 +67,9 @@ class SelectJobsTests(unittest.TestCase):
             (["services/DatabaseService.php"], {"schema", "frontend"}),
             (["tests/Pgsql/StockTest.php"], set()),
             (["mcp/src/index.ts"], {"mcp"}),
+            (["services/OAuth/OAuthScopes.php"], {"mcp", "frontend"}),
+            (["deploy/keycloak/adapter-recipe.json"], {"mcp", "frontend"}),
+            (["deploy/keycloak/realm.json"], {"mcp", "frontend"}),
             (["composer.lock"], {"schema", "images", "frontend"}),
         ]:
             with self.subTest(paths=paths):
