@@ -343,6 +343,34 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------ scopes
 
+	public function testSystemInfoNeverExposesTheServerEnvironmentToAnAccessToken(): void
+	{
+		$path = '/api/system/info';
+		$basic = ['stock_booking_idempotency', 'victual_version', 'db_version', 'client'];
+		$environment = ['php_version', 'sqlite_version', 'database_engine', 'os'];
+		self::grant('ADMIN');
+		$key = self::send('GET', $path, ['VICTUAL-API-KEY' => self::$apiKey]);
+		self::assertSame(200, $key['status']);
+		self::assertEqualsCanonicalizing([...$basic, ...$environment], array_keys($key['json']), 'the owner can read the environment');
+
+		foreach ([[OAuthScopes::READ_BASE], [OAuthScopes::READ_ALL], self::ALL_SCOPES] as $scopes)
+		{
+			self::assertSame([], OAuthScopes::PermissionsOf($scopes, $path));
+			$response = self::withToken(self::token($scopes), path: $path);
+			self::assertSame(200, $response['status'], $response['body']);
+			self::assertSame($basic, array_keys($response['json']));
+			self::assertSame($key['json']['stock_booking_idempotency'], $response['json']['stock_booking_idempotency']);
+		}
+
+		foreach ([[OAuthScopes::READ_MEDICATIONS], [OAuthScopes::STOCK, OAuthScopes::SHOPPING, OAuthScopes::CATALOG]] as $scopes)
+		{
+			$response = self::withToken(self::token($scopes), path: $path);
+			self::assertSame(403, $response['status']);
+			self::assertStringContainsString('error="insufficient_scope"', $response['challenge']);
+			self::assertStringContainsString(OAuthScopes::READ_BASE, $response['challenge']);
+		}
+	}
+
 	public function testFileScopesUseIndividualReadsAndExcludeAccountPicturesAndWrites(): void
 	{
 		$pattern = '/api/files/{group}/{fileName}';
