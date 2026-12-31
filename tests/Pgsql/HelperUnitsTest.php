@@ -2347,21 +2347,25 @@ class HelperUnitsTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Plan 42 open question 3: the PHP, database and kernel versions go to ADMIN only. A
+	 * Plan 42 piece 10: SYSTEM_INFO_READ controls the environment fields. A
 	 * caller without it gets none of the four keys - absent, not null - and keeps the
 	 * Victual version, the migration number, the booking capability and the client.
 	 */
-	public function testSystemInfoLeavesTheEnvironmentFieldsOutForACallerWithoutAdmin()
+	public function testSystemInfoChecksTheEnvironmentReadPermission()
 	{
 		$request = self::request('GET', ['User-Agent' => 'HelperUnits/1.0']);
 
 		self::grant(['STOCK_VIEW', 'USERS_READ', 'MASTER_DATA_EDIT']);
 		$restricted = ApplicationService::GetInstance()->GetSystemInfo($request);
 
+		self::grant(['SYSTEM_INFO_READ']);
+		$direct = ApplicationService::GetInstance()->GetSystemInfo($request);
+
 		self::grant(['ADMIN']);
 		$admin = ApplicationService::GetInstance()->GetSystemInfo($request);
 
 		self::grant([]);
+		self::assertEquals($admin, $direct, 'the leaf alone gives the same system information as ADMIN');
 
 		self::assertSame(
 			['stock_booking_idempotency', 'victual_version', 'db_version', 'client'],

@@ -1141,13 +1141,11 @@ this disclosure on the 500 page; this is the authenticated half, in scope under
 Rated Low: the values are reconnaissance data that name which published vulnerabilities apply,
 and they give no access by themselves.
 
-**Fixed 2026-11-27.** `GetSystemInfo()` leaves the four keys out unless the caller holds
-`ADMIN`, absent rather than `null`, as price fields are. The four keys are
-`ApplicationService::ENVIRONMENT_FIELDS`. The check fails closed when no user is authenticated
-or the permission read throws. The About page and the 500 page read the same method, so the
-fix covers both. The check is `ADMIN` until plan 42's catalog adds `SYSTEM_INFO_READ` under it.
-`ContractTest::testSystemInfoEnvironmentFieldsReachAdminOnly` and three `HelperUnitsTest`
-cases assert it.
+**Fixed 2026-11-27.** The original fix required `ADMIN`. Plan 42 piece 10 moved the check
+to `SYSTEM_INFO_READ`, which `ADMIN` includes. `GetSystemInfo()` omits all four keys when
+the caller lacks the permission, authentication has yet to run or the permission check fails.
+The About page and the 500 page use the same method. `ContractTest`, `HelperUnitsTest`
+and `HouseholdPagesTest` cover the response and the About page.
 
 **S34 | High — *fixed* — another site could send a page messages that it acted on.** Found
 2026-12-29 while checking the exposure to CVE-2023-46998 in `bootbox`, which has no fixed

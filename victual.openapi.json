@@ -507,13 +507,13 @@
 		"/system/info": {
 			"get": {
 				"summary": "Returns information about the installed Victual version, PHP runtime and OS",
-				"description": "Every authenticated caller receives victual_version, db_version, stock_booking_idempotency and client. The server environment fields php_version, sqlite_version, database_engine and os are present only for a caller holding ADMIN, and absent from the response for everyone else.",
+				"description": "Every authenticated caller receives victual_version, db_version, stock_booking_idempotency and client. The server environment fields php_version, sqlite_version, database_engine and os are present only for a caller holding SYSTEM_INFO_READ. ADMIN includes this permission. OAuth access tokens receive only the four basic fields.",
 				"tags": [
 					"System"
 				],
 				"responses": {
 					"200": {
-						"description": "The installed version, the schema version and the booking capability; the server environment for an administrator",
+						"description": "The installed version, schema version, booking capability and client, with environment details for authorized callers.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -539,18 +539,18 @@
 										},
 										"php_version": {
 											"type": "string",
-											"x-visibility": "ADMIN",
-											"description": "The PHP version serving this installation. Present only for a caller holding ADMIN; absent, not null, for everyone else."
+											"x-visibility": "SYSTEM_INFO_READ",
+											"description": "The PHP version serving this installation. The response omits this field unless the caller holds SYSTEM_INFO_READ."
 										},
 										"sqlite_version": {
 											"type": "string",
-											"description": "The SQLite library version compiled into PHP. Empty where pdo_sqlite is not installed, which is every serving container image since ADR-0008 made PostgreSQL the only runtime engine - see database_engine for what is actually serving. Present only for a caller holding ADMIN; absent, not null, for everyone else.",
-											"x-visibility": "ADMIN"
+											"description": "The SQLite library version compiled into PHP. Empty where pdo_sqlite is not installed, which is every serving container image since ADR-0008 made PostgreSQL the only runtime engine - see database_engine for what is actually serving. The response omits this field unless the caller holds SYSTEM_INFO_READ.",
+											"x-visibility": "SYSTEM_INFO_READ"
 										},
 										"database_engine": {
 											"type": "string",
-											"description": "The database engine serving this installation and its version, e.g. \"PostgreSQL 16.10\", or \"unavailable\" when the connection cannot be interrogated. Present only for a caller holding ADMIN; absent, not null, for everyone else.",
-											"x-visibility": "ADMIN"
+											"description": "The database engine serving this installation and its version, e.g. \"PostgreSQL 16.10\", or \"unavailable\" when the connection cannot be interrogated. The response omits this field unless the caller holds SYSTEM_INFO_READ.",
+											"x-visibility": "SYSTEM_INFO_READ"
 										},
 										"db_version": {
 											"type": "integer",
@@ -558,8 +558,8 @@
 										},
 										"os": {
 											"type": "string",
-											"description": "The operating system the server runs on, as PHP's php_uname() reports it: name, release, version and machine type. Present only for a caller holding ADMIN; absent, not null, for everyone else.",
-											"x-visibility": "ADMIN"
+											"description": "The operating system the server runs on, as PHP's php_uname() reports it: name, release, version and machine type. The response omits this field unless the caller holds SYSTEM_INFO_READ.",
+											"x-visibility": "SYSTEM_INFO_READ"
 										},
 										"client": {
 											"type": "string",

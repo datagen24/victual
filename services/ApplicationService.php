@@ -110,7 +110,7 @@ class ApplicationService extends BaseService
 
 	/**
 	 * The keys of GetSystemInfo() that describe the server's software rather than Victual:
-	 * the PHP, database and kernel versions. Only an administrator receives them.
+	 * the PHP, database and kernel versions. The caller needs SYSTEM_INFO_READ to see them.
 	 */
 	public const ENVIRONMENT_FIELDS = ['php_version', 'sqlite_version', 'database_engine', 'os'];
 
@@ -118,12 +118,9 @@ class ApplicationService extends BaseService
 	 * Collects version and environment information for the About page, the 500 page and
 	 * GET /api/system/info.
 	 *
-	 * The ENVIRONMENT_FIELDS keys are present only when the current user holds ADMIN. For
-	 * anyone else they are absent from the array, not null: the same convention as price
-	 * field redaction. Any credential, a Guest or Child account or a restricted API key
-	 * included, could otherwise read the exact PHP, database and kernel versions (plan 42,
-	 * open question 3). The check is ADMIN until plan 42's catalog adds SYSTEM_INFO_READ
-	 * under ADMIN; switch it to that leaf then.
+	 * Omit the four ENVIRONMENT_FIELDS keys unless the acting credential holds
+	 * SYSTEM_INFO_READ (plan 42 piece 10). ADMIN includes that permission. Version,
+	 * migration, booking capability and client information remain available without it.
 	 *
 	 * @param Request|null $request The current request, for the "client" field below
 	 * (plan 15-C8: read through PSR-7 rather than $_SERVER directly). Null is answered
@@ -168,8 +165,7 @@ class ApplicationService extends BaseService
 	}
 
 	/**
-	 * Whether the current user may see ENVIRONMENT_FIELDS. Plan 42: becomes
-	 * SYSTEM_INFO_READ when the permission catalog lands.
+	 * Whether the acting credential may see ENVIRONMENT_FIELDS.
 	 *
 	 * Fails closed. The 500 page calls GetSystemInfo() on routes that run before
 	 * authentication defines VICTUAL_USER_ID, and sometimes because the database is the
@@ -184,7 +180,7 @@ class ApplicationService extends BaseService
 
 		try
 		{
-			return User::HasPermissions(User::PERMISSION_ADMIN);
+			return User::HasPermissions(User::PERMISSION_SYSTEM_INFO_READ);
 		}
 		catch (\Throwable $ex)
 		{

@@ -1800,18 +1800,18 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Plan 42 open question 3: a caller without ADMIN sees the About page without the PHP,
+	 * Plan 42 piece 10: a caller without SYSTEM_INFO_READ sees the About page without the PHP,
 	 * database engine and OS rows - the rows are not rendered at all, rather than rendered
 	 * empty - and still sees the version, release date, schema version and client.
 	 */
-	public function testAboutPageOmitsTheEnvironmentRowsForACallerWithoutAdmin(): void
+	public function testAboutPageRequiresSystemInfoReadForTheEnvironmentRows(): void
 	{
 		self::grantRole('CHILD');
 		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about as CHILD');
 
 		foreach (['PHP Version', 'Database Engine', '>OS<'] as $label)
 		{
-			self::assertStringNotContainsString($label, $html, "no $label row for a caller without ADMIN");
+			self::assertStringNotContainsString($label, $html, "no $label row without SYSTEM_INFO_READ");
 		}
 		self::assertStringNotContainsString('<code>' . phpversion() . '</code>', $html, 'the PHP version is not on the page');
 		self::assertStringNotContainsString('<code>PostgreSQL ', $html, 'the engine version is not on the page');
@@ -1822,6 +1822,12 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		$migration = (int)self::$db->query('SELECT MAX(migration) FROM migrations')->fetchColumn();
 		self::assertStringContainsString('<code>' . $migration . '</code>', $html, 'the database version row stays');
 		self::assertStringContainsString('>Client<', $html, 'the client row stays');
+
+		self::grant(['SYSTEM_INFO_READ']);
+		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about with SYSTEM_INFO_READ alone');
+		self::assertStringContainsString('<code>' . phpversion() . '</code>', $html);
+		self::assertStringContainsString('<code>PostgreSQL ', $html);
+		self::assertStringContainsString('>OS<', $html);
 
 		self::grantRole('ADMIN');
 		$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about as ADMIN');

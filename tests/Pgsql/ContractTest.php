@@ -1383,13 +1383,13 @@ class ContractTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Plan 42 open question 3: GET /api/system/info sends the PHP, database and kernel
-	 * fields to ADMIN only. Leg 7 above cannot see this, because it compares against
+	 * fields to callers with SYSTEM_INFO_READ. Leg 7 above cannot see this, because it compares against
 	 * permission_fields and these four keys are not entity fields; so the route is checked
 	 * here directly, against the same recorded bodies: CHILD receives none of the four
 	 * keys, Admin receives all of them, and both receive the rest.
 	 */
 	#[Depends('testRestrictedSweepMatchesGolden')]
-	public function testSystemInfoEnvironmentFieldsReachAdminOnly(): void
+	public function testSystemInfoEnvironmentFieldsFollowSystemInfoRead(): void
 	{
 		$key = 'GET /api/system/info';
 		self::assertSame(200, self::$adminSnapshot[$key]['status'] ?? null, 'Admin reads system info');
@@ -1398,8 +1398,12 @@ class ContractTest extends PgsqlSchemaTestCase
 		$admin = self::$adminBodies[$key];
 		$restricted = self::$restrictedBodies[$key];
 
+		$spec = json_decode(file_get_contents(VICTUAL_ROOT_PATH . '/victual.openapi.json'), true);
+		$schema = $spec['paths']['/system/info']['get']['responses']['200']['content']['application/json']['schema'];
 		foreach (ApplicationService::ENVIRONMENT_FIELDS as $field)
 		{
+			self::assertSame('SYSTEM_INFO_READ', $schema['properties'][$field]['x-visibility'] ?? null, $field);
+			self::assertNotContains($field, $schema['required']);
 			self::assertArrayHasKey($field, $admin, "Admin receives $field");
 			self::assertArrayNotHasKey($field, $restricted, "CHILD does not receive $field, not even as null");
 		}
