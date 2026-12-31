@@ -295,6 +295,7 @@ in
       bin/victual-timestamp-preflight \
       bin/victual-publish-state \
       bin/victual-maintenance \
+      bin/victual-disable-workloads.php \
       viewcache
     do
       if [ ! -e "${appRoot}/$required" ]; then

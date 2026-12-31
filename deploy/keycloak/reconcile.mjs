@@ -203,9 +203,11 @@ async function stepIdentityProviders(ctx) {
 }
 
 /** The client fields compared and written directly; lists, mappers, roles and the secret are separate. */
-function clientRep(cfg, want) {
+export function clientRep(cfg, want, have) {
   const { defaultClientScopes, optionalClientScopes, protocolMappers, serviceAccountClientRoles, serviceAccountRealmRoles, secret, ...rest } = want;
-  return { enabled: true, protocol: "openid-connect", ...rest, attributes: { ...(rest.attributes ?? {}), ...stamp(cfg) } };
+  // A revoked workload stays disabled across realm upgrades and drift repairs.
+  const workload = ["victual-label-worker", "victual-label-renderer"].includes(want.clientId);
+  return { enabled: workload ? (have?.enabled ?? true) : true, protocol: "openid-connect", ...rest, attributes: { ...(rest.attributes ?? {}), ...stamp(cfg) } };
 }
 
 /** Diffs and repairs a service account's direct client-role mappings against `want` (container -> roles). */
@@ -256,8 +258,8 @@ async function stepClients(ctx) {
   const scopeIds = Object.fromEntries((await kc.call("GET", "/client-scopes")).map((s) => [s.name, s.id]));
   const adapterScopes = new Set((await kc.call("GET", "/client-scopes")).filter(isAdapterOwned).map((s) => s.name));
   for (const want of cfg.clients ?? []) {
-    const rep = clientRep(cfg, want);
     let [have] = await kc.call("GET", `/clients?clientId=${encodeURIComponent(want.clientId)}`);
+    const rep = clientRep(cfg, want, have);
     if (!have) {
       await ctx.act(`client ${want.clientId}: create`, () => kc.call("POST", "/clients", {
         ...rep, ...(want.secret ? { secret: want.secret } : {}),

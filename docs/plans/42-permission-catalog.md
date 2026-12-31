@@ -693,8 +693,9 @@ package. Rotation preserves the assigned version of a label key.
 
 Operators can bind a client they configured in Keycloak. A workload token permits
 only the assigned label operations or the [object reads for services](47-oauth-implementation.md#scopes-and-the-permission-catalog).
-Victual checks the assignment and local revocation on every request. Disabling the
-client in Keycloak from Victual remains a separate integration (ADR-0057 answer 8).
+Victual checks the assignment and local revocation on every request. An optional worker
+disables matching Keycloak clients on the next successful run (ADR-0057 answer 8).
+The operator lists the clients and grants the worker access to each one.
 Device pairing through Keycloak remains a design until a device needs it
 (ADR-0057 answer 7).
 

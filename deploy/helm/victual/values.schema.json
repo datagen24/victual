@@ -408,12 +408,37 @@
         "entra"
       ]
     },
+    "workloadDisabler": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "targets"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "targets": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["client_id", "subject", "id"],
+            "properties": {
+              "client_id": {
+                "$ref": "#/$defs/text",
+                "pattern": "^[a-zA-Z0-9._-]{1,255}$",
+                "not": {"enum": ["victual", "victual-mcp", "victual-registration-adapter", "victual-session-poller", "victual-scim", "victual-workload-disabler"]}
+              },
+              "subject": {"$ref": "#/$defs/text", "pattern": "^[a-zA-Z0-9._-]{1,255}$"},
+              "id": {"type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"}
+            }
+          }
+        }
+      }
+    },
     "settings": {
       "type": "object",
       "$comment": "Each name is one from docs/manual/configuration.md, without VICTUAL_, holding one value: a list cannot be set from the environment.",
       "patternProperties": {
-        "^(VICTUAL_.*|MODE|DB_.*|FILE_STORAGE|BASE_URL|BASE_PATH|MQTT_.*|INFLUXDB_.*|BOOTSTRAP_.*|OAUTH_CLIENT_SECRET|OAUTH_REGISTRATION_KEY|OAUTH_ASSERTION_FILE)$": {
-          "$comment": "Set by another section of the values, or fixed by this chart. BASE_PATH is a build input baked into the image's route cache, not a runtime setting. BOOTSTRAP_* is the first administrator's password, which belongs only in the migrate container's Secret (secrets.inline.bootstrapAdminPassword or its item). OAUTH_CLIENT_SECRET and OAUTH_REGISTRATION_KEY come from keycloakSetup.realmSecret, and OAUTH_ASSERTION_FILE is where the chart mounts the token. settings: renders into a ConfigMap that every pod reads and anyone with get on ConfigMaps can see.",
+        "^(VICTUAL_.*|MODE|DB_.*|FILE_STORAGE|BASE_URL|BASE_PATH|MQTT_.*|INFLUXDB_.*|BOOTSTRAP_.*|OAUTH_CLIENT_SECRET|OAUTH_REGISTRATION_KEY|OAUTH_ASSERTION_FILE|WORKLOAD_TARGETS)$": {
+          "$comment": "Set by another section of the values, or fixed by this chart. BASE_PATH is a build input baked into the image's route cache, not a runtime setting. BOOTSTRAP_* is the first administrator's password, which belongs only in the migrate container's Secret (secrets.inline.bootstrapAdminPassword or its item). OAUTH_CLIENT_SECRET and OAUTH_REGISTRATION_KEY come from keycloakSetup.realmSecret, and OAUTH_ASSERTION_FILE is where the chart mounts the token. WORKLOAD_TARGETS belongs only to the disabler CronJob. settings: renders into a ConfigMap that every pod reads and anyone with get on ConfigMaps can see.",
           "not": {}
         },
         "^[A-Z][A-Z0-9_]*$": {
@@ -569,6 +594,26 @@
     "secrets"
   ],
   "allOf": [
+    {
+      "if": {
+        "required": ["workloadDisabler"],
+        "properties": {
+          "workloadDisabler": {"properties": {"enabled": {"const": true}}}
+        }
+      },
+      "then": {
+        "required": ["settings"],
+        "properties": {
+          "settings": {
+            "required": ["OAUTH_ISSUER"],
+            "properties": {
+              "OAUTH_ISSUER": {"type": "string", "pattern": "^https?://\\S+$"}
+            }
+          },
+          "workloadDisabler": {"properties": {"targets": {"minItems": 1}}}
+        }
+      }
+    },
     {
       "if": {
         "properties": {

@@ -1,0 +1,19 @@
+baseUrl: https://victual.example.com
+database: {host: postgres.example.internal}
+secrets:
+  source: existing
+  names:
+    app: vault-victual-app
+settings:
+  OAUTH_ISSUER: https://id.example.com/realms/victual
+  OAUTH_API_AUDIENCE: https://victual.example.com/api
+  OAUTH_DISCOVERY_URL: https://keycloak.internal/realms/victual/.well-known/openid-configuration
+workloadDisabler:
+  enabled: true
+  targets:
+    - client_id: home-scanner
+      subject: scanner-service
+      id: e8e2b8c3-a97e-4c03-afd3-94d933a7e611
+    - client_id: home-scale
+      subject: scale-service
+      id: c59018e5-6d67-41b0-a8f6-87fb7e53c8aa

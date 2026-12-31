@@ -1,0 +1,98 @@
+{{- if .Values.workloadDisabler.enabled }}
+{{- range $field := list "client_id" "subject" "id" }}
+{{- $seen := dict }}
+{{- range $.Values.workloadDisabler.targets }}
+{{- $value := index . $field }}
+{{- if hasKey $seen $value }}
+{{- fail (printf "workloadDisabler.targets: duplicate %s" $field) }}
+{{- end }}
+{{- $_ := set $seen $value true }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: victual-workload-disabler
+automountServiceAccountToken: false
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: victual-workload-disabler
+  labels:
+    app.kubernetes.io/name: victual
+    app.kubernetes.io/component: workload-disabler
+spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Up to five four-second requests per target, including token renewal.
+      activeDeadlineSeconds: {{ add 30 (mul 20 (len .Values.workloadDisabler.targets)) }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: victual-workload-disabler
+        spec:
+          serviceAccountName: victual-workload-disabler
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          os:
+            name: linux
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          volumes:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi
+            - name: oauth-token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      path: token
+                      audience: {{ .Values.settings.OAUTH_ISSUER | quote }}
+                      expirationSeconds: 600
+          containers:
+            - name: workload-disabler
+              image: {{ include "victual.image" (dict "root" . "name" "victual-app") }}
+              command: ["/opt/victual/php", "bin/victual-disable-workloads.php"]
+              envFrom:
+                - configMapRef:
+                    name: victual-config
+              env:
+                {{- range $key := list "VICTUAL_DB_USER" "VICTUAL_DB_PASSWORD" }}
+                - name: {{ $key }}
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ $.Values.secrets.names.app }}
+                      key: {{ $key }}
+                {{- end }}
+                - name: VICTUAL_OAUTH_ASSERTION_FILE
+                  value: /var/run/secrets/victual-oauth/token
+                - name: VICTUAL_WORKLOAD_TARGETS
+                  value: {{ .Values.workloadDisabler.targets | mustToJson | quote }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: oauth-token
+                  mountPath: /var/run/secrets/victual-oauth
+                  readOnly: true
+              {{- with .Values.resources.workloadDisabler }}
+              resources:
+                {{- toYaml . | nindent 16 }}
+              {{- end }}
+              securityContext:
+                readOnlyRootFilesystem: true
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+{{- end }}

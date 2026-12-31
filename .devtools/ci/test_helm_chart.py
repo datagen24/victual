@@ -156,6 +156,7 @@ class ValuesMatrixTest(unittest.TestCase):
             ("CronJob", "victual-label-renderer"),
             ("CronJob", "victual-label-worker"),
             ("CronJob", "victual-maintenance"),
+            ("CronJob", "victual-workload-disabler"),
             ("Ingress", "victual"),
             ("Ingress", "victual-mcp"),
             ("OnePasswordItem", "victual-db-migrate"),
@@ -717,6 +718,78 @@ class McpExposureTest(unittest.TestCase):
         values = filled_inline(False)
         values["mcp"] = {"enabled": True, "ingress": {"enabled": True, "className": "traefik", "host": ""}}
         self.assertIn("/mcp/ingress/host", refusal(values))
+
+
+@needs_helm
+class WorkloadDisablerTest(unittest.TestCase):
+    NAME = "victual-workload-disabler"
+
+    def setUp(self):
+        self.values = yaml.safe_load((CHART / "ci/workload-disabler.yaml").read_text())
+
+    def test_oauth_alone_does_not_install_the_disabler(self):
+        del self.values["workloadDisabler"]
+        docs = render(self.values)
+        for kind in ("ServiceAccount", "CronJob"):
+            self.assertNotIn(self.NAME, by_kind(docs, kind))
+
+    def test_only_the_disabler_gets_the_target_list_and_its_keycloak_identity(self):
+        docs = render(self.values)
+        self.assertFalse(by_kind(docs, "ServiceAccount")[self.NAME]["automountServiceAccountToken"])
+        job = by_kind(docs, "CronJob")[self.NAME]
+        self.assertEqual(job["spec"]["schedule"], "* * * * *")
+        self.assertEqual(job["spec"]["concurrencyPolicy"], "Forbid")
+        self.assertEqual(job["spec"]["jobTemplate"]["spec"]["backoffLimit"], 0)
+        self.assertEqual(job["spec"]["jobTemplate"]["spec"]["activeDeadlineSeconds"], 70)
+        pods = [pod_spec(doc) for doc in docs if doc["kind"] in {"Deployment", "Job", "CronJob"}]
+        pod = pod_spec(job)
+        self.assertEqual([spec for spec in pods if spec.get("serviceAccountName") == self.NAME], [pod])
+        self.assertFalse(pod["automountServiceAccountToken"])
+        (container,) = pod["containers"]
+        self.assertEqual(container["image"], app_container(docs)["image"])
+        self.assertEqual(container["command"], ["/opt/victual/php", "bin/victual-disable-workloads.php"])
+        self.assertEqual(container["envFrom"], [{"configMapRef": {"name": "victual-config"}}])
+        config = by_kind(docs, "ConfigMap")["victual-config"]["data"]
+        for key in ("OAUTH_ISSUER", "OAUTH_DISCOVERY_URL"):
+            self.assertEqual(config["VICTUAL_" + key], self.values["settings"][key])
+        self.assertNotIn("VICTUAL_WORKLOAD_TARGETS", config)
+        env = {entry["name"]: entry for entry in container["env"]}
+        self.assertEqual(json.loads(env.pop("VICTUAL_WORKLOAD_TARGETS")["value"]), self.values["workloadDisabler"]["targets"])
+        self.assertEqual(env.pop("VICTUAL_OAUTH_ASSERTION_FILE")["value"], "/var/run/secrets/victual-oauth/token")
+        self.assertEqual(set(env), DB_CREDENTIAL)
+        for key in DB_CREDENTIAL:
+            self.assertEqual(env[key]["valueFrom"], {"secretKeyRef": {"name": "vault-victual-app", "key": key}})
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        self.assertEqual(set(volumes), {"tmp", "oauth-token"})
+        self.assertIn("emptyDir", volumes["tmp"])
+        self.assertEqual(volumes["oauth-token"]["projected"]["sources"], [{"serviceAccountToken": {
+            "audience": config["VICTUAL_OAUTH_ISSUER"], "path": "token", "expirationSeconds": 600}}])
+        self.assertIn({"name": "oauth-token", "mountPath": "/var/run/secrets/victual-oauth", "readOnly": True},
+                      container["volumeMounts"])
+
+    def test_an_issuer_and_explicit_targets_are_required(self):
+        for issuer in (None, "", False):
+            values = copy.deepcopy(self.values)
+            values["settings"]["OAUTH_ISSUER"] = issuer
+            self.assertIn("OAUTH_ISSUER", refusal(values))
+        self.values["workloadDisabler"]["targets"] = []
+        self.assertIn("targets", refusal(self.values))
+
+    def test_ambiguous_and_malformed_targets_are_refused(self):
+        for key in ("client_id", "subject", "id"):
+            values = copy.deepcopy(self.values)
+            first, second = values["workloadDisabler"]["targets"]
+            second[key] = first[key]
+            self.assertIn("duplicate " + key, refusal(values))
+            del second[key]
+            self.assertIn(key, refusal(values))
+        for key, value in [("id", "abc"), ("subject", "x/y"), ("client_id", "victual"),
+                           ("client_id", self.NAME), ("url", "https://example.com")]:
+            values = copy.deepcopy(self.values)
+            values["workloadDisabler"]["targets"][0][key] = value
+            self.assertIn(key, refusal(values))
+        self.values["settings"]["WORKLOAD_TARGETS"] = "[]"
+        self.assertIn("WORKLOAD_TARGETS", refusal(self.values))
 
 
 KEYCLOAK = ROOT / "deploy/keycloak"

@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 6,
+  "configVersion": 7,
   "keycloakVersion": "26.8.1",
 
   "realm": {
@@ -223,6 +223,28 @@
       "optionalClientScopes": ["victual:read.base", "victual:read.medications", "victual:read.all", "victual:shopping", "victual:stock", "victual:catalog"]
     },
     {
+      "clientId": "victual-workload-disabler",
+      "name": "Victual workload disabler",
+      "description": "Dedicated identity for disabling revoked workloads (ADR-0057 question 8)",
+      "publicClient": false,
+      "clientAuthenticatorType": "federated-jwt",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "standard.token.exchange.enabled": "false",
+        "jwt.credential.issuer": "kubernetes",
+        "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-workload-disabler"
+      },
+      "defaultClientScopes": ["basic", "service_account"],
+      "optionalClientScopes": [],
+      "serviceAccountClientRoles": {}
+    },
+    {
       "clientId": "victual-label-worker",
       "name": "Victual label worker",
       "description": "Service account, client credentials with its Kubernetes service-account token (ADR-0057 question 6)",
@@ -240,6 +262,10 @@
         "jwt.credential.issuer": "kubernetes",
         "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-label-worker"
       },
+      "protocolMappers": [
+        { "name": "victual-workload", "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": { "claim.name": "victual_service", "claim.value": "true", "jsonType.label": "boolean", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ],
       "defaultClientScopes": ["basic", "victual-api-audience", "service_account"],
       "optionalClientScopes": [],
       "serviceAccountClientRoles": {}
@@ -262,6 +288,10 @@
         "jwt.credential.issuer": "kubernetes",
         "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-label-renderer"
       },
+      "protocolMappers": [
+        { "name": "victual-workload", "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": { "claim.name": "victual_service", "claim.value": "true", "jsonType.label": "boolean", "access.token.claim": "true", "id.token.claim": "false", "userinfo.token.claim": "false" } }
+      ],
       "defaultClientScopes": ["basic", "victual-api-audience", "service_account"],
       "optionalClientScopes": [],
       "serviceAccountClientRoles": {}

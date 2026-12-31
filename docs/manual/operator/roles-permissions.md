@@ -151,7 +151,11 @@ version 1 stays available for new keys.
 Choose **Revoke credential** to stop one credential or **Revoke account** to stop
 every credential on a custom account. Revoke built-in credentials individually.
 Victual checks revocation on the next request, even for an unexpired token.
-Disable the corresponding client in Keycloak separately to stop token issuance.
+To stop Keycloak issuing tokens, configure the `victual-workload-disabler` job for
+each Kubernetes workload in the Helm chart. Give its service account permission
+to view and manage only those clients in Keycloak. The job checks once a minute
+and retries after an outage. Check the job logs and the client’s enabled state.
+Disable the client yourself if the job is off or the client is outside its list.
 
 ## Disabling a user
 
