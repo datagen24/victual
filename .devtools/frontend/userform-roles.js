@@ -82,6 +82,18 @@ const assert = require('node:assert/strict');
 		assert.ok(empty, 'the user with no roles was created');
 		assert.deepEqual(await api('users/' + empty.id + '/roles'), [], 'an empty selection leaves the user with no roles');
 
+		// The PHP page test checks when the server omits the picker. Exercise the
+		// resulting save path here, including the 204 response without a user id.
+		await page.goto(base + '/user/new');
+		await page.evaluate(() =>
+		{
+			document.querySelector('#user-roles').remove();
+			Victual.CanReadUsers = false;
+		});
+		const createdOnly = 'userform-create-only-' + token;
+		await Promise.all([page.waitForURL('**/usersettings'), fillAndSave(createdOnly)]);
+		assert.ok((await api('users')).some(user => user.username === createdOnly));
+
 		// 4. The PUT fails: the user exists, the page says the roles were not set.
 		await page.route('**/api/users/*/roles', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error_message":"forced"}' }));
 		await page.goto(base + '/user/new');

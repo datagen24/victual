@@ -20,6 +20,7 @@ function ShowUserRolesNotSet(userId, pictureFailed)
 	Victual.FrontendHelpers.EndUiBusy("user-form");
 	$("#user-form :input").prop("disabled", true);
 	var link = $("#user-roles-error-link");
+	if (!Victual.CanReadUserGrants) userId = null;
 	link.attr("href", userId ? U('/user/' + userId + '/permissions') : U('/users'));
 	link.text(link.attr(userId ? "data-text-permissions" : "data-text-list"));
 	$("#user-picture-error").toggleClass("d-none", !pictureFailed);
@@ -29,7 +30,7 @@ function ShowUserRolesNotSet(userId, pictureFailed)
 /**
  * Second step of saving a user: after the user object itself was created/updated, saves
  * userfields and then either uploads the newly chosen picture file (if any, and it wasn't
- * also flagged for deletion) or just redirects to the users list. When the roles step
+ * also flagged for deletion) or redirects to the users list or personal settings. When the roles step
  * failed (rolesFailedFor given) the userfields and picture are still saved, but the end of
  * the flow shows the terminal alert instead of redirecting.
  * @param {object} result - API response from the create/update call (used for created_object_id)
@@ -52,7 +53,7 @@ function SaveUserPicture(result, jsonData, rolesFailedFor)
 						return;
 					}
 
-					window.location.href = U('/users');
+					window.location.href = U(Victual.CanReadUsers ? '/users' : '/usersettings');
 				},
 				(xhr) =>
 				{
@@ -73,7 +74,7 @@ function SaveUserPicture(result, jsonData, rolesFailedFor)
 		}
 		else
 		{
-			window.location.href = U('/users');
+			window.location.href = U(Victual.CanReadUsers ? '/users' : '/usersettings');
 		}
 	});
 }

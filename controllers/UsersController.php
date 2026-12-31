@@ -65,11 +65,9 @@ class UsersController extends BaseController
 		if ($args['userId'] == 'new')
 		{
 			User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_CREATE);
-			// The Roles picker is offered only to a caller that may set roles at all
-			// (PUT /users/{id}/roles needs USER_ROLES_UPDATE), so a denied caller never sees a
-			// control whose save would fail. The defaults are pre-selected because the
-			// chosen roles replace what CreateUser assigns.
-			$canSetRoles = User::HasPermissions(User::PERMISSION_USER_ROLES_UPDATE, User::PERMISSION_ROLES_READ);
+			// Creation returns 204. The picker needs GET /users to look up the new id
+			// before replacing the default roles with PUT /users/{id}/roles.
+			$canSetRoles = User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ, User::PERMISSION_USER_ROLES_UPDATE, User::PERMISSION_ROLES_READ);
 			return $this->RenderPage($response, 'userform', [
 				'mode' => 'create',
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
