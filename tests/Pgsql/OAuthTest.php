@@ -720,7 +720,9 @@ class OAuthTest extends PgsqlSchemaTestCase
 		{
 			self::assertSame(403, $call('GET', '')['status']);
 			self::grant('GROUPS_READ');
-			self::assertSame(200, $call('GET', '')['status']);
+			$list = $call('GET', '');
+			self::assertSame(200, $list['status']);
+			self::assertFalse($list['json'][0]['managed']);
 			self::assertSame(403, $call('GET', "/$id")['status']);
 			self::grant('USER_ACCOUNTS_READ', 'ROLES_READ');
 			self::assertSame(400, $call('GET', "/{$id}x")['status']);
@@ -738,6 +740,17 @@ class OAuthTest extends PgsqlSchemaTestCase
 			self::assertSame([9601], $call('GET', "/$id")['json']['members']);
 			self::assertSame(403, $call('DELETE', "/$id")['status']);
 			self::grant('GROUPS_DELETE');
+			self::$db->exec("UPDATE user_groups SET provider_mapping = 'mapping-private' WHERE id = $id");
+			foreach (['', "/$id"] as $path)
+			{
+				$result = $call('GET', $path);
+				self::assertSame(200, $result['status']);
+				self::assertTrue(($path === '' ? $result['json'][0] : $result['json'])['managed']);
+				self::assertStringNotContainsString('mapping-private', $result['body']);
+			}
+			self::assertSame(400, $call('PUT', "/$id/members", ['members' => []])['status']);
+			self::assertSame(400, $call('DELETE', "/$id")['status']);
+			self::$db->exec("UPDATE user_groups SET provider_mapping = NULL WHERE id = $id");
 			self::assertSame(204, $call('DELETE', "/$id")['status']);
 		}
 		finally
