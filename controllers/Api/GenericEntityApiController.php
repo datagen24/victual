@@ -150,7 +150,7 @@ class GenericEntityApiController extends BaseApiController
 							$newRow->updateReferences();
 							$fields = $newRow->getData();
 							if (isset($fields['from_qu_id'], $fields['to_qu_id'], $fields['factor'])
-								&& array_diff(array_keys($fields), self::CONVERSION_CREATE_COLUMNS) === [])
+								&& array_diff(array_keys($fields), self::CONVERSION_WRITE_COLUMNS) === [])
 							{
 								return $this->CreateQuantityUnitConversion($fields);
 							}
@@ -370,13 +370,22 @@ class GenericEntityApiController extends BaseApiController
 							$this->WriteStorageClassTemperatures($changes, (int)$row->id);
 						}
 					}
-					elseif ($args['entity'] === 'quantity_unit_conversions' && array_keys($requestBody) === ['factor']
-						&& ($requestBody['factor'] === null || is_scalar($requestBody['factor'])))
+					elseif ($args['entity'] === 'quantity_unit_conversions'
+						&& array_diff(array_keys($requestBody), self::CONVERSION_WRITE_COLUMNS) === []
+						&& array_filter($requestBody, 'is_array') === [])
 					{
 						$changes = $row->setData($requestBody)->getModified();
-						if ($changes !== [])
+						if (array_keys($changes) === ['factor'])
 						{
 							$this->UpdateConversionFactor((int)$row->id, $changes['factor']);
+						}
+						elseif (array_key_exists('factor', $changes))
+						{
+							$this->UpdateConversionFields((int)$row->id, $changes);
+						}
+						elseif ($changes !== [])
+						{
+							$row->save();
 						}
 					}
 					elseif ($args['entity'] === 'products' && array_intersect(array_keys($requestBody), DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
@@ -706,7 +715,7 @@ class GenericEntityApiController extends BaseApiController
 			]) === [];
 	}
 
-	private function ProductFieldsJson(array $fields): string
+	private function ScalarFieldsJson(array $fields): string
 	{
 		foreach ($fields as $column => $value)
 		{
@@ -722,7 +731,7 @@ class GenericEntityApiController extends BaseApiController
 		$pdo = $database->GetDbConnectionRaw();
 		$mapping = DomainResult::ForProductNumbers($pdo);
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_product_with_numbers(?::jsonb)');
-		$write->execute([$this->ProductFieldsJson($fields)]);
+		$write->execute([$this->ScalarFieldsJson($fields)]);
 		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
 		self::MarkEntityWritten($database);
 		return $id;
@@ -734,17 +743,17 @@ class GenericEntityApiController extends BaseApiController
 		$pdo = $database->GetDbConnectionRaw();
 		$mapping = DomainResult::ForProductNumbers($pdo);
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_product_numbers(?, ?::jsonb)');
-		$write->execute([$id, $this->ProductFieldsJson($changes)]);
+		$write->execute([$id, $this->ScalarFieldsJson($changes)]);
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
 		self::MarkEntityWritten($database);
 	}
 
-	private const CONVERSION_CREATE_COLUMNS = ['from_qu_id', 'to_qu_id', 'factor', 'product_id'];
+	private const CONVERSION_WRITE_COLUMNS = ['from_qu_id', 'to_qu_id', 'factor', 'product_id'];
 
 	private function CreateQuantityUnitConversion(array $fields): int
 	{
 		$values = [];
-		foreach (self::CONVERSION_CREATE_COLUMNS as $column)
+		foreach (self::CONVERSION_WRITE_COLUMNS as $column)
 		{
 			$value = $fields[$column] ?? null;
 			$values[] = is_bool($value) ? (int)$value : $this->DB->format($value);
@@ -767,6 +776,17 @@ class GenericEntityApiController extends BaseApiController
 		$mapping = DomainResult::ForConversionFactor($pdo);
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_factor(?, ?)');
 		$write->execute([$id, is_bool($factor) ? (int)$factor : $this->DB->format($factor)]);
+		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
+		self::MarkEntityWritten($database);
+	}
+
+	private function UpdateConversionFields(int $id, array $changes): void
+	{
+		$database = DatabaseService::GetInstance();
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForConversionFactor($pdo);
+		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_fields(?, ?::jsonb)');
+		$write->execute([$id, $this->ScalarFieldsJson($changes)]);
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
 		self::MarkEntityWritten($database);
 	}

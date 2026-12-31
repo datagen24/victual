@@ -477,15 +477,22 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public function testConversionFactorEditTracesBothDirectionsOnlyOnSuccess(): void
+	public static function ConversionEdits(): iterable
+	{
+		yield 'factor alone' => ['update_conversion_factor'];
+		yield 'factor and both units' => ['update_conversion_fields'];
+	}
+
+	#[DataProvider('ConversionEdits')]
+	public function testConversionFactorEditTracesBothDirectionsOnlyOnSuccess(string $operation): void
 	{
 		$pdo = self::Pdo();
-		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace box', 'trace boxes') RETURNING id")->fetchColumn();
+		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace box $operation', 'trace boxes $operation') RETURNING id")->fetchColumn();
 		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($unit, 9811, 2) RETURNING id")->fetchColumn();
 		$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
 		$trigger = 'qu_conversions_custom_constraint_upd';
 		$after = 'quantity_unit_conversions_upd';
-		$operation = 'update_conversion_factor';
+		$fields = $operation === 'update_conversion_fields' ? ['from_qu_id' => (string)$unit, 'to_qu_id' => '9811'] : [];
 		$path = "/api/objects/quantity_unit_conversions/$id";
 
 		foreach ([
@@ -496,7 +503,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 			[self::ADMIN, '1e308', 400, false],
 		] as [$user, $factor, $status, $result])
 		{
-			$spec = ['cookie' => $this->secrets["first session of $user"], 'body' => ['factor' => $factor]];
+			$spec = ['cookie' => $this->secrets["first session of $user"], 'body' => $fields + ['factor' => $factor]];
 			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'PUT', $path, $spec, false));
 			$this->assertSame($status, $response['status'], $response['body']);
 			$this->AssertHoldsNoCredential($log);
