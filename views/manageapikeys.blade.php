@@ -129,8 +129,14 @@
 			</thead>
 			<tbody class="d-none">
 				@foreach($apiKeys as $apiKey)
+				@php
+				$own = $apiKey->user_id == VICTUAL_USER_ID;
+				$mayReveal = $own || $canIssueForOthers;
+				$display = !$mayReveal && ApiKeyIsReadable($apiKey) ? '••••' : ApiKeyDisplayValue($apiKey);
+				@endphp
 				<tr class="@if($apiKey->id == $selectedKeyId) table-info @endif">
 					<td class="fit-content border-right">
+						@if($own || ($canDeleteOthers && \Victual\Controllers\Users\User::MayAdminister((int)$apiKey->user_id)))
 						<a class="btn btn-danger btn-sm apikey-delete-button"
 							href="#"
 							data-apikey-id="{{ $apiKey->id }}"
@@ -139,12 +145,13 @@
 							one, its hint otherwise. Resolved here rather than in the view script so the
 							shared delete confirmation can read one attribute like every other list
 							does. It used to be the key itself, which is no longer readable. --}}
-							data-apikey-name="{{ empty($apiKey->description) ? ApiKeyDisplayValue($apiKey) : $apiKey->description }}"
+							data-apikey-name="{{ empty($apiKey->description) ? $display : $apiKey->description }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Delete this item') }}">
 							<i class="fa-solid fa-trash"></i>
 						</a>
-						@if(in_array($apiKey->key_type, \Victual\Services\ApiKeyService::USER_ISSUED_KEY_TYPES, true))
+						@endif
+						@if($mayReveal && in_array($apiKey->key_type, \Victual\Services\ApiKeyService::USER_ISSUED_KEY_TYPES, true))
 						{{-- Rotation (issue #130) is offered for the user-issued types only, regular
 						and MCP (issue #208) - the
 						special-purpose types (calendar, label worker/verifier/renderer) each already
@@ -154,13 +161,13 @@
 							href="#"
 							data-apikey-id="{{ $apiKey->id }}"
 							data-apikey-description="{{ $apiKey->description }}"
-							data-apikey-name="{{ empty($apiKey->description) ? ApiKeyDisplayValue($apiKey) : $apiKey->description }}"
+							data-apikey-name="{{ empty($apiKey->description) ? $display : $apiKey->description }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Rotate this API key') }}">
 							<i class="fa-solid fa-rotate"></i>
 						</a>
 						@endif
-						@if(ApiKeyIsReadable($apiKey))
+						@if($mayReveal && ApiKeyIsReadable($apiKey))
 						{{-- Only a special-purpose key can still be shown: it is stored as issued,
 						because the sharing dialog has to hand its URL back. A regular key is a hash
 						here and there is nothing to encode. --}}
@@ -179,7 +186,7 @@
 						{{ $apiKey->description }}
 					</td>
 					<td>
-						{{ ApiKeyDisplayValue($apiKey) }}
+						{{ $display }}
 					</td>
 					<td>
 						{{ GetUserDisplayName(FindObjectInArrayByPropertyValue($users, 'id', $apiKey->user_id)) }}

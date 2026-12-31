@@ -26,6 +26,8 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 	<div class="col-lg-6 col-12">
 		<script>
 			Victual.EditMode = '{{ $mode }}';
+			Victual.CanReadUsers = @json(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_USER_ACCOUNTS_READ));
+			Victual.CanReadUserGrants = @json(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\Users\User::GRANT_READS));
 		</script>
 
 		@if($mode == 'edit')

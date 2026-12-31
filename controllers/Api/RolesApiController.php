@@ -11,16 +11,16 @@ class RolesApiController extends BaseApiController
 {
 	public function ListRoles(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLES_READ);
 		return $this->ApiResponse($response, RolesService::GetInstance()->GetRoles());
 	}
 
 	public function CreateRole(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_ROLES_CREATE);
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($request, $response)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_ROLES_CREATE, function () use ($request, $response)
 			{
 				$body = $request->getParsedBody();
 				$fields = $this->Fields($body);
@@ -37,10 +37,10 @@ class RolesApiController extends BaseApiController
 
 	public function EditRole(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_ROLES_UPDATE);
 		return $this->HandleApiCall($response, function () use ($request, $response, $args)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($request, $response, $args)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_ROLES_UPDATE, function () use ($request, $response, $args)
 			{
 				$service = RolesService::GetInstance();
 				$service->CheckMayManage($request, (int)$args['roleId']);
@@ -57,10 +57,10 @@ class RolesApiController extends BaseApiController
 
 	public function DeleteRole(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_ROLES_DELETE);
 		return $this->HandleApiCall($response, function () use ($request, $response, $args)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($request, $response, $args)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_ROLES_DELETE, function () use ($request, $response, $args)
 			{
 				$service = RolesService::GetInstance();
 				$service->CheckMayManage($request, (int)$args['roleId']);
@@ -77,7 +77,7 @@ class RolesApiController extends BaseApiController
 
 	public function ListPermissions(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLE_PERMISSIONS_READ);
 		return $this->HandleApiCall($response, function () use ($response, $args)
 		{
 			RolesService::GetInstance()->RequireRole((int)$args['roleId']);
@@ -87,7 +87,7 @@ class RolesApiController extends BaseApiController
 
 	public function SetPermissions(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_ROLE_PERMISSIONS_UPDATE);
 		return $this->HandleApiCall($response, function () use ($request, $response, $args)
 		{
 			RolesService::GetInstance()->SetPermissions($request, (int)$args['roleId'], RolesService::Ids($request->getParsedBody(), 'permissions'));
@@ -97,13 +97,14 @@ class RolesApiController extends BaseApiController
 
 	public function ListUserRoles(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ROLES_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLES_READ);
 		return $this->ApiResponse($response, RolesService::GetInstance()->GetUserRoles((int)$args['userId']));
 	}
 
 	public function SetUserRoles(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_USER_ROLES_UPDATE);
 		return $this->HandleApiCall($response, function () use ($request, $response, $args)
 		{
 			RolesService::GetInstance()->SetUserRoles($request, (int)$args['userId'], RolesService::Ids($request->getParsedBody(), 'roles'));

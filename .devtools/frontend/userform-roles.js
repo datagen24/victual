@@ -82,6 +82,18 @@ const assert = require('node:assert/strict');
 		assert.ok(empty, 'the user with no roles was created');
 		assert.deepEqual(await api('users/' + empty.id + '/roles'), [], 'an empty selection leaves the user with no roles');
 
+		// The PHP page test checks when the server omits the picker. Exercise the
+		// resulting save path here, including the 204 response without a user id.
+		await page.goto(base + '/user/new');
+		await page.evaluate(() =>
+		{
+			document.querySelector('#user-roles').remove();
+			Victual.CanReadUsers = false;
+		});
+		const createdOnly = 'userform-create-only-' + token;
+		await Promise.all([page.waitForURL('**/usersettings'), fillAndSave(createdOnly)]);
+		assert.ok((await api('users')).some(user => user.username === createdOnly));
+
 		// 4. The PUT fails: the user exists, the page says the roles were not set.
 		await page.route('**/api/users/*/roles', route => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error_message":"forced"}' }));
 		await page.goto(base + '/user/new');
@@ -118,6 +130,15 @@ const assert = require('node:assert/strict');
 		await page.waitForTimeout(1000);
 		assert.equal(userPosts, 1, 'Enter or click after the roles failure must not POST a second user');
 		assert.equal((await api('users')).filter(user => user.username.includes(token) && user.username.includes('fail')).length, 1, 'only one user was created');
+
+		// A delegated creator may list users but lack the reads for the permissions page.
+		await page.goto(base + '/user/new');
+		await page.evaluate(() => { Victual.CanReadUserGrants = false; });
+		await fillAndSave('userform-no-grants-' + token);
+		await alert.waitFor({ state: 'visible' });
+		const fallback = alert.locator('a');
+		assert.equal(new URL(await fallback.getAttribute('href'), base).pathname, '/users');
+		assert.equal(await fallback.innerText(), await fallback.getAttribute('data-text-list'));
 
 		console.log('USERFORM ROLES CHECKS PASSED');
 	}

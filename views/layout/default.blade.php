@@ -753,7 +753,10 @@
 							class="dropdown-item discrete-link link-return">
 							<i class="fa-solid fa-fw fa-user-cog"></i> {{ $__t('User settings') }}
 						</a>
-						<a class="dropdown-item discrete-link permission-USERS_READ"
+						@if($mayOpen('ROLES_READ'))
+						<a class="dropdown-item discrete-link" href="{{ $U('/roles') }}">{{ $__t('Roles') }}</a>
+						@endif
+						<a class="dropdown-item discrete-link permission-USER_ACCOUNTS_READ"
 							href="{{ $U('/users') }}"><i class="fa-solid fa-fw fa-users"></i>&nbsp;{{ $__t('Manage users') }}</a>
 						@if(VICTUAL_OAUTH_ISSUER !== '' && !VICTUAL_DISABLE_AUTH && \Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_ADMIN))
 						<a class="dropdown-item discrete-link"

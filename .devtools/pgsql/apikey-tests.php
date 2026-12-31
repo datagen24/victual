@@ -242,6 +242,26 @@ $pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$othe
 
 $api = new OpenApiController($container);
 
+$page = static fn () => (string)$api->ApiKeysList(request('GET'), new Response(), [])->getBody();
+check(!str_contains($page(), 'A key owned by another user'), 'a key owner sees only their own keys');
+$pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$calendarId]);
+$pdo->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9800, id FROM permission_hierarchy WHERE name = 'API_KEYS_READ'");
+$listed = $page();
+check(str_contains($listed, 'A key owned by another user'), 'API_KEYS_READ lists another owner');
+check(!str_contains($listed, $calendarKey), 'metadata access never displays a foreign calendar credential');
+$pdo->prepare('UPDATE api_keys SET user_id = 9800 WHERE id = ?')->execute([$calendarId]);
+$testKey = $service->CreateApiKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'Delegated revocation');
+$testId = $service->GetApiKeyId($testKey);
+$pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$testId]);
+$objects = new \Victual\Controllers\Api\GenericEntityApiController($container);
+$delete = static fn () => $objects->DeleteObject(request('DELETE'), new Response(), ['entity' => 'api_keys', 'objectId' => $testId])->getStatusCode();
+check($delete() === 404, 'listing keys cannot revoke another user key');
+$pdo->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9800, id FROM permission_hierarchy WHERE name = 'API_KEYS_DELETE'");
+$pdo->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9801, id FROM permission_hierarchy WHERE name = 'ADMIN'");
+check($delete() === 404, 'a delegated revoker cannot administer a stronger owner');
+$pdo->exec('DELETE FROM user_permissions WHERE user_id = 9801');
+check($delete() === 204, 'a delegated revoker can revoke a manageable owner key');
+
 $notFoundOnAnotherUsersKey = false;
 try
 {
@@ -279,8 +299,7 @@ catch (Slim\Exception\HttpNotFoundException $exception)
 
 check($notFoundOnSpecialPurpose, 'the controller refuses a special-purpose key the same way the service does, so the UI action cannot reach it either');
 
-// An admin may rotate a key that is not theirs - the same rule DeleteObject already applies
-// to api_keys, extended here rather than re-invented.
+// Only an administrator can issue a successor for another owner.
 $pdo->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9800, id FROM permission_hierarchy WHERE name = 'ADMIN'");
 
 $adminResponse = $api->RotateApiKey(request('POST'), new Response(), ['id' => (string)$otherUsersKeyId]);

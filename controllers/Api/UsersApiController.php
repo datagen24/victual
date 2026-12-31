@@ -27,18 +27,18 @@ class UsersApiController extends BaseApiController
 
 	/**
 	 * POST /api/users/{userId}/permissions - assigns the permission given by the body
-	 * field permission_id to the user. Requires the USERS_EDIT permission (403 otherwise), that
+	 * field permission_id to the user. Requires USER_PERMISSIONS_UPDATE (403 otherwise), that
 	 * the caller may administer the target user, and that the caller holds everything the
 	 * grant would confer. Returns 204 on success, 400 when permission_id names no
 	 * permission, or a 400 error response.
 	 */
 	public function AddPermission(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_USER_PERMISSIONS_UPDATE);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($args, $request, $response)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USER_PERMISSIONS_UPDATE, function () use ($args, $request, $response)
 			{
 				$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
@@ -66,12 +66,12 @@ class UsersApiController extends BaseApiController
 	/**
 	 * POST /api/users - creates a new user from the body fields username, first_name,
 	 * last_name, password (alternatively password_base64, which is decoded into
-	 * password) and picture_file_name. Requires the USERS_CREATE permission (403
+	 * password) and picture_file_name. Requires USER_ACCOUNTS_CREATE (403
 	 * otherwise). Returns 204 on success or a 400 error response.
 	 */
 	public function CreateUser(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_CREATE);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_CREATE);
 
 		// DEFAULT_PERMISSIONS is what the new account is given, so creating a user is a
 		// grant and is bounded by what the creator holds. It used to be ['ADMIN'], which
@@ -84,7 +84,7 @@ class UsersApiController extends BaseApiController
 
 		return $this->HandleApiCall($response, function () use ($requestBody, $response, $request)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_CREATE, function () use ($requestBody, $response, $request)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USER_ACCOUNTS_CREATE, function () use ($requestBody, $response, $request)
 			{
 				User::CheckMayGrant($request, UsersService::GetInstance()->GetDefaultPermissionIds());
 				RolesService::GetInstance()->CheckMayAssign($request, RolesService::GetInstance()->GetDefaultRoleIds());
@@ -110,17 +110,17 @@ class UsersApiController extends BaseApiController
 
 	/**
 	 * DELETE /api/users/{userId} - deletes the given user.
-	 * Requires the USERS_EDIT permission (403 otherwise).
+	 * Requires USER_ACCOUNTS_DELETE (403 otherwise).
 	 * Returns 204 on success or a 400 error response.
 	 */
 	public function DeleteUser(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_DELETE);
 		User::CheckMayAdminister($request, (int)$args['userId']);
 
 		return $this->HandleApiCall($response, function () use ($args, $response, $request)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($args, $response, $request)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USER_ACCOUNTS_DELETE, function () use ($args, $response, $request)
 			{
 				User::CheckMayAdminister($request, (int)$args['userId']);
 				UsersService::GetInstance()->DeleteUser($args['userId']);
@@ -170,7 +170,7 @@ class UsersApiController extends BaseApiController
 	 * PUT /api/users/{userId} - updates the given user with the body fields username,
 	 * first_name, last_name, password (alternatively password_base64) and
 	 * picture_file_name. Requires USERS_EDIT_SELF when editing the own account,
-	 * USERS_EDIT otherwise (403 when missing), and in the second case that the target
+	 * USER_ACCOUNTS_UPDATE otherwise (403 when missing), and in the second case that the target
 	 * holds nothing the caller does not.
 	 *
 	 * $mustChangePassword is the one exception to the permission gate, and only to it: a
@@ -210,7 +210,7 @@ class UsersApiController extends BaseApiController
 		}
 		else
 		{
-			User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+			User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_UPDATE);
 			// USERS_EDIT used to be enough to rewrite an administrator's password - and
 			// USERS_CREATE resolves to USERS_EDIT, so creating users was enough too.
 			// Sweep finding S6.
@@ -402,7 +402,7 @@ class UsersApiController extends BaseApiController
 				// this path is authorized by the must_change_password flag and the current
 				// password alone, and never by USERS_EDIT_SELF.
 				? DatabaseService::GetInstance()->InTransaction($write)
-				: RolesService::GetInstance()->Mutate($request, ($isSelf ? User::PERMISSION_USERS_EDIT_SELF : User::PERMISSION_USERS_EDIT), $write);
+				: RolesService::GetInstance()->Mutate($request, ($isSelf ? User::PERMISSION_USERS_EDIT_SELF : User::PERMISSION_USER_ACCOUNTS_UPDATE), $write);
 
 			// Only after the transaction has committed - InTransaction()/Mutate() call
 			// PDO::commit() after $write returns and before either of them returns to here,
@@ -632,11 +632,11 @@ class UsersApiController extends BaseApiController
 	/**
 	 * GET /api/users - returns all users as DTOs (without password hashes), filterable
 	 * via the generic query/limit/offset/order query parameters.
-	 * Requires the USERS_READ permission (403 otherwise); 400 error response on failure.
+	 * Requires USER_ACCOUNTS_READ (403 otherwise); 400 error response on failure.
 	 */
 	public function GetUsers(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 		return $this->HandleApiCall($response, function () use ($request, $response)
 		{
 			return $this->FilteredApiResponse($request, $response, UsersService::GetInstance()->GetUsersAsDto(), $request->getQueryParams());
@@ -670,7 +670,7 @@ class UsersApiController extends BaseApiController
 	 * are equal.
 	 *
 	 * No permission is required, deliberately: the answer is about the caller, and
-	 * GET /api/users/{id}/permissions is USERS_READ-gated, so without this an ordinary key
+	 * GET /api/users/{id}/permissions requires grant and role reads, so without this an ordinary key
 	 * could not learn its own permission set. It is what lets the MCP sidecar list only the
 	 * tools a key can use. A new endpoint rather than new fields on GET /api/user, per the
 	 * roadmap's additive-API rule.
@@ -714,7 +714,7 @@ class UsersApiController extends BaseApiController
 	/** Returns the hierarchy-joined effective permission model, including role sources. */
 	public function ListPermissions(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_READ);
+		User::CheckGrantReads($request);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
@@ -728,16 +728,16 @@ class UsersApiController extends BaseApiController
 	/**
 	 * PUT /api/users/{userId}/permissions - replaces all permission assignments of the
 	 * given user with the body field permissions (array of permission ids).
-	 * Requires the USERS_EDIT permission (403 otherwise). Returns 204 on success or a
+	 * Requires USER_PERMISSIONS_UPDATE (403 otherwise). Returns 204 on success or a
 	 * 400 error response.
 	 */
 	public function SetPermissions(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_USERS_EDIT);
+		User::CheckPermission($request, User::PERMISSION_USER_PERMISSIONS_UPDATE);
 
 		return $this->HandleApiCall($response, function () use ($args, $request, $response)
 		{
-			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USERS_EDIT, function () use ($args, $request, $response)
+			return RolesService::GetInstance()->Mutate($request, User::PERMISSION_USER_PERMISSIONS_UPDATE, function () use ($args, $request, $response)
 			{
 				$requested = RolesService::Ids($request->getParsedBody(), 'permissions');
 				DatabaseService::GetInstance()->InTransaction(function () use ($request, $args, $requested)
