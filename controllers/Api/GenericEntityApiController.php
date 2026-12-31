@@ -6,6 +6,7 @@ use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\EntityWritePolicy;
+use Victual\Services\Database\ConversionChainRange;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
@@ -256,6 +257,11 @@ class GenericEntityApiController extends BaseApiController
 			}
 			catch (\PDOException $ex)
 			{
+				if ($args['entity'] === 'quantity_unit_conversions' && ($ex->errorInfo[0] ?? $ex->getCode()) === ConversionChainRange::SQLSTATE)
+				{
+					return $this->GenericErrorResponse($response, $ex->getMessage(), 400);
+				}
+
 				$backstop = $mapping->ForException($ex);
 				if ($backstop !== null)
 				{
