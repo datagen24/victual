@@ -31,7 +31,7 @@ class FieldCatalogue
             'location' => [
                 'location.name' => [
                     'column' => 'name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_LOCATIONS_READ,
                     'max_length' => 120,
                     // A location always has a name; a null here would be a defect rather
                     // than a household leaving a field blank, so it is an error.
@@ -40,14 +40,14 @@ class FieldCatalogue
                 ],
                 'location.description' => [
                     'column' => 'description',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_LOCATIONS_READ,
                     'max_length' => 240,
                     'null' => 'empty',
                     'type' => 'string',
                 ],
                 'location.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_LOCATIONS_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -70,7 +70,7 @@ class FieldCatalogue
                     // already have to agree on the table name, this just also agrees on it
                     // carrying no alias.
                     'select' => '(SELECT r.path FROM locations_resolved r WHERE r.ancestor_location_id = locations.id AND r.descendant_location_id = locations.id) AS path',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_LOCATIONS_READ,
                     'max_length' => 750,
                     'null' => 'error',
                     'type' => 'string',
@@ -79,21 +79,21 @@ class FieldCatalogue
             'product' => [
                 'product.name' => [
                     'column' => 'name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_PRODUCTS_READ,
                     'max_length' => 240,
                     'null' => 'error',
                     'type' => 'string',
                 ],
                 'product.description' => [
                     'column' => 'description',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_PRODUCTS_READ,
                     'max_length' => 240,
                     'null' => 'empty',
                     'type' => 'string',
                 ],
                 'product.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_PRODUCTS_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -103,7 +103,7 @@ class FieldCatalogue
                 'product.group' => [
                     'column' => 'group_name',
                     'select' => '(SELECT pg.name FROM product_groups pg WHERE pg.id = products.product_group_id) AS group_name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_PRODUCT_GROUPS_READ,
                     'max_length' => 240,
                     'null' => 'empty',
                     'type' => 'string',
@@ -115,7 +115,7 @@ class FieldCatalogue
                 'stock_entry.product_name' => [
                     'column' => 'product_name',
                     'select' => '(SELECT p.name FROM products p WHERE p.id = stock.product_id) AS product_name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_PRODUCTS_READ,
                     'max_length' => 240,
                     'null' => 'error',
                     'type' => 'string',
@@ -126,7 +126,7 @@ class FieldCatalogue
                 // of this field already promised.
                 'stock_entry.best_before_date' => [
                     'column' => 'best_before_date',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_STOCK_ENTRIES_READ,
                     'max_length' => 32,
                     'null' => 'empty',
                     'type' => 'string',
@@ -134,7 +134,7 @@ class FieldCatalogue
                 ],
                 'stock_entry.amount' => [
                     'column' => 'amount',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_STOCK_ENTRIES_READ,
                     'max_length' => 32,
                     'null' => 'error',
                     'type' => 'string',
@@ -142,14 +142,14 @@ class FieldCatalogue
                 'stock_entry.qu_name' => [
                     'column' => 'qu_name',
                     'select' => '(SELECT qu.name FROM products p JOIN quantity_units qu ON qu.id = p.qu_id_stock WHERE p.id = stock.product_id) AS qu_name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_QUANTITY_UNITS_READ,
                     'max_length' => 120,
                     'null' => 'error',
                     'type' => 'string',
                 ],
                 'stock_entry.purchased_date' => [
                     'column' => 'purchased_date',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_STOCK_ENTRIES_READ,
                     'max_length' => 32,
                     'null' => 'error',
                     'type' => 'string',
@@ -158,14 +158,14 @@ class FieldCatalogue
                 'stock_entry.location_name' => [
                     'column' => 'location_name',
                     'select' => '(SELECT l.name FROM locations l WHERE l.id = stock.location_id) AS location_name',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_LOCATIONS_READ,
                     'max_length' => 120,
                     'null' => 'empty',
                     'type' => 'string',
                 ],
                 'stock_entry.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_STOCK_VIEW,
+                    'permission' => User::PERMISSION_STOCK_ENTRIES_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -174,14 +174,14 @@ class FieldCatalogue
             'recipe' => [
                 'recipe.name' => [
                     'column' => 'name',
-                    'permission' => User::PERMISSION_RECIPES_VIEW,
+                    'permission' => User::PERMISSION_RECIPES_READ,
                     'max_length' => 240,
                     'null' => 'error',
                     'type' => 'string',
                 ],
                 'recipe.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_RECIPES_VIEW,
+                    'permission' => User::PERMISSION_RECIPES_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -190,14 +190,14 @@ class FieldCatalogue
             'chore' => [
                 'chore.name' => [
                     'column' => 'name',
-                    'permission' => User::PERMISSION_CHORES_VIEW,
+                    'permission' => User::PERMISSION_CHORES_READ,
                     'max_length' => 240,
                     'null' => 'error',
                     'type' => 'string',
                 ],
                 'chore.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_CHORES_VIEW,
+                    'permission' => User::PERMISSION_CHORES_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -206,15 +206,14 @@ class FieldCatalogue
             'battery' => [
                 'battery.name' => [
                     'column' => 'name',
-                    // Batteries are read through BATTERIES_VIEW (EntityReadPolicy, ADR-0035).
-                    'permission' => User::PERMISSION_BATTERIES_VIEW,
+                    'permission' => User::PERMISSION_BATTERIES_READ,
                     'max_length' => 240,
                     'null' => 'error',
                     'type' => 'string',
                 ],
                 'battery.id' => [
                     'column' => 'id',
-                    'permission' => User::PERMISSION_BATTERIES_VIEW,
+                    'permission' => User::PERMISSION_BATTERIES_READ,
                     'max_length' => 20,
                     'null' => 'error',
                     'type' => 'integer',
@@ -238,19 +237,15 @@ class FieldCatalogue
         };
     }
 
-    /**
-     * The domain read permission `LabelsApiController::Operate()` checks alongside
-     * `MASTER_DATA_EDIT`, per the maintainer's answer to plan 27 question 2 generalised across
-     * kinds by plan 32: capturing a value takes the read grant that value's own domain uses
-     * everywhere else, not a blanket one.
-     */
     public static function DomainPermission(string $entityKind): string
     {
         return match ($entityKind) {
-            'location', 'product', 'stock_entry' => User::PERMISSION_STOCK_VIEW,
-            'recipe' => User::PERMISSION_RECIPES_VIEW,
-            'chore' => User::PERMISSION_CHORES_VIEW,
-            'battery' => User::PERMISSION_BATTERIES_VIEW,
+            'location' => User::PERMISSION_LOCATIONS_READ,
+            'product' => User::PERMISSION_PRODUCTS_READ,
+            'stock_entry' => User::PERMISSION_STOCK_ENTRIES_READ,
+            'recipe' => User::PERMISSION_RECIPES_READ,
+            'chore' => User::PERMISSION_CHORES_READ,
+            'battery' => User::PERMISSION_BATTERIES_READ,
             default => throw new LabelValidationException('entity_kind', 'unsupported_entity_kind', 'No field catalogue exists for entity kind "' . $entityKind . '"'),
         };
     }

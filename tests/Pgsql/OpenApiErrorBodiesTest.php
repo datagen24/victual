@@ -266,7 +266,7 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	{
 		$cases = [
 			['/api/stock', '/stock', User::PERMISSION_STOCK_ENTRIES_READ],
-			['/api/labels/templates', '/labels/templates', User::PERMISSION_ADMIN],
+			['/api/labels/templates', '/labels/templates', User::PERMISSION_LABEL_TEMPLATES_READ],
 			['/api/calendar/ical', '/calendar/ical', User::PERMISSION_CALENDAR_VIEW],
 		];
 
@@ -278,14 +278,14 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A caller who lacks the admin permission and creates a printer is refused with 403 and an
+	 * A caller who lacks printer creation rights and tries to create one is refused with 403 and an
 	 * ApiError naming the permission.
 	 */
-	public function testACallerWithoutAdminOnAnAdminLabelRouteIsAnApiError(): void
+	public function testACallerWithoutPrinterCreateIsAnApiError(): void
 	{
 		$response = self::Send('POST', '/api/labels/printers', self::PrinterBody(self::$ownerWorkerId), self::$operatorKey);
 
-		self::AssertBody($response, 'POST', '/labels/printers', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_ADMIN]);
+		self::AssertBody($response, 'POST', '/labels/printers', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_LABEL_PRINTERS_CREATE]);
 	}
 
 	/**
@@ -316,11 +316,11 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 	 * A caller without stock view is refused 403 with an ApiError on the label context of a
 	 * location.
 	 */
-	public function testALocationContextWithoutStockViewIsAnApiError(): void
+	public function testALocationContextWithoutLocationsReadIsAnApiError(): void
 	{
 		$response = self::Send('GET', '/api/labels/locations/1/context', null, self::$nobodyKey);
 
-		self::AssertBody($response, 'GET', '/labels/locations/{locationId}/context', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_STOCK_VIEW]);
+		self::AssertBody($response, 'GET', '/labels/locations/{locationId}/context', 403, ['error_message' => 'Permission missing: ' . User::PERMISSION_LOCATIONS_READ]);
 	}
 
 	/** The label context of a location that does not exist answers 404 with an ApiError. */

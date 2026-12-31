@@ -1974,7 +1974,7 @@ class LabelServicesTest extends PgsqlSchemaTestCase
 			})->Capture('location', 9001, self::LABEL_UID, ['location.name'], 'en', 'UTC', 9000);
 		});
 		self::assertSame('Pantry', $capture['captured_fields']['location.name'], 'A permitted read captures the value');
-		self::assertSame(['STOCK_VIEW'], $seen, 'The permission asked about is the one the catalogue declares for the field');
+		self::assertSame(['LOCATIONS_READ'], $seen, 'The permission asked about is the one the catalogue declares for the field');
 	}
 
 	/**

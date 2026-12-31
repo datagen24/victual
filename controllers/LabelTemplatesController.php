@@ -2,7 +2,7 @@
 
 namespace Victual\Controllers;
 
-use Victual\Controllers\Users\User;
+use Victual\Controllers\Users\LabelPermissions;
 use Victual\Services\DatabaseService;
 use Victual\Services\Labels\LabelValidationException;
 use Victual\Services\Labels\PrinterConfigurationService;
@@ -12,9 +12,6 @@ use Slim\Exception\HttpNotFoundException;
 
 /**
  * The label designer's two pages.
- *
- * `ADMIN`, per the maintainer's answer to plan 27 question 2: templates and printers are
- * administration and printing is not.
  *
  * These render the shell and hand the document to the browser; every write goes back through
  * the API, which validates it. The editor is deliberately not trusted to have produced a
@@ -26,7 +23,7 @@ class LabelTemplatesController extends BaseController
 	/** The template list, each row with the version that prints and how many versions exist. */
 	public function TemplatesList(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_ADMIN);
+		LabelPermissions::Check($request, LabelPermissions::TEMPLATE_LIST_READS);
 
 		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
 
@@ -42,7 +39,7 @@ class LabelTemplatesController extends BaseController
 	/** The designer for one template, with the printers, assets and versions it offers; 404 for an unknown id. */
 	public function TemplateEditor(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_ADMIN);
+		LabelPermissions::Check($request, LabelPermissions::EDITOR_READS);
 
 		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
 		$statement = $db->prepare('SELECT * FROM label_templates WHERE id = ?');

@@ -76,7 +76,7 @@
 					"Labels"
 				],
 				"summary": "Resolve an opaque label",
-				"description": "Accepts a bare uid or vctl: payload, ignoring case and folding I/L to 1 and O to 0. Each kind resolves under the caller's domain permission (FieldCatalogue::DomainPermission): STOCK_VIEW for location, product, and stock_entry; RECIPES_VIEW for recipe; CHORES_VIEW for chore; BATTERIES_VIEW for battery. Unauthorized and unknown labels both return 200 with status unknown; a caller holding none of these permissions performs no label lookup.",
+				"description": "Accepts a bare uid or vctl: payload, ignoring case and folding I/L to 1 and O to 0. Requires the matching read permission for locations, products, stock entries, recipes, chores or batteries. Stock entries also require PRODUCTS_READ. Unauthorized and unknown labels both return 200 with status unknown; a caller holding none of these permissions performs no label lookup.",
 				"parameters": [
 					{
 						"name": "code",
@@ -301,7 +301,7 @@
 					"Labels"
 				],
 				"summary": "Read the location and import epoch for a label request",
-				"description": "Requires STOCK_VIEW. Compose a future print request with this import_epoch; issuance refuses if an import has replaced the location set. This endpoint does not issue or print a label.",
+				"description": "Requires LOCATIONS_READ. Compose a future print request with this import_epoch; issuance refuses if an import has replaced the location set. This endpoint does not issue or print a label.",
 				"parameters": [
 					{
 						"name": "locationId",
@@ -350,7 +350,7 @@
 						"description": "Missing, invalid or expired API key"
 					},
 					"403": {
-						"description": "Missing STOCK_VIEW",
+						"description": "Missing LOCATIONS_READ",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -378,7 +378,7 @@
 					"Labels"
 				],
 				"summary": "Read the target and import epoch for a label request (plan 32)",
-				"description": "The generic form of GET /labels/locations/{locationId}/context for the five kinds plan 32 added: product, stock_entry, recipe, chore, battery. Requires the kind's own domain read permission (FieldCatalogue::DomainPermission()) - STOCK_VIEW for product and stock_entry, RECIPES_VIEW, CHORES_VIEW, or BATTERIES_VIEW. Compose a future print request with this import_epoch; issuance refuses if an import has replaced the target set. This endpoint does not issue or print a label.",
+				"description": "The generic form of GET /labels/locations/{locationId}/context for the five kinds plan 32 added: product, stock_entry, recipe, chore, battery. Requires the matching read permission for locations, products, stock entries, recipes, chores or batteries. Stock entries also require PRODUCTS_READ. Compose a future print request with this import_epoch; issuance refuses if an import has replaced the target set. This endpoint does not issue or print a label.",
 				"parameters": [
 					{
 						"name": "kind",
@@ -10110,7 +10110,7 @@
 					"Labels"
 				],
 				"summary": "Printer create",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_PRINTERS_CREATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10128,7 +10128,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10159,7 +10159,7 @@
 					"Labels"
 				],
 				"summary": "Printer update",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_PRINTERS_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10181,7 +10181,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10221,7 +10221,7 @@
 					"Labels"
 				],
 				"summary": "Printer delete",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_PRINTERS_DELETE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10243,7 +10243,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10275,7 +10275,7 @@
 					"Labels"
 				],
 				"summary": "Printer move",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_PRINTERS_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10297,7 +10297,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10339,7 +10339,7 @@
 					"Labels"
 				],
 				"summary": "Worker create",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_CREATE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10357,7 +10357,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10414,7 +10414,7 @@
 					"Labels"
 				],
 				"summary": "Worker update",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_UPDATE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10436,7 +10436,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10504,7 +10504,7 @@
 					"Labels"
 				],
 				"summary": "Pairing",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_UPDATE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10526,7 +10526,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10569,7 +10569,7 @@
 					"Labels"
 				],
 				"summary": "Issue",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_UPDATE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10591,7 +10591,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10632,7 +10632,7 @@
 					"Labels"
 				],
 				"summary": "Revoke",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_UPDATE.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10654,7 +10654,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10686,7 +10686,7 @@
 					"Labels"
 				],
 				"summary": "Jobs",
-				"description": "Requires ADMIN.",
+				"description": "Requires PRINT_JOBS_READ, PRINT_ATTEMPTS_READ, LABEL_PRINTERS_READ, LABEL_PRINTER_STATUS_READ and LABEL_RENDER_REQUESTS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10716,7 +10716,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10737,7 +10737,7 @@
 					"Labels"
 				],
 				"summary": "Authorize",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_WORKERS_UPDATE, PRINT_JOBS_READ and PRINT_ATTEMPTS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10759,7 +10759,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10807,7 +10807,7 @@
 					"Labels"
 				],
 				"summary": "Schema",
-				"description": "Requires ADMIN.",
+				"description": "Requires LABEL_DRIVERS_READ.",
 				"responses": {
 					"200": {
 						"description": "Operation result",
@@ -10825,7 +10825,7 @@
 					},
 					"403": {
 						"$ref": "#/components/responses/Forbidden",
-						"description": "Caller lacks the ADMIN permission"
+						"description": "Caller lacks a required permission"
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
@@ -10864,7 +10864,7 @@
 					"Labels"
 				],
 				"summary": "Queue labels for everything under a location",
-				"description": "Requires MASTER_DATA_EDIT and STOCK_VIEW. Issues location labels for every descendant of the location (and the location itself with include_root), in one transaction, at most 200 locations. A location that already has a valid active label - an unretired label with a print job that is neither cancelled nor dead-lettered - is skipped unless reprint_existing is true; inactive locations are skipped. dry_run answers 200 with the plan and queues nothing; a real run answers 202 and is replayed when its Idempotency-Key is reused.",
+				"description": "Requires LABELS_PRINT and LOCATIONS_READ. Issues location labels for every descendant of the location (and the location itself with include_root), in one transaction, at most 200 locations. A location that already has a valid active label - an unretired label with a print job that is neither cancelled nor dead-lettered - is skipped unless reprint_existing is true; inactive locations are skipped. dry_run answers 200 with the plan and queues nothing; a real run answers 202 and is replayed when its Idempotency-Key is reused.",
 				"parameters": [
 					{
 						"name": "locationId",
@@ -11177,7 +11177,7 @@
 					"Labels"
 				],
 				"summary": "Queue a location label",
-				"description": "Requires MASTER_DATA_EDIT and STOCK_VIEW. Atomically issues the label and enqueues the job. The same operation as POST /labels/{kind}/{id}/print with kind=location; this path predates plan 32's generic pair and is not renamed.",
+				"description": "Requires LABELS_PRINT and LOCATIONS_READ. Atomically issues the label and enqueues the job. The same operation as POST /labels/{kind}/{id}/print with kind=location; this path predates plan 32's generic pair and is not renamed.",
 				"parameters": [
 					{
 						"name": "locationId",
@@ -11257,7 +11257,7 @@
 					"Label printing"
 				],
 				"summary": "Print a revised label",
-				"description": "Keeps the existing uid and captures the current values. The earlier artifact is untouched. The same operation as POST /labels/{kind}/{id}/revised-print with kind=location.",
+				"description": "Requires LABELS_PRINT, the kind's read permission and read access to every captured field. Keeps the existing uid and captures the current values. The earlier artifact is untouched. The same operation as POST /labels/{kind}/{id}/revised-print with kind=location.",
 				"parameters": [
 					{
 						"name": "locationId",
@@ -11325,7 +11325,7 @@
 					"Labels"
 				],
 				"summary": "Queue a label for any of the six kinds (plan 32)",
-				"description": "Requires MASTER_DATA_EDIT plus the kind's own domain read permission (FieldCatalogue::DomainPermission()): STOCK_VIEW for location/product/stock_entry, RECIPES_VIEW, CHORES_VIEW, or BATTERIES_VIEW. Atomically issues the label and enqueues the job, the same as POST /labels/locations/{locationId}/print for kind=location.",
+				"description": "Requires LABELS_PRINT, the kind's read permission and read access to every captured field. Atomically issues the label and enqueues the job, the same as POST /labels/locations/{locationId}/print for kind=location.",
 				"parameters": [
 					{
 						"name": "kind",
@@ -11421,7 +11421,7 @@
 					"Label printing"
 				],
 				"summary": "Print a revised label for any of the six kinds (plan 32)",
-				"description": "Keeps the existing uid and captures the current values. The earlier artifact is untouched. The same operation as POST /labels/locations/{locationId}/revised-print for kind=location.",
+				"description": "Requires LABELS_PRINT, the kind's read permission and read access to every captured field. Keeps the existing uid and captures the current values. The earlier artifact is untouched. The same operation as POST /labels/locations/{locationId}/revised-print for kind=location.",
 				"parameters": [
 					{
 						"name": "kind",
@@ -11505,7 +11505,7 @@
 					"Label printing"
 				],
 				"summary": "Reprint a job exactly",
-				"description": "Replays the stored artifact bytes. No renderer is consulted; a collected artifact is refused rather than rerendered.",
+				"description": "Requires LABEL_JOBS_REPRINT. Replays the stored artifact bytes. No renderer is consulted; a collected artifact is refused rather than rerendered.",
 				"parameters": [
 					{
 						"name": "jobId",
@@ -11573,7 +11573,7 @@
 					"Label printing"
 				],
 				"summary": "Cancel an unclaimed job",
-				"description": "Refused once an attempt exists, because a job a worker may already have printed cannot truthfully be recorded as never having happened.",
+				"description": "Requires LABEL_JOBS_CANCEL. Refused once an attempt exists, because a job a worker may already have printed cannot truthfully be recorded as never having happened.",
 				"parameters": [
 					{
 						"name": "jobId",
@@ -11641,7 +11641,7 @@
 					"Label printing"
 				],
 				"summary": "Print an authoritative preview",
-				"description": "Rechecks print permission, retirement and profile compatibility, then queues the same bytes. Sample and draft previews cannot be promoted.",
+				"description": "Rechecks LABEL_ARTIFACTS_PROMOTE, retirement and profile compatibility, then queues the same bytes. Sample and draft previews cannot be promoted.",
 				"parameters": [
 					{
 						"name": "artifactId",
@@ -11709,7 +11709,7 @@
 					"Label templates"
 				],
 				"summary": "List label templates",
-				"description": "Identity, entity kind and the default version pointer.",
+				"description": "Requires LABEL_TEMPLATES_READ and LABEL_TEMPLATE_VERSIONS_READ. Identity, entity kind and the default version pointer.",
 				"responses": {
 					"200": {
 						"description": "List label templates",
@@ -11745,7 +11745,7 @@
 					"Label templates"
 				],
 				"summary": "Create a label template",
-				"description": "Creates the identity and an empty draft.",
+				"description": "Requires LABEL_TEMPLATES_CREATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. Creates the identity and an empty draft.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -11794,7 +11794,7 @@
 					"Label templates"
 				],
 				"summary": "Read the mutable draft",
-				"description": "Carries the revision token a save has to present.",
+				"description": "Requires LABEL_TEMPLATES_READ. Carries the revision token a save has to present.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -11845,7 +11845,7 @@
 					"Label templates"
 				],
 				"summary": "Save the draft",
-				"description": "A stale revision token is a conflict rather than a silent overwrite of another editor.",
+				"description": "Requires LABEL_TEMPLATES_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. A stale revision token is a conflict rather than a silent overwrite of another editor.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -11913,7 +11913,7 @@
 					"Label templates"
 				],
 				"summary": "Publish the draft as an immutable version",
-				"description": "Validates the document and every asset it references, and records the RFC 8785 digest. The first published version becomes the template's default. A later one becomes the default only when the body sends make_default true; otherwise the default, which plain prints and live previews use, stays where it was.",
+				"description": "Requires LABEL_TEMPLATES_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. Validates the document and every asset it references, and records the RFC 8785 digest. The first published version becomes the template's default. A later one becomes the default only when the body sends make_default true; otherwise the default, which plain prints and live previews use, stays where it was.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -11983,7 +11983,7 @@
 					"Label templates"
 				],
 				"summary": "List published versions",
-				"description": "Immutable documents and their digests.",
+				"description": "Requires LABEL_TEMPLATE_VERSIONS_READ. Immutable documents and their digests.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -12036,7 +12036,7 @@
 					"Label templates"
 				],
 				"summary": "Move the default version pointer",
-				"description": "Affects new issuance and revised prints only; queued jobs, previews and existing artifacts pinned their version when they were created.",
+				"description": "Requires LABEL_TEMPLATES_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. Affects new issuance and revised prints only; queued jobs, previews and existing artifacts pinned their version when they were created.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -12100,7 +12100,7 @@
 					"Label templates"
 				],
 				"summary": "Archive a template",
-				"description": "An archived template publishes nothing further.",
+				"description": "Requires LABEL_TEMPLATES_UPDATE, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. An archived template publishes nothing further.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -12153,7 +12153,7 @@
 					"Label templates"
 				],
 				"summary": "Queue a preview render",
-				"description": "kind is sample, draft or live. A live preview needs the same read permission a capture needs and is the only kind that can be promoted.",
+				"description": "Requires LABEL_TEMPLATES_UPDATE, LABEL_TEMPLATES_READ, LABEL_TEMPLATE_VERSIONS_READ, LABEL_PRINTERS_READ, LABEL_MEDIA_PROFILES_READ, LABEL_DRIVERS_READ and LABEL_ASSETS_READ. Live previews also require read access to the kind and every captured field. kind is sample, draft or live. A live preview needs the same read permission a capture needs and is the only kind that can be promoted.",
 				"parameters": [
 					{
 						"name": "templateId",
@@ -12217,7 +12217,7 @@
 					"Label templates"
 				],
 				"summary": "List stored assets",
-				"description": "Fonts and images, with their decoded facts and licensing metadata.",
+				"description": "Requires LABEL_ASSETS_READ. Fonts and images, with their decoded facts and licensing metadata.",
 				"responses": {
 					"200": {
 						"description": "List stored assets",
@@ -12253,7 +12253,7 @@
 					"Label templates"
 				],
 				"summary": "Store an asset",
-				"description": "Validated on decode rather than on the declared type. SVG and remote retrieval are excluded.",
+				"description": "Requires LABEL_ASSETS_CREATE. Validated on decode rather than on the declared type. SVG and remote retrieval are excluded.",
 				"requestBody": {
 					"required": true,
 					"content": {
@@ -12302,7 +12302,7 @@
 					"Label templates"
 				],
 				"summary": "Add the starter fonts",
-				"description": "Stores the bundled Noto Sans, Noto Sans Bold and Noto Sans Mono fonts (SIL Open Font License 1.1) as assets, so text can be added without an upload. Idempotent: fonts already stored are returned as they are. Refused with name_taken when a starter name already holds a different file.",
+				"description": "Requires LABEL_ASSETS_CREATE. Stores the bundled Noto Sans, Noto Sans Bold and Noto Sans Mono fonts (SIL Open Font License 1.1) as assets, so text can be added without an upload. Idempotent: fonts already stored are returned as they are. Refused with name_taken when a starter name already holds a different file.",
 				"responses": {
 					"200": {
 						"description": "The asset row of each starter font",
@@ -12412,7 +12412,7 @@
 					"Label templates"
 				],
 				"summary": "Render request status",
-				"description": "A pending image exposes its status rather than an empty body.",
+				"description": "Requires LABEL_RENDER_REQUESTS_READ. A pending image exposes its status rather than an empty body.",
 				"parameters": [
 					{
 						"name": "requestId",
@@ -12786,7 +12786,7 @@
 					"Label templates"
 				],
 				"summary": "The rendered preview image",
-				"description": "For the designer, under ADMIN.",
+				"description": "Requires LABEL_RENDER_REQUESTS_READ. Live images also require read access to the kind and every captured field.",
 				"parameters": [
 					{
 						"name": "artifactId",
@@ -12837,7 +12837,7 @@
 					"Label templates"
 				],
 				"summary": "Issue a renderer credential",
-				"description": "A label-renderer key against the same identity row. It is refused on every worker route, which is what makes \"may not claim a print attempt\" a property of the credential.",
+				"description": "Requires LABEL_WORKERS_UPDATE. A label-renderer key against the same identity row. It is refused on every worker route, which is what makes \"may not claim a print attempt\" a property of the credential.",
 				"parameters": [
 					{
 						"name": "workerId",

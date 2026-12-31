@@ -154,14 +154,17 @@ A catalog edit can trigger automatic shopping list updates only when the token a
 covers stock reads and shopping list writes.
 
 Plan 42 piece 5 maps `victual:read.base` and `victual:read.all` to the individual
-recipe, meal plan, chore, task, battery and equipment reads. Only label routes
-receive the old domain permissions until piece 7. No scope allows copying a
-recipe, assigning chores or merging chores.
+recipe, meal plan, chore, task, battery and equipment reads. No scope allows copying
+a recipe, assigning chores or merging chores.
 
 On file routes, piece 6 gives both read scopes access to product pictures,
 recipe pictures and equipment manuals when the user holds the corresponding
 read permission. Userfield files still require access to every owning record.
 No scope grants access to other users' pictures or permits uploads or deletions.
+
+On label routes, piece 7 limits both read scopes to the resource permissions
+needed to resolve a label or read its context. No scope grants label
+administration or printing rights.
 
 ### The sidecar
 

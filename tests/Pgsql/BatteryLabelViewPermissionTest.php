@@ -12,14 +12,8 @@ use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
 /**
- * Issue #896: battery labels are read through BATTERIES_VIEW (ADR-0035), the same way every
- * other label kind is read through its own *_VIEW leaf.
- *
- * FieldCatalogue used the feature permission BATTERIES for battery.name, battery.id and the
- * kind's domain gate, so a caller holding only BATTERIES_VIEW got a 403 on the context route
- * and could not capture a battery field. These tests pin the gate to the leaf and keep the
- * refusals that must not move: a caller with neither permission, and Operate, which still
- * demands MASTER_DATA_EDIT on top.
+ * Issue #896 and plan 42. Battery labels use the same read grant as batteries.
+ * Printing also requires LABELS_PRINT.
  */
 class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 {
@@ -40,9 +34,9 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 		self::$db = self::Pdo();
 
 		$users = [
-			self::VIEW_ONLY_USER => [User::PERMISSION_BATTERIES_VIEW],
+			self::VIEW_ONLY_USER => [User::PERMISSION_BATTERIES_READ],
 			self::NO_GRANT_USER => [User::PERMISSION_STOCK_VIEW],
-			self::VIEW_AND_EDIT_USER => [User::PERMISSION_BATTERIES_VIEW, User::PERMISSION_MASTER_DATA_EDIT],
+			self::VIEW_AND_EDIT_USER => [User::PERMISSION_BATTERIES_READ, User::PERMISSION_LABELS_PRINT],
 		];
 
 		foreach ($users as $userId => $grants)
@@ -123,15 +117,15 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 		return (int)self::$db->query('SELECT COUNT(*) FROM labels')->fetchColumn();
 	}
 
-	/** FieldCatalogue names BATTERIES_VIEW as the permission for the battery domain, battery.name and battery.id. */
-	public function testTheCatalogueGatesEveryBatterySiteOnTheViewLeaf(): void
+	/** FieldCatalogue names BATTERIES_READ as the permission for the battery domain, battery.name and battery.id. */
+	public function testTheCatalogueGatesEveryBatterySiteOnTheReadLeaf(): void
 	{
-		self::assertSame(User::PERMISSION_BATTERIES_VIEW, FieldCatalogue::DomainPermission('battery'));
-		self::assertSame(User::PERMISSION_BATTERIES_VIEW, FieldCatalogue::For('battery')['battery.name']['permission']);
-		self::assertSame(User::PERMISSION_BATTERIES_VIEW, FieldCatalogue::For('battery')['battery.id']['permission']);
+		self::assertSame(User::PERMISSION_BATTERIES_READ, FieldCatalogue::DomainPermission('battery'));
+		self::assertSame(User::PERMISSION_BATTERIES_READ, FieldCatalogue::For('battery')['battery.name']['permission']);
+		self::assertSame(User::PERMISSION_BATTERIES_READ, FieldCatalogue::For('battery')['battery.id']['permission']);
 	}
 
-	/** A caller holding only BATTERIES_VIEW gets 200 on the battery label context route. */
+	/** A caller holding only BATTERIES_READ gets 200 on the battery label context route. */
 	public function testAViewOnlyCallerReadsTheBatteryContext(): void
 	{
 		$response = self::Send('GET', '/api/labels/battery/' . self::$batteryId . '/context', self::VIEW_ONLY_USER);
@@ -148,7 +142,7 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 		self::assertStringNotContainsString('Battery label view test', $response['body']);
 	}
 
-	/** Resolving the battery label as a BATTERIES_VIEW holder returns status resolved with the battery id and name. */
+	/** Resolving the battery label as a BATTERIES_READ holder returns status resolved with the battery id and name. */
 	public function testAViewOnlyCallerSeesTheBatteryIdentityWhenResolvingItsLabel(): void
 	{
 		$response = self::Send('GET', '/api/labels/resolve/' . self::$batteryUid, self::VIEW_ONLY_USER);
@@ -170,8 +164,8 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 		self::assertStringNotContainsString('Battery label view test', $response['body']);
 	}
 
-	/** Capturing battery.name and battery.id checks only BATTERIES_VIEW as the permission and captures both values. */
-	public function testCapturingBatteryFieldsAsksForTheViewLeaf(): void
+	/** Capturing battery.name and battery.id checks only BATTERIES_READ as the permission and captures both values. */
+	public function testCapturingBatteryFieldsAsksForTheReadLeaf(): void
 	{
 		$seen = [];
 		self::$db->beginTransaction();
@@ -180,7 +174,7 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 			$capture = (new LabelCaptureService(self::$db, static function (string $permission) use (&$seen)
 			{
 				$seen[] = $permission;
-				return $permission === User::PERMISSION_BATTERIES_VIEW;
+				return $permission === User::PERMISSION_BATTERIES_READ;
 			}))->Capture('battery', self::$batteryId, null, ['battery.name', 'battery.id'], 'en', 'UTC', self::VIEW_ONLY_USER);
 			self::$db->commit();
 		}
@@ -194,11 +188,11 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 
 		self::assertSame('Battery label view test', $capture['captured_fields']['battery.name']);
 		self::assertSame((string)self::$batteryId, $capture['captured_fields']['battery.id']);
-		self::assertSame([User::PERMISSION_BATTERIES_VIEW], array_values(array_unique($seen)));
+		self::assertSame([User::PERMISSION_BATTERIES_READ], array_values(array_unique($seen)));
 	}
 
 	/** A view-only caller printing a battery label gets 403 and no label or print request is created. */
-	public function testOperateStillRequiresMasterDataEditOnTopOfTheViewLeaf(): void
+	public function testOperateStillRequiresLabelsPrintOnTopOfTheReadLeaf(): void
 	{
 		$labels = self::LabelCount();
 		$requests = self::PrintRequestCount();
@@ -211,7 +205,7 @@ class BatteryLabelViewPermissionTest extends PgsqlSchemaTestCase
 		self::assertSame($requests, self::PrintRequestCount(), 'a refused print enqueues nothing');
 	}
 
-	/** A caller with BATTERIES_VIEW and MASTER_DATA_EDIT passes the permission gate and is refused later with 422 inactive_printer for the unknown printer, creating nothing. */
+	/** A caller with BATTERIES_READ and LABELS_PRINT passes the permission gate and is refused later with 422 inactive_printer for the unknown printer, creating nothing. */
 	public function testOperateGetsPastThePermissionGateForAHolderOfBothGrants(): void
 	{
 		$labels = self::LabelCount();

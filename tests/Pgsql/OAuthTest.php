@@ -392,9 +392,9 @@ class OAuthTest extends PgsqlSchemaTestCase
 			$permissions = OAuthScopes::PermissionsOf([$scope], '/api/chores');
 			self::assertSame([], array_diff($reads, $permissions));
 			self::assertSame([], array_intersect(['RECIPES_VIEW', 'MEALPLAN_VIEW', 'CHORES_VIEW', 'TASKS_VIEW', 'BATTERIES_VIEW', 'EQUIPMENT_VIEW', 'CHORES_ASSIGN', 'CHORES_MERGE'], $permissions));
-			self::assertContains('CHORES_VIEW', OAuthScopes::PermissionsOf([$scope], '/api/labels/resolve/{code}'));
+
 		}
-		self::assertNotContains('CHORES_VIEW', OAuthScopes::PermissionsOf([OAuthScopes::READ_MEDICATIONS], '/api/labels/resolve/{code}'));
+
 		self::assertNull(OAuthScopes::Requirements('POST', '/api/chores/executions/calculate-next-assignments', null));
 		self::assertNull(OAuthScopes::Requirements('POST', '/api/chores/{choreIdToKeep}/merge/{choreIdToRemove}', null));
 
@@ -1475,4 +1475,28 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 		self::assertStringNotContainsString('/identities', self::send('GET', '/user/' . self::USER, cookie: 'oauth-session', env: $classic)['body']);
 	}
+	public function testLabelScopesPermitResourceReadsOnly(): void
+	{
+		$path = '/api/labels/resolve/{code}';
+		foreach ([OAuthScopes::READ_BASE, OAuthScopes::READ_ALL] as $scope)
+		{
+			$permissions = OAuthScopes::PermissionsOf([$scope], $path);
+			self::assertSame([], array_diff(['LOCATIONS_READ', 'PRODUCTS_READ', 'STOCK_ENTRIES_READ', 'RECIPES_READ', 'CHORES_READ', 'BATTERIES_READ'], $permissions));
+			self::assertCount(6, $permissions);
+		}
+		self::assertSame([], OAuthScopes::PermissionsOf([OAuthScopes::READ_MEDICATIONS], $path));
+		self::createStockProduct();
+		self::grant('LABELS_PRINT', 'LABEL_ASSETS_READ');
+		$token = self::token(self::ALL_SCOPES);
+		self::assertSame(200, self::withToken($token, 'GET', '/api/labels/product/9650/context')['status']);
+		self::assertSame(403, self::withToken($token, 'GET', '/api/labels/assets')['status']);
+		self::assertSame(403, self::withToken($token, 'POST', '/api/labels/product/9650/print', [])['status']);
+		foreach (['add' => ['amount' => 1, 'transaction_type' => 'purchase'], 'inventory' => ['new_amount' => 1]] as $route => $body)
+		{
+			$response = self::send('POST', "/api/stock/products/9650/$route", ['Authorization' => 'Bearer ' . $token],
+				$body + ['stock_label_type' => '2'], env: ['VICTUAL_FEATURE_FLAG_LABELS' => '1', 'VICTUAL_FILE_STORAGE' => 'database']);
+			self::assertSame(403, $response['status'], $response['body']);
+		}
+	}
+
 }
