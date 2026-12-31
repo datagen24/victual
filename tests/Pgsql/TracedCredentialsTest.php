@@ -423,9 +423,14 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 
 	public function testProductNumberEditTracesTheNestingTriggerOnlyForTheWrite(): void
 	{
-		foreach (['12.5' => 204, 'NaN' => 400] as $value => $status)
+		foreach ([
+			[['calories' => '12.5'], 204],
+			[['calories' => 'NaN'], 400],
+			[['description' => 'Traced product description', 'tare_weight' => '1.25'], 204],
+			[['name' => 'Refused rename', 'quick_open_amount' => 'Infinity'], 400]
+		] as [$fields, $status])
 		{
-			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => ['calories' => $value]];
+			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => $fields];
 			[$response, $log] = ServerLog::During(fn () => self::Send('request', true, 'PUT', '/api/objects/products/9811', $spec, false));
 			$this->assertSame($status, $response['status'], $response['body']);
 			$this->AssertHoldsNoCredential($log);
