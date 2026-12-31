@@ -12,7 +12,7 @@ use Victual\Tests\Support\Subprocess;
  * conversion write is refused when it would make a factor the resolver evaluates, or that
  * factor's inverse, anything but a positive, finite, normal double, that is outside
  * 2^-1022..2^1022. The write rolls back. The API names the range and answers 400 for POST,
- * PUT and barcode lookup.
+ * PUT, DELETE and barcode lookup.
  *
  * Every case builds its own quantity units, so a global conversion one case writes cannot reach
  * another. Factors are sent as %.17g strings cast to float8, which round-trip every double.
@@ -290,6 +290,27 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 2.0 ** 512]);
 
 		self::assertRangeRefusal($response, 'an edit that puts the named chain out of range', self::namedConversionSubject($a, $c, $scope));
+		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
+	}
+
+	public function testRefusedDeletePreservesTheDirectConversionAndItsInverse(): void
+	{
+		$a = self::unit('Small scoop');
+		$b = self::unit('Box');
+		$c = self::unit('Large crate');
+		$product = self::productStockedIn($c);
+		// The direct pair keeps the resolver from taking the out-of-range path through B.
+		$id = self::conversion($a, $c, 1.0);
+		self::conversion($b, $c, 2.0 ** 511);
+		self::conversion($a, $b, 2.0 ** 512);
+		$before = self::touching([$a, $b, $c]);
+		self::assertCount(6, $before['conversions'], 'all three conversions and their inverses exist');
+		$cached = self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $c")->fetchColumn();
+		self::assertSame(1.0, (float)$cached, 'the direct conversion is cached');
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		self::assertRangeRefusal($response, 'a delete that exposes an out-of-range path', self::namedConversionSubject($a, $c));
 		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
 	}
 
