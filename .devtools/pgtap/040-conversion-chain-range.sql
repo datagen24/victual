@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(12);
+SELECT plan(17);
 
 INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94012) g;
 
@@ -48,6 +48,38 @@ SELECT lives_ok($$INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, f
 	'insert: A→B is accepted while the direct A→C conversion prunes the A→B→C path');
 SELECT throws_ok($$DELETE FROM quantity_unit_conversions WHERE from_qu_id = 94009 AND to_qu_id = 94011$$,
 	'VQ952', NULL, 'delete: removing A→C, which would make the subnormal A→B→C path the resolved one, is refused');
+
+-- A global pair and the same units on a product with id -1 are distinct.
+INSERT INTO quantity_units (id, name) SELECT g, 'P40 move unit ' || g FROM generate_series(94021, 94024) g;
+INSERT INTO locations (id, name) VALUES (94021, 'P40 move location');
+INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+SELECT id, 'P40 move product ' || id, 94021, 94021, 94021, 94021, 94021
+FROM (VALUES (-1), (94025), (94026), (94027)) AS p(id);
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id)
+VALUES (94021, 94022, 3, NULL), (94021, 94022, 2, -1), (94023, 94024, 49, 94025);
+
+CREATE TEMP VIEW moving_pairs AS
+SELECT id, product_id, from_qu_id, to_qu_id, factor FROM quantity_unit_conversions WHERE from_qu_id BETWEEN 94021 AND 94024;
+CREATE TEMP TABLE expected_moves AS
+SELECT id, CASE product_id WHEN -1 THEN 94026 WHEN 94025 THEN 94027 ELSE product_id END AS product_id,
+	from_qu_id, to_qu_id, factor FROM moving_pairs;
+
+SELECT lives_ok($$UPDATE quantity_unit_conversions SET product_id = 94026 WHERE product_id = -1 AND from_qu_id = 94021$$,
+	'one direction can move from product -1 alongside a global conversion');
+SELECT results_eq($$SELECT * FROM moving_pairs WHERE from_qu_id IN (94021, 94022) ORDER BY id$$,
+	$$SELECT * FROM expected_moves WHERE from_qu_id IN (94021, 94022) ORDER BY id$$,
+	'both original ids move from product -1 and the global pair keeps its ids and factors');
+
+-- StockService moves both directions in one UPDATE. Inverting 1/49 again changes the forward double.
+SELECT lives_ok($$UPDATE quantity_unit_conversions SET product_id = 94027 WHERE product_id = 94025$$,
+	'the product merge moves both directions in one statement');
+SELECT results_eq($$SELECT * FROM moving_pairs WHERE from_qu_id IN (94023, 94024) ORDER BY id$$,
+	$$SELECT * FROM expected_moves WHERE from_qu_id IN (94023, 94024) ORDER BY id$$,
+	'the bulk move preserves both ids and factors exactly');
+SELECT results_eq($$SELECT product_id, from_qu_id, to_qu_id, factor::double precision FROM cache__quantity_unit_conversions_resolved
+	WHERE from_qu_id IN (94023, 94024) ORDER BY from_qu_id$$,
+	$$SELECT product_id, from_qu_id, to_qu_id, factor FROM expected_moves WHERE from_qu_id IN (94023, 94024) ORDER BY from_qu_id$$,
+	'only the destination product caches the bulk-moved pair');
 
 SELECT * FROM finish();
 ROLLBACK;
