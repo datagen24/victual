@@ -1984,18 +1984,33 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		];
 	}
 
+	private static function labelPrintingPath(string $path): string
+	{
+		return str_replace(['%chore%', '%battery%'], [(string)self::$ids['Chore overdue'], (string)self::$ids['Battery overdue']], $path);
+	}
+
 	#[\PHPUnit\Framework\Attributes\DataProvider('labelPrintingPages')]
 	public function testHouseholdPrintControlsRequireThePrintGrant(string $path, string $marker): void
 	{
+		$reads = match ($path) {
+			'/chore/%chore%' => ['CHORES_READ', 'PRODUCTS_READ', 'USER_ACCOUNTS_READ'],
+			'/choresoverview' => ['CHORES_READ'],
+			default => ['BATTERIES_READ'],
+		};
+		$path = self::labelPrintingPath($path);
 		$page = fn () => self::sendThroughTheStack('GET', $path, ['VICTUAL_FEATURE_FLAG_LABELS' => '1'], 'household-entry-narrow');
+		$grant = self::$db->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name = ?');
 		try
 		{
-			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name IN ('CHORES_READ', 'BATTERIES_READ')");
+			foreach ($reads as $read)
+			{
+				$grant->execute([$read]);
+			}
 			$reader = $page();
 			self::assertSame(200, $reader['status'], $path);
 			self::assertStringNotContainsString($marker, $reader['body']);
 			self::assertStringNotContainsString('Household label printer', $reader['body']);
-			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9011, id FROM permission_hierarchy WHERE name = 'LABELS_PRINT'");
+			$grant->execute(['LABELS_PRINT']);
 			$operator = $page();
 			self::assertSame(200, $operator['status'], $path);
 			self::assertStringContainsString($marker, $operator['body']);
@@ -2003,7 +2018,11 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		}
 		finally
 		{
-			self::$db->exec("DELETE FROM user_permissions WHERE user_id = 9011 AND permission_id IN (SELECT id FROM permission_hierarchy WHERE name IN ('CHORES_READ', 'BATTERIES_READ', 'LABELS_PRINT'))");
+			$revoke = self::$db->prepare('DELETE FROM user_permissions WHERE user_id = 9011 AND permission_id = (SELECT id FROM permission_hierarchy WHERE name = ?)');
+			foreach ([...$reads, 'LABELS_PRINT'] as $name)
+			{
+				$revoke->execute([$name]);
+			}
 		}
 	}
 
@@ -2011,7 +2030,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	#[\PHPUnit\Framework\Attributes\DataProvider('labelPrintingPages')]
 	public function testChoreAndBatteryPagesOfferPrintingOnlyWhenLabelsAreEnabled(string $path, string $marker): void
 	{
-		$path = str_replace(['%chore%', '%battery%'], [(string)self::$ids['Chore overdue'], (string)self::$ids['Battery overdue']], $path);
+		$path = self::labelPrintingPath($path);
 
 		$off = self::sendThroughTheStack('GET', $path, [], 'household-entry-admin');
 		self::assertSame(200, $off['status'], "GET $path renders with labels off");
