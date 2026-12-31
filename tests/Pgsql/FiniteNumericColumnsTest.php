@@ -474,6 +474,29 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC));
 	}
 
+	public function testProductNumericUpdateDistinguishesMissingBodyFromInvalidJsonAndExplicitNull(): void
+	{
+		$id = self::product('finite body');
+		self::$db->exec("UPDATE products SET calories = 123 WHERE id = $id");
+		$path = "/api/objects/products/$id";
+		$before = self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+		foreach ([
+			['', 'Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)'],
+			['{"calories":NaN}', 'Bad Request: the request body must be a JSON object'],
+			['{"calories":"NaN"}', 'The calories must be a finite number']
+		] as [$body, $message])
+		{
+			$response = self::send('PUT', $path, null, $body);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame($before, self::$db->query("SELECT * FROM products WHERE id = $id")->fetch(PDO::FETCH_ASSOC));
+		}
+
+		$response = self::send('PUT', $path, null, '{"calories":null}');
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertNull(self::$db->query("SELECT calories FROM products WHERE id = $id")->fetchColumn());
+	}
+
 	public function testProductNumericUpdateChecksPermissionAndRowBeforeFiniteValues(): void
 	{
 		$id = self::product('finite permission');
