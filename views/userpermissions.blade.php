@@ -8,12 +8,12 @@
 <h2>@yield('title')</h2>
 <form id="permissions-form">
 	<label for="user-roles">{{ $__t('Roles') }}</label>
-	<select id="user-roles" multiple class="form-control" @if(!$canEdit) disabled @endif>
+	<select id="user-roles" multiple class="form-control" @if(!$canSetRoles) disabled @endif>
 		@foreach($roles as $role)
 		<option value="{{ $role->id }}" @if(in_array((int)$role->id, $assignedIds)) selected @endif>{{ $role->name }}</option>
 		@endforeach
 	</select>
-	@if($canEdit)<button id="roles-save" type="button" class="btn btn-primary my-2">{{ $__t('Save roles') }}</button>@endif
+	@if($canSetRoles)<button id="roles-save" type="button" class="btn btn-primary my-2">{{ $__t('Save roles') }}</button>@endif
 	<h3>{{ $__t('Permissions') }}</h3>
 	<p>{{ $__t('Role permissions are inherited. Direct grants remain when a role is removed.') }}</p>
 	@include('components.permission_tree', ['parentId' => null])

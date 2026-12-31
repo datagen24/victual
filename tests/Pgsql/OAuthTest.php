@@ -668,7 +668,10 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 		self::assertSame(1, self::Number("SELECT count(*) FROM api_keys WHERE key_hint = 'hint'"));
 		self::assertSame(0, self::Number("SELECT count(*) FROM api_keys WHERE key_type = 'special-purpose-calendar-ical'"));
-		self::assertSame(403, self::withToken($token, path: '/api/users')['status'], 'no scope reads the users, though this one may');
+		foreach (['/api/users', '/api/roles', '/api/roles/1/permissions', '/api/users/9601/roles', '/api/users/9601/permissions'] as $path)
+		{
+			self::assertSame(403, self::withToken($token, path: $path)['status'], "An administrator token cannot read $path");
+		}
 	}
 
 	/** Capabilities tell a token what it may do and what more scope would reach, and need no scope. */

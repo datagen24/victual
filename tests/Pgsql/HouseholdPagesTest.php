@@ -1324,8 +1324,8 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 
 	// ------------------------------------------------------------------------ users
 
-	/** The users list shows every user and answers 403 without USERS_READ, writing nothing. */
-	public function testUsersListShowsEveryUserAndIsGatedOnUsersRead(): void
+	/** The users list shows every user and answers 403 without USER_ACCOUNTS_READ, writing nothing. */
+	public function testUsersListShowsEveryUserAndIsGatedOnAccountRead(): void
 	{
 		$html = self::render(fn () => self::$users->UsersList(self::request(), self::response(), []), 'GET /users');
 		self::assertStringContainsString('household-caller', $html);
@@ -1333,8 +1333,30 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 
 		self::grant(['CHORES_VIEW']);
 		$before = self::stateSnapshot();
-		$this->expectStatus(fn () => self::$users->UsersList(self::request(), self::response(), []), 403, 'GET /users without USERS_READ');
+		$this->expectStatus(fn () => self::$users->UsersList(self::request(), self::response(), []), 403, 'GET /users without USER_ACCOUNTS_READ');
 		self::assertSame($before, self::stateSnapshot(), 'the refusal wrote nothing');
+	}
+
+	public function testAccountAndRoleEditorsExposeOnlyDelegatedControls(): void
+	{
+		self::grant(['USER_ACCOUNTS_READ']);
+		$list = self::render(fn () => self::$users->UsersList(self::request(), self::response(), []), 'GET /users');
+		self::assertStringContainsString('household-other', $list);
+		self::assertStringNotContainsString('user-delete-button', $list);
+		self::assertStringNotContainsString('/user/9001/permissions', $list);
+		$this->expectStatus(fn () => self::$users->RolesList(self::request(), self::response(), []), 403, 'Account read cannot list roles');
+		$this->expectStatus(fn () => self::$users->UserEditForm(self::request(), self::response(), ['userId' => 'new']), 403, 'Account read cannot create');
+
+		$role = fn () => self::$users->RoleEditForm(self::request(), self::response(), ['roleId' => (string)self::$db->query("SELECT id FROM roles WHERE code = 'GUEST'")->fetchColumn()]);
+		self::grant(['ROLES_READ', 'ROLES_UPDATE']);
+		$details = self::render($role, 'GET role details only');
+		self::assertStringContainsString('id="role-save"', $details);
+		self::assertStringNotContainsString('class="permission-cb"', $details);
+		self::grant(['ROLES_READ', 'ROLE_PERMISSIONS_READ', 'PERMISSIONS_READ', 'ROLE_PERMISSIONS_UPDATE']);
+		$grants = self::render($role, 'GET role grants');
+		self::assertStringContainsString('class="permission-cb"', $grants);
+		self::assertStringContainsString('Victual.CanEditRole = false', $grants);
+		self::assertStringContainsString('Victual.CanEditPermissions = true', $grants);
 	}
 
 	/** The user form carries the user it edits, the create form renders without PHP diagnostics, and a USERS_EDIT_SELF-only caller reaches its own form but gets 403 for another user's form and for create. */

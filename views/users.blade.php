@@ -9,11 +9,13 @@
 	<div class="col">
 		<div class="title-related-links">
 			<h2 class="title">@yield('title')</h2>
+			@if(\Victual\Controllers\Users\User::HasPermissions('ROLES_READ'))
 			<a class="btn btn-outline-secondary" href="{{ $U('/roles') }}">{{ $__t('Roles') }}</a>
+			@endif
 			@include('components.list_collapse_toggles')
 			<div class="related-links collapse d-md-flex order-2 width-xs-sm-100 m-1 mt-md-0 mb-md-0 float-right"
 				id="related-links">
-				@if(!defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION'))
+				@if($canCreate && !defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION'))
 				<a class="btn btn-primary responsive-button"
 					href="{{ $U('/user/new') }}">
 					{{ $__t('Add') }}
@@ -60,13 +62,15 @@
 				@foreach($users as $user)
 				<tr>
 					<td class="fit-content border-right">
+						@if($user->id == VICTUAL_USER_ID ? $canEditSelf : $canEdit)
 						<a class="btn btn-info btn-sm"
 							href="{{ $U('/user/') }}{{ $user->id }}"
 							data-toggle="tooltip"
 							title="{{ $__t('Edit this item') }}">
 							<i class="fa-solid fa-edit"></i>
 						</a>
-						@if(!VICTUAL_IS_EMBEDDED_INSTALL && !VICTUAL_DISABLE_AUTH)
+						@endif
+						@if($canReadGrants && !VICTUAL_IS_EMBEDDED_INSTALL && !VICTUAL_DISABLE_AUTH)
 						<a class="btn btn-info btn-sm"
 							href="{{ $U('/user/' . $user->id . '/permissions') }}"
 							data-toggle="tooltip"
@@ -76,6 +80,7 @@
 							{{ $__t('Roles') }}
 						</a>
 						@endif
+						@if($canDelete)
 						<a class="btn btn-danger btn-sm user-delete-button @if($user->id == VICTUAL_USER_ID) disabled @endif"
 							href="#"
 							data-user-id="{{ $user->id }}"
@@ -84,6 +89,7 @@
 							title="{{ $__t('Delete this item') }}">
 							<i class="fa-solid fa-trash"></i>
 						</a>
+						@endif
 					</td>
 					<td>
 						{{ $user->username }}
@@ -97,7 +103,13 @@
 					<td>
 						{{ $user->last_name }}
 					</td>
-					<td>@foreach($rolesService->GetUserRoles((int)$user->id) as $role) {{ $role->name }}@if(!$loop->last), @endif @endforeach</td>
+					<td>
+						@if($rolesService)
+						@foreach($rolesService->GetUserRoles((int)$user->id) as $role)
+						{{ $role->name }}@if(!$loop->last), @endif
+						@endforeach
+						@endif
+					</td>
 
 					@include('components.userfields_tbody', array(
 					'userfields' => $userfields,

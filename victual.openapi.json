@@ -1305,7 +1305,7 @@
 			},
 			"delete": {
 				"summary": "Deletes a single object of the given entity",
-				"description": "Requires the resource's delete permission, such as TASKS_DELETE or CHORES_DELETE. API keys use the owner or administrator rule. Deleting a location with child locations or any stock is refused with HTTP 400. Move or consume stock before deleting its location. Deleting any object still referenced by another object through an enforced foreign key - for example a product or a location named by a location's minimum stock, or a storage class or quantity unit set on a location - is refused the same way, leaving both objects unchanged. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Deleting a product, battery, chore or userfield definition deletes its userfield values, so it is such a write.",
+				"description": "Requires the resource's delete permission, such as TASKS_DELETE or CHORES_DELETE. Owners can delete their own API keys. Other keys require API_KEYS_DELETE and permission to administer their owner. Deleting a location with child locations or any stock is refused with HTTP 400. Move or consume stock before deleting its location. Deleting any object still referenced by another object through an enforced foreign key - for example a product or a location named by a location's minimum stock, or a storage class or quantity unit set on a location - is refused the same way, leaving both objects unchanged. A write that changes which records reference a userfile also needs read permission on every record that referenced that file before the write, or it answers 403 \"Permission missing: USERFILE_OWNER_READ\" and changes nothing (issue #920). Deleting a product, battery, chore or userfield definition deletes its userfield values, so it is such a write.",
 				"tags": [
 					"Generic entity interactions"
 				],
@@ -1919,9 +1919,10 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires USERS_READ. "
+				"description": "Requires USER_ACCOUNTS_READ. "
 			},
 			"post": {
+				"description": "Requires USER_ACCOUNTS_CREATE and permission to grant the default permissions and roles.",
 				"summary": "Creates a new user",
 				"tags": [
 					"User management"
@@ -2049,9 +2050,10 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires USERS_EDIT to edit another user, or USERS_EDIT_SELF to edit your own account - except a must_change_password-flagged account editing itself, which needs neither permission (issue #514): the flag alone authorizes it to change its own password, with the correct current_password, and nothing else in the same request. On this flagged path only, an omitted username, first_name, last_name or picture_file_name defaults to its stored value - the 403 refusal below is about a field that is present and different, not about which fields happen to be sent at all, so a request that sends only the new password and current_password (what this same route's own 403 body, when the flag is still set, recommends) is exactly as valid as one that resubmits every field unchanged. A flagged self-edit that sends no new password, or its current password again, is refused with 400 before anything else is checked. One that does send a new password but also sends a username, first_name, last_name or picture_file_name that differs from what is stored is refused with 403, the same answer a missing permission gets - this is an authorization refusal, not a data one, and applies whether or not a current password was also supplied.\n\nChanging your own password - flagged or not - additionally requires the current one, sent as current_password (or current_password_base64). A password change that succeeds revokes every other session already open on the account (issue #513): when the account being changed is also the acting one and was not flagged, the session that made the request is spared; when it was flagged, every session on the account is revoked, including the one that made the request, and a freshly minted session cookie replaces it."
+				"description": "Requires USER_ACCOUNTS_UPDATE to edit another user, or USERS_EDIT_SELF to edit your own account - except a must_change_password-flagged account editing itself, which needs neither permission (issue #514): the flag alone authorizes it to change its own password, with the correct current_password, and nothing else in the same request. On this flagged path only, an omitted username, first_name, last_name or picture_file_name defaults to its stored value - the 403 refusal below is about a field that is present and different, not about which fields happen to be sent at all, so a request that sends only the new password and current_password (what this same route's own 403 body, when the flag is still set, recommends) is exactly as valid as one that resubmits every field unchanged. A flagged self-edit that sends no new password, or its current password again, is refused with 400 before anything else is checked. One that does send a new password but also sends a username, first_name, last_name or picture_file_name that differs from what is stored is refused with 403, the same answer a missing permission gets - this is an authorization refusal, not a data one, and applies whether or not a current password was also supplied.\n\nChanging your own password - flagged or not - additionally requires the current one, sent as current_password (or current_password_base64). A password change that succeeds revokes every other session already open on the account (issue #513): when the account being changed is also the acting one and was not flagged, the session that made the request is spared; when it was flagged, every session on the account is revoked, including the one that made the request, and a freshly minted session cookie replaces it."
 			},
 			"delete": {
+				"description": "Requires USER_ACCOUNTS_DELETE and permission to administer the target account.",
 				"summary": "Deletes the given user",
 				"tags": [
 					"User management"
@@ -2956,7 +2958,7 @@
 		"/users/{userId}/permissions": {
 			"get": {
 				"summary": "Returns the assigned permissions of the given user",
-				"description": "Requires USERS_READ. Returns every hierarchy permission with its effective state and inherited role codes.",
+				"description": "Requires USER_PERMISSIONS_READ, PERMISSIONS_READ, USER_ROLES_READ, ROLES_READ and ROLE_PERMISSIONS_READ. Returns every hierarchy permission with its effective state and inherited role codes.",
 				"tags": [
 					"User management"
 				],
@@ -3025,7 +3027,7 @@
 			},
 			"post": {
 				"summary": "Adds a permission to the given user",
-				"description": "Requires USERS_EDIT, target administration and full grant subset checks. Changes direct grants only; inherited role grants remain.",
+				"description": "Requires USER_PERMISSIONS_UPDATE, target administration and full grant subset checks. Changes direct grants only; inherited role grants remain.",
 				"tags": [
 					"User management"
 				],
@@ -3103,7 +3105,7 @@
 			},
 			"put": {
 				"summary": "Replaces the assigned permissions of the given user",
-				"description": "Requires USERS_EDIT, target administration and full grant subset checks. Changes direct grants only; inherited role grants remain.",
+				"description": "Requires USER_PERMISSIONS_UPDATE, target administration and full grant subset checks. Changes direct grants only; inherited role grants remain.",
 				"tags": [
 					"User management"
 				],
@@ -8728,7 +8730,7 @@
 					"User management"
 				],
 				"summary": "Read roles or their permissions",
-				"description": "Requires USERS_READ.",
+				"description": "Requires ROLES_READ.",
 				"parameters": [],
 				"responses": {
 					"200": {
@@ -8802,7 +8804,7 @@
 					"User management"
 				],
 				"summary": "Create a custom role",
-				"description": "Requires USERS_EDIT. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
+				"description": "Requires ROLES_CREATE. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
 				"parameters": [],
 				"responses": {
 					"400": {
@@ -8913,7 +8915,7 @@
 					"User management"
 				],
 				"summary": "Replace role details or assignments",
-				"description": "Requires USERS_EDIT. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
+				"description": "Requires ROLES_UPDATE. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
 				"parameters": [
 					{
 						"name": "roleId",
@@ -9011,7 +9013,7 @@
 					"User management"
 				],
 				"summary": "Delete a custom role",
-				"description": "Requires USERS_EDIT. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
+				"description": "Requires ROLES_DELETE. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
 				"parameters": [
 					{
 						"name": "roleId",
@@ -9086,7 +9088,7 @@
 					"User management"
 				],
 				"summary": "Read roles or their permissions",
-				"description": "Requires USERS_READ.",
+				"description": "Requires ROLE_PERMISSIONS_READ.",
 				"parameters": [
 					{
 						"name": "roleId",
@@ -9177,7 +9179,7 @@
 					"User management"
 				],
 				"summary": "Replace role details or assignments",
-				"description": "Requires USERS_EDIT. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
+				"description": "Requires ROLE_PERMISSIONS_UPDATE. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
 				"parameters": [
 					{
 						"name": "roleId",
@@ -9274,7 +9276,7 @@
 					"User management"
 				],
 				"summary": "Read roles or their permissions",
-				"description": "Requires USERS_READ.",
+				"description": "Requires USER_ROLES_READ and ROLES_READ.",
 				"parameters": [
 					{
 						"name": "userId",
@@ -9357,7 +9359,7 @@
 					"User management"
 				],
 				"summary": "Replace role details or assignments",
-				"description": "Requires USERS_EDIT. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
+				"description": "Requires USER_ROLES_UPDATE. The caller must hold all permissions conferred and may only administer holders whose effective permissions are a subset of their own.",
 				"parameters": [
 					{
 						"name": "userId",

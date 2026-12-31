@@ -440,6 +440,20 @@ class User
 		}
 	}
 
+	/** uihelper_user_permissions includes the hierarchy and the roles behind inherited grants. */
+	public const GRANT_READS = [
+		self::PERMISSION_USER_PERMISSIONS_READ, self::PERMISSION_PERMISSIONS_READ, self::PERMISSION_USER_ROLES_READ,
+		self::PERMISSION_ROLES_READ, self::PERMISSION_ROLE_PERMISSIONS_READ
+	];
+
+	public static function CheckGrantReads($request): void
+	{
+		foreach (self::GRANT_READS as $permission)
+		{
+			self::CheckPermission($request, $permission);
+		}
+	}
+
 	/**
 	 * Returns the current user's permission rows from the uihelper_user_permissions
 	 * view (used e.g. to expose permissions to the templates). Under a ceiling every row is
