@@ -3,15 +3,18 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionProperty;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Victual\Controllers\Api\StockApiController;
+use Victual\Services\ApiKeyService;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
 use Victual\Services\StockService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\StockRowStealingPdo;
+use Victual\Tests\Support\Subprocess;
 
 /**
  * Issue #584, round 2 (Opus validator on PR #598): PostgresDialect::AdvanceIdentitySequence()'s
@@ -83,6 +86,101 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 		$statement->execute([$name, self::$pantry]);
 
 		return (int)$statement->fetchColumn();
+	}
+
+	public static function stolenDefaultChanges(): array
+	{
+		return [
+			'consume and keep the old default' => ['consume', false],
+			'consume and delete the old default' => ['consume', true],
+			'tracked transfer and keep the old default' => ['transfer', false],
+			'tracked transfer and delete the old default' => ['transfer', true],
+		];
+	}
+
+	#[DataProvider('stolenDefaultChanges')]
+	public function testStolenPreferredIdResamplesTheDefaultForItsFallback(string $operation, bool $delete): void
+	{
+		$product = self::insertProduct('Null history ' . $this->dataName());
+		$stranger = self::insertProduct('Stranger ' . $this->dataName());
+		$location = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
+		$location->execute(['Old default ' . $product]);
+		$oldDefault = (int)$location->fetchColumn();
+		$location->execute(['New default ' . $product]);
+		$newDefault = (int)$location->fetchColumn();
+		self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([$oldDefault, $product]);
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($product, 1, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, $oldDefault);
+
+		if ($operation === 'consume')
+		{
+			$stock->ConsumeProduct($product, 1, false, StockService::TRANSACTION_TYPE_CONSUME);
+			$log = self::$db->query("SELECT id, stock_row_id FROM stock_log WHERE product_id = $product AND transaction_type = 'consume'")->fetch(PDO::FETCH_ASSOC);
+			$booking = (int)$log['id'];
+			$history = $booking;
+		}
+		else
+		{
+			// The transfer moves the first lot from a two-lot row. Consuming the second lot
+			// removes that source row without creating a dependent booking on the first lot.
+			$stock->AddProduct($product, 1, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, $oldDefault);
+			$stock->CompactStockEntries($product);
+			$stock->TransferProduct($product, 1, $oldDefault, self::$pantry);
+			$stock->ConsumeProduct($product, 1, false, StockService::TRANSACTION_TYPE_CONSUME, 'default', null, $oldDefault);
+			$log = self::$db->query("SELECT id, stock_row_id FROM stock_log WHERE product_id = $product AND transaction_type = 'transfer_from'")->fetch(PDO::FETCH_ASSOC);
+			$history = (int)$log['id'];
+			$booking = (int)self::$db->query("SELECT id FROM stock_log WHERE product_id = $product AND transaction_type = 'transfer_to'")->fetchColumn();
+		}
+		$preferred = (int)$log['stock_row_id'];
+		self::assertGreaterThan(0, $preferred);
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock WHERE id = $preferred")->fetchColumn());
+		self::$db->prepare('UPDATE stock_log SET location_id = NULL WHERE id = ?')->execute([$history]);
+
+		$key = bin2hex(random_bytes(25));
+		self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type)
+			VALUES (?, ?, 9000, now() + interval '1 day', ?)")->execute([ApiKeyService::HashKey($key), substr($key, -4), ApiKeyService::API_KEY_TYPE_DEFAULT]);
+		$spec = ['method' => 'POST', 'path' => "/api/stock/bookings/$booking/undo", 'headers' => ['VICTUAL-API-KEY' => $key]];
+		$worker = null;
+		try
+		{
+			self::$db->beginTransaction();
+			self::$db->prepare('INSERT INTO stock (id, product_id, amount, stock_id, location_id) VALUES (?, ?, 3, ?, ?)')
+				->execute([$preferred, $stranger, 'stranger-' . $product, self::$pantry]);
+			self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([$newDefault, $product]);
+			if ($delete)
+			{
+				self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$oldDefault]);
+			}
+			$worker = Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))],
+				array_merge(getenv(), ['RBAC_TEST_SCHEMA' => self::Schema(), 'VICTUAL_ROOT' => VICTUAL_ROOT_PATH]));
+			$waiting = self::$db->prepare('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))');
+			$deadline = microtime(true) + 10;
+			do
+			{
+				$waiting->execute();
+				if ($waiting->fetchColumn()) { break; }
+				if (microtime(true) >= $deadline) { self::fail('The undo request did not wait for the competing transaction'); }
+				usleep(20000);
+			} while (true);
+			self::$db->commit();
+			$finished = $worker->finish();
+			self::assertFalse($finished['timedOut'], Subprocess::Describe($finished));
+			$response = json_decode($finished['stdout'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame(204, $response['status'], $response['body']);
+		}
+		finally
+		{
+			if (self::$db->inTransaction()) { self::$db->rollBack(); }
+			$worker?->abort();
+		}
+
+		$restored = self::$db->query("SELECT id, amount, location_id FROM stock WHERE product_id = $product")->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(1, $restored);
+		self::assertNotSame($preferred, (int)$restored[0]['id']);
+		self::assertSame(1.0, (float)$restored[0]['amount']);
+		self::assertSame($newDefault, (int)$restored[0]['location_id']);
+		self::assertSame($stranger, (int)self::$db->query("SELECT product_id FROM stock WHERE id = $preferred")->fetchColumn());
+		self::assertSame(1, (int)self::$db->query("SELECT undone FROM stock_log WHERE id = $history AND location_id IS NULL")->fetchColumn());
 	}
 
 	public function testUndoFallsBackToAFreshIdWhenAStrangerCommitsARealRowUnderXFirst(): void

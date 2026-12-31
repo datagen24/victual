@@ -261,6 +261,15 @@ Probe('OpenProduct',
 	function () use ($stock) { GiveTwoEntries($stock, 6); },
 	function () use ($stock) { $t = null; $stock->OpenProduct(6, 8, 'default', $t); });
 
+Probe('OpenProduct without a location',
+	function () use ($stock, $pdo) {
+		$pdo->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, min_stock_amount, default_best_before_days)
+			VALUES (880, 'Split without a location', 1, 2, 2, 0, 0)");
+		GiveTwoEntries($stock, 880);
+		$pdo->exec('UPDATE stock SET location_id = NULL WHERE product_id = 880');
+	},
+	function () use ($stock) { $t = null; $stock->OpenProduct(880, 8, 'default', $t); });
+
 // A product of its own: the products above carry leftovers from their own case, and how
 // many entries this consume spans decides whether the undo loop has a second iteration.
 $pdo->exec('INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, min_stock_amount, default_best_before_days)

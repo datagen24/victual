@@ -609,6 +609,50 @@ class StockLocationIntegrityTest extends PgsqlSchemaTestCase
 		self::assertSame(2, (int)self::$db->query('SELECT count(*) FROM stock_log WHERE undone=1')->fetchColumn());
 	}
 
+	public function testOpeningPartOfANullLocationEntryDefaultsOnlyTheInsertedRemainder(): void
+	{
+		$id = self::insertStock(501, 3);
+		self::$db->exec("UPDATE stock SET location_id = NULL WHERE id = $id");
+		self::$db->exec('UPDATE locations SET active = 0 WHERE id = 502');
+		StockService::GetInstance()->OpenProduct(501, 1);
+		self::assertSame([[1.0, 1, null], [2.0, 0, 502]],
+			self::$db->query('SELECT amount, open, location_id FROM stock ORDER BY open DESC')->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([], self::$db->query('SELECT * FROM stock_lineage_violations(501)')->fetchAll());
+	}
+
+	public function testUnpairedTransferRestoresOneMeasuredUnitAtTheCurrentDefault(): void
+	{
+		$id = self::log('transfer_from', -1, 501);
+		self::$db->exec("UPDATE stock_log SET location_id = NULL, opened_date = '2026-01-02',
+			opened_amount = 0.75, opened_qu_id = 2 WHERE id = $id");
+		StockService::GetInstance()->UndoBooking($id);
+		self::assertSame([[502, 1.0, 1, '2026-01-02', 0.75, 2]],
+			self::$db->query('SELECT location_id, amount, open, opened_date, opened_amount, opened_qu_id FROM stock')->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([1, null], self::$db->query("SELECT undone, location_id FROM stock_log WHERE id = $id")->fetch(PDO::FETCH_NUM));
+	}
+
+	public function testUnpairedTransferRejectsAnInconsistentMeasurementBeforeTheDefaultInsert(): void
+	{
+		$id = self::log('transfer_from', -2, 501);
+		self::$db->exec("UPDATE stock_log SET location_id = NULL, opened_date = '2026-01-02',
+			opened_amount = 0.75, opened_qu_id = 2 WHERE id = $id");
+		$before = self::state();
+		$response = self::$api->UndoBooking(self::request(), new Response(), ['bookingId' => $id]);
+		self::assertError($response, 'Booking cannot be undone: its measured container amount is inconsistent with a single stock unit and cannot be safely restored');
+		self::assertSame($before, self::state());
+	}
+
+	public function testUndoWithNullHistoryUsesTheCurrentSignedDefault(): void
+	{
+		$id = self::log('consume', -2, 501);
+		self::$db->exec("UPDATE stock_log SET location_id = NULL WHERE id = $id");
+		self::$db->exec("INSERT INTO locations (id, name, active) VALUES (-17, 'Imported', 0)");
+		self::$db->exec('UPDATE products SET location_id = -17 WHERE id = 501');
+		StockService::GetInstance()->UndoBooking($id);
+		self::assertSame(-17, self::$db->query('SELECT location_id FROM stock')->fetchColumn());
+		self::assertNull(self::$db->query("SELECT location_id FROM stock_log WHERE id = $id")->fetchColumn());
+	}
+
 	public function testNullAndInactiveHistoricalLocationsRemainRestorable(): void
 	{
 		$id = self::log('consume', -2, 501);

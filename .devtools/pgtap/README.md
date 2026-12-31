@@ -268,6 +268,7 @@ its plan, a function by the tuples it reads (see the next section).
 | `insert_stock_addition` | function | Purchases check the location and insert a stock entry. | `scaling/022-stock-addition.sql` |
 | `write_stock_transfer_destination` | function | Transfers check the destination and move a whole entry or insert the split portion. | `scaling/023-stock-transfer-destination.sql` |
 | `write_stock_edit` | function | Stock entry edits check the location and update the entry. | `scaling/024-stock-edit.sql` |
+| `insert_stock_at_default` | function | An opening or undo inserts stock at the product default. | `scaling/025-stock-default-location.sql` |
 | `delete_location` | function | Location deletion checks current stock. | `scaling/013-delete-location.sql` |
 | `stock_current` | view | stock overview, `GET /api/stock`, product details | `scaling/001-stock-ledger.sql` |
 | `mqtt_state_earliest` | view | MQTT chore, battery and task schedules | `scaling/014-mqtt-state-earliest.sql` |
@@ -527,6 +528,7 @@ that is new or changed since 0322 names the issue instead.
 | `insert_stock_addition` | function | #1181 | `073-stock-addition.sql`, `scaling/022-stock-addition.sql` |
 | `write_stock_transfer_destination` | function | #1181 | `074-stock-transfer-destination.sql`, `scaling/023-stock-transfer-destination.sql` |
 | `write_stock_edit` | function | #1181 | `075-stock-edit.sql`, `scaling/024-stock-edit.sql` |
+| `insert_stock_at_default` | function | #1181 | `076-stock-default-location.sql`, `scaling/025-stock-default-location.sql` |
 | `delete_location` | function | managed file | `064-delete-location.sql`, `scaling/013-delete-location.sql` |
 | `raise_quantity_unit_conversion_out_of_range` | function | 0318 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |
