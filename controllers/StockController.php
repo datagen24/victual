@@ -159,9 +159,7 @@ class StockController extends BaseController
 			'transactionTypes' => GetClassConstants('\Victual\Services\StockService', 'TRANSACTION_TYPE_'),
 			'userfieldsStock' => $mayReadEntries ? UserfieldsService::GetInstance()->GetFields('stock') : [],
 			'userfieldValuesStock' => $mayReadEntries ? UserfieldsService::GetInstance()->GetAllValues('stock') : [],
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_PRODUCTS_READ)
 		]);
 	}
 
@@ -227,9 +225,7 @@ class StockController extends BaseController
 			// Only the edit form offers a print action: a location that has not been saved
 			// has no id to mint a label against, and issuing one for a row that may never
 			// exist would leave a uid naming nothing.
-			$printers = VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: [];
+			$printers = $this->LabelPrintersFor(User::PERMISSION_LOCATIONS_READ);
 
 			return $this->RenderPage($response, 'locationform', [
 				'location' => $this->DB->locations($args['locationId']),
@@ -276,9 +272,7 @@ class StockController extends BaseController
 		// Countable, so `count()` in the view is a TypeError. Every other list this
 		// controller hands a view is iterated and never counted, which is why nothing here
 		// had needed an array before.
-		$printers = VICTUAL_FEATURE_FLAG_LABELS
-			? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-			: [];
+		$printers = $this->LabelPrintersFor(User::PERMISSION_LOCATIONS_READ);
 
 		return $this->RenderPage($response, 'locations', [
 			'locations' => $locations,
@@ -349,9 +343,7 @@ class StockController extends BaseController
 			'productGroupAncestors' => StockService::GetInstance()->GetProductGroupAncestorIds(),
 			'userfields' => UserfieldsService::GetInstance()->GetFields('products'),
 			'userfieldValues' => UserfieldsService::GetInstance()->GetAllValues('products'),
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_PRODUCTS_READ)
 		]);
 	}
 
@@ -476,9 +468,7 @@ class StockController extends BaseController
 
 			// Only the edit form offers a print action, the same rule LocationEditForm
 			// follows: a product that has not been saved has no id to mint a label against.
-			$printers = VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: [];
+			$printers = $this->LabelPrintersFor(User::PERMISSION_PRODUCTS_READ);
 
 			return $this->RenderPage($response, 'productform', [
 				'product' => $product,
@@ -931,9 +921,7 @@ class StockController extends BaseController
 			'shoppinglocations' => $this->DB->shopping_locations()->where('active = 1')->orderBy('name', 'COLLATE NOCASE'),
 			'locations' => StockService::GetInstance()->GetLocationsWithPaths(true),
 			'userfields' => UserfieldsService::GetInstance()->GetFields('stock'),
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ)
 		]);
 	}
 
@@ -973,9 +961,7 @@ class StockController extends BaseController
 			'userfieldValuesProducts' => UserfieldsService::GetInstance()->GetAllValues('products'),
 			'userfieldsStock' => UserfieldsService::GetInstance()->GetFields('stock'),
 			'userfieldValuesStock' => UserfieldsService::GetInstance()->GetAllValues('stock'),
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ)
 		]);
 	}
 

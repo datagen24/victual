@@ -77,9 +77,7 @@ class BatteriesController extends BaseController
 				'userfields' => UserfieldsService::GetInstance()->GetFields('batteries'),
 				// Only the edit form offers a print action: an unsaved battery has no id to
 				// mint a label against.
-				'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-					? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-					: []
+				'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_BATTERIES_READ)
 			]);
 		}
 	}
@@ -161,9 +159,7 @@ class BatteriesController extends BaseController
 			'nextXDays' => $nextXDays,
 			'userfields' => UserfieldsService::GetInstance()->GetFields('batteries'),
 			'userfieldValues' => UserfieldsService::GetInstance()->GetAllValues('batteries'),
-			'labelPrinters' => VICTUAL_FEATURE_FLAG_LABELS
-				? iterator_to_array($this->DB->label_printers()->where('active = 1')->orderBy('is_default', 'DESC')->orderBy('name'))
-				: []
+			'labelPrinters' => $this->LabelPrintersFor(User::PERMISSION_BATTERIES_READ)
 		]);
 	}
 

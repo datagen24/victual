@@ -31,7 +31,14 @@ $(document).find('#create-template-button').on('click', function()
 	Victual.Api.Post('labels/templates', { 'name': name, 'entity_kind': entityKind },
 		function(template)
 		{
-			window.location.href = U('/labeltemplate/' + template.id);
+			if ($('#create-template-button').attr('data-design') === '1')
+			{
+				window.location.href = U('/labeltemplate/' + template.id);
+			}
+			else
+			{
+				window.location.reload();
+			}
 		},
 		function(xhr)
 		{

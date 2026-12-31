@@ -6,6 +6,13 @@
 @section('viewJsName', 'labeltemplateeditor')
 
 @section('content')
+@php
+$mayEdit = \Victual\Controllers\Users\User::HasPermissions('LABEL_TEMPLATES_UPDATE');
+$mayUpload = \Victual\Controllers\Users\User::HasPermissions('LABEL_ASSETS_CREATE');
+$mayPreview = $mayEdit && \Victual\Controllers\Users\User::HasPermissions('LABEL_RENDER_REQUESTS_READ');
+$mayPreviewLive = $mayPreview && \Victual\Controllers\Users\User::HasPermissions(\Victual\Services\Labels\FieldCatalogue::DomainPermission($template['entity_kind']))
+	&& ($template['entity_kind'] !== 'stock_entry' || \Victual\Controllers\Users\User::HasPermissions('PRODUCTS_READ'));
+@endphp
 <script>
 	Victual.LabelTemplate = {
 		Id: {{ $template['id'] }},
@@ -37,7 +44,7 @@
 					<option value="image">{{ $__t('Image') }}</option>
 				</select>
 				<div class="input-group-append">
-					<button class="btn btn-outline-secondary" id="add-element-button">
+					<button class="btn btn-outline-secondary" id="add-element-button" @if(!$mayEdit) hidden @endif>
 						<i class="fa-solid fa-plus"></i>
 					</button>
 				</div>
@@ -84,10 +91,10 @@
 
 		<hr>
 
-		<button class="btn btn-secondary" id="save-draft-button">
+		<button class="btn btn-secondary" id="save-draft-button" @if(!$mayEdit) hidden @endif>
 			<i class="fa-solid fa-floppy-disk"></i>&nbsp;{{ $__t('Save draft') }}
 		</button>
-		<button class="btn btn-success" id="publish-button">
+		<button class="btn btn-success" id="publish-button" @if(!$mayEdit) hidden @endif>
 			<i class="fa-solid fa-upload"></i>&nbsp;{{ $__t('Publish a version') }}
 		</button>
 		<div class="form-check mt-2">
@@ -109,7 +116,7 @@
 					@endforeach
 				</select>
 				<div class="input-group-append">
-					<button class="btn btn-outline-secondary" id="default-version-button" @if(count($versions) === 0) disabled @endif>
+					<button class="btn btn-outline-secondary" id="default-version-button" @if(!$mayEdit) hidden @endif @if(count($versions) === 0) disabled @endif>
 						{{ $__t('Print with this version') }}
 					</button>
 				</div>
@@ -136,7 +143,7 @@
 		{{-- Bundled fonts, so a fresh installation can add text without finding and
 		uploading a font first. Stored as ordinary assets with their licence (issue #1033). --}}
 		<div class="form-group">
-			<button class="btn btn-outline-secondary btn-sm" id="starter-fonts-button">
+			<button class="btn btn-outline-secondary btn-sm" id="starter-fonts-button" @if(!$mayUpload) hidden @endif>
 				<i class="fa-solid fa-font"></i>&nbsp;{{ $__t('Add starter fonts') }}
 			</button>
 			<small class="form-text text-muted">
@@ -155,7 +162,7 @@
 				{{ $__t('Recorded beside the bytes: a household printing labels with a font is redistributing its output, and what it was allowed to do belongs next to it.') }}
 			</small>
 		</div>
-		<button class="btn btn-secondary" id="upload-asset-button">
+		<button class="btn btn-secondary" id="upload-asset-button" @if(!$mayUpload) hidden @endif>
 			<i class="fa-solid fa-upload"></i>&nbsp;{{ $__t('Upload') }}
 		</button>
 
@@ -172,7 +179,7 @@
 				{{ $__t('A preview is rendered by the same renderer that produces a printed label, against that printer\'s media profile. The canvas beside it is a design aid and not a fidelity claim.') }}
 			</small>
 		</div>
-		<button class="btn btn-info" id="preview-button" @if(count($printers) === 0) disabled @endif>
+		<button class="btn btn-info" id="preview-button" @if(!$mayPreview) hidden @endif @if(count($printers) === 0) disabled @endif>
 			<i class="fa-solid fa-eye"></i>&nbsp;{{ $__t('Render a preview') }}
 		</button>
 
@@ -190,7 +197,7 @@
 					id="preview-target-id"
 					placeholder="{{ $__t('Record number') }}">
 				<div class="input-group-append">
-					<button class="btn btn-info" id="live-preview-button" @if(count($printers) === 0) disabled @endif>
+					<button class="btn btn-info" id="live-preview-button" @if(!$mayPreviewLive) hidden @endif @if(count($printers) === 0) disabled @endif>
 						<i class="fa-solid fa-eye"></i>&nbsp;{{ $__t('Render it') }}
 					</button>
 				</div>

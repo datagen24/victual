@@ -1189,6 +1189,45 @@ class StockPagesTest extends PgsqlSchemaTestCase
 		return $result;
 	}
 
+	public function testPrintGrantControlsThePrinterPickerAndBookingOptions(): void
+	{
+		$spec = [
+			'labels' => true,
+			'pages' => [
+				['controller' => 'stock', 'method' => 'LocationsList', 'args' => []],
+				['controller' => 'stock', 'method' => 'Purchase', 'args' => []],
+				['controller' => 'stock', 'method' => 'Inventory', 'args' => []],
+			],
+			'needles' => [self::NAME_PRINTER, 'location-print-button', 'id="stock_label_type"'],
+		];
+		try
+		{
+			foreach ([false, true] as $mayPrint)
+			{
+				$grants = StockController::BOOKING_WITH_STORE_READS;
+				if ($mayPrint)
+				{
+					$grants[] = 'LABELS_PRINT';
+				}
+				self::assumeGrants($grants);
+				$pages = self::subprocess($spec)['pages'];
+				self::assertCount(3, $pages);
+				foreach ($pages as $page)
+				{
+					self::assertSame(200, $page['status'], $page['method']);
+				}
+				self::assertSame($mayPrint, $pages[0]['hits'][self::NAME_PRINTER]);
+				self::assertSame($mayPrint, $pages[0]['hits']['location-print-button']);
+				self::assertSame($mayPrint, $pages[1]['hits']['id="stock_label_type"']);
+				self::assertSame($mayPrint, $pages[2]['hits']['id="stock_label_type"']);
+			}
+		}
+		finally
+		{
+			self::assumeRole('ADMIN');
+		}
+	}
+
 	/** The pages that offer a configured label printer, and the argument each needs. */
 	private static function labelPrinterPages(): array
 	{

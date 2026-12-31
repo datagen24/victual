@@ -195,7 +195,7 @@
 											data-recipe-id="{{ $recipe->id }}">
 											<span class="dropdown-item-text">{{ $__t('Copy recipe') }}</span>
 										</a>
-										@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0 && Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT))
+										@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0)
 										<div class="dropdown-divider"></div>
 										<a class="dropdown-item recipe-label-print"
 											data-target-id="{{ $recipe->id }}"

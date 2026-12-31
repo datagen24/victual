@@ -79,7 +79,7 @@
 						existing. Plan 32 moved the five other entity types onto this same
 						path; their pages wire Victual.LabelPrinting.Wire() with their own
 						kind. --}}
-						@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0 && VICTUAL_AUTHENTICATED && Victual\Controllers\Users\User::HasPermissions(Victual\Controllers\Users\User::PERMISSION_MASTER_DATA_EDIT))
+						@if(VICTUAL_FEATURE_FLAG_LABELS && count($labelPrinters) > 0 && VICTUAL_AUTHENTICATED)
 						<a class="btn btn-primary btn-sm location-print-button"
 							href="#"
 							data-target-id="{{ $location->id }}"
