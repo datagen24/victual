@@ -190,6 +190,7 @@ nav:
           - 0068 Keycloak is a supporting service: development/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md
           - 0069 Each test class has its own database: development/adr/0069-each-test-class-has-its-own-database.md
           - 0070 The read scope is split: development/adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md
+          - 0071 Dedicated MQTT state publisher login: development/adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md
       - Build and deployment:
           - Container images: development/images.md
           - Deployment: development/deployment.md
