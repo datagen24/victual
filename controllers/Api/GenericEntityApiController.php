@@ -143,6 +143,18 @@ class GenericEntityApiController extends BaseApiController
 					else
 					{
 						$newRow = $this->DB->{$args['entity']}()->createRow($requestBody);
+						if ($args['entity'] === 'quantity_unit_conversions'
+							&& array_filter($requestBody, static fn ($value) => is_array($value) && $value !== []) === [])
+						{
+							// LessQL omits empty lists and resolves an empty product relation to product_id NULL.
+							$newRow->updateReferences();
+							$fields = $newRow->getData();
+							if (isset($fields['from_qu_id'], $fields['to_qu_id'], $fields['factor'])
+								&& array_diff(array_keys($fields), self::CONVERSION_CREATE_COLUMNS) === [])
+							{
+								return $this->CreateQuantityUnitConversion($fields);
+							}
+						}
 						$newRow->save();
 						// A product trigger advances another sequence, so lastval() can name the wrong row.
 						$newObjectId = $newRow->id;
@@ -725,6 +737,25 @@ class GenericEntityApiController extends BaseApiController
 		$write->execute([$id, $this->ProductFieldsJson($changes)]);
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
 		self::MarkEntityWritten($database);
+	}
+
+	private const CONVERSION_CREATE_COLUMNS = ['from_qu_id', 'to_qu_id', 'factor', 'product_id'];
+
+	private function CreateQuantityUnitConversion(array $fields): int
+	{
+		$values = [];
+		foreach (self::CONVERSION_CREATE_COLUMNS as $column)
+		{
+			$value = $fields[$column] ?? null;
+			$values[] = is_bool($value) ? (int)$value : $this->DB->format($value);
+		}
+
+		// The trigger inserts the inverse using the same sequence. RETURNING names the submitted row.
+		$write = DatabaseService::GetInstance()->ExecuteDbQuery(
+			'INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (?, ?, ?, ?) RETURNING id',
+			$values
+		);
+		return (int)$write->fetchColumn();
 	}
 
 	private function UpdateConversionFactor(int $id, mixed $factor): void

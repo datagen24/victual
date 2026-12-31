@@ -144,6 +144,58 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		return "the conversion from $from to $to" . ($product === null ? '' : " for product $product");
 	}
 
+	public static function conversionCreateBodies(): array
+	{
+		return [
+			'global form' => [false, false],
+			'product form' => [true, false],
+			'API body carrying a userfields map' => [true, true],
+			'global form with an empty LessQL list' => [false, false, ['notesList' => []]],
+			'global form with an empty product relation' => [false, false, ['product' => []]],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('conversionCreateBodies')]
+	public function testCreateReturnsTheForwardIdForTheUserfieldSave(bool $productSpecific, bool $withUserfields, array $extraFields = []): void
+	{
+		$from = self::unit('Form source');
+		$to = self::unit('Form target');
+		$product = $productSpecific ? self::productStockedIn($from) : null;
+		$fieldName = "conversion_note_$from";
+		$field = self::$db->prepare("INSERT INTO userfields (entity, name, caption, type) VALUES ('quantity_unit_conversions', ?, 'Conversion note', 'text-single-line') RETURNING id");
+		$field->execute([$fieldName]);
+		$fieldId = (int)$field->fetchColumn();
+
+		$body = ['from_qu_id' => (string)$from, 'to_qu_id' => (string)$to, 'factor' => '4'] + $extraFields;
+		if ($product !== null)
+		{
+			$body['product_id'] = (string)$product;
+		}
+		if ($withUserfields)
+		{
+			$body['userfields'] = [$fieldName => 'Value from a read response'];
+		}
+		$created = self::send('POST', '/api/objects/quantity_unit_conversions', $body);
+		self::assertSame(200, $created['status'], json_encode($created['body']));
+
+		$direction = self::$db->prepare('SELECT id FROM quantity_unit_conversions WHERE from_qu_id = ? AND to_qu_id = ? AND factor = ? AND product_id IS NOT DISTINCT FROM ?');
+		$direction->execute([$to, $from, '0.25', $product]);
+		self::assertNotFalse($direction->fetchColumn(), 'the inverse conversion exists');
+		$direction->execute([$from, $to, '4', $product]);
+		$forwardId = $direction->fetchColumn();
+		self::assertNotFalse($forwardId, 'the submitted conversion exists');
+
+		$notes = self::$db->prepare('SELECT object_id, value FROM userfield_values WHERE field_id = ?');
+		$notes->execute([$fieldId]);
+		self::assertSame([], $notes->fetchAll(PDO::FETCH_KEY_PAIR), 'only the userfields endpoint writes the note');
+		$createdId = $created['body']['created_object_id'];
+		$saved = self::send('PUT', "/api/userfields/quantity_unit_conversions/$createdId", [$fieldName => 'Four per pack']);
+		self::assertSame(204, $saved['status'], json_encode($saved['body']));
+		self::assertSame(['created_object_id' => (int)$forwardId], $created['body']);
+		$notes->execute([$fieldId]);
+		self::assertSame([(int)$forwardId => 'Four per pack'], $notes->fetchAll(PDO::FETCH_KEY_PAIR));
+	}
+
 	public function testAnOutOfRangeDirectFactorIsRefusedBeforeResolvingAChain(): void
 	{
 		$a = self::unit('Direct source');
