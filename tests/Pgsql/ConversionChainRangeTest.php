@@ -542,6 +542,241 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame($globals, $pair());
 	}
 
+	public static function routeEndpoints(): array
+	{
+		return ['existing units' => [true], 'missing middle units' => [false]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('routeEndpoints')]
+	public function testDeleteRemovesDisconnectedGlobalRoutes(bool $known): void
+	{
+		$a = self::unit('Global source');
+		$b = $known ? self::unit('Global inner source') : -9001;
+		$c = $known ? self::unit('Global inner target') : -9002;
+		$d = self::unit('Global target');
+		self::conversion($a, $b, 1);
+		$id = self::conversion($b, $c, 1);
+		self::conversion($c, $d, 1);
+		$p = self::productStockedIn($a);
+		$query = "SELECT path FROM cache__quantity_unit_conversions_resolved WHERE product_id = $p AND (from_qu_id, to_qu_id) IN (($a, $d), ($d, $a))";
+		self::assertCount(2, self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		self::assertSame(204, $response['status']);
+		self::assertSame([], self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	public function testDeletingAGlobalEdgeWithNoNamedIntermediateUnitsRefreshesProductsAtBothEnds(): void
+	{
+		$a = self::unit('Named source');
+		$d = self::unit('Named target');
+		$p = self::productStockedIn($a);
+		self::conversion(-9011, -9012, 1);
+		$id = self::conversion(-9012, -9013, 1);
+		self::conversion(-9013, -9014, 1);
+		self::conversion($a, -9011, 1, $p);
+		self::conversion(-9014, $d, 1, $p);
+		$query = "SELECT path FROM cache__quantity_unit_conversions_resolved WHERE product_id = $p AND (from_qu_id, to_qu_id) IN (($a, $d), ($d, $a))";
+		self::assertCount(2, self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		self::assertSame(204, $response['status']);
+		self::assertSame([], self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	public static function routeProducts(): array
+	{
+		return ['existing product' => [true], 'missing product' => [false]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('routeProducts')]
+	public function testDeleteRestoresBothAlternateRoutes(bool $known): void
+	{
+		[$a, $b, $c, $d, $e, $f, $g] = array_map(self::unit(...), range('A', 'G'));
+		$p = $known ? self::productStockedIn($a) : -9003;
+		self::conversion($a, $b, 1, $p);
+		$id = self::conversion($b, $c, 1, $p);
+		foreach ([[$c, $d], [$a, $e], [$e, $f], [$f, $g], [$g, $d]] as [$from, $to])
+		{
+			self::conversion($from, $to, 1, $p);
+		}
+		$query = "SELECT path FROM cache__quantity_unit_conversions_resolved WHERE product_id = $p AND (from_qu_id, to_qu_id) IN (($a, $d), ($d, $a)) ORDER BY from_qu_id";
+		self::assertSame(["/$a/$b/$c/$d/", "/$d/$c/$b/$a/"], self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		self::assertSame(204, $response['status']);
+		self::assertSame(["/$a/$e/$f/$g/$d/", "/$d/$g/$f/$e/$a/"], self::$db->query($query)->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	public function testDeletingAnEdgeRollsBackWhenTheAlternateProductRouteIsOutOfRange(): void
+	{
+		$units = array_map(self::unit(...), range('A', 'G'));
+		[$a, $b, $c, $d, $e, $f, $g] = $units;
+		$p = self::productStockedIn($a);
+		self::conversion($a, $b, 2, $p);
+		$id = self::conversion($b, $c, 1, $p);
+		self::conversion($c, $d, 2, $p);
+
+		// Only the A to D pair crosses the limit. The routes starting at B or ending at C reach exactly 2^1022.
+		self::conversion($a, $e, 2.0 ** 512, $p);
+		self::conversion($e, $f, 1, $p);
+		self::conversion($f, $g, 1, $p);
+		self::conversion($g, $d, 2.0 ** 511, $p);
+		$before = self::touching($units);
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		self::assertRangeRefusal($response, 'a delete exposing an invalid alternate route', self::namedConversionSubject($a, $d, $p));
+		self::assertSame($before, self::touching($units));
+	}
+
+	public function testDeletingAnIsolatedPairDoesNotWaitForAnUnrelatedFactorEdit(): void
+	{
+		[$a, $b, $c, $d] = array_map(self::unit(...), range('A', 'D'));
+		$product = self::productStockedIn($a);
+		$id = self::conversion($a, $b, 2, $product);
+		$edit = self::conversion($c, $d, 3, $product);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE quantity_unit_conversions SET factor = 4 WHERE id = $edit");
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", environment: ['PGOPTIONS' => '-c lock_timeout=3000']);
+			self::assertSame(204, $response['status'], json_encode($response['body']));
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
+	public function testDeletingAConnectedPairKeepsOneCacheRowPerDirectionAfterAConcurrentFactorEdit(): void
+	{
+		[$a, $b, $c, $d, $e] = array_map(self::unit(...), range('A', 'E'));
+		$product = self::productStockedIn($a);
+		$id = self::conversion($a, $b, 2, $product);
+		self::conversion($b, $c, 8, $product);
+		$edit = self::conversion($d, $e, 3, $product);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE quantity_unit_conversions SET factor = 4 WHERE id = $edit");
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame([[$b, $c, 8.0], [$c, $b, 0.125], [$d, $e, 4.0], [$e, $d, 0.25]],
+			self::$db->query("SELECT from_qu_id, to_qu_id, factor::double precision FROM cache__quantity_unit_conversions_resolved
+				WHERE product_id = $product AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testDeleteSeesTheCacheReplacementFromAnAdjacentInsert(): void
+	{
+		[$a, $b, $c] = array_map(self::unit(...), range('A', 'C'));
+		$product = self::productStockedIn($a);
+		$id = self::conversion($a, $b, 2, $product);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($b, $c, 4, $product);
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame([[$b, $c, 4.0], [$c, $b, 0.25]],
+			self::$db->query("SELECT from_qu_id, to_qu_id, factor::double precision FROM cache__quantity_unit_conversions_resolved
+				WHERE product_id = $product AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testMergeKeepsTheShorterRouteWhenBothProductsHaveTheSameMiddleEdge(): void
+	{
+		[$a, $b, $c, $d, $e, $f, $g] = array_map(self::unit(...), range('A', 'G'));
+		$removed = self::productStockedIn($a);
+		$kept = self::productStockedIn($d);
+		self::$db->exec("UPDATE products SET qu_id_stock = $a, qu_id_purchase = $a, qu_id_consume = $a, qu_id_price = $a WHERE id = $kept");
+		self::conversion($b, $c, 1, $kept);
+		self::conversion($a, $b, 2, $removed);
+		self::conversion($b, $c, 1, $removed);
+		self::conversion($c, $d, 2, $removed);
+		self::conversion($a, $e, 2.0 ** 512, $removed);
+		self::conversion($e, $f, 1, $removed);
+		self::conversion($f, $g, 1, $removed);
+		self::conversion($g, $d, 2.0 ** 511, $removed);
+
+		$response = self::send('POST', "/api/stock/products/$kept/merge/$removed", []);
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame(4.0, (float)self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $kept AND from_qu_id = $a AND to_qu_id = $d")->fetchColumn());
+	}
+
+	public function testDeletesOnDifferentProductsLockSharedUnitPathsInTheSameOrder(): void
+	{
+		[$a, $b, $c] = array_map(self::unit(...), range('A', 'C'));
+		$identity = self::productStockedIn($b);
+		$other = self::productStockedIn($a);
+		$first = self::productStockedIn($c);
+		$one = self::conversion($a, $b, 2, $first);
+		$two = self::conversion($b, $c, 4, $other);
+		self::assertSame(1, self::$db->exec("UPDATE cache__quantity_unit_conversions_resolved SET id = -9015
+			WHERE product_id = $identity AND from_qu_id = $b AND to_qu_id = $b"));
+
+		self::$db->beginTransaction();
+		try
+		{
+			// Both refreshes include B and the other product's pair. Hold the
+			// first shared path so the request cannot finish before the second delete.
+			$shared = self::$db->query("SELECT id FROM cache__quantity_unit_conversions_resolved
+				WHERE path LIKE '%/$b/%' ORDER BY id LIMIT 1 FOR UPDATE")->fetchColumn();
+			self::assertSame(-9015, $shared);
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$one", whileRunning: function () use ($two)
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->exec("DELETE FROM quantity_unit_conversions WHERE id = $two");
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame([], self::touching([$b])['conversions']);
+		self::assertSame([[$b, $b]], self::$db->query("SELECT from_qu_id, to_qu_id FROM cache__quantity_unit_conversions_resolved
+			WHERE from_qu_id = $b OR to_qu_id = $b")->fetchAll(PDO::FETCH_NUM));
+	}
+
 	public static function namedChains(): array
 	{
 		return [

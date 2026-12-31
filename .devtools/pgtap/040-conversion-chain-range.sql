@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(28);
+SELECT plan(32);
 
 INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94018) g;
 
@@ -74,6 +74,30 @@ SELECT bag_eq('SELECT path FROM global_route', $$VALUES ('/94041/94044/'::text),
 UPDATE quantity_unit_conversions SET from_qu_id = 94045, to_qu_id = 94046
 WHERE product_id IS NULL AND from_qu_id = 94042 AND to_qu_id = 94043;
 SELECT is_empty('SELECT path FROM global_route', 'move: both global directions disappear when their middle edge moves');
+
+UPDATE quantity_unit_conversions SET from_qu_id = 94042, to_qu_id = 94043
+WHERE product_id IS NULL AND from_qu_id = 94045 AND to_qu_id = 94046;
+SELECT bag_eq('SELECT path FROM global_route', $$VALUES ('/94041/94044/'::text), ('/94044/94041/')$$,
+	'delete: both flattened global paths exist before the middle edge is removed');
+DELETE FROM quantity_unit_conversions WHERE product_id IS NULL AND from_qu_id = 94042 AND to_qu_id = 94043;
+SELECT is_empty('SELECT path FROM global_route', 'delete: disconnecting the global chain removes both cached directions');
+
+-- Product 51 is stocked in 56. Its own edges make the global 51→55→54 route reachable.
+INSERT INTO quantity_units (id, name) SELECT g, 'P40 fallback unit ' || g FROM generate_series(94051, 94056) g;
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (94051, 94055, 2), (94055, 94054, 2);
+INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+VALUES (94051, 'P40 fallback', 94017, 94056, 94056, 94056, 94056);
+INSERT INTO quantity_unit_conversions (product_id, from_qu_id, to_qu_id, factor)
+VALUES (94051, 94051, 94052, 1), (94051, 94052, 94053, 1), (94051, 94053, 94054, 1);
+CREATE TEMP VIEW fallback_route AS SELECT path, factor FROM cache__quantity_unit_conversions_resolved
+WHERE product_id = 94051 AND (from_qu_id, to_qu_id) IN ((94051, 94054), (94054, 94051));
+SELECT bag_eq('SELECT * FROM fallback_route',
+	$$VALUES ('/94051/94052/94053/94054/'::text, '1'::text), ('/94054/94053/94052/94051/', '1')$$,
+	'delete: the product-specific chain takes precedence in both directions');
+DELETE FROM quantity_unit_conversions WHERE product_id = 94051 AND from_qu_id = 94052 AND to_qu_id = 94053;
+SELECT bag_eq('SELECT * FROM fallback_route',
+	$$VALUES ('/94051/94054/'::text, '4'::text), ('/94054/94051/', '0.25')$$,
+	'delete: removing the product-specific middle edge restores both flattened global factors');
 
 -- The rule itself, at and just past both ends
 SELECT ok(quantity_unit_conversion_factor_in_range(power(2::double precision, -1022)), '2^-1022 is in range');
