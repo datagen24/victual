@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(25);
+SELECT plan(26);
 
 INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94018) g;
 
@@ -35,6 +35,12 @@ SELECT bag_eq('SELECT * FROM quantity_unit_conversions', 'SELECT * FROM conversi
 	'move: the refused update preserves the conversions and their inverses');
 SELECT bag_eq('SELECT * FROM cache__quantity_unit_conversions_resolved', 'SELECT * FROM cache_before_move',
 	'move: the refused update rolls back cache changes at the new pair');
+
+UPDATE quantity_units SET name = E'P40\\rack\r\n"small"' WHERE id = 94016;
+SELECT throws_ok($$UPDATE quantity_unit_conversions SET from_qu_id = 94016, to_qu_id = 94017, factor = power(2::double precision, 511)
+	WHERE from_qu_id = 94013 AND to_qu_id = 94015$$, 'VQ952',
+	$$This quantity unit conversion would make the conversion from "P40\\rack\r\n\"small\"" to P40 unit 94018 too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022$$,
+	'move: a multiline name is quoted and escaped in the complete range refusal');
 
 -- The product has two routes from 31 to 34. Moving 32→33 removes the shorter one.
 INSERT INTO quantity_units (id, name) SELECT g, 'P40 route unit ' || g FROM generate_series(94031, 94046) g;

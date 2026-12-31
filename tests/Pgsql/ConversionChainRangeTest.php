@@ -486,6 +486,35 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame([], self::touching([$a])['conversions'], 'nothing was written');
 	}
 
+	#[\PHPUnit\Framework\Attributes\DataProvider('multilineChains')]
+	public function testNamedChainQuotesOnlyMultilineUnitNames(bool $specific, string $from, string $to, string $display): void
+	{
+		$a = self::unit('Source');
+		$b = self::unit('Box');
+		$c = self::unit('Target');
+		$rename = self::$db->prepare('UPDATE quantity_units SET name = ? WHERE id = ?');
+		$rename->execute([$from, $a]);
+		$rename->execute([$to, $c]);
+		$product = $specific ? self::productStockedIn($c) : null;
+		self::conversion($b, $c, 2.0 ** 511, $product);
+		$before = self::touching([$a, $b, $c]);
+
+		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $product]);
+
+		self::assertSame($before, self::touching([$a, $b, $c]));
+		self::assertSame([$from, $to], self::$db->query("SELECT name FROM quantity_units WHERE id IN ($a, $c) ORDER BY id")->fetchAll(PDO::FETCH_COLUMN));
+		self::assertRangeRefusal($response, 'a chain with a multiline unit', "the conversion from $display" . ($specific ? " for product $product" : ''));
+	}
+
+	public static function multilineChains(): array
+	{
+		return [
+			'global source' => [false, "Scoop\nsingle", 'Crate', '"Scoop\nsingle" to Crate'],
+			'product target' => [true, 'Scoop\n', "Crate\r\nlarge", 'Scoop\n to "Crate\r\nlarge"'],
+			'both names' => [true, "Cuillère\n\"single\"", "Crate\n{from_unit}", '"Cuillère\n\"single\"" to "Crate\n{from_unit}"'],
+		];
+	}
+
 	public static function namedChains(): array
 	{
 		return [
