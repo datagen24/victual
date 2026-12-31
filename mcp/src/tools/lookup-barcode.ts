@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { EXTERNAL_LOOKUP_SCOPES } from "../auth/scopes.js";
 import type { ToolContext, ToolDefinition } from "./types.js";
 import type { ExternalBarcodeLookupRow, ProductDetailsRow } from "../victual/types.js";
 import { VictualApiError } from "../victual/client.js";
@@ -38,10 +39,11 @@ async function known(barcode: string, ctx: ToolContext) {
 
 /** The configured lookup plugin's guess; a plugin error (400) is treated as no guess. */
 async function external(barcode: string, ctx: ToolContext) {
+  const credential = ctx.credentialFor ? await ctx.credentialFor(EXTERNAL_LOOKUP_SCOPES) : ctx.credential;
   try {
     return await ctx.client.get<ExternalBarcodeLookupRow | null>(
       `/api/stock/barcodes/external-lookup/${encodeURIComponent(barcode)}`,
-      ctx.credential,
+      credential,
     );
   } catch (error) {
     if (error instanceof VictualApiError && error.victualStatus === 400) return null;

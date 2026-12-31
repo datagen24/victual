@@ -5,6 +5,8 @@ import type { VictualClient } from "../victual/client.js";
 export interface ToolContext {
   client: VictualClient;
   credential: ResolvedCredential;
+  /** Resolve a conditional REST call using only scopes the caller already holds. */
+  credentialFor?: (needed: readonly string[]) => Promise<ResolvedCredential>;
 }
 
 /**

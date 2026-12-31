@@ -75,14 +75,15 @@ export async function startIssuer() {
   return { issuer, state, mint, forge, ecKey: ec.privateKey, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-/** A Victual that records every request and answers the two routes the tests use. */
+/** A Victual that records each request and accepts per-route answers for tool tests. */
 export async function startVictual() {
-  const state = { requests: [], capabilities: {}, capabilitiesStatus: 200 };
+  const state = { requests: [], capabilities: {}, capabilitiesStatus: 200, routes: new Map() };
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, "http://x").pathname;
     state.requests.push({ path, method: req.method, headers: req.headers, body: await body(req) });
     const [status, value] =
-      path === "/api/user/capabilities" ? [state.capabilitiesStatus, state.capabilities] : req.method === "GET" ? [200, []] : [403, {}];
+      state.routes.get(req.url) ??
+      (path === "/api/user/capabilities" ? [state.capabilitiesStatus, state.capabilities] : req.method === "GET" ? [200, []] : [403, {}]);
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(value));
   });

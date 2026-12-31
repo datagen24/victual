@@ -40,7 +40,7 @@ const TOOLS_LIST_CACHE = { ttlMs: 300_000, cacheScope: "private" as const };
 const MAX_BODY_BYTES = 1 << 20;
 
 interface RequestExtra {
-  credential: ResolvedCredential;
+  context: ToolContext;
   /** The tools this request's server registers: all enabled ones, or the §5-filtered list. */
   visible: readonly AnyTool[];
   [key: string]: unknown;
@@ -147,8 +147,7 @@ export function buildServer(config: Config) {
         { name: SERVER_NAME, title: "Victual", version: SERVER_VERSION },
         { capabilities: { tools: {} }, cacheHints: { "tools/list": TOOLS_LIST_CACHE } },
       );
-      const context: ToolContext = { client, credential: extra.credential };
-      for (const tool of extra.visible) registerTool(server, tool, context, log);
+      for (const tool of extra.visible) registerTool(server, tool, extra.context, log);
       return server;
     },
     { onerror: (error) => log.warn(`mcp: ${error.message}`) },
@@ -239,9 +238,11 @@ export function buildServer(config: Config) {
     let visible: readonly AnyTool[] = enabledTools;
     if (messages.some(({ method }) => method === "tools/list")) visible = await visibleTools(caller);
 
-    const extra: RequestExtra = { credential: await credentialOf(caller, called), visible };
+    const context: ToolContext = { client, credential: await credentialOf(caller, called) };
+    if (caller.scopes) context.credentialFor = (needed) => credentialWith(caller, needed);
+    const extra: RequestExtra = { context, visible };
     const authInfo: AuthInfo = {
-      token: extra.credential.headers["VICTUAL-API-KEY"] ?? "",
+      token: context.credential.headers["VICTUAL-API-KEY"] ?? "",
       clientId: SERVER_NAME,
       scopes: [...(caller.scopes ?? [])],
       extra,
