@@ -526,7 +526,7 @@ that is new or changed since 0322 names the issue instead.
 | `update_product_numbers` | function | #1181 | `078-product-numbers.sql` |
 | `create_product_with_numbers` | function | #1181 | `080-product-creation.sql` |
 | `assert_product_nesting_level` | function | #1181 | `013-product-nesting-guard.sql`, `078-product-numbers.sql` |
-| `update_conversion_factor` | function | #1181 | `081-conversion-factor.sql` |
+| `update_conversion_factor`, `update_conversion_fields` | function | #1181 | `081-conversion-factor.sql` |
 | `assert_conversion_update_unique`, `trg_qu_conversions_custom_constraint_UPD` (trigger `qu_conversions_custom_constraint_UPD`) | function + trigger | #1181 | `081-conversion-factor.sql` |
 | `create_quantity_unit_conversion` | function | #1181 | `082-conversion-create.sql` |
 | `assert_conversion_insert_unique`, `trg_qu_conversions_custom_constraint_INS` (trigger `qu_conversions_custom_constraint_INS`) | function + trigger | #1181 | `082-conversion-create.sql` |

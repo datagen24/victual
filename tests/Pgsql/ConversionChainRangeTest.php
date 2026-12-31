@@ -625,6 +625,163 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame(1.0, (float)self::$db->query("SELECT factor FROM quantity_unit_conversions WHERE id = $id")->fetchColumn());
 	}
 
+	public function testMixedEditsUpdateTheForwardConversionItsInverseAndTheCache(): void
+	{
+		$from = self::unit('Mixed edit source');
+		$to = self::unit('Mixed edit target');
+		$newFrom = self::unit('Replacement source');
+		$product = self::productStockedIn($to);
+		$id = self::conversion($from, $to, 2.0, $product);
+		$units = [$from, $to, $newFrom];
+		$original = array_column(self::touching($units)['conversions'], 'id', 'from_qu_id');
+		$edits = [
+			'form resubmits both units and the product' => [
+				['from_qu_id' => (string)$from, 'to_qu_id' => (string)$to, 'product_id' => (string)$product, 'factor' => '4'], $from, 4.0,
+			],
+			'partial edit keeps the target and the product' => [
+				['from_qu_id' => $newFrom, 'factor' => 8], $newFrom, 8.0,
+			],
+		];
+
+		foreach ($edits as $description => [$body, $source, $factor])
+		{
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", $body);
+			self::assertSame(204, $response['status'], $description);
+			self::assertSame('', $response['body']);
+			$state = self::touching($units);
+			$stored = array_column($state['conversions'], null, 'from_qu_id');
+			$cached = array_filter($state['cache'], static fn ($row) => $row['from_qu_id'] !== $row['to_qu_id']);
+			self::assertCount(2, $state['conversions']);
+			self::assertCount(2, $cached);
+			$cached = array_column($cached, null, 'from_qu_id');
+			foreach ([[$source, $to, $id, $factor], [$to, $source, $original[$to], 1.0 / $factor]] as [$a, $b, $rowId, $expected])
+			{
+				self::assertSame($rowId, $stored[$a]['id']);
+				foreach ([$stored[$a], $cached[$a]] as $row)
+				{
+					self::assertSame($product, $row['product_id']);
+					self::assertSame($b, $row['to_qu_id']);
+					self::assertSame($expected, (float)$row['factor']);
+				}
+			}
+		}
+	}
+
+	public function testMixedEditMovesThePairToNewUnitsAndANewProduct(): void
+	{
+		$a = self::unit('Initial source');
+		$b = self::unit('Initial target');
+		$c = self::unit('New source');
+		$d = self::unit('New target');
+		$first = self::productStockedIn($b);
+		$second = self::productStockedIn($d);
+		$id = self::conversion($a, $b, 2, $first);
+		$inverse = self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", [
+			'product_id' => $second, 'from_qu_id' => $c, 'to_qu_id' => $d, 'factor' => '8',
+		]);
+
+		self::assertSame(204, $response['status']);
+		self::assertSame([[$id, $second, $c, $d, 8.0], [$inverse, $second, $d, $c, 0.125]],
+			self::$db->query("SELECT id, product_id, from_qu_id, to_qu_id, factor FROM quantity_unit_conversions
+				WHERE product_id IN ($first, $second) ORDER BY id")->fetchAll(PDO::FETCH_NUM));
+		self::assertSame([[$second, $c, $d, 8.0], [$second, $d, $c, 0.125]],
+			self::$db->query("SELECT product_id, from_qu_id, to_qu_id, factor::double precision FROM cache__quantity_unit_conversions_resolved
+				WHERE product_id IN ($first, $second) AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testMixedEditRefusalsUseTheSubmittedUnitsAndProduct(): void
+	{
+		$from = self::unit('Refused mixed edit source');
+		$to = self::unit('Refused mixed edit target');
+		$newTo = self::unit('Replacement target');
+		$product = self::productStockedIn($to);
+		self::conversion($from, $to, 3.0);
+		$id = self::conversion($from, $to, 2.0, $product);
+		$units = [$from, $to, $newTo];
+		$before = self::touching($units);
+		$path = "/api/objects/quantity_unit_conversions/$id";
+
+		foreach ([
+			'unchanged form fields' => ['from_qu_id' => (string)$from, 'to_qu_id' => (string)$to, 'product_id' => (string)$product],
+			'new target with omitted product' => ['to_qu_id' => $newTo],
+			'new global conversion' => ['product_id' => null, 'to_qu_id' => $newTo],
+		] as $description => $fields)
+		{
+			$response = self::send('PUT', $path, $fields + ['factor' => '1e308']);
+			self::assertRangeRefusal($response, $description, 'its own factor');
+			self::assertSame($before, self::touching($units), $description);
+		}
+
+		foreach ([
+			'clearing the product collides with the existing global conversion' => ['product_id' => null, 'factor' => '1e308'],
+			'unsupported column before the range check' => ['bad_unit' => $newTo, 'factor' => '1e308'],
+			'null target before the range check' => ['to_qu_id' => null, 'factor' => '1e308'],
+			'malformed source before the range check' => ['from_qu_id' => 'not a unit', 'factor' => '1e308'],
+			'malformed factor with a new target' => ['to_qu_id' => $newTo, 'factor' => 'not a factor'],
+		] as $description => $body)
+		{
+			$response = self::send('PUT', $path, $body);
+			self::assertSame(400, $response['status'], $description);
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body'], $description);
+			self::assertSame($before, self::touching($units), $description);
+		}
+	}
+
+	public function testMovingAConversionWithANewFactorRefusesANamedChain(): void
+	{
+		$a = self::unit('Mixed source');
+		$b = self::unit('Mixed middle');
+		$c = self::unit('Mixed stock unit');
+		$oldTarget = self::unit('Mixed old target');
+		$product = self::productStockedIn($c);
+		self::conversion($b, $c, 2.0 ** 511, $product);
+		$id = self::conversion($a, $oldTarget, 2.0, $product);
+		$units = [$a, $b, $c, $oldTarget];
+		$before = self::touching($units);
+
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['to_qu_id' => $b, 'factor' => 2.0 ** 512]);
+
+		self::assertRangeRefusal($response, 'a new target whose chain exceeds the range', self::namedConversionSubject($a, $c, $product));
+		self::assertSame($before, self::touching($units));
+	}
+
+	public function testMixedEditChecksTheOmittedTargetAfterAConcurrentEditCommits(): void
+	{
+		$from = self::unit('Concurrent edit source');
+		$to = self::unit('Concurrent edit target');
+		$newFrom = self::unit('Requested source');
+		$newTo = self::unit('Concurrent replacement target');
+		$id = self::conversion($from, $to, 2.0);
+		self::conversion($newFrom, $newTo, 3.0);
+		$units = [$from, $to, $newFrom, $newTo];
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE quantity_unit_conversions SET to_qu_id = $newTo WHERE id = $id");
+			$before = self::touching($units);
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", [
+				'from_qu_id' => $newFrom, 'factor' => '1e308',
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching($units));
+	}
+
 	public function testInvalidFactorsKeepTheNativeRefusalAndPreserveTheConversionAndCache(): void
 	{
 		$a = self::unit('Invalid source');
