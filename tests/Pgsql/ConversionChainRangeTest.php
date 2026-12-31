@@ -515,6 +515,33 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		];
 	}
 
+	public function testDeletingAGlobalConversionKeepsProductMinusOneSeparateInBothDirections(): void
+	{
+		$a = self::unit('Global and product source');
+		$b = self::unit('Global and product target');
+		$statement = self::$db->prepare('INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (-1, ?, ?, ?, ?, ?, ?)');
+		$statement->execute(['Imported product', self::$locationId, $a, $a, $a, $a]);
+		$global = self::conversion($a, $b, 3);
+		$local = self::conversion($a, $b, 2, -1);
+		$pair = static fn () => self::touching([$a, $b])['conversions'];
+		$forProduct = array_values(array_filter($pair(), static fn ($row) => $row['product_id'] === -1));
+		self::assertCount(2, $forProduct);
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$global");
+
+		self::assertSame(204, $response['status']);
+		self::assertSame('', $response['body']);
+		self::assertSame($forProduct, $pair());
+
+		self::conversion($a, $b, 4);
+		$globals = array_values(array_filter($pair(), static fn ($row) => $row['product_id'] === null));
+		self::assertCount(2, $globals);
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$local");
+		self::assertSame(204, $response['status']);
+		self::assertSame('', $response['body']);
+		self::assertSame($globals, $pair());
+	}
+
 	public static function namedChains(): array
 	{
 		return [

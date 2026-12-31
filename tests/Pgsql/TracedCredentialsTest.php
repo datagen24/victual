@@ -477,6 +477,29 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testConversionDeleteTracesThePairOnlyAfterAuthorization(): void
+	{
+		$pdo = self::Pdo();
+		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace tray', 'trace trays') RETURNING id")->fetchColumn();
+		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($unit, 9811, 2) RETURNING id")->fetchColumn();
+		$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
+		$trigger = 'quantity_unit_conversions_del';
+
+		foreach ([[self::OTHER, 403, []], [self::ADMIN, 204, [$id, $inverse]]] as [$user, $status, $ids])
+		{
+			$spec = ['cookie' => $this->secrets["first session of $user"]];
+			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'DELETE', "/api/objects/quantity_unit_conversions/$id", $spec, false));
+			$this->assertSame($status, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$expected = [];
+			foreach ($ids as $rowId)
+			{
+				$expected[] = [$trigger, 'enter', ['id' => $rowId, 'op' => 'DELETE', 'table' => 'quantity_unit_conversions']];
+			}
+			$this->assertSame($expected, self::ConversionEvents($response, $log, $trigger));
+		}
+	}
+
 	public static function ConversionEdits(): iterable
 	{
 		yield 'factor alone' => ['update_conversion_factor'];

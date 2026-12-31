@@ -8,7 +8,7 @@
 
 BEGIN;
 
-SELECT plan(26);
+SELECT plan(28);
 
 INSERT INTO quantity_units (id, name) SELECT g, 'P40 unit ' || g FROM generate_series(94001, 94018) g;
 
@@ -143,6 +143,23 @@ SELECT results_eq($$SELECT product_id, from_qu_id, to_qu_id, factor::double prec
 	WHERE from_qu_id IN (94023, 94024) ORDER BY from_qu_id$$,
 	$$SELECT product_id, from_qu_id, to_qu_id, factor FROM expected_moves WHERE from_qu_id IN (94023, 94024) ORDER BY from_qu_id$$,
 	'only the destination product caches the bulk-moved pair');
+
+-- The first pair already has a global conversion. Give each pair a product -1
+-- override, then delete one global direction and one override direction.
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id)
+VALUES (94021, 94022, 2, -1), (94023, 94024, 3, NULL), (94023, 94024, 4, -1);
+CREATE TEMP TABLE surviving_pairs AS SELECT * FROM moving_pairs
+WHERE (from_qu_id IN (94021, 94022) AND product_id IS NOT NULL)
+	OR (from_qu_id IN (94023, 94024) AND product_id IS DISTINCT FROM -1);
+DELETE FROM quantity_unit_conversions
+WHERE (from_qu_id = 94021 AND to_qu_id = 94022 AND product_id IS NULL)
+	OR (from_qu_id = 94024 AND to_qu_id = 94023 AND product_id = -1);
+SELECT results_eq('SELECT * FROM moving_pairs WHERE from_qu_id IN (94021, 94022) ORDER BY id',
+	'SELECT * FROM surviving_pairs WHERE from_qu_id IN (94021, 94022) ORDER BY id',
+	'deleting the global conversion removes its inverse and preserves both product directions');
+SELECT results_eq('SELECT * FROM moving_pairs WHERE from_qu_id IN (94023, 94024) ORDER BY id',
+	'SELECT * FROM surviving_pairs WHERE from_qu_id IN (94023, 94024) ORDER BY id',
+	'deleting a product -1 inverse removes its forward row and preserves both global directions');
 
 SELECT * FROM finish();
 ROLLBACK;
