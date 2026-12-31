@@ -5,18 +5,14 @@ namespace Victual\Controllers\Api;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\ResponseInterface as Response;
 use Victual\Controllers\Users\User;
+use Victual\Controllers\Users\LabelPermissions;
 use Victual\Services\DatabaseService;
-use Victual\Services\Labels\{ArtifactService,LabelAssetService,LabelCaptureService,LabelOperationsService,
+use Victual\Services\Labels\{FieldCatalogue,ArtifactService,LabelAssetService,LabelCaptureService,LabelOperationsService,
     LabelTemplateService,LabelValidationException,RenderRequestService};
 use Slim\Routing\RouteContext;
 
 /**
  * Template and asset administration, and previews.
- *
- * `ADMIN` throughout, per the maintainer's answer to plan 27 question 2: templates and
- * printers are administration, and printing is not. That answer is a permission check rather
- * than a role name, so a custom role carrying `ADMIN` qualifies and nothing here privileges a
- * role by what it is called.
  *
  * Previews are here rather than beside the print operations because a preview is a design
  * activity: it creates no print event and no physical attempt, a watermark is a UI overlay
@@ -27,11 +23,24 @@ class LabelTemplatesApiController extends BaseApiController
 {
     public function Dispatch(Request $request, Response $response, array $args)
     {
-        User::CheckPermission($request, User::PERMISSION_ADMIN);
+        $route = RouteContext::fromRequest($request)->getRoute()->getName();
+        LabelPermissions::Check($request, match ($route) {
+            'label-templates-list' => LabelPermissions::TEMPLATE_LIST_READS,
+            'label-templates-create' => [User::PERMISSION_LABEL_TEMPLATES_CREATE, ...LabelPermissions::CONFIGURATION_READS],
+            'label-templates-draft' => [User::PERMISSION_LABEL_TEMPLATES_READ],
+            'label-templates-save-draft', 'label-templates-publish', 'label-templates-default', 'label-templates-archive'
+                => [User::PERMISSION_LABEL_TEMPLATES_UPDATE, ...LabelPermissions::CONFIGURATION_READS],
+            'label-templates-versions' => [User::PERMISSION_LABEL_TEMPLATE_VERSIONS_READ],
+            'label-assets-list' => [User::PERMISSION_LABEL_ASSETS_READ],
+            'label-assets-create', 'label-assets-starter-fonts' => [User::PERMISSION_LABEL_ASSETS_CREATE],
+            'label-preview' => [User::PERMISSION_LABEL_TEMPLATES_UPDATE, ...LabelPermissions::EDITOR_READS],
+            'label-render-status' => [User::PERMISSION_LABEL_RENDER_REQUESTS_READ],
+            'label-renderer-credential' => [User::PERMISSION_LABEL_WORKERS_UPDATE],
+            default => throw new \LogicException('Unknown label template route'),
+        });
 
-        return $this->HandleApiCall($response, function () use ($request, $response, $args) {
+        return $this->HandleApiCall($response, function () use ($request, $response, $args, $route) {
             $db = DatabaseService::GetInstance()->GetDbConnectionRaw();
-            $route = RouteContext::fromRequest($request)->getRoute()->getName();
             $body = $request->getParsedBody() ?? [];
 
             if (!is_array($body)) {
@@ -39,7 +48,7 @@ class LabelTemplatesApiController extends BaseApiController
             }
 
             try {
-                return $this->InRequestTransaction($request, function () use ($db, $response, $route, $args, $body) {
+                return $this->InRequestTransaction($request, function () use ($request, $db, $response, $route, $args, $body) {
                     $templates = new LabelTemplateService($db);
                     $user = defined('VICTUAL_USER_ID') ? (int)VICTUAL_USER_ID : null;
 
@@ -55,7 +64,7 @@ class LabelTemplatesApiController extends BaseApiController
                         'label-assets-list' => $db->query('SELECT id,name,asset_kind,mime_type,byte_length,content_digest,width_px,height_px,font_family,font_style,licence,licence_notice,row_created_timestamp FROM label_assets ORDER BY id')->fetchAll(\PDO::FETCH_ASSOC),
                         'label-assets-create' => $this->StoreAsset($db, $body),
                         'label-assets-starter-fonts' => (new LabelAssetService($db))->InstallStarterFonts(),
-                        'label-preview' => $this->Preview($db, (int)$args['templateId'], $body, $user),
+                        'label-preview' => $this->Preview($request, $db, (int)$args['templateId'], $body, $user),
                         'label-render-status' => $this->RenderStatus($db, (int)$args['requestId']),
                         'label-renderer-credential' => (new \Victual\Services\Labels\LabelWorkerCredentialService($db))->IssueRenderer((int)$args['workerId'], $user ?? 0),
                         default => throw new \LogicException('Unknown label template route'),
@@ -75,17 +84,35 @@ class LabelTemplatesApiController extends BaseApiController
     /** The rendered image of a preview, for the designer. Never the generic files API. */
     public function PreviewImage(Request $request, Response $response, array $args)
     {
-        User::CheckPermission($request, User::PERMISSION_ADMIN);
+        User::CheckPermission($request, User::PERMISSION_LABEL_RENDER_REQUESTS_READ);
         $db = DatabaseService::GetInstance()->GetDbConnectionRaw();
 
         try {
-            $bytes = (new ArtifactService($db))->Bytes((int)$args['artifactId']);
+            $artifacts = new ArtifactService($db);
+            $artifact = $artifacts->Get((int)$args['artifactId']);
+            $capture = (new LabelCaptureService($db))->Get((int)$artifact['capture_id']);
+            if (!$capture['is_sample']) {
+                $this->CheckLiveReads($request, $capture['entity_kind'], array_keys($capture['captured_fields']));
+            }
+            $bytes = $artifacts->Bytes((int)$args['artifactId']);
         } catch (LabelValidationException $error) {
             return $this->ApiResponse($response->withStatus(422), ['field' => $error->field, 'code' => $error->errorCode, 'error_message' => $error->getMessage()]);
         }
 
         $response->getBody()->write($bytes);
         return $response->withHeader('Content-Type', ArtifactService::MIME_TYPE)->withHeader('Cache-Control', 'no-store');
+    }
+
+    private function CheckLiveReads(Request $request, string $kind, array $fields): void
+    {
+        User::CheckPermission($request, FieldCatalogue::DomainPermission($kind));
+        $catalogue = FieldCatalogue::For($kind);
+        foreach ($fields as $field) {
+            if (!isset($catalogue[$field])) {
+                throw new LabelValidationException('fields', 'unknown_field', 'Unknown label field');
+            }
+            User::CheckPermission($request, $catalogue[$field]['permission']);
+        }
     }
 
     /**
@@ -139,7 +166,7 @@ class LabelTemplatesApiController extends BaseApiController
      * values, which is why it needs the same read permission a capture needs and is the only
      * kind that can be promoted to a print.
      */
-    private function Preview($db, int $templateId, array $body, ?int $user): array
+    private function Preview(Request $request, $db, int $templateId, array $body, ?int $user): array
     {
         $kind = (string)($body['kind'] ?? 'sample');
         $templates = new LabelTemplateService($db);
@@ -168,6 +195,7 @@ class LabelTemplatesApiController extends BaseApiController
         $fields = $this->FieldsOf($version['document']);
 
         if ($kind === 'live') {
+            $this->CheckLiveReads($request, $entityKind, $fields);
             $targetId = (int)($body['target_id'] ?? 0);
             $uid = $db->query('SELECT uid FROM labels WHERE kind=' . $db->quote($entityKind) . ' AND target_id=' . $targetId . ' AND retired_at IS NULL')->fetchColumn();
             if ($uid === false) {

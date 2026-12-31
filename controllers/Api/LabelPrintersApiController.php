@@ -5,6 +5,7 @@ namespace Victual\Controllers\Api;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Http\Message\ResponseInterface as Response;
 use Victual\Controllers\Users\User;
+use Victual\Controllers\Users\LabelPermissions;
 use Victual\Services\DatabaseService;
 use Victual\Services\Labels\{PrinterConfigurationService,LabelWorkerCredentialService,LabelPrintJobService,LabelValidationException};
 use Slim\Routing\RouteContext;
@@ -13,10 +14,20 @@ class LabelPrintersApiController extends BaseApiController
 {
     public function Dispatch(Request $request, Response $response, array $args)
     {
-        User::CheckPermission($request, User::PERMISSION_ADMIN);
-        return $this->HandleApiCall($response, function () use ($request, $response, $args) {
+        $action = RouteContext::fromRequest($request)->getRoute()->getName();
+        LabelPermissions::Check($request, match ($action) {
+            'label-admin-printer-create' => [User::PERMISSION_LABEL_PRINTERS_CREATE, ...LabelPermissions::CONFIGURATION_READS],
+            'label-admin-printer-update', 'label-admin-printer-move' => [User::PERMISSION_LABEL_PRINTERS_UPDATE, ...LabelPermissions::CONFIGURATION_READS],
+            'label-admin-printer-delete' => [User::PERMISSION_LABEL_PRINTERS_DELETE],
+            'label-admin-worker-create' => [User::PERMISSION_LABEL_WORKERS_CREATE],
+            'label-admin-worker-update', 'label-admin-pairing', 'label-admin-issue', 'label-admin-revoke' => [User::PERMISSION_LABEL_WORKERS_UPDATE],
+            'label-admin-jobs' => LabelPermissions::MONITOR_READS,
+            'label-admin-authorize' => [User::PERMISSION_LABEL_WORKERS_UPDATE, User::PERMISSION_PRINT_JOBS_READ, User::PERMISSION_PRINT_ATTEMPTS_READ],
+            'label-admin-schema' => [User::PERMISSION_LABEL_DRIVERS_READ],
+            default => throw new \LogicException('Unknown label administration route'),
+        });
+        return $this->HandleApiCall($response, function () use ($request, $response, $args, $action) {
             $db = DatabaseService::GetInstance()->GetDbConnectionRaw();
-            $action = RouteContext::fromRequest($request)->getRoute()->getName();
             $body = $request->getParsedBody() ?? [];
             if (!is_array($body)) {
                 return $this->ApiResponse($response->withStatus(422), ['field' => 'body','code' => 'invalid_body','error_message' => 'Object required']);

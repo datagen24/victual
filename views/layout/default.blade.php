@@ -424,7 +424,7 @@
 				$masterDataViews = [
 				'products', 'locations', 'shoppinglocations', 'quantityunits',
 				'productgroups', 'chores', 'batteries', 'taskcategories',
-				'userfields', 'userentities'
+				'userfields', 'userentities', 'labelprinters', 'labeltemplates', 'labeltemplateeditor', 'labelprintjobs'
 				]
 				@endphp
 				<div class="nav-item-divider"></div>
@@ -509,10 +509,15 @@
 							</a>
 						</li>
 						@endif
-						@if(\Victual\Controllers\Users\User::HasPermissions(\Victual\Controllers\Users\User::PERMISSION_ADMIN))
+						@if($mayOpen(...\Victual\Controllers\Users\LabelPermissions::TEMPLATE_LIST_READS))
 						<li class="@if($viewName == 'labeltemplates' || $viewName == 'labeltemplateeditor') active-page @endif">
 							<a class="nav-link discrete-link" href="{{ $U('/labeltemplates') }}"><span class="nav-link-text">{{ $__t('Label templates') }}</span></a>
 						</li>
+						@endif
+						@if($mayOpen(...\Victual\Controllers\Users\LabelPermissions::PRINTER_READS))
+						<li><a class="nav-link discrete-link" href="{{ $U('/labelprinters') }}"><span class="nav-link-text">{{ $__t('Label printers') }}</span></a></li>
+						@endif
+						@if($mayOpen(...\Victual\Controllers\Users\LabelPermissions::MONITOR_READS))
 						<li><a class="nav-link discrete-link" href="{{ $U('/labelprintjobs') }}"><span class="nav-link-text">{{ $__t('Label print jobs') }}</span></a></li>
 						@endif
 						@if(\Victual\Controllers\Users\User::HasPermissions(...\Victual\Controllers\GenericEntityController::FIELD_READS))

@@ -1540,7 +1540,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	// ------------------------------------------------------------- label designer
 
 	/** The label template list and editor render for an administrator and answer 403 for a USERS_READ caller, writing nothing. */
-	public function testLabelTemplatePagesAreAdministrationOnly(): void
+	public function testLabelTemplatePagesRequireTheirResourceReads(): void
 	{
 		$list = self::render(fn () => self::$labelTemplates->TemplatesList(self::request(), self::response(), []), 'GET /labeltemplates');
 		self::assertStringContainsString('Template listed', $list);
@@ -1563,8 +1563,8 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 
 		self::grant(['USERS_READ']);
 		$before = self::stateSnapshot();
-		$this->expectStatus(fn () => self::$labelTemplates->TemplatesList(self::request(), self::response(), []), 403, 'GET /labeltemplates without ADMIN');
-		$this->expectStatus(fn () => self::$labelTemplates->TemplateEditor(self::request(), self::response(), ['templateId' => (string)self::$ids['Template listed']]), 403, 'GET /labeltemplate/{id} without ADMIN');
+		$this->expectStatus(fn () => self::$labelTemplates->TemplatesList(self::request(), self::response(), []), 403, 'GET /labeltemplates without label reads');
+		$this->expectStatus(fn () => self::$labelTemplates->TemplateEditor(self::request(), self::response(), ['templateId' => (string)self::$ids['Template listed']]), 403, 'GET /labeltemplate/{id} without label reads');
 		self::assertSame($before, self::stateSnapshot(), 'the refusals wrote nothing');
 	}
 
@@ -1585,7 +1585,7 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	}
 
 	/** The label print jobs and printers pages render for an administrator and answer 403 for a USERS_READ caller, writing nothing. */
-	public function testLabelPrintJobPagesAreAdministrationOnly(): void
+	public function testLabelPrintJobPagesRequireTheirResourceReads(): void
 	{
 		self::render(fn () => self::$labelPrintJobs->Index(self::request(), self::response(), []), 'GET /labelprintjobs');
 		$printers = self::render(fn () => self::$labelPrintJobs->Printers(self::request(), self::response(), []), 'GET /labelprinters');
@@ -1596,9 +1596,26 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 
 		self::grant(['USERS_READ']);
 		$before = self::stateSnapshot();
-		$this->expectStatus(fn () => self::$labelPrintJobs->Index(self::request(), self::response(), []), 403, 'GET /labelprintjobs without ADMIN');
-		$this->expectStatus(fn () => self::$labelPrintJobs->Printers(self::request(), self::response(), []), 403, 'GET /labelprinters without ADMIN');
+		$this->expectStatus(fn () => self::$labelPrintJobs->Index(self::request(), self::response(), []), 403, 'GET /labelprintjobs without label reads');
+		$this->expectStatus(fn () => self::$labelPrintJobs->Printers(self::request(), self::response(), []), 403, 'GET /labelprinters without label reads');
 		self::assertSame($before, self::stateSnapshot());
+	}
+
+	public function testDelegatedLabelPagesRequireTheReadsTheyDisplay(): void
+	{
+		self::grant(['LABEL_TEMPLATES_READ', 'LABEL_TEMPLATE_VERSIONS_READ']);
+		$list = self::render(fn () => self::$labelTemplates->TemplatesList(self::request(), self::response(), []), 'GET /labeltemplates');
+		self::assertStringContainsString('Template listed', $list);
+		$editor = fn () => self::$labelTemplates->TemplateEditor(self::request(), self::response(), ['templateId' => (string)self::$ids['Template listed']]);
+		$this->expectStatus($editor, 403, 'editor without configuration reads');
+		self::grant(['LABEL_TEMPLATES_READ', 'LABEL_TEMPLATE_VERSIONS_READ', 'LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ', 'LABEL_PRINTERS_READ']);
+		self::render($editor, 'GET /labeltemplate/{id}');
+		self::grant(['LABEL_PRINTERS_READ', 'LABEL_WORKERS_READ', 'LABEL_DRIVERS_READ']);
+		self::render(fn () => self::$labelPrintJobs->Printers(self::request(), self::response(), []), 'GET /labelprinters');
+		$monitor = fn () => self::$labelPrintJobs->Index(self::request(), self::response(), []);
+		$this->expectStatus($monitor, 403, 'printer reads alone cannot open the monitor');
+		self::grant(['PRINT_JOBS_READ', 'PRINT_ATTEMPTS_READ', 'LABEL_PRINTERS_READ', 'LABEL_PRINTER_STATUS_READ', 'LABEL_RENDER_REQUESTS_READ']);
+		self::render($monitor, 'GET /labelprintjobs');
 	}
 
 	// ------------------------------------------------------------------------ login

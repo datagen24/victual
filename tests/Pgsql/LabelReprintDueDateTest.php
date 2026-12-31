@@ -58,6 +58,8 @@ class LabelReprintDueDateTest extends PgsqlSchemaTestCase
 
 		self::$db = self::Pdo();
 		self::$db->exec("INSERT INTO users(id, username, password) VALUES (9000, 'label-reprint-duedate-caller', 'fixture')");
+		self::$db->exec("INSERT INTO user_permissions(user_id, permission_id)
+			SELECT 9000, id FROM permission_hierarchy WHERE name IN ('LABELS_PRINT', 'STOCK_ENTRIES_READ', 'PRODUCTS_READ', 'LOCATIONS_READ', 'QUANTITY_UNITS_READ')");
 
 		$worker = (int)self::$db->query("INSERT INTO label_workers(name, configuration_mode) VALUES ('reprint-duedate-worker', 'declared') RETURNING id")->fetchColumn();
 		self::tx(static fn () => (new DriverRegistryService(self::$db))->Register($worker, [self::driverDefinition()]));
@@ -469,4 +471,21 @@ class LabelReprintDueDateTest extends PgsqlSchemaTestCase
 		$freezerName->execute([$locationIdTo]);
 		self::assertSame((string)$freezerName->fetchColumn(), $job['location_name'], 'the reprint must capture the NEW location the transfer wrote, not the source location');
 	}
+	public function testOpeningWithoutPrintPermissionChangesTheDateWithoutPrinting(): void
+	{
+		[$productId, $stockRowId] = self::newLabelledStockEntry('No reprint', 3);
+		$before = self::printJobCount();
+		self::$db->exec("DELETE FROM user_permissions WHERE user_id = 9000 AND permission_id = (SELECT id FROM permission_hierarchy WHERE name = 'LABELS_PRINT')");
+		try
+		{
+			self::assertSame(200, self::openProduct($productId, 1.0)['status']);
+			self::assertNotSame(self::FAR_FUTURE_DATE, self::stockBestBeforeDate($stockRowId));
+			self::assertSame($before, self::printJobCount());
+		}
+		finally
+		{
+			self::$db->exec("INSERT INTO user_permissions(user_id, permission_id) SELECT 9000, id FROM permission_hierarchy WHERE name = 'LABELS_PRINT'");
+		}
+	}
+
 }

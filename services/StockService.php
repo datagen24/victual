@@ -579,7 +579,7 @@ class StockService extends BaseService
 	{
 		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
 		$epoch = (int)$db->query('SELECT epoch FROM label_import_state WHERE id = 1')->fetchColumn();
-		(new \Victual\Services\Labels\LabelOperationsService($db))
+		(new \Victual\Services\Labels\LabelOperationsService($db, User::HasPermissions(...)))
 			->IssueLocation('stock_entry', $stockEntryId, $epoch, null, null, null, VICTUAL_LOCALE, date_default_timezone_get());
 	}
 
@@ -595,6 +595,10 @@ class StockService extends BaseService
 	 */
 	private function ReviseStockEntryLabelIfLive(int $stockEntryId): void
 	{
+		if (!User::HasPermissions(User::PERMISSION_LABELS_PRINT, User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ))
+		{
+			return;
+		}
 		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
 		$query = $db->prepare("SELECT 1 FROM labels WHERE kind='stock_entry' AND target_id=? AND retired_at IS NULL");
 		$query->execute([$stockEntryId]);
@@ -602,7 +606,7 @@ class StockService extends BaseService
 			return;
 		}
 		$epoch = (int)$db->query('SELECT epoch FROM label_import_state WHERE id = 1')->fetchColumn();
-		(new \Victual\Services\Labels\LabelOperationsService($db))
+		(new \Victual\Services\Labels\LabelOperationsService($db, User::HasPermissions(...)))
 			->RevisedPrint('stock_entry', $stockEntryId, $epoch, null, null, null, VICTUAL_LOCALE, date_default_timezone_get());
 	}
 

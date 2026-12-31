@@ -131,7 +131,7 @@ class LabelIdentityService
 	 * before plan 32 widened this to six kinds each needing a different grant.
 	 *
 	 * @param callable(string):bool $mayRead Answers whether the caller may read *this kind*
-	 *        of label. A scanner holding RECIPES_VIEW but not STOCK_VIEW may resolve a recipe
+	 *        of label. A scanner holding RECIPES_READ but not PRODUCTS_READ may resolve a recipe
 	 *        label and not a product one, so which kind gates the read is not known until the
 	 *        row names it - unless the caller is denied every kind, which is checked first and
 	 *        skips the lookup entirely, exactly as a single false flag used to.

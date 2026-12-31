@@ -349,6 +349,7 @@ class StockApiController extends BaseApiController
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
+		$this->CheckStockLabelRequest($request, $requestBody);
 		return $this->HandleBookingCall($request, $response, $args, 'purchase', function () use ($args, $request, $requestBody, $response)
 		{
 			if ($requestBody === null)
@@ -1021,6 +1022,7 @@ class StockApiController extends BaseApiController
 
 		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
 
+		$this->CheckStockLabelRequest($request, $requestBody);
 		return $this->HandleBookingCall($request, $response, $args, 'inventory', function () use ($args, $request, $requestBody, $response)
 		{
 			if ($requestBody === null)
@@ -1743,5 +1745,15 @@ class StockApiController extends BaseApiController
 			$this->ApiResponse($response, UserfileOwnerPolicy::GuardOwnershipChange($request, fn () => StockService::GetInstance()->MergeProducts($args['productIdToKeep'], $args['productIdToRemove'])));
 			return $this->EmptyApiResponse($response);
 		});
+	}
+
+	private function CheckStockLabelRequest(Request $request, $body): void
+	{
+		$mode = $body['stock_label_type'] ?? 0;
+		if (VICTUAL_FEATURE_FLAG_LABELS && is_numeric($mode) && in_array($mode, [1, 2]))
+		{
+			User::CheckPermission($request, User::PERMISSION_LABELS_PRINT);
+			User::CheckPermission($request, User::PERMISSION_PRODUCTS_READ);
+		}
 	}
 }

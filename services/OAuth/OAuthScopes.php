@@ -42,7 +42,6 @@ class OAuthScopes
 	private const FILE_READS = [
 		User::PERMISSION_PRODUCT_PICTURES_READ, User::PERMISSION_RECIPE_PICTURES_READ, User::PERMISSION_EQUIPMENT_MANUALS_READ
 	];
-	private const LABEL_READS = [User::PERMISSION_RECIPES_VIEW, User::PERMISSION_CHORES_VIEW, User::PERMISSION_BATTERIES_VIEW];
 
 	/** Individual reads also used to authorize the records that own userfiles. */
 	private const RESOURCE_READS = [
@@ -237,13 +236,15 @@ class OAuthScopes
 			return $baseRead ? [...self::RESOURCE_READS, ...self::FILE_READS] : [];
 		}
 
-		$permissions = array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
-		if ($baseRead && str_starts_with($pattern, '/api/labels/'))
+		if (str_starts_with($pattern, '/api/labels/'))
 		{
-			return [...$permissions, ...self::LABEL_READS];
+			return $baseRead ? [
+				User::PERMISSION_LOCATIONS_READ, User::PERMISSION_PRODUCTS_READ, User::PERMISSION_STOCK_ENTRIES_READ,
+				User::PERMISSION_RECIPES_READ, User::PERMISSION_CHORES_READ, User::PERMISSION_BATTERIES_READ
+			] : [];
 		}
 
-		return $permissions;
+		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
 	}
 
 	/** Whether the scopes allow no write, which makes the token read-only (ADR-0055 decision 5). */

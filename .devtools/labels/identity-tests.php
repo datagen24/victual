@@ -309,7 +309,7 @@ try
 		(new ReflectionProperty(Victual\Services\DatabaseService::class, $property))->setValue(null, $value);
 	}
 	$db->exec("CREATE TABLE user_permissions_resolved (id INTEGER, user_id INTEGER, permission_name TEXT);
-		INSERT INTO user_permissions_resolved VALUES (1, 1, 'STOCK_VIEW');
+		INSERT INTO user_permissions_resolved VALUES (1, 1, 'LOCATIONS_READ');
 		CREATE TABLE permission_fields (permission_name TEXT, entity TEXT, field TEXT);
 		ALTER TABLE locations ADD COLUMN description TEXT;
 		ALTER TABLE locations ADD COLUMN row_created_timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
@@ -343,7 +343,7 @@ try
 	$edit = $request->withMethod('PUT')->withHeader('Content-Type', 'application/json')->withParsedBody(['name' => 'Edited shelf', 'import_epoch' => 999]);
 	$reply = $generic->EditObject($edit, new Slim\Psr7\Response(), ['entity' => 'locations', 'objectId' => 1]);
 	Check($reply->getStatusCode() === 204 && $identity->LocationContext(1)['import_epoch'] === 2, 'Generic edit cannot forge import epoch');
-	$db->exec("UPDATE user_permissions_resolved SET permission_name = 'STOCK_VIEW' WHERE id = 1");
+	$db->exec("UPDATE user_permissions_resolved SET permission_name = 'LOCATIONS_READ' WHERE id = 1");
 	$db->exec('DELETE FROM locations WHERE id = 1');
 	$reply = $controller->Resolve($request, new Slim\Psr7\Response(), ['code' => $apiUid]);
 	Check(json_decode((string)$reply->getBody(), true)['status'] === 'retired', 'HTTP retirement is distinct');

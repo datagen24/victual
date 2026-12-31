@@ -39,8 +39,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	 * it back: setUp() does that, so a failure inside such a test cannot leave the identity
 	 * every later test authenticates with stripped of its grants.
 	 */
-	private const OPERATOR_GRANTS = [User::PERMISSION_MASTER_DATA_EDIT, User::PERMISSION_STOCK_VIEW,
-		User::PERMISSION_RECIPES_VIEW, User::PERMISSION_CHORES_VIEW, User::PERMISSION_BATTERIES];
+	private const OPERATOR_GRANTS = [
+		'LABELS_PRINT', 'LABEL_JOBS_REPRINT', 'LABEL_JOBS_CANCEL', 'LABEL_ARTIFACTS_PROMOTE',
+		'LOCATIONS_READ', 'PRODUCTS_READ', 'STOCK_ENTRIES_READ', 'RECIPES_READ', 'CHORES_READ', 'BATTERIES_READ'
+	];
 
 	/** Fixture dates are pinned: an unpinned best-before flips a JSON type with the calendar. */
 	private const BEST_BEFORE = '2099-12-31';
@@ -1381,11 +1383,11 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	// ============================================================ print operations
 
 	/**
-	 * A caller without the master-data-edit permission gets 403 on a print request, and no label or outbox event is created.
+	 * A caller without the print permission gets 403 on a print request, and no label or outbox event is created.
 	 */
 	#[Depends('testTemplatesExistForEveryKindThePrintRoutesAccept')]
 	#[Depends('testAdminCreatesAPrinter')]
-	public function testPrintingRefusesACallerWithoutMasterDataEdit(): void
+	public function testPrintingRefusesACallerWithoutLabelsPrint(): void
 	{
 		self::Grant(self::OPERATOR_USER, [User::PERMISSION_STOCK_VIEW]);
 		$before = self::Counts();
@@ -1399,14 +1401,14 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A caller with master-data-edit but without the read grant of the target's domain gets 403, and no label or outbox event is created.
+	 * A caller with the print permission but without the read grant of the target's domain gets 403, and no label or outbox event is created.
 	 */
-	#[Depends('testPrintingRefusesACallerWithoutMasterDataEdit')]
+	#[Depends('testPrintingRefusesACallerWithoutLabelsPrint')]
 	public function testPrintingRefusesACallerWithoutTheDomainReadGrant(): void
 	{
-		// MASTER_DATA_EDIT alone is not enough: capturing the value takes the read grant
+		// LABELS_PRINT alone is not enough: capturing the value takes the read grant
 		// that value's own domain uses everywhere else.
-		self::Grant(self::OPERATOR_USER, [User::PERMISSION_MASTER_DATA_EDIT]);
+		self::Grant(self::OPERATOR_USER, [User::PERMISSION_LABELS_PRINT]);
 		$before = self::Counts();
 
 		$response = self::Send('POST', '/api/labels/recipe/' . self::$targets['recipe'] . '/print',
@@ -1620,7 +1622,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		try
 		{
 			self::Grant(self::OPERATOR_USER, [User::PERMISSION_STOCK_VIEW]);
-			self::assertSame(403, self::Send('POST', $path, $body + ['dry_run' => true], self::$operatorKey)['status'], 'a batch needs master-data-edit like a single print');
+			self::assertSame(403, self::Send('POST', $path, $body + ['dry_run' => true], self::$operatorKey)['status'], 'a batch needs the print permission like a single print');
 		}
 		finally
 		{
@@ -1898,7 +1900,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	 * An administrator can fetch an artifact's preview PNG, a non-administrator gets 403 and an unknown artifact is refused with not_found.
 	 */
 	#[Depends('testTheRendererClaimsRendersAndAttachesAnArtifactToTheWaitingJob')]
-	public function testThePreviewImageRouteServesThePngToAnAdministratorAndNobodyElse(): void
+	public function testThePreviewImageRouteRequiresRenderAccess(): void
 	{
 		$response = self::Send('GET', '/api/labels/artifacts/' . self::$locationArtifactId . '/image', null, self::$adminKey);
 
@@ -2117,6 +2119,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	#[Depends('testTheWorkerReportsAPrintAndTheJobIsCompleted')]
 	public function testAReprintReplaysTheStoredBytesOfTheSameLabel(): void
 	{
+		self::Grant(self::OPERATOR_USER, ['LABEL_JOBS_REPRINT']);
 		$before = self::Counts();
 		$response = self::Send('POST', '/api/labels/jobs/' . self::$locationJobId . '/reprint', [], self::$operatorKey);
 
@@ -2154,12 +2157,12 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * A reprint by a caller without master-data-edit gets 403 and creates no job.
+	 * A reprint by a caller without LABEL_JOBS_REPRINT gets 403 and creates no job.
 	 */
 	#[Depends('testAReprintReplaysTheStoredBytesOfTheSameLabel')]
-	public function testAReprintRefusesACallerWithoutMasterDataEdit(): void
+	public function testAReprintRefusesACallerWithoutReprint(): void
 	{
-		self::Grant(self::OPERATOR_USER, [User::PERMISSION_STOCK_VIEW]);
+		self::Grant(self::OPERATOR_USER, ['LABELS_PRINT']);
 		$before = self::Counts();
 
 		self::assertSame(403, self::Send('POST', '/api/labels/jobs/' . self::$locationJobId . '/reprint', [], self::$operatorKey)['status']);
@@ -2172,6 +2175,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	#[Depends('testPrintingEachKindCreatesTheLabelAndTheOutboxEventTogether')]
 	public function testCancellingAnUnclaimedJobDeadLettersItsOutboxRow(): void
 	{
+		self::Grant(self::OPERATOR_USER, ['LABEL_JOBS_CANCEL']);
 		$jobId = (int)self::Row('SELECT id FROM print_jobs WHERE current_attempt_id IS NULL AND cancelled_at IS NULL AND outcome IS NULL ORDER BY id DESC LIMIT 1')['id'];
 
 		$response = self::Send('POST', "/api/labels/jobs/$jobId/cancel", ['reason' => 'The shelf was moved'], self::$operatorKey);
@@ -2348,6 +2352,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		$artifact = self::RenderUpTo((int)$response['json']['id']);
 		$before = self::Counts();
 
+		self::Grant(self::OPERATOR_USER, ['LABEL_ARTIFACTS_PROMOTE']);
 		$promote = self::Send('POST', '/api/labels/artifacts/' . (int)$artifact['artifact_id'] . '/promote',
 			['printer_id' => self::$printerId], self::$operatorKey);
 
@@ -2417,12 +2422,12 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Promoting an artifact without master-data-edit gets 403 and creates no job.
+	 * Promoting an artifact without LABEL_ARTIFACTS_PROMOTE gets 403 and creates no job.
 	 */
 	#[Depends('testALivePreviewOfALabelledTargetCanBePromotedToAPrint')]
-	public function testPromotionRefusesACallerWithoutMasterDataEdit(): void
+	public function testPromotionRefusesACallerWithoutPromote(): void
 	{
-		self::Grant(self::OPERATOR_USER, [User::PERMISSION_STOCK_VIEW]);
+		self::Grant(self::OPERATOR_USER, ['LABELS_PRINT']);
 		$before = self::Counts();
 
 		$response = self::Send('POST', '/api/labels/artifacts/' . self::$locationArtifactId . '/promote',
@@ -2973,4 +2978,66 @@ class LabelApiTest extends PgsqlSchemaTestCase
 			422, 'worker_id', 'inactive_worker'
 		);
 	}
+	public function testDelegatedLabelAdministrationChecksEachResource(): void
+	{
+		$key = self::$operatorKey;
+		self::Grant(self::OPERATOR_USER, ['LABEL_ASSETS_READ']);
+		self::assertSame(200, self::Send('GET', '/api/labels/assets', null, $key)['status']);
+		self::assertSame(403, self::Send('POST', '/api/labels/assets', [], $key)['status']);
+		self::assertSame(403, self::Send('GET', '/api/labels/jobs', null, $key)['status']);
+
+		$reads = ['LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ'];
+		foreach ($reads as $required)
+		{
+			self::Grant(self::OPERATOR_USER, ['LABEL_PRINTERS_CREATE', 'LABEL_TEMPLATES_CREATE', ...array_diff($reads, [$required])]);
+			foreach (['templates', 'printers'] as $resource)
+			{
+				self::assertSame(403, self::Send('POST', "/api/labels/$resource", [], $key)['status'], $required);
+			}
+		}
+		self::Grant(self::OPERATOR_USER, ['LABEL_TEMPLATES_CREATE', ...$reads]);
+		$created = self::Send('POST', '/api/labels/templates', ['name' => 'Delegated template'], $key);
+		self::assertSame(200, $created['status'], $created['body']);
+		self::assertSame(403, self::Send('POST', '/api/labels/templates/' . $created['json']['id'] . '/archive', [], $key)['status']);
+
+		$monitor = ['PRINT_JOBS_READ', 'PRINT_ATTEMPTS_READ', 'LABEL_PRINTERS_READ', 'LABEL_PRINTER_STATUS_READ', 'LABEL_RENDER_REQUESTS_READ'];
+		self::Grant(self::OPERATOR_USER, $monitor);
+		self::assertSame(200, self::Send('GET', '/api/labels/jobs', null, $key)['status']);
+		$authorize = '/api/labels/jobs/999999/authorize-attempt';
+		self::assertSame(403, self::Send('POST', $authorize, [], $key)['status']);
+		self::Grant(self::OPERATOR_USER, ['LABEL_WORKERS_UPDATE', 'PRINT_JOBS_READ', 'PRINT_ATTEMPTS_READ']);
+		self::assertSame(422, self::Send('POST', $authorize, [], $key)['status']);
+		self::assertSame(403, self::Send('POST', '/api/labels/jobs/999999/cancel', [], $key)['status']);
+	}
+
+	#[Depends('testThePreviewImageRouteRequiresRenderAccess')]
+	public function testLivePreviewsAndStoredImagesRespectCurrentReads(): void
+	{
+		$key = self::$operatorKey;
+		$editor = ['LABEL_TEMPLATES_UPDATE', 'LABEL_TEMPLATES_READ', 'LABEL_TEMPLATE_VERSIONS_READ', 'LABEL_PRINTERS_READ',
+			'LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ', 'LABEL_RENDER_REQUESTS_READ'];
+		self::Grant(self::OPERATOR_USER, $editor);
+		$image = '/api/labels/artifacts/' . self::$locationArtifactId . '/image';
+		$preview = '/api/labels/templates/' . self::$templates['location'] . '/preview';
+		$body = ['printer_id' => self::$printerId, 'target_id' => self::$targets['location']];
+		self::assertSame(403, self::Send('GET', $image, null, $key)['status']);
+		self::assertSame(403, self::Send('POST', $preview, ['kind' => 'live'] + $body, $key)['status']);
+		self::assertSame(200, self::Send('POST', $preview, ['kind' => 'sample'] + $body, $key)['status']);
+		self::Grant(self::OPERATOR_USER, ['LABEL_RENDER_REQUESTS_READ', 'LOCATIONS_READ']);
+		self::assertSame(200, self::Send('GET', $image, null, $key)['status']);
+		self::assertSame(403, self::Send('POST', $preview, ['kind' => 'live'] + $body, $key)['status']);
+	}
+
+	public function testStockLabelContextRequiresBothEntryAndProductReads(): void
+	{
+		$path = '/api/labels/stock_entry/' . self::$targets['stock_entry'] . '/context';
+		foreach (['STOCK_ENTRIES_READ', 'PRODUCTS_READ'] as $only)
+		{
+			self::Grant(self::OPERATOR_USER, [$only]);
+			self::assertSame(403, self::Send('GET', $path, null, self::$operatorKey)['status']);
+		}
+		self::Grant(self::OPERATOR_USER, ['STOCK_ENTRIES_READ', 'PRODUCTS_READ']);
+		self::assertSame(200, self::Send('GET', $path, null, self::$operatorKey)['status']);
+	}
+
 }

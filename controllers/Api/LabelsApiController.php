@@ -4,7 +4,7 @@ namespace Victual\Controllers\Api;
 
 use Victual\Controllers\Users\User;
 use Victual\Services\DatabaseService;
-use Victual\Services\Labels\FieldCatalogue;
+use Victual\Controllers\Users\LabelPermissions;
 use Victual\Services\Labels\LabelIdentityService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -19,14 +19,14 @@ class LabelsApiController extends BaseApiController
 			// is not known until the row is read - so the check is a callback keyed by kind
 			// rather than a single flag, the same shape LabelCaptureService's own
 			// $permissionCheck already takes.
-			$mayRead = static fn (string $kind): bool => User::HasPermissions(FieldCatalogue::DomainPermission($kind));
+			$mayRead = static fn (string $kind): bool => User::HasPermissions(...LabelPermissions::ContextReads($kind));
 			return $this->ApiResponse($response, $this->Identity()->Resolve($args['code'], $mayRead));
 		});
 	}
 
 	public function LocationContext(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_STOCK_VIEW);
+		User::CheckPermission($request, User::PERMISSION_LOCATIONS_READ);
 		return $this->HandleApiCall($response, function () use ($response, $args)
 		{
 			$context = $this->Identity()->LocationContext((int)$args['locationId']);
@@ -39,7 +39,7 @@ class LabelsApiController extends BaseApiController
 	public function Context(Request $request, Response $response, array $args)
 	{
 		$kind = (string)$args['kind'];
-		User::CheckPermission($request, FieldCatalogue::DomainPermission($kind));
+		LabelPermissions::Check($request, LabelPermissions::ContextReads($kind));
 		return $this->HandleApiCall($response, function () use ($response, $kind, $args)
 		{
 			$context = $this->Identity()->Context($kind, (int)$args['id']);
@@ -49,21 +49,8 @@ class LabelsApiController extends BaseApiController
 	}
 
 	/**
-	 * The four print operations, plus cancellation.
-	 *
-	 * **Issue and revised print** check `MASTER_DATA_EDIT` **plus the relevant domain read** -
-	 * per the maintainer's answer to plan 27 question 2, generalised across kinds by plan 32
-	 * (`FieldCatalogue::DomainPermission()`). Both are checked: the edit grant is what makes
-	 * printing an administrative act on master data, and the read grant is what makes
-	 * capturing the target's value something this caller is allowed to do. A caller holding
-	 * only one of them gets neither the label nor the value.
-	 *
-	 * **Reprint, promotion and cancellation** check only `MASTER_DATA_EDIT`. None of the three
-	 * performs a fresh authorized capture - a reprint replays stored bytes, a promotion
-	 * promotes a capture already taken, a cancellation reads nothing - so the domain read
-	 * grant a capture needs does not apply to them, and requiring one would refuse a caller
-	 * who may administer a chore's or a recipe's labels but does not separately hold
-	 * `STOCK_VIEW`.
+	 * Fresh prints require the kind and field reads. Reprint and promotion reuse
+	 * a saved capture. Cancellation reads no target data.
 	 *
 	 * Asynchronous creation answers 202 with the job and its state, because an issue or a
 	 * revised print is not finished when the response is written - it is finished when a
@@ -72,9 +59,15 @@ class LabelsApiController extends BaseApiController
 	 */
 	public function Operate(Request $request, Response $response, array $args)
 	{
-		User::CheckPermission($request, User::PERMISSION_MASTER_DATA_EDIT);
-
 		$route = \Slim\Routing\RouteContext::fromRequest($request)->getRoute()->getName();
+		User::CheckPermission($request, match ($route) {
+			'label-op-reprint' => User::PERMISSION_LABEL_JOBS_REPRINT,
+			'label-op-cancel' => User::PERMISSION_LABEL_JOBS_CANCEL,
+			'label-op-promote' => User::PERMISSION_LABEL_ARTIFACTS_PROMOTE,
+			'label-op-print', 'label-op-print-generic', 'label-op-revised-print', 'label-op-revised-print-generic',
+			'label-op-print-subtree' => User::PERMISSION_LABELS_PRINT,
+			default => throw new \LogicException('Unknown label operation')
+		});
 		[$kind, $targetId] = match ($route)
 		{
 			'label-op-print', 'label-op-revised-print', 'label-op-print-subtree' => ['location', (int)$args['locationId']],
@@ -83,7 +76,7 @@ class LabelsApiController extends BaseApiController
 		};
 		if ($kind !== null)
 		{
-			User::CheckPermission($request, FieldCatalogue::DomainPermission($kind));
+			LabelPermissions::Check($request, LabelPermissions::ContextReads($kind));
 		}
 
 		return $this->HandleApiCall($response, function () use ($request, $response, $args, $route, $kind, $targetId)
@@ -100,12 +93,15 @@ class LabelsApiController extends BaseApiController
 
 			try
 			{
-				return $this->InRequestTransaction($request, function () use ($response, $args, $route, $kind, $targetId, $body, $db, $user, $key, $operation)
+				return $this->InRequestTransaction($request, function () use ($request, $response, $args, $route, $kind, $targetId, $body, $db, $user, $key, $operation)
 				{
 					// The permission the capture needs is checked against this caller rather
 					// than assumed from the route, so a field whose catalogue entry names a
 					// grant this caller lacks refuses the capture instead of reading it.
-					$permissions = static fn (string $permission): bool => User::HasPermissions($permission);
+					$permissions = static function (string $permission) use ($request): bool {
+						User::CheckPermission($request, $permission);
+						return true;
+					};
 					$operations = new \Victual\Services\Labels\LabelOperationsService($db, $permissions, $user);
 					$keys = new \Victual\Services\Labels\IdempotencyService($db);
 
