@@ -16,7 +16,7 @@ use Psr\Http\Message\ServerRequestInterface as Request;
 class OpenApiController extends BaseApiController
 {
 	/**
-	 * GET /manageapikeys - renders the API key management page; non-admins only see
+	 * GET /manageapikeys - renders the API key management page; users without API_KEYS_READ only see
 	 * their own keys. The optional integer query parameter "key" preselects a key.
 	 */
 	public function ApiKeysList(Request $request, Response $response, array $args)
@@ -47,13 +47,16 @@ class OpenApiController extends BaseApiController
 	private function RenderApiKeysPage(Response $response, int $selectedKeyId, ?string $newApiKey = null, ?string $newApiKeyDescription = null, ?int $rotatedFromId = null, string $newApiKeyType = ApiKeyService::API_KEY_TYPE_DEFAULT)
 	{
 		$apiKeys = $this->DB->api_keys();
-		if (!User::HasPermissions(User::PERMISSION_ADMIN))
+		if (!User::HasPermissions(User::PERMISSION_API_KEYS_READ))
 		{
 			$apiKeys = $apiKeys->where('user_id', VICTUAL_USER_ID);
 		}
 
 		return $this->RenderPage($response, 'manageapikeys', [
 			'apiKeys' => $apiKeys,
+			// Listing metadata or revoking a key cannot confer its owner's authority.
+			'canIssueForOthers' => User::HasPermissions(User::PERMISSION_ADMIN),
+			'canDeleteOthers' => User::HasPermissions(User::PERMISSION_API_KEYS_DELETE),
 			'users' => $this->DB->users(),
 			'selectedKeyId' => $selectedKeyId,
 			'newApiKey' => $newApiKey,
@@ -121,7 +124,7 @@ class OpenApiController extends BaseApiController
 	 * POST /manageapikeys/{id}/rotate - creates a successor for the given regular API
 	 * key and renders the manage-keys page showing its plaintext, once (issue #130).
 	 *
-	 * Ownership-checked the same way DeleteObject checks it for api_keys: a non-admin may
+	 * Rotation discloses a new credential. A non-admin may
 	 * only rotate their own key, and any other case (missing id, someone else's key, a
 	 * special-purpose key type that has its own rotation story) answers the same 404 a
 	 * genuinely missing row would, so ids cannot be enumerated and the special-purpose
