@@ -422,6 +422,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			'empty' => ['{}'],
 			'null' => [null],
 			'unexpected column' => ['{"column":"price"}'],
+			'product column in a storage class refusal' => ['{"column":"calories"}'],
 			'wrong type' => ['{"column":true}'],
 			'unknown parameter' => ['{"column":"max_temp_c","extra":0}'],
 			'wrong code' => ['{"column":"min_temp_c"}', 'VQ001'],
@@ -437,6 +438,14 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$this->expectException(\Error::class);
 		$this->expectExceptionMessage('The database returned an invalid domain operation result');
 		$mapping->RequireBooleanPayload([['ok' => $code === null, 'code' => $code, 'context' => $context, 'payload' => $payload]], true);
+	}
+
+	public function testProductNumericRefusalRejectsAStorageClassColumn(): void
+	{
+		$mapping = DomainResult::ForProductNumbers(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireBooleanPayload([['ok' => false, 'code' => 'VQ003', 'context' => '{"column":"min_temp_c"}', 'payload' => null]], true);
 	}
 
 	public static function incompatibleFiniteMappings(): array
