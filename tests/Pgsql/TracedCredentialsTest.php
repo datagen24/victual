@@ -389,6 +389,38 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testProductCreationTracesTheInsertOnlyForAnAcceptedCandidate(): void
+	{
+		foreach (['3.5' => 200, 'NaN' => 400] as $value => $status)
+		{
+			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => [
+				'name' => 'Traced product creation', 'location_id' => 9811, 'qu_id_purchase' => 9811, 'qu_id_stock' => 9811, 'calories' => $value
+			]];
+			[$response, $log] = ServerLog::During(fn () => self::Send('request', true, 'POST', '/api/objects/products', $spec, false));
+			$this->assertSame($status, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$requestId = $response['headers']['X-Request-Id'][0];
+			$product = (int)self::Pdo()->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+			preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
+			$events = [];
+			foreach ($found[1] as $line)
+			{
+				$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+				if ($trace['request_id'] === $requestId && in_array($trace['object'], ['create_product_with_numbers', 'enfore_product_nesting_level'], true))
+				{
+					$events[] = [$trace['object'], $trace['event'], $trace['detail']];
+				}
+			}
+			$expected = [['create_product_with_numbers', 'enter', []]];
+			if ($status === 200)
+			{
+				$expected[] = ['enfore_product_nesting_level', 'enter', ['id' => $product, 'op' => 'INSERT', 'table' => 'products']];
+			}
+			$expected[] = ['create_product_with_numbers', 'exit', ['id' => $product, 'ok' => $status === 200]];
+			$this->assertSame($expected, $events);
+		}
+	}
+
 	public function testProductNumberEditTracesTheNestingTriggerOnlyForTheWrite(): void
 	{
 		foreach (['12.5' => 204, 'NaN' => 400] as $value => $status)

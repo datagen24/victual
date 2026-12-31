@@ -520,6 +520,7 @@ that is new or changed since 0322 names the issue instead.
 | `chores_consume_product_on_execution_check` | check constraint | 0312 | `036-chores-consume-flag.sql` |
 | `write_storage_class_temperatures` | function | #1181 | `077-storage-class-temperatures.sql` |
 | `update_product_numbers` | function | #1181 | `078-product-numbers.sql` |
+| `create_product_with_numbers` | function | #1181 | `080-product-creation.sql` |
 | `assert_product_nesting_level` | function | #1181 | `013-product-nesting-guard.sql`, `078-product-numbers.sql` |
 | `stock_booking_event_facts` | function | #1171 | `068-stock-booking-event.sql`, `scaling/017-stock-booking-event.sql` |
 | `stock_booking_idempotency_keys` primary key and checks, `stock_log_transaction_id_idx` | table, constraints, indexes | 0314 | `037-stock-booking-idempotency-keys.sql` |
