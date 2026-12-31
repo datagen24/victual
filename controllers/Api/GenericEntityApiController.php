@@ -376,6 +376,19 @@ class GenericEntityApiController extends BaseApiController
 							$this->WriteStorageClassTemperatures($changes, (int)$row->id);
 						}
 					}
+					elseif ($args['entity'] === 'products' && array_intersect(array_keys($requestBody), DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
+						&& array_filter($requestBody, 'is_array') === [])
+					{
+						$changes = $row->setData($requestBody)->getModified();
+						if ($changes !== [] && array_diff(array_keys($changes), DomainResult::PRODUCT_NUMBER_COLUMNS) === [])
+						{
+							$this->UpdateProductNumbers((int)$row->id, $changes);
+						}
+						else
+						{
+							$row->save();
+						}
+					}
 					else
 					{
 						$row->update($requestBody);
@@ -669,6 +682,25 @@ class GenericEntityApiController extends BaseApiController
 			$database->MarkDataChanged();
 		}
 		return $id;
+	}
+
+	private function UpdateProductNumbers(int $id, array $changes): void
+	{
+		$database = DatabaseService::GetInstance();
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForProductNumbers($pdo);
+		foreach ($changes as $column => $value)
+		{
+			$changes[$column] = is_bool($value) ? (int)$value : $this->DB->format($value);
+		}
+		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_product_numbers(?, ?::jsonb)');
+		$write->execute([$id, json_encode($changes, JSON_THROW_ON_ERROR)]);
+		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
+		if (!$database->IsBookkeeping())
+		{
+			$database->MarkDbChanged();
+			$database->MarkDataChanged();
+		}
 	}
 
 	/** The same refusal for a caller who may not list users: the count only. */

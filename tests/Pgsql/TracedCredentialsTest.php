@@ -389,6 +389,35 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testProductNumberEditTracesTheNestingTriggerOnlyForTheWrite(): void
+	{
+		foreach (['12.5' => 204, 'NaN' => 400] as $value => $status)
+		{
+			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => ['calories' => $value]];
+			[$response, $log] = ServerLog::During(fn () => self::Send('request', true, 'PUT', '/api/objects/products/9811', $spec, false));
+			$this->assertSame($status, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$id = $response['headers']['X-Request-Id'][0];
+			preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
+			$events = [];
+			foreach ($found[1] as $line)
+			{
+				$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+				if ($trace['request_id'] === $id && in_array($trace['object'], ['update_product_numbers', 'enfore_product_nesting_level'], true))
+				{
+					$events[] = [$trace['object'], $trace['event'], $trace['detail']];
+				}
+			}
+			$expected = [['update_product_numbers', 'enter', ['id' => 9811]]];
+			if ($status === 204)
+			{
+				$expected[] = ['enfore_product_nesting_level', 'enter', ['id' => 9811, 'op' => 'UPDATE', 'table' => 'products']];
+			}
+			$expected[] = ['update_product_numbers', 'exit', ['id' => 9811, 'ok' => $status === 204]];
+			$this->assertSame($expected, $events);
+		}
+	}
+
 	public function testABookingIsFollowedThroughEveryTriggerThatFired(): void
 	{
 		self::$connectedAt = self::Pdo()->query('SELECT clock_timestamp()::text')->fetchColumn();

@@ -8,7 +8,9 @@ use PDOException;
 /** Validates the shared result inside the transaction, using the operation's pinned registry entry. */
 final class DomainResult
 {
-	private function __construct(private readonly string $code, private readonly string $message, private readonly int $status, private readonly ?string $wireError)
+	public const PRODUCT_NUMBER_COLUMNS = ['calories', 'min_stock_amount', 'quick_consume_amount', 'quick_open_amount', 'quick_refill_amount', 'tare_weight'];
+
+	private function __construct(private readonly string $code, private readonly string $message, private readonly int $status, private readonly ?string $wireError, private readonly array $finiteColumns)
 	{
 	}
 
@@ -34,10 +36,15 @@ final class DomainResult
 
 	public static function ForFiniteNumber(PDO $database): self
 	{
-		return self::ForValidation($database, 'VQ003', 'number.non_finite', 400, null);
+		return self::ForValidation($database, 'VQ003', 'number.non_finite', 400, null, ['max_temp_c', 'min_temp_c']);
 	}
 
-	private static function ForValidation(PDO $database, string $code, string $key, int $status, ?string $wireError): self
+	public static function ForProductNumbers(PDO $database): self
+	{
+		return self::ForValidation($database, 'VQ003', 'number.non_finite', 400, null, self::PRODUCT_NUMBER_COLUMNS);
+	}
+
+	private static function ForValidation(PDO $database, string $code, string $key, int $status, ?string $wireError, array $finiteColumns = []): self
 	{
 		// Only VQ003 interpolates a column. All other supported v1 messages are fixed.
 		$schema = $code === 'VQ003'
@@ -66,7 +73,7 @@ final class DomainResult
 			throw new \Error('The database error registry is incompatible with this host');
 		}
 
-		return new self($entry['code'], $entry['message_template'], (int)$entry['http_status'], $entry['wire_error']);
+		return new self($entry['code'], $entry['message_template'], (int)$entry['http_status'], $entry['wire_error'], $finiteColumns);
 	}
 
 	public function RequireBooleanPayload(array $rows, bool $expected): void
@@ -124,7 +131,7 @@ final class DomainResult
 				if ($this->code === 'VQ003')
 				{
 					$context = json_decode($row['context'] ?? '', true);
-					if (in_array($context, [['column' => 'max_temp_c'], ['column' => 'min_temp_c']], true))
+					if (is_array($context) && array_keys($context) === ['column'] && in_array($context['column'], $this->finiteColumns, true))
 					{
 						$column = str_replace('_', ' ', $context['column']);
 						throw new DomainRefusal(str_replace('{column}', $column, $this->message), $this->status);
