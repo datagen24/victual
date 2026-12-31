@@ -356,7 +356,9 @@ class GenericEntityApiController extends BaseApiController
 						&& array_filter($requestBody, 'is_array') === [])
 					{
 						$changes = $row->setData($requestBody)->getModified();
-						if ($changes !== [] && array_diff(array_keys($changes), DomainResult::PRODUCT_NUMBER_COLUMNS) === [])
+						$columns = array_keys($changes);
+						if (array_intersect($columns, DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
+							&& array_diff($columns, DomainResult::PRODUCT_NUMBER_COLUMNS, ['name', 'description', 'picture_file_name']) === [])
 						{
 							$this->UpdateProductNumbers((int)$row->id, $changes);
 						}

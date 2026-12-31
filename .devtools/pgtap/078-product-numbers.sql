@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(17);
+SELECT plan(28);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'product number edits return the domain result as an invoker')
@@ -31,7 +31,7 @@ SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product
 SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"calories":"NaN","tare_weight":"heavy"}'),
 	'22P02', NULL, 'malformed input precedes the finite refusal');
 SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"name":"other"}'),
-	'22023', NULL, 'only numeric product fields can be written');
+	'22023', NULL, 'a text-only edit is outside this operation');
 SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '[]'),
 	'22023', NULL, 'the operation requires an object');
 SELECT is(to_jsonb(public.update_product_numbers(:product_id, '{}')),
@@ -43,6 +43,37 @@ SELECT throws_ok(format('UPDATE products SET tare_weight = %L WHERE id = %s', 'I
 SELECT is((SELECT name FROM products WHERE id = :product_id), 'product numbers', 'refusals preserved the name');
 SELECT results_eq(format('SELECT calories, tare_weight, min_stock_amount FROM products WHERE id = %s', :product_id),
 	$$VALUES (NULL::double precision, 3.25::double precision, 3::double precision)$$, 'refusals preserved all numeric changes');
+
+INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock)
+VALUES ('occupied product name', :location_id, :unit_id, :unit_id);
+
+SELECT is(to_jsonb(public.update_product_numbers(:product_id,
+	$json$ {"name":"Élodie's chèvre","description":"chèvre & poivre","picture_file_name":"Jo's chèvre.png","calories":"4.5"} $json$)),
+	'{"ok":true,"code":null,"context":{},"payload":true}'::jsonb, 'name, description and picture can change with calories');
+SELECT results_eq(format('SELECT name, description, picture_file_name, calories, min_stock_amount FROM products WHERE id = %s', :product_id),
+	$$VALUES ('Élodie''s chèvre'::text, 'chèvre & poivre'::text, 'Jo''s chèvre.png'::text, 4.5::double precision, 3::double precision)$$,
+	'text is bound as supplied and omitted amounts survive');
+
+SELECT is(to_jsonb(public.update_product_numbers(:product_id, '{"name":"occupied product name","tare_weight":"NaN","calories":"Infinity"}')),
+	'{"ok":false,"code":"VQ003","context":{"column":"calories"},"payload":null}'::jsonb, 'the first finite check precedes a duplicate name');
+SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"name":"occupied product name","calories":"2"}'),
+	'23505', NULL, 'a duplicate name with finite numbers reaches the unique constraint');
+SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"name":null,"calories":"Infinity"}'),
+	'23502', NULL, 'a null name precedes a finite refusal');
+SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"name":null,"calories":"Infinity","tare_weight":"heavy"}'),
+	'22P02', NULL, 'malformed amounts precede the null name');
+SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"description":{"value":"nested"},"calories":"5"}'),
+	'22023', NULL, 'a text value must be scalar');
+SELECT throws_ok(format('SELECT public.update_product_numbers(%s, %L)', :product_id, '{"description":"unsupported","active":1,"calories":"5"}'),
+	'22023', NULL, 'mixed edits with any other column are outside this operation');
+SELECT results_eq(format('SELECT name, description, picture_file_name, calories, tare_weight FROM products WHERE id = %s', :product_id),
+	$$VALUES ('Élodie''s chèvre'::text, 'chèvre & poivre'::text, 'Jo''s chèvre.png'::text, 4.5::double precision, 3.25::double precision)$$,
+	'refusals preserve both text and amounts');
+
+SELECT is(to_jsonb(public.update_product_numbers(:product_id, '{"description":null,"picture_file_name":null,"tare_weight":0}')),
+	'{"ok":true,"code":null,"context":{},"payload":true}'::jsonb, 'explicit null clears nullable text columns with a numeric edit');
+SELECT results_eq(format('SELECT description, picture_file_name, calories, tare_weight FROM products WHERE id = %s', :product_id),
+	$$VALUES (NULL::text, NULL::text, 4.5::double precision, 0::double precision)$$, 'omitted calories survive clearing the text');
 
 SELECT * FROM finish();
 ROLLBACK;

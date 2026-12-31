@@ -582,7 +582,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertSame([self::$quId, self::$quId, self::$quId, 1, null, '0', '0', '1', '6.25', '0', null, "Jo's peas & beans.png"], $row);
 	}
 
-	public function testProductCreateCommitsOrRollsBackWithItsShoppingListItem(): void
+	public function testProductWritesCommitOrRollBackWithTheirShoppingListItem(): void
 	{
 		$list = (int)self::$db->query("INSERT INTO shopping_lists (name) VALUES ('Numeric product list') RETURNING id")->fetchColumn();
 		$user = self::USER_ID;
@@ -602,6 +602,12 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 			self::assertSame(400, $response['status'], $response['body']);
 			self::assertSame(['error_message' => 'Shopping list does not exist'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
 			self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM products WHERE name = 'roll back numeric product'")->fetchColumn());
+
+			$response = self::send('PUT', "/api/objects/products/$product", ['name' => 'rolled back rename', 'min_stock_amount' => '7']);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'Shopping list does not exist'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame(['add to shopping', '3'], self::$db->query("SELECT name, min_stock_amount::text FROM products WHERE id = $product")->fetch(PDO::FETCH_NUM));
+			self::assertSame('3', self::$db->query("SELECT amount::text FROM shopping_list WHERE shopping_list_id = $list AND product_id = $product")->fetchColumn());
 		}
 		finally
 		{
@@ -655,6 +661,10 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 			'malformed double' => [['calories' => 'NaN', 'tare_weight' => 'heavy'], $generic],
 			'non-nullable double' => [['calories' => 'NaN', 'quick_refill_amount' => null], $generic],
 			'mixed with a text edit' => [['name' => 'must roll back', 'calories' => 'NaN'], $calories],
+			'null name before finite check' => [['name' => null, 'calories' => 'NaN'], $generic],
+			'malformed amount before mixed finite check' => [['picture_file_name' => 'rollback.png', 'calories' => 'NaN', 'tare_weight' => 'heavy'], $generic],
+			'unknown mixed column before finite check' => [['description' => 'must roll back', 'unknown_column' => 1, 'calories' => 'NaN'], $generic],
+			'flag check before mixed finite check' => [['name' => 'must roll back', 'active' => 2, 'calories' => 'NaN'], $generic],
 			'quoted column names are case sensitive' => [['CALORIES' => 'NaN', 'min_stock_amount' => 'NaN'], $generic],
 			'retired tare flag' => [['calories' => 'NaN', 'enable_tare_weight_handling' => 1],
 				'enable_tare_weight_handling can no longer be enabled - weigh an opened purchased container on the stock entry instead (docs/plans/landed/28-open-container-measurement.md), or a refillable vessel on its location (docs/plans/landed/29-working-container-replenishment.md)'],
@@ -695,7 +705,16 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertNull(self::$db->query("SELECT calories FROM products WHERE id = $id")->fetchColumn());
 	}
 
-	public function testProductNumericUpdateChecksPermissionAndRowBeforeFiniteValues(): void
+	public static function productUpdatesWithNonFiniteCalories(): array
+	{
+		return [
+			'numeric' => [['calories' => 'NaN']],
+			'mixed' => [['calories' => 'NaN', 'description' => 'must roll back']]
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('productUpdatesWithNonFiniteCalories')]
+	public function testProductNumericUpdateChecksPermissionAndRowBeforeFiniteValues(array $fields): void
 	{
 		$id = self::product('finite permission');
 		$missing = $id + 1000000;
@@ -704,7 +723,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		{
 			foreach ([$id, $missing] as $target)
 			{
-				$response = self::send('PUT', "/api/objects/products/$target", ['calories' => 'NaN']);
+				$response = self::send('PUT', "/api/objects/products/$target", $fields);
 				self::assertSame(403, $response['status'], $response['body']);
 				self::assertSame(['error_message' => 'Permission missing: PRODUCTS_UPDATE'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
 			}
@@ -717,7 +736,7 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 				$restore->execute([self::USER_ID, $grant]);
 			}
 		}
-		$response = self::send('PUT', "/api/objects/products/$missing", ['calories' => 'NaN']);
+		$response = self::send('PUT', "/api/objects/products/$missing", $fields);
 		self::assertSame(404, $response['status'], $response['body']);
 		self::assertSame(['error_message' => 'Object not found'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
 	}
@@ -739,6 +758,57 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		foreach (array_keys($fields + ['min_stock_amount' => null]) as $column)
 		{
 			self::assertSame('23514', self::sqlState("UPDATE products SET $column = 'NaN' WHERE id = $id"), $column);
+		}
+	}
+
+	public function testProductUpdateStoresMixedTextAndNumbers(): void
+	{
+		$id = self::product('mixed product values', '2.5');
+		$path = "/api/objects/products/$id";
+		$values = "SELECT name, description, picture_file_name, calories::text, min_stock_amount::text,
+			quick_consume_amount::text, quick_open_amount::text, quick_refill_amount::text, tare_weight::text FROM products WHERE id = $id";
+		$name = "Élodie's chèvre";
+		$description = '<p>Crème &amp; sel</p>';
+		$picture = "Élodie's chèvre & poivre.png";
+		$response = self::send('PUT', $path, [
+			'name' => $name, 'description' => $description, 'picture_file_name' => $picture,
+			'calories' => 4.5, 'quick_consume_amount' => false, 'quick_open_amount' => true, 'quick_refill_amount' => '6.25', 'tare_weight' => '-0.5'
+		]);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame('', $response['body']);
+		self::assertSame([$name, $description, $picture, '4.5', '2.5', '0', '1', '6.25', '-0.5'], self::$db->query($values)->fetch(PDO::FETCH_NUM));
+
+		$response = self::send('PUT', $path, ['description' => null, 'picture_file_name' => null, 'calories' => null, 'min_stock_amount' => '1.25']);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame([$name, null, null, null, '1.25', '0', '1', '6.25', '-0.5'], self::$db->query($values)->fetch(PDO::FETCH_NUM));
+
+		$response = self::send('PUT', $path, ['description' => false, 'min_stock_amount' => '1.25']);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame([$name, '0', null, null, '1.25', '0', '1', '6.25', '-0.5'], self::$db->query($values)->fetch(PDO::FETCH_NUM));
+
+		$rowVersion = "SELECT xmin::text FROM products WHERE id = $id";
+		$before = self::$db->query($rowVersion)->fetchColumn();
+		$response = self::send('PUT', $path, ['name' => $name, 'description' => '0']);
+		self::assertSame(204, $response['status'], $response['body']);
+		self::assertSame($before, self::$db->query($rowVersion)->fetchColumn(), 'Submitting the same text did not update the row');
+	}
+
+	public function testProductUpdateChecksFiniteValuesBeforeDuplicateName(): void
+	{
+		$id = self::product('mixed update target');
+		$other = self::product('occupied product name');
+		$name = self::$db->query("SELECT name FROM products WHERE id = $other")->fetchColumn();
+		$query = "SELECT * FROM products WHERE id = $id";
+		$before = self::$db->query($query)->fetch(PDO::FETCH_ASSOC);
+		foreach ([
+			['NaN', 'The quick open amount must be a finite number'],
+			['2', 'The database rejected this request - check that every value it carries suits the field it is for']
+		] as [$amount, $message])
+		{
+			$response = self::send('PUT', "/api/objects/products/$id", ['description' => 'must roll back', 'name' => $name, 'quick_open_amount' => $amount]);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => $message], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame($before, self::$db->query($query)->fetch(PDO::FETCH_ASSOC));
 		}
 	}
 
@@ -790,26 +860,57 @@ class FiniteNumericColumnsTest extends PgsqlSchemaTestCase
 		self::assertNull(self::$db->query("SELECT calories FROM products WHERE id = $first")->fetchColumn());
 	}
 
-	public function testProductNumericUpdateWaitsForConcurrentDelete(): void
+	private static function commitWhenProductUpdateWaits(): void
+	{
+		$deadline = microtime(true) + 10;
+		while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+		{
+			if (microtime(true) >= $deadline)
+			{
+				self::fail('the product update did not wait for the fixture transaction');
+			}
+			usleep(20000);
+		}
+		self::$db->commit();
+	}
+
+	public function testProductUpdateWaitsForKeyShareOnlyWhenChangingTheName(): void
+	{
+		$id = self::product('key share product');
+		$path = "/api/objects/products/$id";
+		$query = "SELECT * FROM products WHERE id = $id";
+		$before = self::$db->query($query)->fetch(PDO::FETCH_ASSOC);
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->query("SELECT id FROM products WHERE id = $id FOR KEY SHARE")->fetchColumn();
+			$response = self::send('PUT', $path, ['calories' => 'NaN', 'description' => 'must roll back', 'name' => $before['name']], timeout: 10);
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'The calories must be a finite number'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+
+			$response = self::send('PUT', $path, ['calories' => 'NaN', 'name' => 'changed under key share'], whileRunning: self::commitWhenProductUpdateWaits(...));
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame(['error_message' => 'The calories must be a finite number'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame($before, self::$db->query($query)->fetch(PDO::FETCH_ASSOC));
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('productUpdatesWithNonFiniteCalories')]
+	public function testProductNumericUpdateWaitsForConcurrentDelete(array $fields): void
 	{
 		$id = self::product('finite deleted product');
 		self::$db->beginTransaction();
 		try
 		{
 			self::$db->exec("DELETE FROM products WHERE id = $id");
-			$response = self::send('PUT', "/api/objects/products/$id", ['calories' => 'NaN'], whileRunning: function ()
-			{
-				$deadline = microtime(true) + 10;
-				while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
-				{
-					if (microtime(true) >= $deadline)
-					{
-						self::fail('the product update did not wait for the deleting transaction');
-					}
-					usleep(20000);
-				}
-				self::$db->commit();
-			});
+			$response = self::send('PUT', "/api/objects/products/$id", $fields, whileRunning: self::commitWhenProductUpdateWaits(...));
 		}
 		finally
 		{
