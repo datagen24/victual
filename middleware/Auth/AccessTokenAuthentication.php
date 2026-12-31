@@ -11,6 +11,8 @@ use Victual\Services\DatabaseService;
 use Victual\Services\OAuth\AccessTokenGrants;
 use Victual\Services\OAuth\AccessTokenValidator;
 use Victual\Services\OAuth\ActingGrant;
+use Victual\Services\OAuth\ServiceAccessTokens;
+use Victual\Services\Database\PrincipalReference;
 use Victual\Services\OAuth\InvalidAccessTokenException;
 use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\OAuth\OAuthSettings;
@@ -55,16 +57,22 @@ class AccessTokenAuthentication
 
 	/**
 	 * @param string|null $remoteAddress The client's address, for the audit
-	 * @return mixed|null The user the token acts as, or null when it is refused; see Refusal()
+	 * @return mixed|null The user or service the token acts as, or null when it is refused; see Refusal()
 	 */
 	public function Authenticate(string $token, ?string $remoteAddress)
 	{
 		try
 		{
-			$this->Grant = DatabaseService::GetInstance()->RunCredentialWork(fn () => AccessTokenGrants::GetInstance()->Resolve(
-				(new AccessTokenValidator(SigningKeyStore::GetInstance()))->Validate($token),
-				$remoteAddress
-			));
+			$identity = DatabaseService::GetInstance()->RunCredentialWork(function () use ($token, $remoteAddress)
+			{
+				$verified = (new AccessTokenValidator(SigningKeyStore::GetInstance()))->Validate($token);
+				return $verified instanceof ServiceAccessTokens ? $verified : AccessTokenGrants::GetInstance()->Resolve($verified, $remoteAddress);
+			});
+			if ($identity instanceof ServiceAccessTokens)
+			{
+				return $identity;
+			}
+			$this->Grant = $identity;
 		}
 		catch (InvalidAccessTokenException $ex)
 		{
@@ -81,6 +89,20 @@ class AccessTokenAuthentication
 		}
 
 		return DatabaseService::GetInstance()->GetDbConnection()->users($this->Grant->UserId);
+	}
+
+	/** A service has no user context. Its package is the entire permission set. */
+	public function AuthorizeService(ServiceAccessTokens $token, Request $request, ?RouteInterface $route): ?Response
+	{
+		if ($token->WorkerId !== null || $route === null || !OAuthScopes::AllowsServiceRead(
+			$request->getMethod(), $route->getPattern(), $route->getArgument('entity')))
+		{
+			return self::Refuse($this->ResponseFactory, 403, 'This operation is not available to a service');
+		}
+
+		DatabaseService::GetInstance()->SetPrincipal(PrincipalReference::Service($token->CredentialId));
+		User::LimitCredentialTo($token->Leaves, includeChildren: false);
+		return null;
 	}
 
 	public function Refusal(): Response

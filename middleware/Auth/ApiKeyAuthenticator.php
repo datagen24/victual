@@ -3,6 +3,7 @@
 namespace Victual\Middleware\Auth;
 
 use DI\Container;
+use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\UsersService;
@@ -48,8 +49,6 @@ class ApiKeyAuthenticator extends Authenticator
 			$identity = $service->Authenticate($key, $route === 'labels-rotate', $type);
 			if ($identity !== null)
 			{
-				// Rotation takes a key that has expired or been replaced, which can act for nobody
-				if ($route !== 'labels-rotate') $this->Principal = PrincipalReference::SpecialKey((int)$identity['api_key_id']);
 				return $identity;
 			}
 		}
@@ -94,8 +93,12 @@ class ApiKeyAuthenticator extends Authenticator
 
 		if ($calendarKeyRow !== null)
 		{
-			$this->Principal = PrincipalReference::SpecialKey((int)$calendarKeyRow->id);
+			$this->Principal = PrincipalReference::Service((int)$calendarKeyRow->service_credential_id);
 
+			// Keep the calendar's subject for event visibility and settings. The
+			// service has no access to any other permission the subject holds.
+			$apiKeyService->SetActingApiKey($calendarKeyRow);
+			User::LimitCredentialTo(json_decode($calendarKeyRow->calendar_reads, true, flags: JSON_THROW_ON_ERROR), false);
 			return UsersService::GetInstance()->FindUser((int)$calendarKeyRow->user_id);
 		}
 

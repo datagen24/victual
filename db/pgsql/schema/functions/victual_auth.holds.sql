@@ -13,7 +13,7 @@ BEGIN
 		RETURN false;
 	END IF;
 
-	IF v_principal.principal_type IN ('service', 'special_key') THEN
+	IF v_principal.principal_type = 'service' THEN
 		RETURN true;
 	END IF;
 
@@ -25,7 +25,7 @@ BEGIN
 		)
 		SELECT 1 FROM including i
 		WHERE EXISTS (SELECT 1 FROM public.user_permissions g WHERE g.user_id = v_principal.user_id AND g.permission_id = i.id)
-			OR EXISTS (SELECT 1 FROM public.user_roles r JOIN public.role_permissions g ON g.role_id = r.role_id
+			OR EXISTS (SELECT 1 FROM public.user_roles_resolved r JOIN public.role_permissions g ON g.role_id = r.role_id
 				WHERE r.user_id = v_principal.user_id AND g.permission_id = i.id)
 	);
 END

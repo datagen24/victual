@@ -31,8 +31,8 @@ SELECT throws_ok($$UPDATE victual_auth.api_key_types SET class = 'user_issued', 
 SELECT throws_ok($$INSERT INTO victual_auth.package_versions VALUES ('special-key/label-worker', 1, '{STOCK_VIEW}')$$, '42501', NULL, 'application: cannot write a package');
 SELECT throws_ok('SELECT * FROM victual_auth.role_binding', '42501', NULL, 'application: cannot read the role binding');
 SELECT set_eq('SELECT proname::TEXT FROM mechanism WHERE has_function_privilege(oid, ''EXECUTE'')',
-	ARRAY['current_principal', 'effective_leaves', 'establish_api_key', 'establish_session', 'establish_special_key', 'holds', 'sweep'],
-	'application: may execute the entry points, the readers and sweep(), and nothing else');
+	ARRAY['add_package_version', 'current_principal', 'effective_leaves', 'establish_api_key', 'establish_session', 'establish_service', 'holds', 'sweep'],
+	'application: may execute the entry points, the readers, package creation and sweep(), and nothing else');
 SELECT throws_ok($$INSERT INTO fixture_notes (body, principal_type) VALUES ('x', 'x')$$, '42501', NULL, 'application: cannot write a table whose writes go through a function');
 SELECT is((SELECT count(*)::INTEGER FROM pg_auth_members WHERE member = session_user::regrole), 0, 'application: a member of no role');
 SELECT throws_ok(format('SET ROLE %I', rolname), '42501', NULL, 'application: cannot become ' || purpose) FROM owner_roles ORDER BY purpose;
@@ -72,7 +72,12 @@ SELECT set_eq($$
 		'auth_owner api_keys.id SELECT', 'auth_owner api_keys.user_id SELECT', 'auth_owner api_keys.expires SELECT', 'auth_owner api_keys.key_type SELECT', 'auth_owner api_keys.read_only SELECT',
 		'auth_owner permission_hierarchy.id SELECT', 'auth_owner permission_hierarchy.name SELECT', 'auth_owner permission_hierarchy.parent SELECT',
 		'auth_owner user_permissions.user_id SELECT', 'auth_owner user_permissions.permission_id SELECT',
-		'auth_owner user_roles.user_id SELECT', 'auth_owner user_roles.role_id SELECT',
+		'auth_owner user_roles_resolved SELECT', 'auth_owner package_versions INSERT',
+		'auth_owner service_accounts SELECT', 'auth_owner service_credentials SELECT', 'auth_owner retired_package_versions SELECT',
+		'auth_owner service_credentials.service_account_id INSERT', 'auth_owner service_credentials.api_key_id INSERT',
+		'auth_owner service_credentials.package INSERT', 'auth_owner service_credentials.version INSERT',
+		'auth_owner service_credentials.maximum_package INSERT', 'auth_owner service_credentials.version UPDATE',
+		'auth_owner service_credentials_id_seq USAGE',
 		'auth_owner role_permissions.role_id SELECT', 'auth_owner role_permissions.permission_id SELECT',
 		'auth_owner label_worker_credentials.api_key_id SELECT', 'auth_owner label_worker_credentials.worker_id SELECT',
 		'auth_owner label_worker_credentials.session_id SELECT', 'auth_owner label_worker_credentials.consumed_at SELECT',

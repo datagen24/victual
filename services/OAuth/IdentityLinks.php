@@ -51,6 +51,12 @@ class IdentityLinks extends BaseService
 
 		return DatabaseService::GetInstance()->InTransaction(function () use ($userId, $subject, $actorUserId, $remoteAddress)
 		{
+			// Serialize this check with service credential issuance, which takes a conflicting lock.
+			$this->Run('LOCK TABLE user_identities IN ROW EXCLUSIVE MODE', []);
+			if ($this->Run('SELECT 1 FROM victual_auth.service_credentials WHERE issuer = ? AND subject = ?', [VICTUAL_OAUTH_ISSUER, $subject])->fetchColumn())
+			{
+				throw new EInvalidApiQuery('This identity is reserved for a service');
+			}
 			// The lock keeps the user until the link is there
 			if ($this->Run('SELECT 1 FROM users WHERE id = ? FOR KEY SHARE', [$userId])->fetchColumn() === false)
 			{

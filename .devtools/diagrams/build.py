@@ -1186,7 +1186,7 @@ def permission_tree():
             line(f"M600 {y + 44} V{y + 64} M{left} {y + 64} H{max(last, 600)}")
             box(408, y, 384, 44, ACC_10 if name == "ADMIN" else WHITE, ACCENT if name == "ADMIN" else INK)
             text(600, y + 28, name, 17, INK, 600, "middle",
-                 data=' data-parent="-"' if name == "ADMIN" else "")
+                 data=' data-parent="-"' if name == "ADMIN" and not start else "")
             y += 84
             for col in range(cols):
                 items = group[col * rows:(col + 1) * rows]

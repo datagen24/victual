@@ -110,7 +110,7 @@ use Victual\Services\StockService;
  *     rather than a household's data, seeded fresh rather than carried from a source that (for
  *     several of them) predates their existence entirely; db/pgsql/roles-seed.sql,
  *     db/pgsql/prices-seed.sql, db/pgsql/view-leaves-seed.sql,
- *     db/pgsql/master-data-add-seed.sql, permission_catalog_seed() and permission_group_seed() restore, in an import that applies row migrations,
+ *     db/pgsql/master-data-add-seed.sql, permission_catalog_seed(), permission_group_seed() and permission_service_seed() restore, in an import that applies row migrations,
  *     what TRUNCATE ... CASCADE clears via a foreign key into a table that *is* replaced, and the
  *     permission_hierarchy rows migrations added after the frozen SQLite line (see the
  *     `applyRowMigrations` branch below).
@@ -1002,7 +1002,19 @@ class DatabaseImporter
 				fn($table) => $this->Target->query("SELECT to_regclass('" . $table . "')")->fetchColumn() !== null
 			));
 
+			// A workload from the old household must not gain access to the new one,
+			// even when the source happens to reuse the same user, key or worker id.
+			$services = $this->Target->query("SELECT to_regclass('victual_auth.service_credentials')")->fetchColumn() !== null;
+			if ($services && !$force && $this->Target->query("SELECT EXISTS (
+				SELECT FROM victual_auth.service_accounts WHERE builtin_package IS NULL OR revoked_at IS NOT NULL
+				UNION ALL SELECT FROM victual_auth.service_credentials
+				UNION ALL SELECT FROM victual_auth.package_versions WHERE version > 1 OR package NOT LIKE 'special-key/%')")->fetchColumn())
+			{
+				throw new \RuntimeException('Import target already contains service accounts or packages. Use --force to replace them.');
+			}
+
 			$this->Target->exec('TRUNCATE TABLE '
+				. ($services ? 'victual_auth.service_credentials, victual_auth.retired_package_versions, victual_auth.service_accounts, ' : '')
 				. implode(', ', array_map(fn($t) => $this->TargetDialect->QuoteIdentifier($t), array_merge($tables, $derivedTablesToClear)))
 				. ' RESTART IDENTITY CASCADE');
 
@@ -1030,6 +1042,13 @@ class DatabaseImporter
 			// verification so a mismatch also leaves ancillary state untouched.
 			$this->AssertRowCountsMatch($report);
 			$this->AssertValuesMatch($tables);
+			if ($services)
+			{
+				// Keep migration 0324's immutable reference sets. Triggers were off during
+				// the copy, so backfill pins before allowing the imported keys to be used.
+				$this->Target->exec('DELETE FROM victual_auth.package_versions WHERE version > 0');
+				$this->Target->query('SELECT service_account_seed()');
+			}
 
 			// Inside the copy transaction, so the import commits with every legacy zero read as
 			// chosen or not at all (ADR-0045 gate 1), and after verification, because the report
@@ -1114,7 +1133,7 @@ class DatabaseImporter
 			if ($checkPermissions)
 			{
 				$this->TargetDialect->BeginTransaction($this->Target);
-				$permissionSnapshot = $this->Target->query("SELECT permission_snapshot_record(ARRAY['user', 'api_key'])")->fetchColumn();
+				$permissionSnapshot = $this->Target->query("SELECT permission_snapshot_record(ARRAY['user', 'api_key', 'service_key'])")->fetchColumn();
 			}
 
 			try
@@ -1167,6 +1186,7 @@ class DatabaseImporter
 					$this->Target->query('SELECT permission_catalog_seed()');
 					// The target must already have 0333. A missing seed must fail the restore.
 					$this->Target->query('SELECT permission_group_seed()');
+					$this->Target->query('SELECT permission_service_seed()');
 					$assert = $this->Target->prepare(
 						'SELECT permission_upgrade_assert(CAST(:snapshot AS JSONB), permission_catalog_gates() || CAST(:gates AS JSONB), '
 						. "permission_catalog_intentional_changes(), 'legacy import')"

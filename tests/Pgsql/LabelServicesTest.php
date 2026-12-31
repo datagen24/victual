@@ -2115,6 +2115,25 @@ class LabelServicesTest extends PgsqlSchemaTestCase
 			'artifact_id', 'forbidden', 'A worker whose attempt has already ended');
 	}
 
+	public function testRotationKeepsANarrowServicePinAndReplayCannotReturnARevokedSuccessor(): void
+	{
+		$credentials = new LabelWorkerCredentialService(self::$db);
+		$paired = (int)self::$db->query("INSERT INTO label_workers(name, configuration_mode) VALUES ('paired-pin', 'paired') RETURNING id")->fetchColumn();
+		$material = self::tx(static fn () => $credentials->PairingMaterial($paired, 9000));
+		$first = self::tx(static fn () => $credentials->Pair($material['material']));
+		self::$db->exec("SELECT victual_auth.add_package_version('special-key/label-worker', 2, ARRAY['LABEL_WORKER_REGISTER']);
+			UPDATE victual_auth.service_credentials SET version = 2 WHERE api_key_id = " . (int)$first['credential_id']);
+		$request = bin2hex(random_bytes(32));
+		$secret = bin2hex(random_bytes(32));
+		$rotate = fn () => self::tx(fn () => $credentials->Rotate($first['credential'], $request, $secret));
+		$next = $rotate();
+		self::assertSame(['LABEL_WORKER_REGISTER'], $credentials->Authenticate($next['credential'])['leaves']);
+		self::assertSame($next['credential'], $rotate()['credential']);
+		self::$db->exec('UPDATE victual_auth.service_credentials SET revoked_at = now() WHERE api_key_id = ' . (int)$next['credential_id']);
+		self::assertNull($credentials->Authenticate($next['credential'], true));
+		self::assertRefused($rotate, 'credential', 'unauthorized', 'Replaying a rotation after revoking the service credential');
+	}
+
 	/**
 	 * ADR-0019: a rotation supersedes a credential, and traffic that was already in flight
 	 * on the old one is stale rather than stolen. Only reuse under a *different* rotation

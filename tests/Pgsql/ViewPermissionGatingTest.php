@@ -199,13 +199,10 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * The token IS the authorization for the iCal export (docs/manual, and
-	 * ApiKeyAuthenticator's CalendarSharingSecret() - this is the one route the "secret"
-	 * query parameter is ever read from). A session-authenticated caller with no
-	 * CALENDAR_VIEW is refused; the same route with a valid special-purpose calendar
-	 * key's secret is not, even for a caller who holds no permissions at all.
+	 * Only a request authenticated by a sharing key may skip the personal
+	 * CALENDAR_VIEW check. A secret alongside a different credential grants nothing.
 	 */
-	public function testIcalRequiresCalendarViewForSessionAccessButAValidSecretTokenBypassesIt(): void
+	public function testOnlyAnAuthenticatedSharingKeyCanReadIcalWithoutCalendarView(): void
 	{
 		self::grant([]);
 		$this->expectStatus(fn () => self::$calendarApi->Ical(self::request(), new Response(), []), 403, 'Ical refuses session access with no grants');
@@ -213,7 +210,18 @@ class ViewPermissionGatingTest extends PgsqlSchemaTestCase
 		$secret = ApiKeyService::GetInstance()->GetOrCreateApiKey(ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL);
 
 		self::grant([]);
-		$this->expectStatus(fn () => self::$calendarApi->Ical(self::request('GET', ['secret' => $secret]), new Response(), []), 200, 'Ical allowed via a valid calendar sharing secret with no permissions granted at all');
+		$feed = fn () => self::$calendarApi->Ical(self::request('GET', ['secret' => $secret]), new Response(), []);
+		$this->expectStatus($feed, 403, 'A secret cannot augment a session');
+		$keys = ApiKeyService::GetInstance();
+		$keys->SetActingApiKey($keys->FindValidApiKey($secret, [ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL]));
+		try
+		{
+			$this->expectStatus($feed, 200, 'A calendar sharing key grants access to the feed');
+		}
+		finally
+		{
+			$keys->SetActingApiKey(null);
+		}
 
 		$this->expectStatus(fn () => self::$calendarApi->Ical(self::request('GET', ['secret' => 'not-a-real-secret']), new Response(), []), 403, 'An invalid secret does not bypass the permission check');
 

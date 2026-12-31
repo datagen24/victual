@@ -6,8 +6,7 @@
 -- fixture_* functions stand in for what no migration has added yet. Each goes through the real
 -- victual_auth functions, and is replaced by the real thing's own tests when that lands:
 --
---   fixture_establish()       a scoped API key (plan 37), establish_token() (plan 47) and
---                             establish_service() (ADR-0057's service accounts)
+--   fixture_establish()       a scoped API key (plan 37) and establish_token() (plan 47)
 --   fixture_note_add()        a domain write behind require_write() (issues 1167 to 1172)
 --   fixture_notes             a table whose direct writes were revoked (issue 1182)
 --   fixture_read_policy()     the read-policy function (issue 1180)

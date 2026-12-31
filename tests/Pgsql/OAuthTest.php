@@ -672,6 +672,71 @@ class OAuthTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	private static function workloadToken(array $claims = []): string
+	{
+		return self::token([], $claims + [
+			'azp' => 'inventory-reader', 'sub' => 'inventory-workload', 'victual_service' => true,
+			'victual_client' => null, 'scope' => 'profile'
+		]);
+	}
+
+	public function testWorkloadUsesOnlyItsPinAndNeverActsForAUser(): void
+	{
+		self::grant('ADMIN');
+		$account = self::Number("INSERT INTO victual_auth.service_accounts (name) VALUES ('Inventory reader') RETURNING id");
+		self::$db->exec("SELECT victual_auth.add_package_version('inventory', 1, ARRAY['LOCATIONS_READ']);
+			SELECT victual_auth.add_package_version('inventory', 2, ARRAY['PRODUCTS_READ'])");
+		$credential = self::Number("INSERT INTO victual_auth.service_credentials
+			(service_account_id, issuer, client_id, subject, package, version)
+			VALUES ($account, '" . self::ISSUER . "', 'inventory-reader', 'inventory-workload', 'inventory', 1) RETURNING id");
+		$token = self::workloadToken();
+		$path = '/api/objects/locations';
+		$read = self::withToken($token, path: $path);
+		self::assertSame(200, $read['status'], $read['body']);
+		self::assertSame(403, self::withToken($token, path: '/api/objects/products')['status']);
+		self::assertSame(403, self::withToken($token, 'POST', $path, ['name' => 'Blocked'])['status']);
+		self::assertSame(403, self::withToken($token, path: '/api/user')['status']);
+		self::assertSame(403, self::withToken($token, path: '/api/groups')['status']);
+		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_grants'));
+
+		foreach ([
+			['azp' => 'other-client'], ['sub' => 'subject-1'], ['victual_service' => 'true'], ['victual_service' => null],
+			['act' => ['sub' => 'subject-1']], ['scope' => 'victual:read.all'], ['victual_client' => 'slot-01'],
+			['iat' => time() - 10, 'exp' => time() + 300], ['iat' => null], ['jti' => null]
+		] as $claims)
+		{
+			self::assertSame(401, self::withToken(self::workloadToken($claims), path: $path)['status'], json_encode($claims));
+		}
+
+		// A delegated token cannot pick up the package by naming the service subject.
+		self::assertSame(401, self::withToken(self::token([], ['sub' => 'inventory-workload']), path: $path)['status']);
+		$link = self::send('POST', '/api/users/9601/identities', ['VICTUAL-API-KEY' => self::$apiKey], ['subject' => 'inventory-workload']);
+		self::assertSame(400, $link['status'], $link['body']);
+		self::$db->exec("UPDATE victual_auth.service_credentials SET version = 2 WHERE id = $credential");
+		self::assertSame(403, self::withToken($token, path: $path)['status']);
+		self::assertSame(200, self::withToken($token, path: '/api/objects/products')['status']);
+		self::$db->exec("UPDATE victual_auth.service_accounts SET revoked_at = now() WHERE id = $account");
+		self::assertSame(401, self::withToken($token, path: '/api/objects/products')['status']);
+	}
+
+	public function testLabelWorkloadIsRestrictedToItsWorkerAndMachinePackage(): void
+	{
+		$account = self::Number("INSERT INTO victual_auth.service_accounts (name) VALUES ('Worker test') RETURNING id");
+		self::$db->exec("INSERT INTO label_workers (id, name, configuration_mode, active) VALUES (9621, 'OAuth worker', 'declared', 1)");
+		$credential = self::Number("INSERT INTO victual_auth.service_credentials
+			(service_account_id, issuer, client_id, subject, worker_id, maximum_package, package, version)
+			VALUES ($account, '" . self::ISSUER . "', 'print-workload', 'print-subject', 9621, 'special-key/label-worker', 'special-key/label-worker', 1) RETURNING id");
+		$token = self::workloadToken(['azp' => 'print-workload', 'sub' => 'print-subject']);
+		$claim = fn ($jwt) => self::withToken($jwt, 'POST', '/api/labels/jobs/claim', ['worker_id' => 9621]);
+		$answer = $claim($token);
+		self::assertSame(200, $answer['status'], $answer['body']);
+		self::assertSame(401, $claim(self::token(self::ALL_SCOPES))['status']);
+		self::assertSame(403, self::withToken($token, path: '/api/objects/products')['status']);
+		self::assertSame(401, self::withToken($token, 'POST', '/api/labels/credentials/rotate', [])['status']);
+		self::$db->exec("UPDATE victual_auth.service_credentials SET revoked_at = now() WHERE id = $credential");
+		self::assertSame(401, $claim($token)['status']);
+	}
+
 	public function testMembershipChangesApplyToExistingTokensWithinTheirScopes(): void
 	{
 		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
@@ -840,7 +905,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 			foreach (User::PermissionNamesGrantedBy($ids) as $name)
 			{
-				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|GROUPS?_.*|PERMISSIONS_READ|API_KEYS_.*|AUTH_AUDIT_VIEW|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
+				self::assertDoesNotMatchRegularExpression('/^(ADMIN|USERS|USERS_.*|USER_.*|ROLES?_.*|GROUPS?_.*|SERVICE_ACCOUNTS_MANAGE|PERMISSIONS_READ|API_KEYS_.*|AUTH_AUDIT_VIEW|LABELS_ADMIN|LABEL_(PRINTER|WORKER|TEMPLATE).*)$/', $name, $scope);
 			}
 		}
 

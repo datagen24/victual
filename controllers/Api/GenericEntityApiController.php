@@ -6,6 +6,7 @@ use Victual\Controllers\Users\User;
 use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\EntityWritePolicy;
+use Victual\Services\ApiKeyService;
 use Victual\Services\Database\ConversionChainRange;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
@@ -202,7 +203,7 @@ class GenericEntityApiController extends BaseApiController
 			&& $this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoDelete($args['entity']))
 		{
 			$row = $this->DB->{$args['entity']}($args['objectId']);
-			if ($row == null)
+			if ($row == null || ($args['entity'] === 'api_keys' && !in_array($row->key_type, ApiKeyService::USER_MANAGED_KEY_TYPES, true)))
 			{
 				return $this->GenericErrorResponse($response, 'Object not found', 404);
 			}

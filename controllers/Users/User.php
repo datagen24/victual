@@ -232,6 +232,7 @@ class User
 	const PERMISSION_USER_PERMISSIONS_READ = 'USER_PERMISSIONS_READ';
 	const PERMISSION_USER_PERMISSIONS_UPDATE = 'USER_PERMISSIONS_UPDATE';
 	const PERMISSION_PERMISSIONS_READ = 'PERMISSIONS_READ';
+	const PERMISSION_SERVICE_ACCOUNTS_MANAGE = 'SERVICE_ACCOUNTS_MANAGE';
 	const PERMISSION_GROUPS_CREATE = 'GROUPS_CREATE';
 	const PERMISSION_GROUPS_READ = 'GROUPS_READ';
 	const PERMISSION_GROUPS_UPDATE = 'GROUPS_UPDATE';
@@ -495,6 +496,11 @@ class User
 	 */
 	public function HasPermission(string $permission): bool
 	{
+		if (!defined('VICTUAL_USER_ID'))
+		{
+			$principal = DatabaseService::GetInstance()->GetPrincipal();
+			return $principal !== null && !$principal->ActsForAUser() && isset(self::$CredentialCeiling[$permission]);
+		}
 		return self::UserHasPermission((int)VICTUAL_USER_ID, $permission);
 	}
 

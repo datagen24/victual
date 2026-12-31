@@ -59,9 +59,13 @@ BEGIN
 	before_has AS (
 		SELECT h.kind, h.id, h.name FROM snap_held h
 		UNION
-		SELECT p.kind, p.id, g.leaf FROM snap_principals p CROSS JOIN gate_of g WHERE g.everyone
+		-- A service package never inherits new descendants, even when a
+		-- stored operation also names a bundle in the user's hierarchy.
+		SELECT p.kind, p.id, g.leaf FROM snap_principals p CROSS JOIN gate_of g
+		WHERE g.everyone AND p.kind NOT IN ('service_key', 'service_credential')
 		UNION
-		SELECT h.kind, h.id, g.leaf FROM gate_of g JOIN snap_held h ON h.name = g.gate WHERE NOT g.everyone
+		SELECT h.kind, h.id, g.leaf FROM gate_of g JOIN snap_held h ON h.name = g.gate
+		WHERE NOT g.everyone AND h.kind NOT IN ('service_key', 'service_credential')
 	),
 	after_has AS (
 		SELECT s.principal_kind AS kind, s.principal_id AS id, s.permission_name AS name

@@ -10,7 +10,7 @@ namespace Victual\Services\OAuth;
 class AccessTokenValidator
 {
 	/**
-	 * The one client that may present a token here. In the first release /api takes only the
+	 * The one client that may present a delegated token here. The API takes the
 	 * tokens the MCP sidecar gets by exchange (plan 47 question 6), and the realm recipe in
 	 * deploy/keycloak gives the sidecar this client id.
 	 */
@@ -32,14 +32,14 @@ class AccessTokenValidator
 	 * @throws InvalidAccessTokenException When the token is not acceptable
 	 * @throws SigningKeysUnavailableException When there are no keys to check it with
 	 */
-	public function Validate(string $jwt): AccessToken
+	public function Validate(string $jwt): AccessToken|ServiceAccessTokens
 	{
 		[$header, $claims] = $this->Signed->Verify($jwt);
 
 		return self::Accept($header, $claims);
 	}
 
-	private static function Accept(\stdClass $header, \stdClass $claims): AccessToken
+	private static function Accept(\stdClass $header, \stdClass $claims): AccessToken|ServiceAccessTokens
 	{
 		if (!in_array(VICTUAL_OAUTH_API_AUDIENCE, (array)($claims->aud ?? []), true))
 		{
@@ -51,6 +51,11 @@ class AccessTokenValidator
 		if (($claims->typ ?? null) !== 'Bearer' && !in_array(strtolower(is_string($header->typ ?? null) ? $header->typ : ''), ['at+jwt', 'application/at+jwt'], true))
 		{
 			throw new InvalidAccessTokenException('The token is not an access token');
+		}
+
+		if (property_exists($claims, 'victual_service'))
+		{
+			return ServiceAccessTokens::Resolve($claims);
 		}
 
 		if (($claims->azp ?? null) !== self::EXCHANGER)

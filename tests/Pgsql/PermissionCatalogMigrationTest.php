@@ -24,7 +24,8 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 
 	/** Permissions a later migration added, which are no part of what 0320 has to preserve. */
 	private const ADDED_LATER = [
-		'AUTH_AUDIT_VIEW', 'GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE'
+		'AUTH_AUDIT_VIEW', 'GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE',
+		'SERVICE_ACCOUNTS_MANAGE'
 	];
 
 	/**
@@ -308,5 +309,52 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 		self::assertContains('GROUPS_READ', self::RoleResolves('ADULT'));
 		self::assertNotContains('GROUPS_DELETE', self::RoleResolves('ADULT'));
 		self::assertContains('GROUPS_DELETE', self::RoleResolves('ADMIN'));
+	}
+
+	/** The previous security-definer entry point is retired in the same release as the checked backfill. */
+	public function testServiceUpgradeChecksOldPinsBeforeRetiringTheOldEntryPoint(): void
+	{
+		$db = self::Pdo();
+		$owner = \Victual\Services\Database\Schema\RoleNames::FromConfiguration()->Quoted('auth_owner');
+		// Reuse the function's signature and ownership to exercise the managed
+		// tombstone. No call is made to the simulated old entry point.
+		$db->exec("GRANT CREATE ON SCHEMA victual_auth TO $owner;
+			SET ROLE $owner;
+			ALTER FUNCTION victual_auth.establish_service(integer) RENAME TO establish_special_key;
+			RESET ROLE;
+			REVOKE CREATE ON SCHEMA victual_auth FROM $owner;
+			UPDATE schema_objects SET name = 'victual_auth.establish_special_key' WHERE name = 'victual_auth.establish_service';
+			DROP TRIGGER pin_service_key ON api_keys;
+			DROP TABLE victual_auth.service_credentials, victual_auth.retired_package_versions, victual_auth.service_accounts;
+			DELETE FROM schema_objects WHERE name IN ('api_keys/pin_service_key', 'service_permissions');
+			DELETE FROM permission_hierarchy WHERE name = 'SERVICE_ACCOUNTS_MANAGE';
+			DELETE FROM migrations WHERE migration = 334;
+			UPDATE schema_image SET version = '0.0.1';
+			INSERT INTO api_keys (api_key, user_id, key_type, expires) VALUES ('classic-key', 1, 'label-worker', now() + interval '1 day');
+			UPDATE victual_auth.package_versions SET leaves = '{LABEL_ATTEMPTS_CLAIM}' WHERE package = 'special-key/label-worker' AND version = 1");
+
+		$failure = null;
+		try
+		{
+			DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		}
+		catch (\Throwable $error)
+		{
+			$failure = $error;
+		}
+		self::assertNotNull($failure);
+		self::assertStringContainsString('Package version 1 differs from version 0 for label-worker', $failure->getMessage());
+		self::assertSame(0, (int)$db->query('SELECT count(*) FROM migrations WHERE migration = 334')->fetchColumn());
+		self::assertNull($db->query("SELECT to_regclass('victual_auth.service_credentials')")->fetchColumn());
+		self::assertNotNull($db->query("SELECT to_regprocedure('victual_auth.establish_special_key(integer)')")->fetchColumn());
+
+		$db->exec('DELETE FROM victual_auth.package_versions WHERE version = 1');
+		DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		self::assertNull($db->query("SELECT to_regprocedure('victual_auth.establish_special_key(integer)')")->fetchColumn());
+		self::assertNotNull($db->query("SELECT to_regprocedure('victual_auth.establish_service(integer)')")->fetchColumn());
+		self::assertSame(1, (int)$db->query("SELECT count(*) FROM api_keys k JOIN victual_auth.service_credentials c ON c.api_key_id = k.id
+			WHERE k.api_key = 'classic-key' AND c.package = 'special-key/label-worker' AND c.version = 1")->fetchColumn());
+		self::assertContains('SERVICE_ACCOUNTS_MANAGE', self::RoleResolves('ADMIN'));
+		self::assertNotContains('SERVICE_ACCOUNTS_MANAGE', self::RoleResolves('HOUSEHOLD_MANAGER'));
 	}
 }

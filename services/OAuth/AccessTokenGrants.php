@@ -34,7 +34,8 @@ class AccessTokenGrants extends BaseService
 
 	private function ResolveInTransaction(AccessToken $token, ?string $remoteAddress): ActingGrant
 	{
-		$userId = $this->Value('SELECT user_id FROM user_identities WHERE issuer = ? AND subject = ?', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
+		$userId = $this->Value('SELECT user_id FROM user_identities i WHERE issuer = ? AND subject = ?
+			AND NOT EXISTS (SELECT FROM victual_auth.service_credentials c WHERE c.issuer = i.issuer AND c.subject = i.subject)', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
 
 		// One answer for both, so that a disabled account is not told apart from an unknown one
 		if ($userId === null || UsersService::GetInstance()->IsDisabled((int)$userId))
@@ -45,7 +46,8 @@ class AccessTokenGrants extends BaseService
 		// Cleanup takes FOR UPDATE. Wait for it and recheck the live registration, or
 		// keep it until the grant commits. Concurrent first uses can still share the lock.
 		$client = $this->Run('SELECT id, client_id FROM oauth_clients
-			WHERE slot = ? AND freed_at IS NULL AND registration_token IS NOT NULL FOR KEY SHARE', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
+			WHERE slot = ? AND freed_at IS NULL AND registration_token IS NOT NULL
+			AND NOT EXISTS (SELECT FROM victual_auth.service_credentials c WHERE c.client_id = oauth_clients.client_id) FOR KEY SHARE', [$token->Slot])->fetch(\PDO::FETCH_ASSOC);
 
 		if ($client === false)
 		{

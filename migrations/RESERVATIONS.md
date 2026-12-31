@@ -143,6 +143,9 @@ answered question 5).
 | 0331 | [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md) decisions 1 and 3, [plan 47](../docs/plans/47-oauth-implementation.md) piece 8 — `oauth_sessions`, the sessions Keycloak opened, and `oauth_login_settings`, whether it is required | claimed (plan 47) |
 | 0332 | [Issue 1178](https://github.com/datagen24/victual/issues/1178), register the stock booking and label print contracts and version their existing outbox rows | claimed (issue 1178) |
 | 0333 | [Plan 42](../docs/plans/42-permission-catalog.md) piece 11, groups, membership, group roles and five group permissions | claimed (plan 42) |
+| 0334 | [Plan 42](../docs/plans/42-permission-catalog.md) piece 12, service accounts and pinned API role packages | claimed (plan 42) |
+
+Updated on 2026-12-31. Plan 42 piece 12 takes **0334**. The next unclaimed number is **0335**.
 
 Updated on 2026-12-31. Plan 42 piece 11 takes **0333**. The next unclaimed number is **0334**.
 
