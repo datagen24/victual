@@ -75,7 +75,9 @@ JOBS = {
     "schema": ("migrations/*", "db/*", "deploy/postgres/*", "services/Database*", "bin/*", "composer.*",
                ".devtools/pgsql/*", ".github/workflows/tests.yml"),
     "images": ("Dockerfile", ".dockerignore", "composer.*", ".github/workflows/tests.yml"),
-    "mcp": ("mcp/*", ".github/workflows/tests.yml"),
+    # The sidecar OAuth tests read the PHP permission table and both Keycloak files.
+    "mcp": ("mcp/*", "services/OAuth/OAuthScopes.php", "deploy/keycloak/adapter-recipe.json",
+            "deploy/keycloak/realm.json", ".github/workflows/tests.yml"),
 }
 
 # The browser probes run against the whole application, so they are left out only for these.
