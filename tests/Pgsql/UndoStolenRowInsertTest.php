@@ -88,21 +88,36 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 		return (int)$statement->fetchColumn();
 	}
 
-	public static function stolenDefaultChanges(): array
+	public static function preferredIdDefaultChanges(): array
 	{
 		return [
-			'consume and keep the old default' => ['consume', false],
-			'consume and delete the old default' => ['consume', true],
-			'tracked transfer and keep the old default' => ['transfer', false],
-			'tracked transfer and delete the old default' => ['transfer', true],
+			'consume loses the id and keeps the old default' => ['consume', true, false],
+			'consume loses the id and deletes the old default' => ['consume', true, true],
+			'tracked transfer loses the id and keeps the old default' => ['transfer', true, false],
+			'tracked transfer loses the id and deletes the old default' => ['transfer', true, true],
+			'consume waits on the id before deletion' => ['consume', true, true, true],
+			'tracked transfer waits on the id before deletion' => ['transfer', true, true, true],
+			'consume wins the id and keeps the old default' => ['consume', false, false],
+			'consume wins the id and deletes the old default' => ['consume', false, true],
+			'tracked transfer wins the id and keeps the old default' => ['transfer', false, false],
+			'tracked transfer wins the id and deletes the old default' => ['transfer', false, true],
 		];
 	}
 
-	#[DataProvider('stolenDefaultChanges')]
-	public function testStolenPreferredIdResamplesTheDefaultForItsFallback(string $operation, bool $delete): void
+	private static function undoState(): array
+	{
+		$state = [];
+		foreach (['stock', 'stock_log', 'stock_row_lots', 'stock_booking_lots', 'outbox'] as $table)
+		{
+			$state[$table] = self::$db->query("SELECT * FROM $table ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+		}
+		return $state;
+	}
+
+	#[DataProvider('preferredIdDefaultChanges')]
+	public function testUndoUsesTheDefaultSampledByTheWinningInsert(string $operation, bool $stealId, bool $delete, bool $deleteAfterWait = false): void
 	{
 		$product = self::insertProduct('Null history ' . $this->dataName());
-		$stranger = self::insertProduct('Stranger ' . $this->dataName());
 		$location = self::$db->prepare('INSERT INTO locations (name) VALUES (?) RETURNING id');
 		$location->execute(['Old default ' . $product]);
 		$oldDefault = (int)$location->fetchColumn();
@@ -136,6 +151,8 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock WHERE id = $preferred")->fetchColumn());
 		self::$db->prepare('UPDATE stock_log SET location_id = NULL WHERE id = ?')->execute([$history]);
 
+		$before = self::undoState();
+		$stranger = $stealId ? self::insertProduct('Stranger ' . $this->dataName()) : null;
 		$key = bin2hex(random_bytes(25));
 		self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type)
 			VALUES (?, ?, 9000, now() + interval '1 day', ?)")->execute([ApiKeyService::HashKey($key), substr($key, -4), ApiKeyService::API_KEY_TYPE_DEFAULT]);
@@ -144,12 +161,20 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 		try
 		{
 			self::$db->beginTransaction();
-			self::$db->prepare('INSERT INTO stock (id, product_id, amount, stock_id, location_id) VALUES (?, ?, 3, ?, ?)')
-				->execute([$preferred, $stranger, 'stranger-' . $product, self::$pantry]);
+			if ($stealId)
+			{
+				self::$db->prepare('INSERT INTO stock (id, product_id, amount, stock_id, location_id) VALUES (?, ?, 3, ?, ?)')
+					->execute([$preferred, $stranger, 'stranger-' . $product, self::$pantry]);
+			}
 			self::$db->prepare('UPDATE products SET location_id = ? WHERE id = ?')->execute([$newDefault, $product]);
-			if ($delete)
+			if ($delete && !$deleteAfterWait)
 			{
 				self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$oldDefault]);
+			}
+			elseif (!$stealId)
+			{
+				// Hold the old key until undo has sampled it, even when it survives the change.
+				self::$db->query("SELECT id FROM locations WHERE id = $oldDefault FOR UPDATE")->fetchColumn();
 			}
 			$worker = Subprocess::start([PHP_BINARY, __DIR__ . '/request-subprocess-helper.php', base64_encode(json_encode($spec))],
 				array_merge(getenv(), ['RBAC_TEST_SCHEMA' => self::Schema(), 'VICTUAL_ROOT' => VICTUAL_ROOT_PATH]));
@@ -162,11 +187,17 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 				if (microtime(true) >= $deadline) { self::fail('The undo request did not wait for the competing transaction'); }
 				usleep(20000);
 			} while (true);
+			if ($deleteAfterWait)
+			{
+				// Undo must wait for the id before locking the old default. NOWAIT
+				// detects the reverse order without making the two writers deadlock.
+				self::assertSame($oldDefault, (int)self::$db->query("SELECT id FROM locations WHERE id = $oldDefault FOR UPDATE NOWAIT")->fetchColumn());
+				self::$db->prepare('DELETE FROM locations WHERE id = ?')->execute([$oldDefault]);
+			}
 			self::$db->commit();
 			$finished = $worker->finish();
 			self::assertFalse($finished['timedOut'], Subprocess::Describe($finished));
 			$response = json_decode($finished['stdout'], true, flags: JSON_THROW_ON_ERROR);
-			self::assertSame(204, $response['status'], $response['body']);
 		}
 		finally
 		{
@@ -174,13 +205,100 @@ class UndoStolenRowInsertTest extends PgsqlSchemaTestCase
 			$worker?->abort();
 		}
 
+		if (!$stealId && $delete)
+		{
+			self::assertSame(400, $response['status'], $response['body']);
+			self::assertSame($before, self::undoState());
+			self::assertSame(['error_message' => 'Location does not exist'], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			return;
+		}
+
+		self::assertSame(204, $response['status'], $response['body']);
 		$restored = self::$db->query("SELECT id, amount, location_id FROM stock WHERE product_id = $product")->fetchAll(PDO::FETCH_ASSOC);
 		self::assertCount(1, $restored);
-		self::assertNotSame($preferred, (int)$restored[0]['id']);
 		self::assertSame(1.0, (float)$restored[0]['amount']);
-		self::assertSame($newDefault, (int)$restored[0]['location_id']);
-		self::assertSame($stranger, (int)self::$db->query("SELECT product_id FROM stock WHERE id = $preferred")->fetchColumn());
+		if ($stealId)
+		{
+			self::assertNotSame($preferred, (int)$restored[0]['id']);
+			self::assertSame($newDefault, (int)$restored[0]['location_id']);
+			self::assertSame($stranger, (int)self::$db->query("SELECT product_id FROM stock WHERE id = $preferred")->fetchColumn());
+		}
+		else
+		{
+			self::assertSame($preferred, (int)$restored[0]['id']);
+			self::assertSame($oldDefault, (int)$restored[0]['location_id']);
+		}
 		self::assertSame(1, (int)self::$db->query("SELECT undone FROM stock_log WHERE id = $history AND location_id IS NULL")->fetchColumn());
+	}
+
+	public function testTrackedTransferRefusesToRestoreMultipleUnitsWithAMeasuredSourceSnapshot(): void
+	{
+		$product = self::insertProduct('Inconsistent measured transfer');
+		$source = (int)self::$db->query("INSERT INTO locations (name) VALUES ('Measured transfer source') RETURNING id")->fetchColumn();
+		$stock = StockService::GetInstance();
+		// Transfer the two-unit lot. Consuming the other lot removes the original row.
+		foreach ([2, 1] as $amount)
+		{
+			$stock->AddProduct($product, $amount, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, $source);
+		}
+		$stock->CompactStockEntries($product);
+		$stock->TransferProduct($product, 2, $source, self::$pantry);
+		$stock->ConsumeProduct($product, 1, false, StockService::TRANSACTION_TYPE_CONSUME, 'default', null, $source);
+		$sourceId = (int)self::$db->query("SELECT stock_row_id FROM stock_log WHERE product_id = $product AND transaction_type = 'transfer_from'")->fetchColumn();
+		self::assertGreaterThan(0, $sourceId);
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM stock WHERE id = $sourceId")->fetchColumn());
+		self::$db->exec("UPDATE stock_log SET location_id = NULL, opened_date = '2026-09-01', opened_amount = 0.5, opened_qu_id = 2
+			WHERE product_id = $product AND transaction_type = 'transfer_from'");
+		$booking = (int)self::$db->query("SELECT id FROM stock_log WHERE product_id = $product AND transaction_type = 'transfer_to'")->fetchColumn();
+		$before = self::undoState();
+
+		$container = new \DI\Container();
+		$container->set('view', new \Victual\Helpers\SlimBladeView(VICTUAL_ROOT_PATH . '/views', VICTUAL_DATAPATH));
+		$api = new StockApiController($container);
+		$response = $api->UndoBooking(self::request('POST'), new Response(), ['bookingId' => $booking]);
+		self::assertSame(400, $response->getStatusCode());
+		self::assertSame(['error_message' => 'Booking cannot be undone: its measured container amount is inconsistent with a single stock unit and cannot be safely restored'],
+			json_decode((string)$response->getBody(), true, flags: JSON_THROW_ON_ERROR));
+		self::assertSame($before, self::undoState());
+	}
+
+	public function testImportedZeroIdIsAPreferredIdEvenWithNoHistoricalLocation(): void
+	{
+		$product = self::insertProduct('Imported zero stock id');
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($product, 1, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, self::$pantry);
+		$stock->ConsumeProduct($product, 1, false, StockService::TRANSACTION_TYPE_CONSUME);
+		$booking = (int)self::$db->query("SELECT id FROM stock_log WHERE product_id = $product AND transaction_type = 'consume'")->fetchColumn();
+		self::$db->exec("UPDATE stock_log SET location_id = NULL, stock_row_id = 0 WHERE id = $booking");
+		$stock->UndoBooking($booking);
+		self::assertSame([[0, self::$pantry]], self::$db->query("SELECT id, location_id FROM stock WHERE product_id = $product")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testPreferredIdRestoreRethrowsAnUnrelatedForeignKeyViolation(): void
+	{
+		$product = self::insertProduct('Restore with a missing shop');
+		$stock = StockService::GetInstance();
+		$stock->AddProduct($product, 1, '2999-12-31', StockService::TRANSACTION_TYPE_PURCHASE, '2026-09-01', 0.01, self::$pantry);
+		$stock->ConsumeProduct($product, 1, false, StockService::TRANSACTION_TYPE_CONSUME);
+		$booking = (int)self::$db->query("SELECT id FROM stock_log WHERE product_id = $product AND transaction_type = 'consume'")->fetchColumn();
+		self::$db->exec("UPDATE stock_log SET location_id = NULL, shopping_location_id = -9000 WHERE id = $booking");
+		$before = self::undoState();
+		$migrator = self::MigratorPdo();
+		$migrator->exec('ALTER TABLE stock ADD CONSTRAINT fixture_stock_shop FOREIGN KEY (shopping_location_id) REFERENCES shopping_locations (id) NOT VALID');
+		try
+		{
+			$stock->UndoBooking($booking);
+			self::fail('The absent shopping location must raise its own foreign key violation');
+		}
+		catch (\PDOException $exception)
+		{
+			self::assertSame('23503', $exception->errorInfo[0]);
+			self::assertSame($before, self::undoState());
+		}
+		finally
+		{
+			$migrator->exec('ALTER TABLE stock DROP CONSTRAINT fixture_stock_shop');
+		}
 	}
 
 	public function testUndoFallsBackToAFreshIdWhenAStrangerCommitsARealRowUnderXFirst(): void

@@ -69,6 +69,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'074-stock-transfer-destination.sql',
 			'075-stock-edit.sql',
 			'076-stock-default-location.sql',
+			'079-preferred-stock.sql',
 			'067-refill-order.sql',
 			'070-refill-date.sql',
 			'072-refill-states.sql',
