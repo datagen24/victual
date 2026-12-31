@@ -196,14 +196,150 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame([(int)$forwardId => 'Four per pack'], $notes->fetchAll(PDO::FETCH_KEY_PAIR));
 	}
 
+	public static function validCreateFactors(): array
+	{
+		return [
+			'global upper limit' => [false, '4.4942328371557898e307', 2.0 ** 1022],
+			'product lower limit' => [true, '2.2250738585072014e-308', PHP_FLOAT_MIN],
+			'JSON true' => [true, true, 1.0],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('validCreateFactors')]
+	public function testCreateReturnsTheForwardIdAndCachesBothDirections(bool $productSpecific, string|bool $submitted, float $expected): void
+	{
+		$from = self::unit('Create source');
+		$to = self::unit('Create target');
+		$product = self::productStockedIn($to);
+		$scope = $productSpecific ? $product : null;
+		$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+			'from_qu_id' => $from, 'to_qu_id' => $to, 'product_id' => $scope, 'factor' => $submitted,
+		]);
+
+		self::assertSame(200, $response['status']);
+		$stored = self::touching([$from, $to])['conversions'];
+		self::assertCount(2, $stored);
+		$bySource = array_column($stored, null, 'from_qu_id');
+		self::assertSame(['created_object_id' => (int)$bySource[$from]['id']], $response['body']);
+		$cache = self::$db->prepare('SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		foreach ([[$from, $to, $expected], [$to, $from, 1.0 / $expected]] as [$source, $target, $factor])
+		{
+			self::assertSame($target, (int)$bySource[$source]['to_qu_id']);
+			self::assertSame($scope, $bySource[$source]['product_id']);
+			self::assertSame($factor, (float)$bySource[$source]['factor']);
+			$cache->execute([$product, $source, $target]);
+			self::assertSame($factor, (float)$cache->fetchColumn(), "cached factor from $source to $target");
+		}
+	}
+
+	public function testInvalidCreateFieldsKeepTheNativeRefusalAndLeaveTheCacheAlone(): void
+	{
+		$from = self::unit('Invalid create source');
+		$to = self::unit('Invalid create target');
+		$product = self::productStockedIn($to);
+		$fields = ['from_qu_id' => $from, 'to_qu_id' => $to, 'product_id' => $product];
+		$before = self::touching([$from, $to]);
+		$bodies = [
+			'missing factor' => $fields,
+			'unknown column' => $fields + ['factor' => 2, 'unknown_column' => 'rejected'],
+			'empty relation overriding a unit' => $fields + ['factor' => 2, 'to_qu' => []],
+			'null factor' => $fields + ['factor' => null],
+			'false factor' => $fields + ['factor' => false],
+			'non-finite factor' => $fields + ['factor' => 'Infinity'],
+			'malformed factor' => $fields + ['factor' => 'not a factor'],
+			'unrepresentable factor' => $fields + ['factor' => '1e309'],
+			'missing target before the range check' => ['from_qu_id' => $from, 'factor' => '1e308'],
+		];
+		foreach ($bodies as $description => $body)
+		{
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', $body);
+			self::assertSame(400, $response['status'], $description);
+			self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body'], $description);
+			self::assertSame($before, self::touching([$from, $to]), $description);
+		}
+	}
+
 	public function testAnOutOfRangeDirectFactorIsRefusedBeforeResolvingAChain(): void
 	{
 		$a = self::unit('Direct source');
 		$b = self::unit('Direct target');
-		$before = self::touching([$a, $b]);
-		$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 1023]);
-		self::assertRangeRefusal($response, 'a direct factor', 'its own factor');
-		self::assertSame($before, self::touching([$a, $b]));
+		$c = self::unit('Existing target');
+		$product = self::productStockedIn($b);
+		$precedingId = self::conversion($b, $c, 2.0);
+		$before = self::touching([$a, $b, $c]);
+		foreach ([['factor' => 2.0 ** 1023], ['product_id' => $product, 'factor' => '2.225073858507201e-308']] as $fields)
+		{
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', ['from_qu_id' => $a, 'to_qu_id' => $b] + $fields);
+			self::assertRangeRefusal($response, 'a direct factor', 'its own factor');
+			self::assertSame($before, self::touching([$a, $b, $c]));
+		}
+		// The preceding inverse and each rejected insert consumed one id.
+		self::assertSame($precedingId + 4, self::conversion($a, $b, 1.0));
+	}
+
+	public function testUncommittedOrdinaryInsertDoesNotHideTheRangeRefusal(): void
+	{
+		$from = self::unit('Concurrent ordinary source');
+		$to = self::unit('Concurrent ordinary target');
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($from, $to, 2.0);
+			$before = self::touching([$from, $to]);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $from, 'to_qu_id' => $to, 'factor' => '1e308',
+			], ['PGOPTIONS' => '-c lock_timeout=3000']);
+			self::assertRangeRefusal($response, 'a concurrent insert', 'its own factor');
+			self::assertSame($before, self::touching([$from, $to]));
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
+	public function testCreateWaitsForTheMergeLockAndRefusesADuplicateBeforeItsOwnFactor(): void
+	{
+		$from = self::unit('Concurrent create source');
+		$to = self::unit('Concurrent create target');
+		$product = self::productStockedIn($to);
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec('LOCK TABLE quantity_unit_conversions IN SHARE MODE');
+			self::conversion($from, $to, 2.0, $product);
+			$before = self::touching([$from, $to]);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $from, 'to_qu_id' => $to, 'product_id' => $product, 'factor' => '1e308',
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching([$from, $to]));
+	}
+
+	private static function waitForBlockedConversionWrite(): void
+	{
+		$deadline = microtime(true) + 10;
+		while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
+		{
+			if (microtime(true) >= $deadline)
+			{
+				self::fail('the conversion write did not wait for the concurrent transaction');
+			}
+			usleep(20000);
+		}
 	}
 
 	/** Issue #952's case: B→C at 1e10 exists, and A→B at 1e300 would resolve A→C at 1e310. Refused through the API, with nothing written. */
@@ -447,15 +583,7 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 			self::$db->exec($merge ? 'LOCK TABLE quantity_unit_conversions IN SHARE MODE' : $delete);
 			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => '1e308'], whileRunning: function () use ($merge, $delete)
 			{
-				$deadline = microtime(true) + 10;
-				while (!self::$db->query('SELECT EXISTS (SELECT FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))')->fetchColumn())
-				{
-					if (microtime(true) >= $deadline)
-					{
-						self::fail('the conversion edit did not wait for the concurrent writer');
-					}
-					usleep(20000);
-				}
+				self::waitForBlockedConversionWrite();
 				if ($merge)
 				{
 					self::$db->exec($delete);

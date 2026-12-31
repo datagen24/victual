@@ -421,6 +421,62 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	private static function ConversionEvents(array $response, string $log, string $operation, string $trigger): array
+	{
+		$requestId = $response['headers']['X-Request-Id'][0];
+		preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
+		$events = [];
+		foreach ($found[1] as $line)
+		{
+			$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+			if ($trace['request_id'] === $requestId && in_array($trace['object'], [$operation, $trigger], true))
+			{
+				$events[] = [$trace['object'], $trace['event'], $trace['detail']];
+			}
+		}
+
+		return $events;
+	}
+
+	public function testConversionCreationTracesBothInsertsOnlyOnSuccess(): void
+	{
+		$pdo = self::Pdo();
+		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace pack', 'trace packs') RETURNING id")->fetchColumn();
+		$operation = 'create_quantity_unit_conversion';
+		$trigger = 'qu_conversions_custom_constraint_ins';
+
+		foreach ([
+			[self::OTHER, '1e308', 403],
+			[self::ADMIN, '1e308', 400],
+			[self::ADMIN, 2.5, 200],
+		] as [$user, $factor, $status])
+		{
+			$spec = ['cookie' => $this->secrets["first session of $user"], 'body' => [
+				'from_qu_id' => $unit, 'to_qu_id' => 9811, 'factor' => $factor
+			]];
+			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'POST', '/api/objects/quantity_unit_conversions', $spec, false));
+			$this->assertSame($status, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$expected = [];
+			if ($status !== 403)
+			{
+				$expected[] = [$operation, 'enter', []];
+				$id = (int)$pdo->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+				if ($status === 200)
+				{
+					$id = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR)['created_object_id'];
+					$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
+					foreach ([$id, $inverse] as $rowId)
+					{
+						$expected[] = [$trigger, 'enter', ['id' => $rowId, 'op' => 'INSERT', 'table' => 'quantity_unit_conversions']];
+					}
+				}
+				$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => $status === 200]];
+			}
+			$this->assertSame($expected, self::ConversionEvents($response, $log, $operation, $trigger));
+		}
+	}
+
 	public function testConversionFactorEditTracesBothDirectionsOnlyOnSuccess(): void
 	{
 		$pdo = self::Pdo();
@@ -443,17 +499,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'PUT', $path, $spec, false));
 			$this->assertSame($status, $response['status'], $response['body']);
 			$this->AssertHoldsNoCredential($log);
-			$requestId = $response['headers']['X-Request-Id'][0];
-			preg_match_all('/victual_trace (\{.*\})$/m', $log, $found);
-			$events = [];
-			foreach ($found[1] as $line)
-			{
-				$trace = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-				if ($trace['request_id'] === $requestId && in_array($trace['object'], [$operation, $trigger], true))
-				{
-					$events[] = [$trace['object'], $trace['event'], $trace['detail']];
-				}
-			}
+			$events = self::ConversionEvents($response, $log, $operation, $trigger);
 			$expected = [];
 			if ($result !== null)
 			{

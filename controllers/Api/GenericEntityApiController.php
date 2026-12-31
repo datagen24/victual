@@ -750,12 +750,14 @@ class GenericEntityApiController extends BaseApiController
 			$values[] = is_bool($value) ? (int)$value : $this->DB->format($value);
 		}
 
-		// The trigger inserts the inverse using the same sequence. RETURNING names the submitted row.
-		$write = DatabaseService::GetInstance()->ExecuteDbQuery(
-			'INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (?, ?, ?, ?) RETURNING id',
-			$values
-		);
-		return (int)$write->fetchColumn();
+		$database = DatabaseService::GetInstance();
+		$pdo = $database->GetDbConnectionRaw();
+		$mapping = DomainResult::ForConversionFactor($pdo);
+		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_quantity_unit_conversion(?, ?, ?, ?)');
+		$write->execute($values);
+		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
+		self::MarkEntityWritten($database);
+		return $id;
 	}
 
 	private function UpdateConversionFactor(int $id, mixed $factor): void
