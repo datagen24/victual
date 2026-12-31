@@ -486,6 +486,9 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'RecipeFulfillmentResponse.need_fulfilled_with_shopping_list' => 'recipes_resolved',
 		'RecipeFulfillmentResponse.prices_incomplete' => 'recipes_resolved',
 		'StockLogEntry.spoiled' => 'stock_log',
+		// GroupsService derives this boolean without returning the provider mapping.
+		'UserGroup.managed' => 'php',
+		'UserGroupDetail.managed' => 'php',
 		'Userfield.input_required' => 'userfields',
 		'Userfield.show_as_column_in_tables' => 'userfields'
 	];

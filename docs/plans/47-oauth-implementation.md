@@ -171,6 +171,12 @@ to the Victual version, migration number, client and stock booking capability. N
 scope grants access to the four environment fields, even if the owner holds
 `SYSTEM_INFO_READ` through a direct grant or `ADMIN`.
 
+Plan 42 piece 11 adds group roles to the user's effective permissions. Every request
+still intersects those permissions with the token's scopes. No scope allows group
+reads, changes or access previews. The preview counts a grant when a changed permission
+falls within its used scopes and current ceiling, including file reads that apply only
+on file routes.
+
 ### The sidecar
 
 The resolver keeps its static-key branch unchanged and adds a token branch:

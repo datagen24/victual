@@ -20,6 +20,7 @@ use Victual\Controllers\Api\LoginRequirementApiController;
 use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
+use Victual\Controllers\Api\GroupsApiController;
 use Victual\Controllers\Api\StockApiController;
 use Victual\Controllers\Api\SystemApiController;
 use Victual\Controllers\Api\TasksApiController;
@@ -855,6 +856,7 @@ class ContractTest extends PgsqlSchemaTestCase
 	{
 		$users = self::controller(UsersApiController::class);
 		$roles = self::controller(RolesApiController::class);
+		$groups = self::controller(GroupsApiController::class);
 
 		// CreateUser answers 204 with no body (unlike the generic entity controller's
 		// created_object_id shape), so the new row's id is read back by the one thing
@@ -901,6 +903,28 @@ class ContractTest extends PgsqlSchemaTestCase
 		$requirement = new LoginRequirementApiController(self::$container);
 		self::invokeAdmin('PUT /api/oauth/login-requirement', fn() => $requirement->SetRequirement(self::request('PUT', ['required' => true, 'confirmed' => true]), new Response(), []));
 		self::invokeAdmin('GET /api/oauth/login-requirement', fn() => $requirement->GetRequirement(self::request(), new Response(), []));
+
+		$created = self::invokeAdmin('POST /api/groups', fn() => $groups->CreateGroup(self::request('POST', ['name' => 'Contract group']), new Response(), []));
+		self::$ids['group'] = $created['created_object_id'];
+		$args = ['groupId' => self::$ids['group']];
+		self::invokeAdmin('PUT /api/groups/{groupId}', fn() => $groups->EditGroup(self::request('PUT', ['name' => 'Kitchen', 'description' => 'Group fixture']), new Response(), $args));
+		$memberId = (int)self::$db->query("INSERT INTO users (username, password) VALUES ('group-member', 'fixture') RETURNING id")->fetchColumn();
+		$roleId = (int)self::$db->query("INSERT INTO roles (code, name) VALUES ('LOCATIONS', 'Locations') RETURNING id")->fetchColumn();
+		self::$db->exec("INSERT INTO role_permissions (role_id, permission_id) SELECT $roleId, id FROM permission_hierarchy WHERE name = 'LOCATIONS_READ'");
+		$members = ['members' => [$memberId]];
+		$assigned = ['roles' => [$roleId]];
+		self::invokeAdmin('POST /api/groups/{groupId}/roles/preview', fn() => $groups->PreviewRoles(self::request('POST', $assigned), new Response(), $args));
+		self::invokeAdmin('PUT /api/groups/{groupId}/roles', fn() => $groups->SetRoles(self::request('PUT', $assigned), new Response(), $args));
+		self::invokeAdmin('POST /api/groups/{groupId}/members/preview', fn() => $groups->PreviewMembers(self::request('POST', $members), new Response(), $args));
+		self::invokeAdmin('PUT /api/groups/{groupId}/members', fn() => $groups->SetMembers(self::request('PUT', $members), new Response(), $args));
+		self::invokeAdmin('GET /api/groups', fn() => $groups->ListGroups(self::request(), new Response(), []));
+		self::invokeAdmin('GET /api/groups/{groupId}', fn() => $groups->GetGroup(self::request(), new Response(), $args));
+		$preview = self::invokeAdmin('POST /api/roles/{roleId}/permissions/preview', fn() => $roles->PreviewPermissions(self::request('POST', ['permissions' => []]), new Response(), ['roleId' => $roleId]));
+		self::assertSame(['LOCATIONS_READ'], $preview['users'][0]['removed'] ?? null, json_encode($preview));
+		self::invokeAdmin('POST /api/groups/{groupId}/delete/preview', fn() => $groups->PreviewDelete(self::request('POST'), new Response(), $args));
+		// Keep the populated group for the restricted GET replay.
+		$other = (int)self::$db->query("INSERT INTO user_groups (name) VALUES ('Disposable') RETURNING id")->fetchColumn();
+		self::invokeAdmin('DELETE /api/groups/{groupId}', fn() => $groups->DeleteGroup(self::request('DELETE'), new Response(), ['groupId' => $other]));
 
 		self::invokeAdmin('GET /api/roles', fn() => $roles->ListRoles(self::request(), new Response(), []));
 		self::invokeAdmin('GET /api/roles/{roleId}/permissions', fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]));
@@ -1079,6 +1103,7 @@ class ContractTest extends PgsqlSchemaTestCase
 		$tasks = self::controller(TasksApiController::class);
 		$users = self::controller(UsersApiController::class);
 		$roles = self::controller(RolesApiController::class);
+		$groups = self::controller(GroupsApiController::class);
 		$system = self::controller(SystemApiController::class);
 		$calendar = self::controller(CalendarApiController::class);
 		$print = self::controller(PrintApiController::class);
@@ -1134,6 +1159,8 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/user/connected-apps' => fn() => (new ConnectedAppsApiController(self::$container))->ListConnectedApps(self::request(), new Response(), []),
 			$key === 'GET /api/oauth/login-requirement' => fn() => (new LoginRequirementApiController(self::$container))->GetRequirement(self::request(), new Response(), []),
+			$key === 'GET /api/groups' => fn() => $groups->ListGroups(self::request(), new Response(), []),
+			$key === 'GET /api/groups/{groupId}' => fn() => $groups->GetGroup(self::request(), new Response(), ['groupId' => self::$ids['group']]),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
 			$key === 'GET /api/roles/{roleId}/permissions' => fn() => $roles->ListPermissions(self::request(), new Response(), ['roleId' => self::roleId('CHILD')]),
 			$key === 'GET /api/users/{userId}/roles' => fn() => $roles->ListUserRoles(self::request(), new Response(), ['userId' => self::$ids['user']]),

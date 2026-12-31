@@ -1357,6 +1357,11 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::assertStringContainsString('class="permission-cb"', $grants);
 		self::assertStringContainsString('Victual.CanEditRole = false', $grants);
 		self::assertStringContainsString('Victual.CanEditPermissions = true', $grants);
+		self::assertStringContainsString('Victual.CanPreviewPermissions = false', $grants);
+
+		self::grant(['ROLES_READ', 'ROLE_PERMISSIONS_READ', 'PERMISSIONS_READ', 'ROLE_PERMISSIONS_UPDATE', 'USER_ACCOUNTS_READ']);
+		$preview = self::render($role, 'GET role grants with account read');
+		self::assertStringContainsString('Victual.CanPreviewPermissions = true', $preview);
 	}
 
 	/** The user form carries the user it edits, the create form renders without PHP diagnostics, and a USERS_EDIT_SELF-only caller reaches its own form but gets 403 for another user's form and for create. */
@@ -1562,6 +1567,80 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::grant(['CHORES_VIEW']);
 		$this->expectStatus(fn () => self::$users->RolesList(self::request(), self::response(), []), 403, 'GET /roles without USERS_READ');
 		$this->expectStatus(fn () => self::$users->RoleEditForm(self::request(), self::response(), ['roleId' => 'new']), 403, 'GET /role/new without USERS_READ');
+	}
+
+	public function testGroupPagesShowManualAndProviderManagedGroups(): void
+	{
+		$manual = (int)self::$db->query("INSERT INTO user_groups(name, description) VALUES ('Weekend <cooks>', 'Cooking group') RETURNING id")->fetchColumn();
+		$managed = (int)self::$db->query("INSERT INTO user_groups(name, provider_mapping) VALUES ('Outside cooks', 'private-mapping-key') RETURNING id")->fetchColumn();
+		try
+		{
+			self::$db->exec("INSERT INTO group_members(group_id, user_id) VALUES ($manual, 9001), ($managed, 9001)");
+			self::$db->exec("INSERT INTO group_roles(group_id, role_id) SELECT $manual, id FROM roles WHERE code = 'GUEST'");
+			$list = fn () => self::$users->GroupsList(self::request(), self::response(), []);
+			$edit = fn (int $id) => self::$users->GroupEditForm(self::request(), self::response(), ['groupId' => (string)$id]);
+			$create = fn () => self::$users->GroupEditForm(self::request(), self::response(), ['groupId' => 'new']);
+
+			$html = self::render($list, 'GET /groups');
+			self::assertStringContainsString('Weekend &lt;cooks&gt;', $html);
+			self::assertStringContainsString('/group/' . $manual . '"', $html);
+			self::assertStringContainsString('/group/new"', $html);
+			self::assertStringContainsString('Provider-managed', $html);
+			self::assertStringNotContainsString('private-mapping-key', $html);
+
+			$html = self::render(fn () => $edit($manual), 'GET manual group');
+			self::assertStringContainsString('Cooking group', $html);
+			self::assertMatchesRegularExpression('/value="9001"\s+selected\s*>household-other<\/option>/', $html);
+			$role = (int)self::$db->query("SELECT id FROM roles WHERE code = 'GUEST'")->fetchColumn();
+			self::assertMatchesRegularExpression('/value="' . $role . '"\s+selected\s*>/', $html);
+			self::assertStringContainsString('Preview membership changes', $html);
+			self::assertStringContainsString('Preview role changes', $html);
+			self::assertStringContainsString('id="group-delete"', $html);
+
+			$html = self::render(fn () => $edit($managed), 'GET provider-managed group');
+			self::assertStringContainsString('The identity provider manages this group’s membership.', $html);
+			self::assertStringContainsString('household-other', $html);
+			self::assertStringNotContainsString('private-mapping-key', $html);
+			self::assertStringNotContainsString('Preview membership changes', $html);
+			self::assertStringNotContainsString('id="group-delete"', $html);
+			self::assertStringContainsString('Preview role changes', $html);
+
+			self::grant([]);
+			$this->expectStatus($list, 403, 'Group list without group read');
+			$this->expectStatus(fn () => $edit($manual), 403, 'Group detail without group read');
+			$html = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'GET /about with no grants');
+			self::assertStringNotContainsString('/groups"', $html);
+
+			self::grant(['GROUPS_READ']);
+			$html = self::render($list, 'GET /groups with group read only');
+			self::assertStringContainsString('Weekend &lt;cooks&gt;', $html);
+			self::assertStringNotContainsString('/group/' . $manual . '"', $html);
+			self::assertStringNotContainsString('/group/new"', $html);
+			self::assertStringContainsString('/groups"', $html);
+			$this->expectStatus(fn () => $edit($manual), 403, 'Group detail without account read');
+			$this->expectStatus($create, 403, 'Group creation without group create');
+
+			self::grant(['GROUPS_READ', 'USER_ACCOUNTS_READ']);
+			$this->expectStatus(fn () => $edit($manual), 403, 'Group detail without role read');
+
+			self::grant(['GROUPS_READ', 'GROUPS_CREATE']);
+			[$html, $diagnostics] = self::renderCapturingWarnings($create, 'GET /group/new with group create');
+			self::assertSame([], $diagnostics);
+			self::assertStringContainsString('Save group details', $html);
+			self::assertStringNotContainsString('id="group-members-form"', $html);
+
+			self::grant(['GROUPS_READ', 'USER_ACCOUNTS_READ', 'ROLES_READ']);
+			$html = self::render(fn () => $edit($manual), 'GET manual group with read permissions');
+			self::assertStringContainsString('household-other', $html);
+			self::assertStringNotContainsString('Save group details', $html);
+			self::assertStringNotContainsString('Preview membership changes', $html);
+			self::assertStringNotContainsString('Preview role changes', $html);
+			self::assertStringNotContainsString('id="group-delete"', $html);
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM user_groups WHERE id IN ($manual, $managed)");
+		}
 	}
 
 	/**

@@ -1,8 +1,9 @@
 @extends('layout.default')
 @section('title', $__t('Role'))
 @push('pageScripts')
-<script src="{{ $U('/js/victual_permissions.js') }}"></script>
-<script>Victual.EditObjectId = @json($role === null ? null : (int)$role->id); Victual.CanEditRole = @json($canEditRole); Victual.CanEditPermissions = @json($canEdit);</script>
+<script src="{{ $U('/js/victual_permissions.js', true) }}"></script>
+<script src="{{ $U('/js/victual_permission_impact.js', true) }}"></script>
+<script>Victual.EditObjectId = @json($role === null ? null : (int)$role->id); Victual.CanEditRole = @json($canEditRole); Victual.CanEditPermissions = @json($canEdit); Victual.CanPreviewPermissions = @json($canPreviewPermissions);</script>
 @endpush
 @section('content')
 <h2>@yield('title')</h2>

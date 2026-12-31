@@ -3,6 +3,7 @@
 namespace Victual\Controllers;
 
 use Victual\Controllers\Users\User;
+use Victual\Services\GroupsService;
 use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\UserfieldsService;
 use Victual\Services\RolesService;
@@ -176,13 +177,81 @@ class UsersController extends BaseController
 			$rows[] = (object)['permission_id' => $permission->id, 'permission_name' => $permission->name,
 				'parent' => $permission->parent, 'via_roles' => null];
 		}
+		$canEdit = $showGrants && ($role !== null || $canEditRole) && User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_UPDATE);
 		return $this->RenderPage($response, 'roleform', [
 			'role' => $role,
 			'permissionRows' => $rows,
 			'directIds' => !$showGrants || $role === null ? [] : RolesService::GetInstance()->GetPermissionIds((int)$id),
 			'showGrants' => $showGrants,
 			'canEditRole' => $canEditRole,
-			'canEdit' => $showGrants && ($role !== null || $canEditRole) && User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_UPDATE)
+			'canEdit' => $canEdit,
+			'canPreviewPermissions' => $canEdit && $role !== null && User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ)
+		]);
+	}
+
+	/** Serves the household groups list. */
+	public function GroupsList(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_GROUPS_READ);
+		return $this->RenderPage($response, 'groups', [
+			'groups' => GroupsService::GetInstance()->GetGroups(),
+			'canCreate' => User::HasPermissions(User::PERMISSION_GROUPS_CREATE),
+			'canOpen' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ, User::PERMISSION_ROLES_READ)
+		]);
+	}
+
+	/** Serves group creation, or a group's details with its members and roles. */
+	public function GroupEditForm(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_GROUPS_READ);
+		if ($args['groupId'] === 'new')
+		{
+			User::CheckPermission($request, User::PERMISSION_GROUPS_CREATE);
+			return $this->RenderPage($response, 'groupform', ['group' => null, 'canEdit' => true]);
+		}
+
+		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
+		User::CheckPermission($request, User::PERMISSION_ROLES_READ);
+		$group = GroupsService::GetInstance()->GetGroup((int)$args['groupId']);
+		$canEdit = User::HasPermissions(User::PERMISSION_GROUPS_UPDATE);
+		$canPreview = User::HasPermissions(User::PERMISSION_PERMISSIONS_READ);
+		$canEditMembers = !$group['managed'] && $canPreview && User::HasPermissions(User::PERMISSION_GROUP_MEMBERS_UPDATE);
+		$canEditRoles = $canEdit && $canPreview;
+
+		$users = [];
+		foreach (UsersService::GetInstance()->GetUsersAsDto()->orderBy('username') as $user)
+		{
+			if (in_array((int)$user->id, $group['members'], true) || ($canEditMembers && User::MayAdminister((int)$user->id)))
+			{
+				$users[] = $user;
+			}
+		}
+
+		$rolesService = RolesService::GetInstance();
+		$roles = [];
+		if ($canEditRoles)
+		{
+			foreach ($rolesService->GetAssignableRoles($request) as $role)
+			{
+				$roles[(int)$role->id] = $role;
+			}
+		}
+		foreach ($rolesService->GetRoles() as $role)
+		{
+			if (in_array((int)$role->id, $group['roles'], true))
+			{
+				$roles[(int)$role->id] = $role;
+			}
+		}
+
+		return $this->RenderPage($response, 'groupform', [
+			'group' => $group,
+			'users' => $users,
+			'roles' => $roles,
+			'canEdit' => $canEdit,
+			'canEditMembers' => $canEditMembers,
+			'canEditRoles' => $canEditRoles,
+			'canDelete' => !$group['managed'] && $canPreview && User::HasPermissions(User::PERMISSION_GROUPS_DELETE)
 		]);
 	}
 }

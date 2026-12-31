@@ -13,9 +13,9 @@ reads to display related records. See [Domain reads](#domain-reads).
 A permission with children is a bundle. Granting it includes every permission below
 it in the tree. For example, `MASTER_DATA_ADD` gives access to six create operations,
 including `LOCATIONS_CREATE`. Granting a child gives no access to its parent or siblings.
-Direct grants and grants from every assigned role add together. To remove access, check
-each source, including parent permissions. Adding a more restrictive role never removes
-an existing grant.
+Direct grants and roles assigned to the user or any of their groups add together.
+To remove access, check each source, including parent permissions. Adding a more
+restrictive role never removes an existing grant.
 
 Assign roles and direct grants on `/user/{id}/permissions`. Manage roles at `/roles`.
 You can change a role's display name but not its code. Built-in roles cannot be deleted.
@@ -43,6 +43,39 @@ New accounts receive `USERFIELDS_READ` and `USERENTITIES_READ` directly. These a
 reading custom field and object definitions. You can revoke them, but check the user's
 roles for the same grants. [Configuration](../configuration.md#authentication) lets you
 add `DEFAULT_PERMISSIONS` and `DEFAULT_ROLES`. Both lists start empty.
+
+### Household groups
+
+Use a group when several people need the same roles. For example, assign a stock
+role to a group of kitchen staff. A new member gets that role immediately. Removing
+a member leaves any direct grants and roles from other groups in place.
+
+1. Open **Groups** at `/groups`. Select **Add**, enter a name and save the group.
+2. Open the group. Select its roles and preview the change. Confirm to save.
+3. Select the members and preview the change. Check who gains or loses permissions
+   before you confirm. Each list replaces the previous selection when you save it.
+
+The preview shows changes to effective permissions and counts affected API keys
+and OAuth grants. You can see your own credential IDs. For other accounts,
+`API_KEYS_READ` shows key IDs and `AUTH_AUDIT_VIEW` shows grant IDs.
+The preview omits users whose access stays the same. You can also preview
+changes to an existing role's permissions if you can read the affected accounts.
+OAuth tokens only gain access within their scopes. They cannot manage or read groups.
+
+| Task | Permissions |
+|---|---|
+| List groups | `GROUPS_READ` |
+| Open a group with its members and roles | `GROUPS_READ`, `USER_ACCOUNTS_READ` and `ROLES_READ` |
+| Create a group | `GROUPS_CREATE` |
+| Rename a group or replace its roles | `GROUPS_UPDATE` |
+| Replace its membership | `GROUP_MEMBERS_UPDATE` |
+| Delete a group | `GROUPS_DELETE` |
+
+Group previews require the reads to open a group, `PERMISSIONS_READ` and the
+permission for the change. You must be able to administer every current and proposed
+member and grant every current and proposed role. A provider-managed group only
+allows local changes to its name, description and roles. Victual does not yet
+synchronize membership with an identity provider.
 
 ### Built-in roles
 

@@ -8724,6 +8724,1029 @@
 				"description": "Requires SHOPPING_LIST_ITEMS_READ and SHOPPING_LISTS_PRINT."
 			}
 		},
+		"/groups": {
+			"get": {
+				"tags": [
+					"User management"
+				],
+				"summary": "List household groups",
+				"description": "Requires GROUPS_READ. OAuth access tokens cannot use this operation.",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "array",
+									"items": {
+										"$ref": "#/components/schemas/UserGroup"
+									}
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			},
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Create a manual group",
+				"description": "Requires GROUPS_CREATE. OAuth access tokens cannot use this operation.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"created_object_id"
+									],
+									"properties": {
+										"created_object_id": {
+											"type": "integer"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"name"
+								],
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/groups/{groupId}": {
+			"get": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Read a group, its members and assigned roles",
+				"description": "Requires GROUPS_READ, USER_ACCOUNTS_READ and ROLES_READ. OAuth access tokens cannot use this operation.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/UserGroupDetail"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			},
+			"put": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Rename a group or change its description",
+				"description": "Requires GROUPS_UPDATE. OAuth access tokens cannot use this operation.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success"
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"name"
+								],
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1
+									},
+									"description": {
+										"type": [
+											"string",
+											"null"
+										]
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			},
+			"delete": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Delete a manual group",
+				"description": "Requires GROUPS_DELETE. OAuth access tokens cannot use this operation.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success"
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
+		"/groups/{groupId}/members": {
+			"put": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Replace manual group membership",
+				"description": "Requires GROUP_MEMBERS_UPDATE. OAuth access tokens cannot use this operation.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success"
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"members"
+								],
+								"properties": {
+									"members": {
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/groups/{groupId}/members/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview a change to group membership",
+				"description": "Requires GROUP_MEMBERS_UPDATE, PERMISSIONS_READ, GROUPS_READ, USER_ACCOUNTS_READ and ROLES_READ. OAuth access tokens cannot use this operation. Returns changes without saving. Counts include affected credentials even when the caller cannot see their IDs.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"members"
+								],
+								"properties": {
+									"members": {
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/groups/{groupId}/roles": {
+			"put": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Replace the roles assigned to a group",
+				"description": "Requires GROUPS_UPDATE. OAuth access tokens cannot use this operation.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"204": {
+						"description": "Success"
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"roles"
+								],
+								"properties": {
+									"roles": {
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/groups/{groupId}/roles/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview a change to assigned group roles",
+				"description": "Requires GROUPS_UPDATE, PERMISSIONS_READ, GROUPS_READ, USER_ACCOUNTS_READ and ROLES_READ. OAuth access tokens cannot use this operation. Returns changes without saving. Counts include affected credentials even when the caller cannot see their IDs.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"roles"
+								],
+								"properties": {
+									"roles": {
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
+		"/groups/{groupId}/delete/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview group deletion",
+				"description": "Requires GROUPS_DELETE, PERMISSIONS_READ, GROUPS_READ, USER_ACCOUNTS_READ and ROLES_READ. OAuth access tokens cannot use this operation. Returns changes without saving. Counts include affected credentials even when the caller cannot see their IDs.",
+				"parameters": [
+					{
+						"name": "groupId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
+		"/roles/{roleId}/permissions/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview a change to role permissions",
+				"description": "Requires ROLE_PERMISSIONS_UPDATE, ROLE_PERMISSIONS_READ, ROLES_READ, USER_ACCOUNTS_READ and PERMISSIONS_READ. OAuth access tokens cannot use this operation. Returns changes without saving. Counts include affected credentials even when the caller cannot see their IDs.",
+				"parameters": [
+					{
+						"name": "roleId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"permissions"
+								],
+								"properties": {
+									"permissions": {
+										"type": "array",
+										"items": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		},
 		"/roles": {
 			"get": {
 				"tags": [
@@ -19673,6 +20696,140 @@
 				"enum": [
 					""
 				]
+			},
+			"UserGroup": {
+				"type": "object",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"managed"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"managed": {
+						"type": "boolean",
+						"description": "A provider owns membership. Local editors can still assign roles."
+					}
+				}
+			},
+			"UserGroupDetail": {
+				"type": "object",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"managed",
+					"members",
+					"roles"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"managed": {
+						"type": "boolean",
+						"description": "A provider owns membership. Local editors can still assign roles."
+					},
+					"members": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"minimum": 1
+						}
+					},
+					"roles": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				}
+			},
+			"PermissionImpact": {
+				"type": "object",
+				"required": [
+					"users"
+				],
+				"properties": {
+					"users": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"required": [
+								"user_id",
+								"username",
+								"added",
+								"removed",
+								"api_key_count",
+								"api_key_ids",
+								"oauth_grant_count",
+								"oauth_grant_ids"
+							],
+							"properties": {
+								"user_id": {
+									"type": "integer"
+								},
+								"username": {
+									"type": "string"
+								},
+								"added": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"removed": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
+								},
+								"api_key_count": {
+									"type": "integer"
+								},
+								"api_key_ids": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"oauth_grant_count": {
+									"type": "integer"
+								},
+								"oauth_grant_ids": {
+									"type": "array",
+									"items": {
+										"type": "integer",
+										"minimum": 1
+									}
+								}
+							}
+						}
+					}
+				}
 			},
 			"Role": {
 				"type": "object",
