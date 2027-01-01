@@ -62,7 +62,7 @@ php_at() {
 		Setting('DB_USER', 'victual_migrate');
 		Setting('DB_PASSWORD', getenv('MIGRATE_PASSWORD'));
 	PHPCONFIG
-	(cd "$tree" && REHEARSAL_DB=$db VICTUAL_DATAPATH="$OUT/data-$db" VICTUAL_BOOTSTRAP_ADMIN_PASSWORD=rehearsal-admin-1157 \
+	(cd "$tree" && REHEARSAL_DB=$db VICTUAL_DATAPATH="$OUT/data-$db" VICTUAL_BOOTSTRAP_ADMIN_PASSWORD="${REHEARSAL_ADMIN_PASSWORD:-rehearsal-admin-1157}" \
 		php -d date.timezone=$ZONE -d display_errors=stderr -d memory_limit=1G "$@")
 }
 
