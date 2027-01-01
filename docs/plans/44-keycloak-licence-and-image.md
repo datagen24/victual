@@ -385,20 +385,3 @@ repeated the amd64 probe and ran the same image in the two-replica deployment.
   is published.
 - A later Keycloak release repeats the inventory with the three scripts. A new copyleft-only
   row in `group.py`'s output needs review before the image is published.
-
-## Executed
-
-Built 2026-12-29 as [piece 7 of plan 47](47-oauth-implementation.md#piece-7-progress), which holds the
-details and the evidence for gate F.
-
-| Recommendation | State |
-|---|---|
-| 1. Accept the licence | The review found nothing that forbids redistribution, and the maintainer's rulings on 3 to 5 apply it |
-| 2. Delete the MySQL and MariaDB drivers | Done. The core probe passed on amd64 and arm64 against the trimmed image, which answers the run question 2 left open |
-| 3. Licence texts in the image | Done, in `/share/licenses` of all eight images |
-| 4. Source with each release | Built, as the image `victual-sources`. The release workflow pushes it first, and stops until it is public |
-| 5. Licence label | Corrected. The SBOM link waits for plan 40 |
-| 6. `jlink` runtime | Not decided. The JDK is not trimmed |
-| 7. Extend plan 40 | Not decided |
-
-Remaining: the first release that runs these publishing steps, and recommendations 6 and 7.

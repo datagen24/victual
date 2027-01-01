@@ -66,8 +66,7 @@ Each item names its source clause and the harness cases that test it. Case resul
 | `victual`: confidential, authorization code with S256 PKCE only, no back-channel logout URL | ADR-0058 d2, open question 4 | N3b, N9 | N3e, N5a, N5b, D1 |
 | `/api` resource client, every flow off | ADR-0055 d7 | N6a | — |
 | `victual-mcp`: standard token exchange, Kubernetes service-account authentication | ADR-0055 d7, ADR-0057 q6 | N6a | N6b to N6d |
-| `victual-label-worker`, `victual-label-renderer`: client credentials, Kubernetes service-account authentication, the `victual_service` claim | ADR-0057 q6, ADR-0058 d9 | N10a | N10b |
-| `victual-workload-disabler`: client credentials, Kubernetes service-account authentication, no realm role | ADR-0057 q8 | — | — |
+| `victual-label-worker`, `victual-label-renderer`: client credentials, Kubernetes service-account authentication | ADR-0057 q6, ADR-0058 d9 | N10a | N10b |
 | `victual-registration-adapter`: `create-client` | ADR-0055 d8, q32 | G1, G2 | G4, D1 (a wider role revoked) |
 | `victual-session-poller`: `view-events`, `view-users`, `manage-users` | ADR-0058 d6 | — | — |
 | `victual-scim`: client credentials, `manage-users`, `view-users`, `query-groups`, SCIM audience mapper | ADR-0058 d5 | N1a | N1b, N1c, D1 |
@@ -85,7 +84,6 @@ Each item names its source clause and the harness cases that test it. Case resul
 
 `victual-session-poller` is configured and reconciled but has no case. Nothing in the harness
 calls the admin API with its token, because the poller does not exist as a workload.
-`victual-workload-disabler` has no live case either; `config.test.mjs` checks its configuration.
 
 The realm declares bundle scopes only (ADR-0055 decision 5). Migration 0320 seeded the
 permissions in [plan 42](landed/42-permission-catalog.md). Victual maps scopes to those
@@ -230,7 +228,9 @@ Keycloak cannot enforce three things:
 CI's `lint` job runs the offline checks (`config.test.mjs`): the configuration loads with every
 variable set, is refused with `example.env` as shipped, references only scopes that exist, and
 lists no forbidden scope, password grant, implicit grant or literal secret. The live harness
-does not run in CI; it downloads a 174 MB Keycloak release and takes about three minutes.
+downloads a 174 MB Keycloak release and takes about three minutes. Since 2027-01-01 the
+[Live Keycloak workflow](../../.devtools/keycloak-config/README.md#release-checks) runs it when the
+harness changes, or on demand.
 
 ### Chart integration
 
@@ -405,14 +405,17 @@ container:
   `KeycloakSetupTest` cases, the matrix entries in `ci/inline-all-features.yaml` and
   `ci/existing-secrets.yaml`, and `render_k3s.py --check`.
 
-Work outstanding when the setup Job shipped on 2026-11-27:
+Work outstanding when the setup Job shipped on 2026-11-27.
+[Plan 47 piece 6](47-oauth-implementation.md#piece-6-progress) has since delivered the chart and run
+the Job on kind, with images Nix built. An install with published images is still to do.
 
-- An install with published images. The kind runs used images Nix built, and no release has
-  published these yet.
+- Keycloak in its own chart, for the all-in-one pair of values files (ADR-0068; plan 44
+  has its image).
+- An install on kind with the published images. The Job has not run in a cluster.
 - The two Secrets through `secrets.source`'s 1Password mode, if an operator wants them managed
   outside `kubectl`.
 - [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md) decision 5 (Proposed) names
-  six images. The release workflow now has eight, and `victual-sources`.
+  six images; the release now publishes seven.
 
 ### Configuration version 3: bundles on the consent screen, 2026-12-28
 
@@ -502,9 +505,8 @@ the switch (W3, an observation). It ends at the 8-hour session maximum at the la
 
 Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
 26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven
-cases are observations. [`results.md`](../../.devtools/keycloak-config/results/results.md)
-holds this run; the version 4 results are in commit `e6f49bdf`. No Entra ID tenant was used: phase
-W applies the template with made-up values, and nobody signs in through it.
+cases are observations. Commit `e9072d79` contains the version 5 results. No Entra ID tenant was
+used: phase W applies the template with made-up values, and nobody signs in through it.
 
 ### Configuration version 6: the split read scope, 2026-12-30
 
