@@ -139,7 +139,8 @@ def empty_enum_findings(document):
 
 def _schema_root(path):
     return ((len(path) == 3 and path[:2] == ["components", "schemas"])
-            or (len(path) >= 2 and path[-1] == "schema" and path[-2] not in NAME_MAPS))
+            or (len(path) >= 3 and path[-1] in ("schema", "itemSchema")
+                and path[-3] in ("parameters", "headers", "content", "mediaTypes")))
 
 
 def schema_findings(document):

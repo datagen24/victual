@@ -31,6 +31,17 @@ class OpenApiGateTests(unittest.TestCase):
     def test_the_positive_controls_pass(self):
         self.assertEqual(gate.check_document(load("valid-minimal")), [])
 
+    def test_streaming_response_item_schema_is_checked(self):
+        document = load("valid-minimal")
+        response = document["paths"]["/x"]["get"]["responses"]["200"]
+        item = {"type": "integer"}
+        response["content"] = {"application/json-seq": {"itemSchema": item}}
+        self.assertEqual(gate.check_document(document), [])
+        item["type"] = "int"
+        self.assertEqual([where for where, _ in gate.check_document(document)], [
+            "/paths/~1x/get/responses/200/content/application~1json-seq/itemSchema/type",
+        ])
+
     def test_schema_keywords_are_checked_in_components_and_inline(self):
         document = load("valid-minimal")
         document["components"]["schemas"]["Good"] = {
