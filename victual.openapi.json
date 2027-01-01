@@ -2231,6 +2231,7 @@
 										],
 										"properties": {
 											"current_password": {
+												"type": "string",
 												"minLength": 1
 											}
 										}
@@ -2238,7 +2239,13 @@
 									{
 										"required": [
 											"current_password_base64"
-										]
+										],
+										"properties": {
+											"current_password_base64": {
+												"type": "string",
+												"minLength": 1
+											}
+										}
 									}
 								]
 							}

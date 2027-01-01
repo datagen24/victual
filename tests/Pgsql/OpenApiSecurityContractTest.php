@@ -191,6 +191,14 @@ class OpenApiSecurityContractTest extends TestCase
 		$body = self::operations()['POST /user/identities/start-link']['requestBody'];
 		self::assertTrue($body['required']);
 		$schema = json_decode(json_encode($body['content']['application/json']['schema']));
+		// Swift's generator drops a required field absent from its own branch.
+		foreach ($schema->anyOf as $variant)
+		{
+			foreach ($variant->required as $field)
+			{
+				self::assertSame('string', $variant->properties->$field->type ?? null, $field);
+			}
+		}
 		$validator = new Validator();
 		$plain = ['current_password' => 'password'];
 		$encoded = ['current_password_base64' => base64_encode('password')];
