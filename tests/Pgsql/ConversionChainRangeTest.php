@@ -633,11 +633,58 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::touching($units));
 	}
 
-	public function testDeletingAnIsolatedPairDoesNotWaitForAnUnrelatedFactorEdit(): void
+	public function testDeleteWaitsForTheFirstAdjacentGlobalConversionsWithoutACachedPath(): void
+	{
+		[$a, $b, $c] = array_map(self::unit(...), range('A', 'C'));
+		$id = self::conversion($a, $c, 1);
+		self::assertSame([], self::touching([$a, $b, $c])['cache']);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($b, $c, 2.0 ** 511);
+			self::conversion($a, $b, 2.0 ** 512);
+			$before = self::touching([$a, $b, $c]);
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertRangeRefusal($response, 'a newly connected global path', self::namedConversionSubject($a, $c));
+		self::assertSame($before, self::touching([$a, $b, $c]));
+	}
+
+	public static function isolatedPairs(): array
+	{
+		return [
+			'cached product' => [false, true],
+			'uncached product' => [false, false],
+			'cached global' => [true, true],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('isolatedPairs')]
+	public function testDeletingAnIsolatedPairDoesNotWaitForAnUnrelatedFactorEdit(bool $global, bool $cached): void
 	{
 		[$a, $b, $c, $d] = array_map(self::unit(...), range('A', 'D'));
 		$product = self::productStockedIn($a);
-		$id = self::conversion($a, $b, 2, $product);
+		$id = self::conversion($a, $b, 2, $global ? null : $product);
+		if (!$cached)
+		{
+			// Exercise a product-specific pair with no rows available to prelock.
+			self::$db->exec("DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product");
+		}
+		self::assertSame($cached, (bool)self::$db->query("SELECT EXISTS (SELECT FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $b)")->fetchColumn());
 		$edit = self::conversion($c, $d, 3, $product);
 
 		self::$db->beginTransaction();

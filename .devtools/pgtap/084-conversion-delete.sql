@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(14);
+SELECT plan(15);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'conversion deletion returns one invoker result')
@@ -17,6 +17,21 @@ INSERT INTO quantity_units (id, name) VALUES
 	(98407, 'overflow A'), (98408, 'overflow B'), (98409, 'overflow C');
 INSERT INTO products (id, name, location_id, qu_id_stock, qu_id_purchase, qu_id_consume, qu_id_price)
 VALUES (-98401, 'deletion product', :shelf, 98406, 98406, 98406, 98406);
+
+-- A cached identity at one endpoint does not protect the pair. Exercise the
+-- direct trigger here. The HTTP race covers the operation before mutation.
+SAVEPOINT identity_only;
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (98406, 98405, 2) RETURNING id AS shortcut \gset
+DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = -98401 AND from_qu_id <> to_qu_id;
+SELECT EXISTS (SELECT FROM cache__quantity_unit_conversions_resolved
+	WHERE product_id = -98401 AND from_qu_id = 98406 AND to_qu_id = 98406) AS identity_remains \gset
+DELETE FROM quantity_unit_conversions WHERE id = :shortcut;
+SELECT EXISTS (SELECT FROM pg_locks WHERE pid = pg_backend_pid() AND granted
+	AND relation = 'public.cache__quantity_unit_conversions_resolved'::regclass
+	AND mode = 'ShareRowExclusiveLock') AS held \gset
+ROLLBACK TO identity_only;
+SELECT ok(:'identity_remains'::boolean AND :'held'::boolean, 'a global pair with only an endpoint identity requires the stronger lock');
 
 -- Each direct edge hides the two-step path until that edge is removed.
 INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES
