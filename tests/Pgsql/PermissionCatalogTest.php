@@ -85,18 +85,24 @@ final class PermissionCatalogTest extends PgsqlSchemaTestCase
 				self::assertNotContains($read, $entry['includes'], $name);
 			}
 		}
-		self::assertSame([
+		self::assertEqualsCanonicalizing([
 			'LOCATIONS_READ', 'PRODUCT_GROUPS_READ', 'STORES_READ', 'QUANTITY_UNITS_READ', 'PRODUCTS_READ', 'PRODUCT_BARCODES_READ'
 		], $entries['PRODUCTS_CREATE']['requires']);
-		self::assertSame($entries['PRODUCTS_CREATE']['requires'], $entries['PRODUCTS_UPDATE']['requires']);
+		self::assertSame([...$entries['PRODUCTS_CREATE']['requires'], 'QUANTITY_UNIT_CONVERSIONS_READ', 'PRODUCT_SUBSTITUTIONS_READ'],
+			$entries['PRODUCTS_UPDATE']['requires']);
 		self::assertSame(['PRODUCTS_READ'], $entries['PRODUCTS_DELETE']['requires']);
-		self::assertSame(['QUANTITY_UNITS_READ'], $entries['LOCATIONS_CREATE']['requires']);
-		self::assertSame(['PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'PRODUCT_BARCODES_READ'], $entries['SHOPPING_LIST_ITEMS_UPDATE']['requires']);
-		self::assertSame(['TASK_CATEGORIES_READ', 'USER_ACCOUNTS_READ'], $entries['TASKS_CREATE']['requires']);
-		self::assertSame(['STOCK_ENTRIES_READ'], $entries['STOCK_CONSUME']['requires']);
+		self::assertSame(['LOCATIONS_READ', 'STORAGE_CLASSES_READ', 'QUANTITY_UNITS_READ'], $entries['LOCATIONS_CREATE']['requires']);
+		self::assertSame(['SHOPPING_LISTS_READ', 'SHOPPING_LIST_ITEMS_READ'], $entries['SHOPPING_LIST_ITEMS_UPDATE']['requires']);
+		self::assertSame(['TASKS_READ', 'TASK_CATEGORIES_READ', 'USER_ACCOUNTS_READ'], $entries['TASKS_CREATE']['requires']);
+		self::assertNotContains('STORES_READ', $entries['STOCK_CONSUME']['requires']);
+		self::assertContains('STORES_READ', $entries['STOCK_PURCHASE']['requires']);
 		self::assertSame(['CONSUMPTION_PRESETS_READ'], $entries['CONSUMPTION_SHARES_CREATE']['requires']);
-		self::assertSame(['LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ'], $entries['LABEL_PRINTERS_UPDATE']['requires']);
-		self::assertSame([], $entries['ROLES_CREATE']['requires']);
+		self::assertSame(['LABEL_WORKERS_READ', 'LABEL_PRINTERS_READ', 'LABEL_DRIVERS_READ', 'LABEL_MEDIA_PROFILES_READ', 'LABEL_ASSETS_READ'],
+			$entries['LABEL_PRINTERS_UPDATE']['requires']);
+		self::assertSame($entries['LABEL_PRINTERS_UPDATE']['requires'], $entries['LABEL_PRINTERS_CREATE']['requires']);
+		self::assertSame(['ROLES_READ'], $entries['ROLES_CREATE']['requires']);
+		self::assertSame(['ROLES_READ', 'ROLE_PERMISSIONS_READ', 'USER_ACCOUNTS_READ', 'PERMISSIONS_READ'], $entries['ROLES_DELETE']['requires']);
+		self::assertSame([], $entries['USER_ACCOUNTS_CREATE']['requires']);
 		self::assertSame([], $entries['PRODUCTS_READ']['requires']);
 	}
 }

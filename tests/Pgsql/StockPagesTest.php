@@ -10,6 +10,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Response;
 use Victual\Controllers\RecipesController;
 use Victual\Controllers\StockController;
+use Victual\Services\PermissionCatalog;
 use Victual\Services\StockService;
 use Victual\Tests\Support\AssertsPagePermissions;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -881,10 +882,17 @@ class StockPagesTest extends PgsqlSchemaTestCase
 		self::assertAppears('quconversion-new', $create, self::NAME_PRODUCT_STOCKED, 'the product query parameter preselects the product');
 		self::assertStringContainsString(self::NAME_QU, $create, 'the qu-unit query parameter preselects the unit');
 
-		// Both edit-mode calls carry one of the two heading parameters, because the form
-		// names either the product it overrides or the unit it defaults for and every link
-		// to it in the templates supplies one - see the note in the hand-back about the
-		// missing guard when neither is given.
+		// The product's Add conversion link passes only product. The stock unit is 2.
+		[$override, $warnings] = self::renderCapturingDiagnostics(self::$stock, 'QuantityUnitConversionEditForm',
+			['quConversionId' => 'new'], ['product' => (string)self::PRODUCT_STOCKED], E_ALL);
+		self::assertSame([], $warnings);
+		self::assertMatchesRegularExpression('/<option\s+selected="selected"\s+value="2"/', $override);
+
+		[$blank, $warnings] = self::renderCapturingDiagnostics(self::$stock, 'QuantityUnitConversionEditForm',
+			['quConversionId' => 'new'], [], E_ALL);
+		self::assertSame([], $warnings);
+		self::assertStringNotContainsString('Default for QU', $blank);
+
 		$edit = self::stockPage('QuantityUnitConversionEditForm', ['quConversionId' => (string)self::$quConversionId], ['product' => (string)self::PRODUCT_STOCKED]);
 		self::assertStringContainsString(self::NAME_PRODUCT_STOCKED, $edit, 'the edit form names the product the override belongs to');
 
@@ -1533,6 +1541,56 @@ class StockPagesTest extends PgsqlSchemaTestCase
 		finally
 		{
 			self::assumeRole('ADMIN');
+		}
+	}
+
+	#[Depends('testFixturesAreCreated')]
+	public function testOfferedReadsOpenTheFormAndEachIsRequired(): void
+	{
+		$catalog = PermissionCatalog::Entries();
+		$product = ['product' => (string)self::PRODUCT_STOCKED];
+		$recipe = ['recipeId' => (string)self::RECIPE_FULFILLED];
+		$forms = [
+			'LOCATIONS_CREATE' => [self::$stock, 'LocationEditForm', ['locationId' => 'new']],
+			'LOCATIONS_UPDATE' => [self::$stock, 'LocationEditForm', ['locationId' => (string)self::LOCATION_PARENT]],
+			'PRODUCTS_CREATE' => [self::$stock, 'ProductEditForm', ['productId' => 'new']],
+			'PRODUCTS_UPDATE' => [self::$stock, 'ProductEditForm', ['productId' => $product['product']]],
+			'PRODUCT_BARCODES_CREATE' => [self::$stock, 'ProductBarcodesEditForm', ['productBarcodeId' => 'new'], $product],
+			'PRODUCT_BARCODES_UPDATE' => [self::$stock, 'ProductBarcodesEditForm', ['productBarcodeId' => (string)self::$barcodeId], $product],
+			'PRODUCT_SUBSTITUTIONS_CREATE' => [self::$stock, 'ProductSubstitutionEditForm', [], $product],
+			'QUANTITY_UNITS_CREATE' => [self::$stock, 'QuantityUnitEditForm', ['quantityunitId' => 'new']],
+			'QUANTITY_UNITS_UPDATE' => [self::$stock, 'QuantityUnitEditForm', ['quantityunitId' => (string)self::QU]],
+			'QUANTITY_UNIT_CONVERSIONS_CREATE' => [self::$stock, 'QuantityUnitConversionEditForm', ['quConversionId' => 'new'], $product],
+			'QUANTITY_UNIT_CONVERSIONS_UPDATE' => [self::$stock, 'QuantityUnitConversionEditForm', ['quConversionId' => (string)self::$quConversionId], $product],
+			'STOCK_PURCHASE' => [self::$stock, 'Purchase'],
+			'STOCK_CONSUME' => [self::$stock, 'Consume'],
+			'STOCK_OPEN' => [self::$stock, 'Consume'],
+			'STOCK_TRANSFER' => [self::$stock, 'Transfer'],
+			'STOCK_INVENTORY' => [self::$stock, 'Inventory'],
+			'STOCK_ENTRIES_UPDATE' => [self::$stock, 'StockEntryEditForm', ['entryId' => (string)self::$stockEntryId]],
+			'SHOPPING_LISTS_CREATE' => [self::$stock, 'ShoppingListEditForm', ['listId' => 'new']],
+			'SHOPPING_LISTS_UPDATE' => [self::$stock, 'ShoppingListEditForm', ['listId' => (string)self::SHOPPING_LIST]],
+			'SHOPPING_LIST_ITEMS_CREATE' => [self::$stock, 'ShoppingListItemEditForm', ['itemId' => 'new']],
+			'SHOPPING_LIST_ITEMS_UPDATE' => [self::$stock, 'ShoppingListItemEditForm', ['itemId' => (string)self::$shoppingListItemId]],
+			'RECIPES_CREATE' => [self::$recipes, 'RecipeEditForm', ['recipeId' => 'new']],
+			'RECIPES_UPDATE' => [self::$recipes, 'RecipeEditForm', $recipe],
+			'RECIPE_INGREDIENTS_CREATE' => [self::$recipes, 'RecipePosEditForm', $recipe + ['recipePosId' => 'new']],
+			'RECIPE_INGREDIENTS_UPDATE' => [self::$recipes, 'RecipePosEditForm', $recipe + ['recipePosId' => (string)self::$recipePosId]],
+			'MEAL_PLAN_ENTRIES_CREATE' => [self::$recipes, 'MealPlan'],
+			'MEAL_PLAN_SECTIONS_CREATE' => [self::$recipes, 'MealPlanSectionEditForm', ['sectionId' => 'new']],
+		];
+		foreach ($forms as $write => $form)
+		{
+			[$controller, $method] = $form;
+			$open = fn () => $controller->$method(self::request($form[3] ?? []), new Response(), $form[2] ?? []);
+			$reads = $catalog[$write]['requires'];
+			self::assumeGrants([$write, ...$reads]);
+			self::expectStatus($open, 200, $write);
+			foreach ($reads as $missing)
+			{
+				self::assumeGrants([$write, ...array_diff($reads, [$missing])]);
+				self::expectStatus($open, 403, "$write without $missing");
+			}
 		}
 	}
 

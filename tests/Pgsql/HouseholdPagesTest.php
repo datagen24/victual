@@ -9,6 +9,7 @@ use Slim\Psr7\Factory\ResponseFactory;
 use Slim\Psr7\Factory\ServerRequestFactory;
 use Slim\Psr7\Factory\StreamFactory;
 use Victual\Services\ApplicationService;
+use Victual\Services\PermissionCatalog;
 use Victual\Services\TasksService;
 use Victual\Services\Time\Instant;
 use Victual\Services\UsersService;
@@ -1409,6 +1410,41 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		$before = self::stateSnapshot();
 		$this->expectStatus(fn () => self::$users->UsersList(self::request(), self::response(), []), 403, 'GET /users without USER_ACCOUNTS_READ');
 		self::assertSame($before, self::stateSnapshot(), 'the refusal wrote nothing');
+	}
+
+	public function testOfferedReadsOpenTheHouseholdFormAndEachIsRequired(): void
+	{
+		$catalog = PermissionCatalog::Entries();
+		$forms = [
+			'CHORES_CREATE' => [self::$chores, 'ChoreEditForm', ['choreId' => 'new']],
+			'CHORES_UPDATE' => [self::$chores, 'ChoreEditForm', ['choreId' => self::$ids['Chore overdue']]],
+			'TASKS_CREATE' => [self::$tasks, 'TaskEditForm', ['taskId' => 'new']],
+			'TASKS_UPDATE' => [self::$tasks, 'TaskEditForm', ['taskId' => self::$ids['Task overdue']]],
+			'TASK_CATEGORIES_CREATE' => [self::$tasks, 'TaskCategoryEditForm', ['categoryId' => 'new']],
+			'TASK_CATEGORIES_UPDATE' => [self::$tasks, 'TaskCategoryEditForm', ['categoryId' => self::$ids['Task category active']]],
+			'BATTERIES_CREATE' => [self::$batteries, 'BatteryEditForm', ['batteryId' => 'new']],
+			'BATTERIES_UPDATE' => [self::$batteries, 'BatteryEditForm', ['batteryId' => self::$ids['Battery overdue']]],
+			'USER_ACCOUNTS_UPDATE' => [self::$users, 'UserEditForm', ['userId' => 9001]],
+			'USER_PERMISSIONS_UPDATE' => [self::$users, 'PermissionList', ['userId' => 9001]],
+			'USER_ROLES_UPDATE' => [self::$users, 'PermissionList', ['userId' => 9001]],
+			'ROLES_CREATE' => [self::$users, 'RoleEditForm', ['roleId' => 'new']],
+			'GROUPS_CREATE' => [self::$users, 'GroupEditForm', ['groupId' => 'new']],
+			'CONSUMPTION_REFILLS_UPDATE' => [self::$refills, 'Overview', []],
+			'LABEL_TEMPLATES_UPDATE' => [self::$labelTemplates, 'TemplateEditor', ['templateId' => (string)self::$ids['Template listed']]],
+			'LABEL_WORKERS_UPDATE' => [self::$labelPrintJobs, 'Printers', []],
+		];
+		foreach ($forms as $write => [$controller, $method, $args])
+		{
+			$open = fn () => $controller->$method(self::request(), self::response(), $args);
+			$reads = $catalog[$write]['requires'];
+			self::grant([$write, ...$reads]);
+			$this->expectStatus($open, 200, $write);
+			foreach ($reads as $missing)
+			{
+				self::grant([$write, ...array_diff($reads, [$missing])]);
+				$this->expectStatus($open, 403, "$write without $missing");
+			}
+		}
 	}
 
 	public function testAccountAndRoleEditorsExposeOnlyDelegatedControls(): void

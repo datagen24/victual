@@ -42,6 +42,18 @@ const assert = require('node:assert/strict');
 		assert.ok(await permission('PRODUCTS_CREATE').isChecked(), 'the bundle still covers the removed direct grant');
 		await permission('MASTER_DATA_ADD').uncheck();
 		assert.equal(await permission('PRODUCTS_CREATE').isChecked(), false);
+		// The six product creation reads remain selected. Editing an existing product
+		// also loads conversions and substitutions. Location forms need storage classes.
+		const missing = name => item(name).locator('[data-read].badge-warning').evaluateAll(nodes => nodes.map(node => node.dataset.read).sort());
+		await permission('PRODUCTS_UPDATE').check();
+		assert.deepEqual(await missing('PRODUCTS_UPDATE'), ['PRODUCT_SUBSTITUTIONS_READ', 'QUANTITY_UNIT_CONVERSIONS_READ']);
+		await item('PRODUCTS_UPDATE').locator('.permission-add-reads').click();
+		assert.deepEqual(await missing('PRODUCTS_UPDATE'), []);
+		await permission('LOCATIONS_CREATE').check();
+		assert.deepEqual(await missing('LOCATIONS_CREATE'), ['STORAGE_CLASSES_READ']);
+		await item('LOCATIONS_CREATE').locator('.permission-add-reads').click();
+		assert.deepEqual(await missing('LOCATIONS_CREATE'), []);
+		assert.equal(await permission('STOCK_ENTRIES_READ').isChecked(), false, 'adding form reads does not grant stock access');
 		await page.reload();
 		await page.locator('#role-name').fill(payload);
 		await page.locator('#role-code').fill('TEST_' + token);
@@ -106,8 +118,9 @@ const assert = require('node:assert/strict');
 		await overlap.click();
 		assert.equal(await cb.getAttribute('data-direct'), '1');
 		await permission('LOCATIONS_CREATE').check();
+		assert.deepEqual(await missing('LOCATIONS_CREATE'), []);
 		assert.equal(await item('LOCATIONS_CREATE').locator('.permission-add-reads').isVisible(), false,
-			'inherited quantity units need no additional direct grant');
+			'inherited location, storage class and quantity unit reads need no additional direct grant');
 		await permission('LOCATIONS_CREATE').uncheck();
 		// A failed role assignment must preserve the inherited grant until a successful reload.
 		await page.route('**/api/users/*/roles', route => route.fulfill({

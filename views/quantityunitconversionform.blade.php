@@ -14,7 +14,7 @@
 				@yield('title')<br>
 				@if($product != null)
 				<span class="text-muted small">{{ $__t('Override for product') }} <strong>{{ $product->name }}</strong></span>
-				@else
+				@elseif($defaultQuUnit !== null)
 				<span class="text-muted small">{{ $__t('Default for QU') }} <strong>{{ $defaultQuUnit->name }}</strong></span>
 				@endif
 			</h2>
@@ -71,7 +71,7 @@
 					}
 					else
 					{
-					if ($quantityunit->id == $defaultQuUnit->id)
+					if ($defaultQuUnit !== null && $quantityunit->id == $defaultQuUnit->id)
 					{
 					$selected = true;
 					}

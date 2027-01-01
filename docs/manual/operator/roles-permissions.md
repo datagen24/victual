@@ -33,6 +33,10 @@ form needs, including locations and quantity units. Choose **Add missing reads**
 to select those permissions too. Review the selections before saving. You can
 save the create permission alone for a caller that already knows the IDs.
 
+The location form needs reads for locations, storage classes and quantity
+units. Editing a product also needs reads for quantity unit conversions and
+product substitutions. The editor suggests only the reads you still lack.
+
 Removing a direct grant leaves access from roles and bundles in place. To remove
 the direct grant while keeping inherited access, choose **Remove direct grant**.
 Save the change. The same permission stays checked until you remove the last
