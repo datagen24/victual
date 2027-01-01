@@ -228,7 +228,9 @@ Keycloak cannot enforce three things:
 CI's `lint` job runs the offline checks (`config.test.mjs`): the configuration loads with every
 variable set, is refused with `example.env` as shipped, references only scopes that exist, and
 lists no forbidden scope, password grant, implicit grant or literal secret. The live harness
-does not run in CI; it downloads a 174 MB Keycloak release and takes about three minutes.
+downloads a 174 MB Keycloak release and takes about three minutes. Since 2027-01-01 the
+[Live Keycloak workflow](../../.devtools/keycloak-config/README.md#release-checks) runs it when the
+harness changes, or on demand.
 
 ### Chart integration
 
@@ -403,7 +405,9 @@ container:
   `KeycloakSetupTest` cases, the matrix entries in `ci/inline-all-features.yaml` and
   `ci/existing-secrets.yaml`, and `render_k3s.py --check`.
 
-Work outstanding when the setup Job shipped on 2026-11-27:
+Work outstanding when the setup Job shipped on 2026-11-27.
+[Plan 47 piece 6](47-oauth-implementation.md#piece-6-progress) has since delivered the chart and run
+the Job on kind, with images Nix built. An install with published images is still to do.
 
 - Keycloak in its own chart, for the all-in-one pair of values files (ADR-0068; plan 44
   has its image).
@@ -498,6 +502,11 @@ that has a password. An identity provider added by hand does not limit it.
 
 A Keycloak session that a password opened before an upstream was configured keeps working after
 the switch (W3, an observation). It ends at the 8-hour session maximum at the latest.
+
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven
+cases are observations. Commit `e9072d79` contains the version 5 results. No Entra ID tenant was
+used: phase W applies the template with made-up values, and nobody signs in through it.
 
 ### Configuration version 6: the split read scope, 2026-12-30
 

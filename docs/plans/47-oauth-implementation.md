@@ -663,7 +663,8 @@ The [repeat run](https://github.com/datagen24/victual/actions/runs/53150402161) 
 the images from `77fe9d89` on Linux amd64. To repeat it,
 select **Live Keycloak** in GitHub Actions and run it on the revision to verify.
 The [harness instructions](../../.devtools/keycloak-config/README.md#release-checks)
-include the commands for running each suite separately.
+include the commands for running each suite separately. The workflow does not start for a change to
+the application, the sidecar or the realm, so run it on the commit to be released.
 
 | Gate | Evidence |
 |---|---|
