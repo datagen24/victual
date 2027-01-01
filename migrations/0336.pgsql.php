@@ -1,6 +1,6 @@
 <?php
 
-// @alters api_keys
+// @alters api_keys, api_key_permissions
 // ADR-0044. Existing keys keep their owner's full permission set. A scoped
 // key that loses its last grant stays scoped and authorizes no permissions.
 
