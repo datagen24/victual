@@ -533,6 +533,7 @@ that is new or changed since 0322 names the issue instead.
 | `assert_product_nesting_level` | function | #1181 | `013-product-nesting-guard.sql`, `078-product-numbers.sql` |
 | `update_conversion_factor`, `update_conversion_fields`, `move_quantity_unit_conversion`, `apply_conversion_edit`, `lock_conversion_write_paths` | functions | #1181 | `081-conversion-factor.sql` |
 | `assert_conversion_update_unique`, `trg_qu_conversions_custom_constraint_UPD` (trigger `qu_conversions_custom_constraint_UPD`) | function + trigger | #1181 | `081-conversion-factor.sql` |
+| `products_default_qu_conversions_ins`, `products_default_qu_conversions_deferred`, `products_ins`, `products_ins_deferred` | triggers | #1181, ADR-0072 | `085-barcode-product-trigger-timing.sql` |
 | `lock_conversion_creation_paths`, `barcode_defaults_fit`, `resolve_conversion_with_defaults`, `trg_products_default_qu_conversions_ins` | functions | #1181 | `082-conversion-create.sql` |
 | `create_quantity_unit_conversion`, `conversion_create_refusal`, `check_conversion_ranges`, `conversion_insert_units` | functions | #1181 | `082-conversion-create.sql` |
 | `resolve_conversion_change`, `check_conversion_change`, `resolve_conversion_graph`, `resolve_quantity_unit_conversions`, `quantity_unit_conversions_resolved` | functions and view | #1181 | `083-conversion-projection.sql` |

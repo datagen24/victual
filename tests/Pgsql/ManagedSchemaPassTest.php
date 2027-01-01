@@ -6,7 +6,9 @@ use Victual\Services\Database\Schema\ImageKey;
 use Victual\Services\Database\Schema\ManagedObjectException;
 use Victual\Services\Database\Schema\ManagedSchema;
 use Victual\Services\Database\Schema\ManagedSchemaPass;
+use Victual\Services\Database\Schema\ReleaseOptions;
 use Victual\Services\Database\Schema\SchemaReleaseException;
+use Victual\Services\Database\Schema\SchemaState;
 use Victual\Tests\Support\ManagedSchemaTestCase;
 
 /**
@@ -181,6 +183,74 @@ class ManagedSchemaPassTest extends ManagedSchemaTestCase
 		$this->Write('views/stock_edited_entries.sql', "-- a comment\n" . $this->Read('views/stock_edited_entries.sql'));
 		$this->assertSame(['view:stock_edited_entries', 'reconciler:price_caches'], $this->Pass());
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM cache__products_average_price'));
+	}
+
+	/** The release drops views before ALTER COLUMN, but a trigger still needs products.name. */
+	public function testATypeChangeBlockedByProductTriggersRollsBackTheViewDrops(): void
+	{
+		$view = "SELECT 'products_view'::regclass::oid::text";
+		$before = $this->Scalar($view);
+		$this->Migration($this->Last + 1, "-- @alters products\nALTER TABLE products ALTER COLUMN name TYPE TEXT COLLATE \"C\";");
+		try
+		{
+			$this->Release();
+			$this->fail('The product triggers still depend on the column');
+		}
+		catch (\PDOException $ex)
+		{
+			$this->assertSame('0A000', $ex->errorInfo[0]);
+		}
+		$this->assertSame($before, $this->Scalar($view));
+		$this->assertSame($this->Last, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame([], $this->Pass());
+	}
+
+	/** ADR-0072 requires a runner that understands both forms until both product paths are ordinary again. */
+	public function testProductTriggersSurvivePinRecoveryDriftAndDowngrade(): void
+	{
+		$directory = 'triggers/products/';
+		$defaults = 'products_default_qu_conversions_ins';
+		$cache = 'products_ins';
+		$deferred = ['products_default_qu_conversions_deferred', 'products_ins_deferred'];
+		$constraints = "SELECT tgname FROM pg_trigger WHERE tgrelid = 'products'::regclass AND NOT tgisinternal AND tgconstraint <> 0 ORDER BY tgname";
+		$this->assertSame($deferred, $this->Column($constraints));
+		$this->Pass('99.0.2');
+
+		// A local firing mode on the cache pair must survive replacement of its function.
+		foreach ([$cache, $deferred[1]] as $trigger)
+		{
+			$this->Pdo->exec("ALTER TABLE products ENABLE ALWAYS TRIGGER $trigger");
+		}
+		$catalog = SchemaState::Catalog($this->Pdo);
+		foreach ([$cache, $deferred[1]] as $trigger)
+		{
+			$this->Pdo->prepare("INSERT INTO schema_pins (kind, name, catalog_sha256, server_major, reason) VALUES ('trigger', ?, ?, ?, 'fixture')")
+				->execute(["products/$trigger", $catalog["trigger:products/$trigger"][0]['catalog_sha256'], SchemaState::ServerMajor($this->Pdo)]);
+		}
+		$this->Database->AsAdmin()->exec('ALTER FUNCTION trg_products_ins() OWNER TO CURRENT_USER');
+		$this->Pdo->exec("DROP TRIGGER $deferred[0] ON products");
+		$this->Pass('99.0.2');
+		$this->assertSame($deferred, $this->Column($constraints));
+		$this->assertSame(2, $this->Scalar("SELECT count(*) FROM pg_trigger WHERE tgrelid = 'products'::regclass AND tgfoid = 'trg_products_ins()'::regprocedure AND tgenabled = 'A'"));
+		$this->assertCount(2, SchemaState::Pins($this->Pdo));
+
+		// Revert both files and explicitly retire both constraints in one release.
+		foreach ([$defaults, $cache] as $trigger)
+		{
+			$this->Write($directory . $trigger . '.sql', "CREATE OR REPLACE TRIGGER $trigger AFTER INSERT ON products FOR EACH ROW EXECUTE FUNCTION trg_{$trigger}();");
+		}
+		foreach ($deferred as $trigger)
+		{
+			$this->Remove($directory . $trigger . '.sql', "trigger:products/$trigger 99.0.1");
+		}
+		$this->Release(new ReleaseOptions(AllowObjectDowngrade: true), new ImageKey('99.0.1'));
+		$this->assertSame([], $this->Column($constraints));
+		$this->assertSame([], SchemaState::Pins($this->Pdo));
+		$this->assertSame([$defaults, $cache], $this->Column(<<<'SQL'
+			SELECT tgname FROM pg_trigger WHERE tgrelid = 'products'::regclass
+				AND tgfoid IN ('trg_products_default_qu_conversions_ins()'::regprocedure, 'trg_products_ins()'::regprocedure)
+				AND tgtype = 5 AND tgenabled = 'O' AND tgqual IS NULL ORDER BY tgname
+			SQL));
 	}
 
 	/** A removal needs a line in removed.list; a file that is merely gone stops the release. */

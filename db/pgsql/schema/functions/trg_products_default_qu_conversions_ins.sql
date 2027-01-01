@@ -12,7 +12,13 @@ BEGIN
 	-- A lookup can edit a default or add an override after this trigger.
 	-- The product owns its unique name now. Lock the graph before writing
 	-- the first pair, while a row conflict can still release all unit locks.
-	IF current_setting('victual.barcode_conversion', true) = 'on' AND NEW.qu_id_purchase <> NEW.qu_id_stock THEN
+	-- A deferred event retains the original NEW. Never use its offer or lock
+	-- its old graph for a product that now has a different name or units.
+	IF current_setting('victual.barcode_conversion', true) = 'on' AND NEW.qu_id_purchase <> NEW.qu_id_stock
+		AND EXISTS (SELECT FROM products p WHERE p.id = NEW.id AND p.name = NEW.name
+			AND p.qu_id_purchase = NEW.qu_id_purchase AND p.qu_id_stock = NEW.qu_id_stock
+			AND p.qu_id_consume IS NOT DISTINCT FROM NEW.qu_id_consume
+			AND p.qu_id_price IS NOT DISTINCT FROM NEW.qu_id_price) THEN
 		PERFORM public.lock_conversion_creation_paths(NEW.qu_id_purchase, NEW.qu_id_stock,
 			COALESCE(NEW.qu_id_consume, NEW.qu_id_stock), COALESCE(NEW.qu_id_price, NEW.qu_id_purchase));
 		-- A nested product save cannot use another product's factor. The hint

@@ -1821,6 +1821,92 @@ PLUGIN);
 			WHERE product_id IS NULL AND from_qu_id = $purchase AND to_qu_id = $stock")->fetchColumn());
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'no product marked for deferral')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'another product marked for deferral')]
+	public function testUnmarkedLookupAppliesItsOfferedFactorBeforeTheBarcodeWithAllConstraintsDeferred(bool $otherProductMarked): void
+	{
+		[$x, $purchase, $stock, $consume, $y] = self::lookupDefaultChain(true);
+		$migrator = self::MigratorPdo();
+		$mark = $otherProductMarked ? "SET LOCAL victual.barcode_product_name = 'a different product';" : '';
+		$migrator->exec("CREATE FUNCTION defer_lookup_constraints() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				SET CONSTRAINTS ALL DEFERRED;
+				$mark
+				RETURN NULL;
+			END \$\$;
+			CREATE TRIGGER defer_lookup_constraints BEFORE INSERT ON products
+			FOR EACH STATEMENT EXECUTE FUNCTION defer_lookup_constraints();
+			CREATE FUNCTION check_defaults_before_barcode() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				IF (SELECT factor FROM quantity_unit_conversions
+					WHERE product_id = NEW.product_id AND from_qu_id = $purchase AND to_qu_id = $stock) IS DISTINCT FROM 0.5
+					OR (SELECT factor::double precision FROM cache__quantity_unit_conversions_resolved
+					WHERE product_id = NEW.product_id AND from_qu_id = $x AND to_qu_id = $y) IS DISTINCT FROM power(2::double precision, 1022)
+				THEN
+					RAISE EXCEPTION 'Expected the offered factor and its cached chain before inserting the barcode';
+				END IF;
+				RETURN NEW;
+			END \$\$;
+			CREATE TRIGGER check_defaults_before_barcode BEFORE INSERT ON product_barcodes
+			FOR EACH ROW EXECUTE FUNCTION check_defaults_before_barcode()");
+		try
+		{
+			$response = self::addLookupProduct($purchase, $stock, $consume, 0.5);
+			self::assertSame(200, $response['status'], json_encode($response['body']));
+			$barcode = self::$db->prepare('SELECT product_id FROM product_barcodes WHERE barcode = ?');
+			$barcode->execute(["952952952$purchase"]);
+			self::assertSame((int)$response['body']['id'], $barcode->fetchColumn());
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER check_defaults_before_barcode ON product_barcodes; DROP FUNCTION check_defaults_before_barcode();
+				DROP TRIGGER defer_lookup_constraints ON products; DROP FUNCTION defer_lookup_constraints()');
+		}
+	}
+
+	public function testMarkedProductWithoutExplicitValidationRefusesAtCommitAndRollsBackTheBarcode(): void
+	{
+		$units = self::lookupDefaultChain(true);
+		[, $purchase, $stock, $consume] = $units;
+		$before = self::touching($units);
+		$name = "CCR deferred product $purchase";
+		$barcode = "952952952$purchase";
+		$db = self::$db;
+		$db->beginTransaction();
+		try
+		{
+			$db->exec('SET CONSTRAINTS products_default_qu_conversions_deferred, products_ins_deferred DEFERRED');
+			$db->prepare("SELECT set_config('victual.barcode_product_name', ?, true)")->execute([$name]);
+			$insert = $db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+				VALUES (?, ?, ?, ?, ?, ?) RETURNING id');
+			$insert->execute([$name, self::$locationId, $purchase, $stock, $consume, $stock]);
+			$product = (int)$insert->fetchColumn();
+			$db->exec("SET LOCAL victual.barcode_product_name = ''");
+			$db->prepare('INSERT INTO product_barcodes (product_id, barcode) VALUES (?, ?)')->execute([$product, $barcode]);
+			self::assertSame($before, self::touching($units), 'Both product triggers are still deferred');
+
+			try
+			{
+				$db->commit();
+				self::fail('The deferred product default must refuse the out-of-range chain at commit');
+			}
+			catch (\PDOException $ex)
+			{
+				self::assertSame('VQ952', $ex->errorInfo[0]);
+			}
+		}
+		finally
+		{
+			if ($db->inTransaction())
+			{
+				$db->rollBack();
+			}
+		}
+		self::assertFalse($db->query("SELECT id FROM products WHERE id = $product")->fetchColumn());
+		self::assertFalse($db->query("SELECT id FROM product_barcodes WHERE barcode = '$barcode'")->fetchColumn());
+		self::assertSame($before, self::touching($units));
+	}
+
 	/** With a 1:1 purchase default, X -> purchase -> stock [-> consume] -> Y reaches 2^1023. */
 	private static function lookupDefaultChain(bool $distinctConsume): array
 	{

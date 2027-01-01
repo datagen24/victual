@@ -8,7 +8,7 @@
 # The invented release has three migrations, numbered after the last one of this tree. The script
 # prints the first number. They are:
 #   1st   a column on stock that a new view reads, so the view has to wait for it
-#   2nd   a changed column on products, which 26 views read, and a data change
+#   2nd   a change to a products column read by products_view, and a data change
 #   3rd   a new table, and a data change on stock_log, whose triggers read views
 # and a new function and view, a changed view and a changed function below the price caches.
 
@@ -35,8 +35,9 @@ SQL
 
 cat > "$(numbered 2)" <<'SQL'
 -- @alters products
--- PostgreSQL refuses this while a view reads the column.
-ALTER TABLE products ALTER COLUMN name TYPE TEXT COLLATE "C";
+-- products_view depends on description. The runner drops dependent views,
+-- but it must keep the insert triggers that now depend on name (ADR-0072).
+ALTER TABLE products ALTER COLUMN description TYPE TEXT COLLATE "C";
 ALTER TABLE products ADD COLUMN rehearsal_grade TEXT NOT NULL DEFAULT 'none';
 -- These read views that are gone until the managed files are applied. The new column concerns none.
 ALTER TABLE products DISABLE TRIGGER cascade_change_qu_id_stock;
