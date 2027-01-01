@@ -37,6 +37,24 @@ final class PermissionCatalogTest extends PgsqlSchemaTestCase
 		self::assertSame('Service accounts', $entries['SERVICE_ACCOUNTS_MANAGE']['resource']);
 	}
 
+	public function testKeyPresetsCopyExplicitIdsAndReadOnlyNeverSelectsABundle(): void
+	{
+		$catalog = PermissionCatalog::Editor()['catalog'];
+		$presets = PermissionCatalog::KeyPresets($catalog);
+		self::assertContains($catalog['STOCK_CONSUME']['id'], $presets['consume']);
+		self::assertNotContains($catalog['STOCK_PURCHASE']['id'], $presets['consume']);
+		self::assertContains($catalog['SHOPPING_LIST_ITEMS_CREATE']['id'], $presets['shopping']);
+		self::assertContains($catalog['PRODUCTS_READ']['id'], $presets['read']);
+		foreach ($catalog as $name => $entry)
+		{
+			if (in_array($entry['id'], $presets['read'], true))
+			{
+				self::assertSame([], $entry['includes'], $name);
+				self::assertMatchesRegularExpression('/_(READ|VIEW)$/D', $name);
+			}
+		}
+	}
+
 	public function testLocalizedPermissionsFallBackToEnglishForUntranslatedNames(): void
 	{
 		$entries = PermissionCatalog::Entries('de');

@@ -577,6 +577,7 @@ that is new or changed since 0322 names the issue instead.
 | `trg_delete_calendar_keys` (trigger `delete_calendar_keys`) | function + trigger | 0334, issue #1111 | `service-packages.sql` |
 | `victual_auth.pin_service_key` (trigger `pin_service_key`) | function + trigger | 0334, issue #1111 | `service-packages.sql`, `045-principal-context.sql` |
 | `users` agent account constraints | table | 0335, issue #1111 | `agent-accounts.sql` |
+| `api_keys.scoped`, `api_key_permissions`, `api_key_permissions_resolved` | tables and view | 0336, issue #1391 | `key-permissions.sql`, `045-principal-context.sql` |
 | `victual_auth.current_principal` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.user_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.effective_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |

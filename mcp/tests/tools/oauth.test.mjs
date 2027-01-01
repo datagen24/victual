@@ -611,6 +611,23 @@ test("all tools respect the key ceiling and OAuth lists only tools the user coul
   assert.deepEqual(await toolNames("abc"), []);
 });
 
+test("a scoped MCP key lists only its effective tools and tracks changes on the next probe", async () => {
+  await enableAllTools();
+  const permissions = ["LOCATIONS_READ", "STOCK_CONSUME", "STOCK_ENTRIES_READ"];
+  victual.state.capabilities = { key_type: "mcp", read_only: false, scoped: true, permissions, user_permissions: permissions };
+  assert.deepEqual(await toolNames("abc"), ["list_locations", "consume_product"]);
+
+  victual.state.capabilities.read_only = true;
+  assert.deepEqual(await toolNames("abc"), ["list_locations"]);
+
+  // The owner loses the stock read required for the booking response.
+  const remaining = ["LOCATIONS_READ", "STOCK_CONSUME"];
+  victual.state.capabilities = { key_type: "mcp", read_only: false, scoped: true, permissions: remaining, user_permissions: remaining };
+  assert.deepEqual(await toolNames("abc"), ["list_locations"]);
+  victual.state.capabilities = { key_type: "mcp", read_only: false, scoped: true, permissions: [], user_permissions: [] };
+  assert.deepEqual(await toolNames("abc"), []);
+});
+
 test("the five household roles see their own tools and only eligible calls ask for consent", async () => {
   await enableAllTools();
   // McpAuthTest checks these permissions against each role's real /api/user/capabilities response.

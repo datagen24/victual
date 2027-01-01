@@ -97,7 +97,9 @@ const ENGINE_EXCLUSIVE_TABLES = ['files', 'roles', 'role_permissions', 'user_rol
  // PostgreSQL-only application data checked by pgTAP 044 and PHPUnit.
  'user_identities', 'oauth_clients', 'oauth_grants', 'oauth_signing_keys', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings',
  // ADR-0057 decision 4, migration 0333. The SQLite line predates user groups.
- 'user_groups', 'group_members', 'group_roles'];
+ 'user_groups', 'group_members', 'group_roles',
+ // ADR-0044, migration 0336. Frozen SQLite keys have no permission selections.
+ 'api_key_permissions'];
 
 $sqlitePath = getenv('MIGRATEDIFF_SQLITE_PATH');
 $pgsqlDsn = getenv('MIGRATEDIFF_PGSQL_DSN');

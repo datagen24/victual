@@ -474,6 +474,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'CurrentStockResponse.is_aggregated_amount' => 'stock_current',
 		'CurrentStockResponse.value_incomplete' => 'stock_current',
 		'CurrentUserCapabilities.read_only' => 'php',
+		'CurrentUserCapabilities.scoped' => 'php',
 		// ADR-0067: LoginRequirement::State() computes two of them in PHP. The third is a BOOLEAN column,
 		// not a 0/1 one, and the driver returns it as a bool.
 		'LoginRequirement.available' => 'php',
@@ -2773,10 +2774,8 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 * are "argued explicitly rather than slipped in"; it is something the design refuses.
 	 * The document claiming otherwise was the only thing saying it might happen.
 	 *
-	 * What still describes a key is `CurrentUserCapabilities`, which answers `key_type` and
-	 * `read_only` about the calling credential rather than any stored row - the shape
-	 * issue #208 actually gave a route to. `/manageapikeys` renders the rows themselves and
-	 * is untouched, as the journal's Blade pages were.
+	 * CurrentUserCapabilities reports key_type, read_only and scoped for the calling
+	 * credential. The /manageapikeys page renders the rows themselves.
 	 */
 	public function testTheCredentialSchemasStayDeleted(): void
 	{
@@ -2799,6 +2798,8 @@ class WireContractTest extends PgsqlSchemaTestCase
 		// that fails rather than the reachability walk above.
 		self::assertSame(['api_keys'], $spec['components']['schemas']['ExposedEntityNoListing']['enum']);
 		self::assertNotContains('sessions', $spec['components']['schemas']['ExposedEntity']['enum']);
+		self::assertNotContains('api_key_permissions', $spec['components']['schemas']['ExposedEntity']['enum']);
+		self::assertNotContains('api_key_permissions_resolved', $spec['components']['schemas']['ExposedEntity']['enum']);
 	}
 
 	// ----------------------------------------------------------------------- the document

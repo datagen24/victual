@@ -9,12 +9,20 @@ use Victual\Controllers\Users\User;
 class RolesService extends BaseService
 {
 	/** Serialize authorization checks with all writes that can change their answer. */
-	public function Mutate($request, string $permission, callable $work)
+	public function WithGrantLock(callable $work)
 	{
-		return DatabaseService::GetInstance()->InTransaction(function () use ($request, $permission, $work)
+		return DatabaseService::GetInstance()->InTransaction(function () use ($work)
 		{
 			DatabaseService::GetInstance()->GetDbConnectionRaw()->exec(
 				'LOCK TABLE user_permissions, user_roles, role_permissions, user_groups, group_members, group_roles IN SHARE ROW EXCLUSIVE MODE');
+			return $work();
+		});
+	}
+
+	public function Mutate($request, string $permission, callable $work)
+	{
+		return $this->WithGrantLock(function () use ($request, $permission, $work)
+		{
 			User::CheckPermission($request, $permission);
 			$result = $work();
 			UsersService::GetInstance()->CheckAgentAdministrators();

@@ -208,7 +208,7 @@ class GenericEntityApiController extends BaseApiController
 	 * DELETE /api/objects/{entity}/{objectId} - deletes the given object.
 	 * Requires an entity-dependent permission (as in AddObject), answered with 403
 	 * when missing; owners can revoke their own keys. Other keys require API_KEYS_DELETE
-	 * and the right to administer their owner.
+	 * and the right to administer their owner. A scoped key can revoke only itself.
 	 * Returns 204 on success, 404 when the object does not exist, or a 400 error
 	 * response for an invalid/undeletable entity or a location that still has child
 	 * locations.
@@ -219,18 +219,20 @@ class GenericEntityApiController extends BaseApiController
 			&& $this->IsValidExposedEntity($args['entity']) && !$this->IsEntityWithNoDelete($args['entity']))
 		{
 			$row = $this->DB->{$args['entity']}($args['objectId']);
-			if ($row == null || ($args['entity'] === 'api_keys' && !in_array($row->key_type, ApiKeyService::USER_MANAGED_KEY_TYPES, true)))
+			if ($row == null)
 			{
 				return $this->GenericErrorResponse($response, 'Object not found', 404);
 			}
 
-			// For another owner, check both the deletion grant and the target. Otherwise
-			// anybody could delete anybody's keys, as the ids are sequential.
-			// Keys of other users are answered with the same "not found" response as
-			// non-existing ones, so that this can't be used to enumerate valid ids.
-			if ($args['entity'] == 'api_keys' && $row->user_id != VICTUAL_USER_ID)
+			// Hide inaccessible key ids. Even an administrator's scoped key may
+			// revoke only itself (ADR-0044 decision 7).
+			if ($args['entity'] === 'api_keys')
 			{
-				if (!User::HasPermissions(User::PERMISSION_API_KEYS_DELETE) || !User::MayAdminister((int)$row->user_id))
+				$keys = ApiKeyService::GetInstance();
+				if (!in_array($row->key_type, ApiKeyService::USER_MANAGED_KEY_TYPES, true)
+					|| ($keys->ActingKeyIsScoped() && (int)$keys->GetActingApiKey()->id !== (int)$row->id)
+					|| ($row->user_id != VICTUAL_USER_ID
+						&& (!User::HasPermissions(User::PERMISSION_API_KEYS_DELETE) || !User::MayAdminister((int)$row->user_id))))
 				{
 					return $this->GenericErrorResponse($response, 'Object not found', 404);
 				}

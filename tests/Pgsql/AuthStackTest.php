@@ -171,6 +171,23 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		return $key;
 	}
 
+	/** @return array{int, array} Key id and request options for a scoped key. */
+	private static function scopedKey(int $userId, array $permissions, string $type = ApiKeyService::API_KEY_TYPE_DEFAULT, bool $readOnly = false): array
+	{
+		$key = self::issueKey($userId, $type, '+30 days');
+		$mark = self::$db->prepare('UPDATE api_keys SET scoped = 1, read_only = ? WHERE api_key = ? RETURNING id');
+		$mark->execute([$readOnly ? 1 : 0, ApiKeyService::HashKey($key)]);
+		$id = (int)$mark->fetchColumn();
+		$grant = self::$db->prepare('INSERT INTO api_key_permissions (api_key_id, permission_id) SELECT ?, id FROM permission_hierarchy WHERE name = ?');
+		foreach ($permissions as $permission)
+		{
+			$grant->execute([$id, $permission]);
+			self::assertSame(1, $grant->rowCount(), $permission);
+		}
+
+		return [$id, ['headers' => ['VICTUAL-API-KEY' => $key, 'VICTUAL-API-KEY-TYPE' => $type]]];
+	}
+
 	/** Creates a sessions row directly, storing the key's hash as SessionService does, and returns the key. */
 	private static function issueSession(int $userId, string $expiryOffset): string
 	{
@@ -834,6 +851,107 @@ class AuthStackTest extends PgsqlSchemaTestCase
 
 		self::assertSame(302, $response['status']);
 		self::assertStringEndsWith('/login', self::header($response, 'Location'));
+	}
+
+	/** ADR-0044. Both middleware backends use the same intersection, including for an MCP key. */
+	public function testScopedKeyTracksOwnerDemotionAndFiltersBothCapabilityLists(): void
+	{
+		self::createUser(9670, 'authstack-scope');
+		self::grantAdmin(9670);
+		[$id, $key] = self::scopedKey(9670, ['STOCK_VIEW'], ApiKeyService::API_KEY_TYPE_MCP);
+		$capabilities = static function (array $options): array {
+			$result = self::send('GET', '/api/user/capabilities', $options);
+			self::assertSame(200, $result['status'], $result['body']);
+			$answer = json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertTrue($answer['scoped']);
+			self::assertSame('mcp', $answer['key_type']);
+			self::assertSame($answer['permissions'], $answer['user_permissions']);
+			return $answer['permissions'];
+		};
+
+		$expected = self::$db->query("SELECT name FROM permission_tree WHERE id = (SELECT id FROM permission_hierarchy WHERE name = 'STOCK_VIEW')")
+			->fetchAll(PDO::FETCH_COLUMN);
+		sort($expected);
+		self::assertContains('STOCK_ENTRIES_READ', $expected);
+		foreach ([$key, $key + ['settings' => self::proxySettings()]] as $options)
+		{
+			self::assertSame($expected, $capabilities($options));
+			self::assertSame(200, self::send('GET', '/api/stock', $options)['status']);
+			self::assertSame(403, self::send('GET', '/api/users', $options)['status']);
+		}
+
+		// The owner loses ADMIN, then receives one selected and one unrelated permission.
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = 9670');
+		self::assertSame([], $capabilities($key));
+		self::assertSame(403, self::send('GET', '/api/stock', $key)['status']);
+		self::$db->exec("INSERT INTO user_permissions (user_id, permission_id)
+			SELECT 9670, id FROM permission_hierarchy WHERE name IN ('STOCK_ENTRIES_READ', 'USER_ACCOUNTS_READ')");
+		self::assertSame(['STOCK_ENTRIES_READ'], $capabilities($key));
+		self::assertSame(403, self::send('GET', '/api/users', $key)['status']);
+
+		// Even a damaged scope with no remaining selections cannot become a full key.
+		self::$db->exec("DELETE FROM api_key_permissions WHERE api_key_id = $id");
+		self::assertSame([], $capabilities($key));
+		self::assertSame(403, self::send('GET', '/api/stock', $key)['status']);
+	}
+
+	public function testScopedKeyCanConsumeWithoutPurchasingOrSeeingPrices(): void
+	{
+		self::$db->exec("INSERT INTO locations (id, name) VALUES (9671, 'Scope shelf')");
+		self::$db->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9671, 'Scope piece', 'Scope pieces')");
+		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+			VALUES (9671, 'Scope rice', 9671, 9671, 9671, 9671, 9671)");
+		[, $key] = self::scopedKey(self::ADMIN_USER_ID, ['STOCK_CONSUME', 'STOCK_ENTRIES_READ', 'STOCK_JOURNAL_READ']);
+		$sibling = ['headers' => ['VICTUAL-API-KEY' => self::$adminKey]];
+		$purchase = ['body' => ['amount' => 10, 'price' => 3]];
+		$path = '/api/stock/products/9671';
+		$added = self::send('POST', "$path/add", $sibling + $purchase);
+		self::assertSame(200, $added['status'], $added['body']);
+		self::assertSame(403, self::send('POST', "$path/add", $key + $purchase)['status']);
+		$consumed = self::send('POST', "$path/consume", $key + ['body' => ['amount' => 1, 'spoiled' => false]]);
+		self::assertSame(200, $consumed['status'], $consumed['body']);
+		self::assertSame(9, (int)self::$db->query('SELECT sum(amount) FROM stock WHERE product_id = 9671')->fetchColumn());
+		foreach ([[$key, false], [$sibling, true]] as [$options, $prices])
+		{
+			$journal = self::send('GET', '/api/objects/stock_log', $options);
+			self::assertSame(200, $journal['status'], $journal['body']);
+			$rows = json_decode($journal['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertNotEmpty($rows);
+			foreach ($rows as $row)
+			{
+				self::assertSame($prices, array_key_exists('price', $row));
+			}
+		}
+	}
+
+	/** Even ADMIN cannot override the self-revocation rule or the read-only flag. */
+	public function testScopedKeyCanRevokeOnlyItselfAndCannotCreateEditOrListKeys(): void
+	{
+		[$id, $key] = self::scopedKey(self::ADMIN_USER_ID, ['ADMIN']);
+		[$sibling, $readOnly] = self::scopedKey(self::ADMIN_USER_ID, ['ADMIN'], readOnly: true);
+		[$other] = self::scopedKey(self::SESSION_USER_ID, ['ADMIN']);
+		$path = '/api/objects/api_keys';
+		self::assertSame(404, self::send('DELETE', "$path/$sibling", $key)['status']);
+		self::assertSame(404, self::send('DELETE', "$path/$other", $key)['status']);
+		self::assertSame(403, self::send('DELETE', "$path/$sibling", $readOnly)['status']);
+		foreach (['api_keys', 'api_key_permissions', 'api_key_permissions_resolved'] as $entity)
+		{
+			$objects = "/api/objects/$entity";
+			self::assertSame(400, self::send('GET', $objects, $key)['status'], $entity);
+			self::assertSame(400, self::send('GET', "$objects/$id", $key)['status'], $entity);
+			self::assertSame(400, self::send('POST', $objects, $key + ['body' => ['user_id' => self::ADMIN_USER_ID]])['status'], $entity);
+			self::assertSame(400, self::send('PUT', "$objects/$id", $key + ['body' => ['scoped' => 0]])['status'], $entity);
+		}
+		foreach (['/manageapikeys/new', "/manageapikeys/$sibling/rotate"] as $page)
+		{
+			$response = self::send('POST', $page, $key);
+			self::assertSame(302, $response['status'], $page);
+			self::assertStringEndsWith('/login', self::header($response, 'Location'));
+		}
+
+		self::assertSame(204, self::send('DELETE', "$path/$id", $key)['status']);
+		self::assertSame(401, self::send('GET', '/api/user', $key)['status']);
+		self::assertSame(200, self::send('GET', '/api/user', $readOnly)['status']);
 	}
 
 	// --- SessionAuthenticator and SessionCookie ----------------------------------------

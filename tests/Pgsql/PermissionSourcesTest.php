@@ -86,6 +86,22 @@ class PermissionSourcesTest extends PgsqlSchemaTestCase
 		$this->service->Explain('key', 9204);
 	}
 
+	public function testKeySelectionExplainsIneffectiveGrantsAndExcludesUnselectedOwnerRights(): void
+	{
+		self::Pdo()->exec("INSERT INTO api_keys (id, user_id, api_key, expires, scoped) VALUES
+			(9201, 9001, 'secret-key', now() + interval '1 hour', 1);
+			INSERT INTO api_key_permissions SELECT 9201, id FROM permission_hierarchy WHERE name IN ('PRODUCTS_READ', 'LOCATIONS_READ');
+			INSERT INTO user_permissions (user_id, permission_id) SELECT 9001, id FROM permission_hierarchy WHERE name = 'PRODUCTS_CREATE'");
+		$leaves = $this->Leaves('key', 9201);
+		self::assertSame(['LOCATIONS_READ', 'PRODUCTS_READ'], array_keys($leaves));
+		self::assertTrue($leaves['PRODUCTS_READ']['effective']);
+		self::assertSame(['direct', 'key'], array_column($leaves['PRODUCTS_READ']['sources'], 'type'));
+		self::assertSame('The owner does not hold this permission', $leaves['LOCATIONS_READ']['reason']);
+		self::assertFalse($leaves['LOCATIONS_READ']['effective']);
+		self::Pdo()->exec("UPDATE api_keys SET expires = now() WHERE id = 9201");
+		self::assertSame('The key expired', $this->Leaves('key', 9201)['LOCATIONS_READ']['reason']);
+	}
+
 	public function testDeletingAUserKeyAlsoRemovesItsExplanation(): void
 	{
 		self::Pdo()->exec("INSERT INTO api_keys (id, user_id, api_key, expires)

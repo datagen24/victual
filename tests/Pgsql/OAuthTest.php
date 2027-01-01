@@ -1044,6 +1044,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 
 		$read = $capabilities(['victual:read.base']);
 		self::assertNull($read['key_type']);
+		self::assertFalse($read['scoped']);
 		self::assertTrue($read['read_only']);
 		self::assertContains('STOCK_ENTRIES_READ', $read['permissions']);
 		self::assertNotContains('STOCK_VIEW', $read['permissions']);
@@ -1064,7 +1065,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame([], $capabilities([])['permissions']);
 
 		$key = self::send('GET', '/api/user/capabilities', ['VICTUAL-API-KEY' => self::$apiKey])['json'];
-		self::assertSame($key['user_permissions'], $key['permissions'], 'nothing limits a key');
+		self::assertSame($key['user_permissions'], $key['permissions'], 'an unscoped key sees all owner permissions');
 	}
 
 	/** Every permission a bundle names exists, and none reaches users, roles, groups, keys, labels administration or ADMIN. */

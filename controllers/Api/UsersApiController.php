@@ -712,12 +712,12 @@ class UsersApiController extends BaseApiController
 
 	/**
 	 * GET /api/user/capabilities - what the acting credential may do, about itself (issue
-	 * #208, docs/mcp-interface-spec.md §4.2 item 5): `{ key_type, read_only, permissions, user_permissions }`.
+	 * #208, docs/mcp-interface-spec.md §4.2 item 5): `{ key_type, read_only, scoped, permissions, user_permissions }`.
 	 *
 	 * `key_type` is the type of the API key that authenticated the request, or null for a
-	 * session or any other credential that is not a key. `permissions` is the acting user's
-	 * resolved permission names, sorted - resolved, so ADMIN brings every leaf it implies,
-	 * which is what a caller asking "may I call the route that checks X" needs.
+	 * session or any other credential that is not a key. `permissions` lists the resolved
+	 * grants available to the credential, sorted. A key with `scoped` set has a fixed
+	 * selection of grants. Neither list reveals the owner's grants outside that scope.
 	 *
 	 * An access token's scopes narrow `permissions`, and `user_permissions` is what the user
 	 * holds regardless. The difference is what more scope would reach, which is how the sidecar
@@ -734,15 +734,22 @@ class UsersApiController extends BaseApiController
 	{
 		return $this->HandleApiCall($response, function () use ($response)
 		{
-			$apiKey = ApiKeyService::GetInstance()->GetActingApiKey();
+			$keys = ApiKeyService::GetInstance();
+			$apiKey = $keys->GetActingApiKey();
+			$grant = AccessTokenGrants::GetInstance()->GetActing();
 			$permissions = User::ResolvedPermissionNames((int)VICTUAL_USER_ID);
 			sort($permissions);
-			$userPermissions = User::HeldPermissionNames((int)VICTUAL_USER_ID);
-			sort($userPermissions);
+			$userPermissions = $permissions;
+			if ($grant !== null)
+			{
+				$userPermissions = User::HeldPermissionNames((int)VICTUAL_USER_ID);
+				sort($userPermissions);
+			}
 
 			return $this->ApiResponse($response, [
 				'key_type' => $apiKey === null ? null : (string)$apiKey->key_type,
-				'read_only' => ApiKeyService::GetInstance()->ActingKeyIsReadOnly() || AccessTokenGrants::GetInstance()->GetActing()?->IsReadOnly() === true,
+				'read_only' => $keys->ActingKeyIsReadOnly() || $grant?->IsReadOnly() === true,
+				'scoped' => $keys->ActingKeyIsScoped(),
 				'permissions' => $permissions,
 				'user_permissions' => $userPermissions
 			]);

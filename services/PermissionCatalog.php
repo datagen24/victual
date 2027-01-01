@@ -14,6 +14,15 @@ use Victual\Controllers\Users\User;
  */
 final class PermissionCatalog
 {
+	// Key presets copy grants into the editor. These are not authorization checks.
+	private const PERMISSION_KEY_PRESETS = [
+		'shopping' => [
+			...StockController::SHOPPING_LIST_READS,
+			'SHOPPING_LIST_ITEMS_CREATE', 'SHOPPING_LIST_ITEMS_UPDATE', 'SHOPPING_LIST_ITEMS_DELETE',
+		],
+		'consume' => ['STOCK_CONSUME', ...StockController::BOOKING_READS],
+	];
+
 	private const PERMISSION_GROUPS = [
 		'Administration' => [
 			'All features' => ['ADMIN'],
@@ -378,5 +387,35 @@ final class PermissionCatalog
 		}
 
 		return $entries;
+	}
+
+	/** Read and view bundles may include writes. Offer only their read leaves. */
+	public static function KeyPresets(array $catalog): array
+	{
+		$presets = ['read' => []];
+		foreach ($catalog as $name => $entry)
+		{
+			if (!$entry['includes'] && preg_match('/_(READ|VIEW)$/D', $name))
+			{
+				$presets['read'][] = $entry['id'];
+			}
+		}
+		foreach (self::PERMISSION_KEY_PRESETS as $preset => $names)
+		{
+			$presets[$preset] = array_map(static fn ($name) => $catalog[$name]['id'], $names);
+		}
+		return $presets;
+	}
+
+	/** Group the catalog without changing the parent links used to resolve grants. */
+	public static function Editor(): array
+	{
+		$catalog = self::Entries();
+		$groups = [];
+		foreach ($catalog as $name => $entry)
+		{
+			$groups[$entry['feature']][$entry['resource']][] = $name;
+		}
+		return ['catalog' => $catalog, 'permissionGroups' => $groups];
 	}
 }

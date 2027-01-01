@@ -80,10 +80,21 @@ class ApiKeyAuthenticator extends Authenticator
 
 			if ($apiKeyRow !== null)
 			{
+				$user = UsersService::GetInstance()->FindUser((int)$apiKeyRow->user_id);
+				if ($user === null)
+				{
+					return null;
+				}
+
 				$apiKeyService->SetActingApiKey($apiKeyRow);
+				if ($apiKeyService->ActingKeyIsScoped())
+				{
+					// The service already expanded the selected grants. An empty scope allows nothing.
+					User::LimitCredentialTo($apiKeyService->ActingKeyPermissions(), false);
+				}
 				$this->Principal = PrincipalReference::ApiKey((int)$apiKeyRow->id);
 
-				return UsersService::GetInstance()->FindUser((int)$apiKeyRow->user_id);
+				return $user;
 			}
 		}
 

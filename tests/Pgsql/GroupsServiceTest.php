@@ -159,6 +159,19 @@ class GroupsServiceTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testRolePreviewCountsOnlyKeysThatCouldGainTheNewPermission(): void
+	{
+		$this->groups->SetMembers($this->request, $this->id, [9001]);
+		self::Pdo()->exec("INSERT INTO api_keys (id, user_id, api_key, expires, scoped) VALUES
+			(9201, 9001, 'product', now() + interval '1 day', 1),
+			(9202, 9001, 'other', now() + interval '1 day', 1),
+			(9203, 9001, 'empty', now() + interval '1 day', 1);
+			INSERT INTO api_key_permissions SELECT 9201, id FROM permission_hierarchy WHERE name = 'PRODUCTS_READ';
+			INSERT INTO api_key_permissions SELECT 9202, id FROM permission_hierarchy WHERE name = 'LOCATIONS_READ'");
+		$impact = $this->groups->SetRoles($this->request, $this->id, [9101], true);
+		self::assertSame([9201], $impact['users'][0]['api_key_ids']);
+	}
+
 	public function testRoleDeletionPreviewRemovesAllAssignmentsButKeepsOverlappingGrants(): void
 	{
 		$this->groups->SetRoles($this->request, $this->id, [9101]);

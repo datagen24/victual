@@ -6,7 +6,7 @@
 -- fixture_* functions stand in for what no migration has added yet. Each goes through the real
 -- victual_auth functions, and is replaced by the real thing's own tests when that lands:
 --
---   fixture_establish()       a scoped API key (plan 37) and establish_token() (plan 47)
+--   fixture_establish()       establish_token() (plan 47)
 --   fixture_note_add()        a domain write behind require_write() (issues 1167 to 1172)
 --   fixture_notes             a table whose direct writes were revoked (issue 1182)
 --   fixture_read_policy()     the read-policy function (issue 1180)
@@ -58,6 +58,15 @@ INSERT INTO api_keys (id, api_key, user_id, expires, key_type, read_only) VALUES
 	(9038, 'principal-worker-unpaired', 9001, now() + interval '1 day', 'label-worker', 0),
 	(9039, 'principal-worker-session-over', 9001, now() + interval '1 day', 'label-worker', 0),
 	(9040, 'principal-worker-inactive', 9001, now() + interval '1 day', 'label-worker', 0);
+INSERT INTO api_keys (id, api_key, user_id, expires, key_type, scoped, read_only) VALUES
+	(9028, 'principal-scoped', 9001, now() + interval '1 day', 'default', 1, 0),
+	(9029, 'principal-scoped-mcp', 9001, now() + interval '1 day', 'mcp', 1, 0),
+	(9030, 'principal-empty', 9001, now() + interval '1 day', 'default', 1, 0),
+	(9043, 'principal-scoped-reader', 9002, now() + interval '1 day', 'mcp', 1, 1);
+INSERT INTO api_key_permissions (api_key_id, permission_id)
+SELECT v.api_key_id, h.id FROM (VALUES (9028, 'STOCK_VIEW'), (9029, 'STOCK_PURCHASE'),
+	(9043, 'STOCK_VIEW'), (9043, 'STOCK_PURCHASE')) v(api_key_id, name)
+JOIN permission_hierarchy h ON h.name = v.name;
 INSERT INTO label_workers (id, name, configuration_mode, active) VALUES (9041, 'principal-active', 'paired', 1), (9042, 'principal-inactive', 'declared', 0);
 INSERT INTO label_worker_sessions (id, worker_id, created_by_user_id, expires_at, revoked_at) VALUES
 	(9051, 9041, 9001, now() + interval '1 day', NULL),

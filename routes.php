@@ -202,6 +202,7 @@ $app->group('', function (RouteCollectorProxy $group)
 	// It only creates the successor; retiring the predecessor stays the existing DELETE
 	// action on its own row, deliberately, so that never happens as a side effect of this.
 	$group->post('/manageapikeys/{id}/rotate', [OpenApiController::class, 'RotateApiKey']);
+	$group->post('/manageapikeys/{id}/replace', [OpenApiController::class, 'ReplaceApiKey']);
 });
 
 $app->group('/api', function (RouteCollectorProxy $group)

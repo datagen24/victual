@@ -140,9 +140,9 @@ class ApiKeyService extends BaseService
 	}
 
 	/**
-	 * Creates a new random API key for the current user and returns it.
+	 * Creates a random key after the controller checks the selected grants.
 	 *
-	 * A regular key (API_KEY_TYPE_DEFAULT) gets a real, finite expiry: $lifetimeDays when
+	 * A regular or MCP key gets a real, finite expiry: $lifetimeDays when
 	 * given, clamped to VICTUAL_API_KEY_MAX_LIFETIME_DAYS, or that maximum when omitted
 	 * (issue #130, sweep S11's expiry half). Every other key type keeps the year-2999
 	 * expiry this always set - the calendar sharing key and the label worker/verifier/
@@ -150,35 +150,54 @@ class ApiKeyService extends BaseService
 	 * latter through ADR-0019's paired rotation, in LabelWorkerCredentialService, which
 	 * writes api_keys directly and never calls this method) and are untouched by it.
 	 *
-	 * @param int|null $lifetimeDays Regular keys only; null means the configured maximum
-	 * @param int|null $rotatedFromId The predecessor this key replaces, for RotateApiKey()
-	 * @param int|null $ownerId Row owner; null means the current user (every caller except
-	 *                          RotateApiKey(), which passes the predecessor's owner - an
-	 *                          admin rotating someone else's key must not mint a row owned
-	 *                          by the admin instead of by the key's actual owner
+	 * @param int|null $lifetimeDays User-issued keys only. Null means the configured maximum.
+	 * @param int|null $ownerId Row owner. Null means the current user.
+	 * @param int[]|null $permissionIds Direct grants. Null keeps the owner's full permissions.
 	 * @return string The newly generated API key
 	 */
-	public function CreateApiKey(string $keyType = self::API_KEY_TYPE_DEFAULT, ?string $description = null, ?int $lifetimeDays = null, ?int $rotatedFromId = null, ?int $ownerId = null, bool $readOnly = false)
+	public function CreateApiKey(string $keyType = self::API_KEY_TYPE_DEFAULT, ?string $description = null, ?int $lifetimeDays = null, ?int $rotatedFromId = null, ?int $ownerId = null, bool $readOnly = false, ?array $permissionIds = null)
 	{
-		$newApiKey = $this->GenerateKey();
+		if ($permissionIds === [] || ($permissionIds !== null && !in_array($keyType, self::USER_ISSUED_KEY_TYPES, true)))
+		{
+			throw new \InvalidArgumentException('A scope requires a regular or MCP key and at least one permission');
+		}
 
-		DatabaseService::GetInstance()->ExecuteCredentialStatement(
-			'INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description, rotated_from_id, read_only) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+		return DatabaseService::GetInstance()->InTransaction(fn () =>
+			$this->IssueKey($keyType, $description, $lifetimeDays, $rotatedFromId, $ownerId ?? VICTUAL_USER_ID, $readOnly, $permissionIds)[0]
+		);
+	}
+
+	/** @return array{0:string,1:int} One-time plaintext and row id. Caller owns the transaction. */
+	private function IssueKey(string $keyType, ?string $description, ?int $lifetimeDays, ?int $rotatedFromId, int $ownerId, bool $readOnly, ?array $permissionIds): array
+	{
+		$db = DatabaseService::GetInstance();
+		$newApiKey = $this->GenerateKey();
+		$keyId = (int)$db->ExecuteCredentialStatement(
+			'INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description, rotated_from_id, read_only, scoped)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
 			[
 				self::StoredValueOf($newApiKey, $keyType),
 				self::HintFor($newApiKey),
-				$ownerId ?? VICTUAL_USER_ID,
+				$ownerId,
 				$this->ExpiryFor($keyType, $lifetimeDays),
 				$keyType,
 				$description,
 				$rotatedFromId,
-				$readOnly ? 1 : 0
+				$readOnly ? 1 : 0,
+				$permissionIds === null ? 0 : 1
 			]
-		);
+		)->fetchColumn();
 
-		// The only moment the plaintext of a regular key exists. The caller shows it once;
-		// nothing can produce it again.
-		return $newApiKey;
+		if ($permissionIds !== null && $permissionIds !== [])
+		{
+			$db->ExecuteCredentialStatement(
+				'INSERT INTO api_key_permissions (api_key_id, permission_id)
+				 SELECT DISTINCT CAST(? AS INTEGER), value::INTEGER FROM jsonb_array_elements_text(CAST(? AS JSONB))',
+				[$keyId, json_encode(array_values($permissionIds), JSON_THROW_ON_ERROR)]
+			);
+		}
+
+		return [$newApiKey, $keyId];
 	}
 
 	/**
@@ -228,16 +247,57 @@ class ApiKeyService extends BaseService
 	 */
 	public function RotateApiKey(int $apiKeyId, ?int $lifetimeDays = null): array
 	{
-		$predecessor = $this->DB->api_keys($apiKeyId);
+		return $this->IssueSuccessor($apiKeyId, $lifetimeDays, false, null);
+	}
 
-		if ($predecessor === null || !in_array($predecessor->key_type, self::USER_ISSUED_KEY_TYPES, true))
+	/** Change permissions by revoking the predecessor in the transaction that issues its replacement. */
+	public function ReplaceApiKey(int $apiKeyId, ?array $permissionIds, ?int $lifetimeDays = null): array
+	{
+		if ($permissionIds === [])
 		{
-			throw new \InvalidArgumentException('Only a regular or MCP API key can be rotated');
+			throw new \InvalidArgumentException('A scope requires at least one permission');
 		}
 
-		$newApiKey = $this->CreateApiKey($predecessor->key_type, $predecessor->description, $lifetimeDays, $apiKeyId, (int)$predecessor->user_id, (bool)$predecessor->read_only);
+		return $this->IssueSuccessor($apiKeyId, $lifetimeDays, true, $permissionIds);
+	}
 
-		return [$newApiKey, $this->GetApiKeyId($newApiKey, $predecessor->key_type)];
+	private function IssueSuccessor(int $apiKeyId, ?int $lifetimeDays, bool $replace, ?array $permissionIds): array
+	{
+		$db = DatabaseService::GetInstance();
+		return $db->InTransaction(function () use ($db, $apiKeyId, $lifetimeDays, $replace, $permissionIds) {
+			$key = $db->ExecuteCredentialStatement(
+				'SELECT key_type, description, user_id, read_only, scoped FROM api_keys WHERE id = ? FOR UPDATE',
+				[$apiKeyId]
+			)->fetch(\PDO::FETCH_OBJ);
+			if (!$key || !in_array($key->key_type, self::USER_ISSUED_KEY_TYPES, true))
+			{
+				throw new \InvalidArgumentException('Only a regular or MCP API key can be rotated');
+			}
+
+			// Rotation must preserve even a scoped key whose last grant disappeared.
+			if (!$replace && (int)$key->scoped === 1)
+			{
+				$permissionIds = $this->KeyPermissionIds($apiKeyId);
+			}
+
+			$successor = $this->IssueKey($key->key_type, $key->description, $lifetimeDays, $replace ? null : $apiKeyId,
+				(int)$key->user_id, (bool)$key->read_only, $permissionIds);
+			if ($replace)
+			{
+				$db->ExecuteCredentialStatement('DELETE FROM api_keys WHERE id = ?', [$apiKeyId]);
+			}
+
+			return $successor;
+		});
+	}
+
+	/** @return int[] Direct selections for the editor and rotation, before hierarchy expansion. */
+	public function KeyPermissionIds(int $keyId): array
+	{
+		return array_map('intval', DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			'SELECT permission_id FROM api_key_permissions WHERE api_key_id = ? ORDER BY permission_id',
+			[$keyId]
+		)->fetchAll(\PDO::FETCH_COLUMN));
 	}
 
 	/**
@@ -399,6 +459,25 @@ class ApiKeyService extends BaseService
 	public function ActingKeyIsReadOnly(): bool
 	{
 		return $this->ActingApiKey !== null && (int)$this->ActingApiKey->read_only === 1;
+	}
+
+	public function ActingKeyIsScoped(): bool
+	{
+		return $this->ActingApiKey !== null && (int)$this->ActingApiKey->scoped === 1;
+	}
+
+	/** @return string[] The expanded ceiling. An empty scoped set authorizes no permission. */
+	public function ActingKeyPermissions(): array
+	{
+		if (!$this->ActingKeyIsScoped())
+		{
+			return [];
+		}
+
+		return DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			'SELECT permission_name FROM api_key_permissions_resolved WHERE api_key_id = ? ORDER BY permission_name',
+			[(int)$this->ActingApiKey->id]
+		)->fetchAll(\PDO::FETCH_COLUMN);
 	}
 
 	/**

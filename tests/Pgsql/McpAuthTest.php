@@ -273,11 +273,13 @@ class McpAuthTest extends PgsqlSchemaTestCase
 		$readOnly = self::capabilities('mcp-read-only');
 		self::assertSame('mcp', $readOnly['key_type']);
 		self::assertTrue($readOnly['read_only']);
+		self::assertFalse($readOnly['scoped']);
 		self::assertContains('RECIPES_VIEW', $readOnly['permissions']);
 
 		$regular = self::capabilities('regular');
 		self::assertSame('default', $regular['key_type']);
 		self::assertFalse($regular['read_only']);
+		self::assertFalse($regular['scoped']);
 
 		$sorted = $readOnly['permissions'];
 		sort($sorted);
@@ -293,6 +295,7 @@ class McpAuthTest extends PgsqlSchemaTestCase
 
 		self::assertNull($capabilities['key_type']);
 		self::assertFalse($capabilities['read_only']);
+		self::assertFalse($capabilities['scoped']);
 	}
 
 	/**
