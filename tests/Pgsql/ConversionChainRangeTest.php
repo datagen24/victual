@@ -1748,6 +1748,79 @@ PLUGIN);
 		self::assertSame($conversions, self::touching([$purchase, $stock, $far]), 'the conversions, their inverses and the cache are unchanged');
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'purchase default connects the chain')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'consume default connects the chain')]
+	public function testLookupCommitsWhenItsFactorBringsTheDefaultChainIntoRange(bool $distinctConsume): void
+	{
+		$units = self::lookupDefaultChain($distinctConsume);
+		[$x, $purchase, $stock, $consume, $y] = $units;
+		$globalRows = self::touching($units)['conversions'];
+
+		$response = self::addLookupProduct($purchase, $stock, $consume, 0.5);
+
+		self::assertSame(200, $response['status'], json_encode($response['body']));
+		$product = (int)$response['body']['id'];
+		$barcode = "952952952$purchase";
+		$stored = self::$db->prepare('SELECT p.id, p.qu_id_purchase, p.qu_id_stock, p.qu_id_consume, p.qu_id_price
+			FROM products p JOIN product_barcodes b ON b.product_id = p.id WHERE p.name = ? AND b.barcode = ?');
+		$stored->execute(["CCR lookup product $barcode", $barcode]);
+		self::assertSame([[$product, $purchase, $stock, $consume, $stock]], $stored->fetchAll(PDO::FETCH_NUM));
+		$rows = self::touching($units)['conversions'];
+		self::assertSame($globalRows, array_values(array_filter($rows, static fn ($row) => $row['product_id'] === null)));
+
+		$pairs = [[$purchase, $stock, 0.5], [$stock, $purchase, 2.0]];
+		if ($distinctConsume)
+		{
+			$pairs[] = [$consume, $stock, 1.0];
+			$pairs[] = [$stock, $consume, 1.0];
+		}
+		// The forward and inverse conversion IDs precede the consume pair's IDs.
+		$direct = self::$db->query("SELECT from_qu_id, to_qu_id, factor FROM quantity_unit_conversions
+			WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_NUM);
+		self::assertSame($pairs, $direct);
+
+		$cache = self::$db->prepare('SELECT factor::double precision FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+		foreach ([...$pairs, [$x, $y, 2.0 ** 1022], [$y, $x, 2.0 ** -1022]] as [$from, $to, $factor])
+		{
+			$cache->execute([$product, $from, $to]);
+			self::assertSame([$factor], $cache->fetchAll(PDO::FETCH_COLUMN), "one cached factor from $from to $to");
+		}
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([false])]
+	#[\PHPUnit\Framework\Attributes\TestWith([true])]
+	public function testLookupPreservesTheFirstRefusalWhenAnotherDefaultWouldStillFail(bool $priceFails): void
+	{
+		[$x, $purchase, $stock, , $y] = self::lookupDefaultChain(false);
+		[$consume, $end] = array_map(self::unit(...), ['consume', 'end']);
+		self::conversion($consume, $end, 2.0 ** -513);
+		$before = self::touching([$x, $purchase, $stock, $y, $consume, $end]);
+		$lastId = (int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		$response = self::addLookupProduct($purchase, $stock, $priceFails ? self::unit('extra') : $consume, 0.5,
+			price: $priceFails ? $consume : $stock);
+		$product = (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+		self::assertRangeRefusal($response, 'the initial purchase refusal', self::namedConversionSubject($x, $y, $product));
+		self::assertSame($lastId + 2, (int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn());
+		self::assertSame($before, self::touching([$x, $purchase, $stock, $y, $consume, $end]));
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([0.5])]
+	#[\PHPUnit\Framework\Attributes\TestWith([1.0])]
+	public function testLookupCanOverrideAGlobalRouteBeforeAddingTheConsumeDefault(float $factor): void
+	{
+		[$purchase, $stock, $consume, $end] = array_map(self::unit(...), ['purchase', 'stock', 'consume', 'end']);
+		self::conversion($purchase, $stock, 2.0 ** 511);
+		self::conversion($consume, $end, 2.0 ** 512);
+		$response = self::addLookupProduct($purchase, $stock, $consume, $factor);
+		self::assertSame(200, $response['status'], json_encode($response['body']));
+		$product = (int)$response['body']['id'];
+		self::assertSame($factor * (2.0 ** 512), self::$db->query("SELECT factor::double precision FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $product AND from_qu_id = $purchase AND to_qu_id = $end")->fetchColumn());
+		self::assertSame(2.0 ** 511, self::$db->query("SELECT factor FROM quantity_unit_conversions
+			WHERE product_id IS NULL AND from_qu_id = $purchase AND to_qu_id = $stock")->fetchColumn());
+	}
+
 	/** With a 1:1 purchase default, X -> purchase -> stock [-> consume] -> Y reaches 2^1023. */
 	private static function lookupDefaultChain(bool $distinctConsume): array
 	{
