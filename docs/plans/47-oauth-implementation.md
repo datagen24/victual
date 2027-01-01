@@ -14,7 +14,7 @@ pieces 1 to 8 with realm configuration version 8 ([plan 43](43-keycloak-realm-co
 
 **Depends on:** ADR-0055, accepted 2026-12-28;
 [ADR-0044](../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md) and
-[plan 37](37-api-key-scoped-permissions.md) for the shared permission ceiling;
+[plan 37](landed/37-api-key-scoped-permissions.md) for the shared permission ceiling;
 [plan 42](landed/42-permission-catalog.md) for the leaves behind each scope;
 [plan 43](43-keycloak-realm-configuration.md) for the realm;
 [plan 44](44-keycloak-licence-and-image.md) for the image. Pieces 2, 3 and 8 also need

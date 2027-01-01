@@ -11,7 +11,7 @@
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-10-10, against `master` at `40b0358f`. Design work only: it changes no
   code, reserves no migration number and amends no accepted record.
-- **Referenced by:** [plan 37](../plans/37-api-key-scoped-permissions.md).
+- **Referenced by:** [plan 37](../plans/landed/37-api-key-scoped-permissions.md).
 - **Reconciled by:** the Proposed [ADR-0057](0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md) (2026-10-25): its decision 8 keeps
   this record's intersection over a per-resource catalog. It limits this record's
   decision 8 to the time before each special-purpose key moves to a service account, and

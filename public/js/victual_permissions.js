@@ -1,6 +1,6 @@
 // The catalog groups by feature. The parent links, independent of display order,
 // still determine what a grant covers. Save only explicit grants.
-Victual.PermissionTree = function (canEdit)
+Victual.PermissionTree = function (canEdit, onChange)
 {
 	var editor = document.getElementById('permission-editor');
 	if (!editor) return function () { return []; };
@@ -58,9 +58,11 @@ Victual.PermissionTree = function (canEdit)
 				parent = byId.get(parent.node.dataset.parentId);
 			}
 			node.checked = direct || inherited || !!parent;
-			node.disabled = !canEdit || inherited || !!parent;
+			node.disabled = !canEdit || inherited || !!parent || row.unavailable === true;
 			row.item.querySelector('.permission-direct').hidden = !direct;
-			row.item.querySelector('.permission-parent').textContent = parent ? __t('Included in %s', parent.label) : '';
+			row.item.querySelector('.permission-parent').textContent = row.unavailable
+				? __t('The owner does not hold this permission')
+				: parent ? __t('Included in %s', parent.label) : '';
 			// A covered grant remains removable without changing the parent or the role.
 			if (row.overlap)
 			{
@@ -80,11 +82,12 @@ Victual.PermissionTree = function (canEdit)
 				badge.classList.toggle('badge-warning', needed);
 				badge.classList.toggle('badge-light', !needed);
 				badge.textContent = needed ? __t('Missing: %s', byName.get(badge.dataset.read).label) : byName.get(badge.dataset.read).label;
-				if (needed) missing = true;
+				if (needed && !byName.get(badge.dataset.read).unavailable) missing = true;
 			});
 			if (row.add) row.add.hidden = !missing;
 		});
 		filter();
+		if (onChange) onChange(selection());
 	}
 
 	search.addEventListener('input', filter);
@@ -106,16 +109,30 @@ Victual.PermissionTree = function (canEdit)
 			row.reads.forEach(function (badge)
 			{
 				var read = byName.get(badge.dataset.read).node;
-				if (!read.checked) read.dataset.direct = '1';
+				if (!read.checked && !read.disabled) read.dataset.direct = '1';
 			});
 			refresh();
 			count.textContent = __t('Added missing reads for %s. Save to apply the change.', row.label);
 		});
 	});
-	refresh();
-	return function ()
+	function selection()
 	{
 		return rows.filter(function (row) { return row.node.dataset.direct === '1'; })
 			.map(function (row) { return Number(row.node.dataset.permId); });
+	}
+
+	// A key copies a preset or role into a fresh selection for its current owner.
+	selection.reset = function (ids, allowedNames)
+	{
+		search.value = '';
+		granted.checked = false;
+		rows.forEach(function (row)
+		{
+			row.unavailable = !allowedNames.has(row.node.dataset.permissionName);
+			row.node.dataset.direct = !row.unavailable && ids.includes(Number(row.node.dataset.permId)) ? '1' : '0';
+		});
+		refresh();
 	};
+	refresh();
+	return selection;
 };
