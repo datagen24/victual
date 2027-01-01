@@ -904,7 +904,7 @@
 							"application/json": {
 								"schema": {
 									"type": "array",
-									"description": "One element per row of the requested entity. The union is **undiscriminated** and is an `anyOf`, not a `oneOf`: rows carry no type field (the entity is in the path, not in the payload), and more than one member can describe the same row. A `product_barcodes` row also satisfies `ProductBarcodeView`, and a `uihelper_shopping_list` row also satisfies `ShoppingListItem`, because a view that adds columns to a table satisfies the table's schema too. **A client decodes the response with the member `x-victual-entity-schemas` maps the requested `{entity}` to**, and does not try members in order. `Product` once had no required properties and matched any JSON object, so every row of every entity decoded as a Product: `quantity_units` lost `name_plural`, `locations` lost `parent_location_id`. Issue #232. Each member requires properties that keep the other entities' rows from satisfying it, except in the two overlaps named above, so the entity's own member is always among those a row satisfies; `stock_log`, `product_barcodes_view` and `uihelper_shopping_list` once satisfied `StockEntry`, `ProductBarcode` and `ShoppingListItem` and nothing of their own, and each has a member now. Issue #648.\n\n**A row of a listable entity that has no schema here matches no member and will not decode.** That is deliberate - a loud failure in place of the silent wrong answer it replaces. `ExposedEntity_NotIncludingNotListable` names every entity this route serves and only the thirteen in `x-victual-entity-schemas` are described; the rest are undocumented rather than absent, and a client that needs one should read this route outside its generated code until a schema exists.",
+									"description": "Each entity maps to its own row schema in x-victual-entity-schemas. Use the entity in the path to choose the schema. The rows have no type tag and can match several members of anyOf. For example, shopping_locations and task_categories share all their columns. A row includes userfields when the entity has field definitions. Price and cost fields depend on the caller’s permissions.",
 									"items": {
 										"x-victual-entity-schemas": {
 											"products": "Product",
@@ -919,7 +919,51 @@
 											"locations_resolved": "LocationResolved",
 											"stock_log": "StockLogEntry",
 											"product_barcodes_view": "ProductBarcodeView",
-											"uihelper_shopping_list": "UihelperShoppingListItem"
+											"uihelper_shopping_list": "UihelperShoppingListItem",
+											"tasks": "Task",
+											"storage_classes": "StorageClass",
+											"product_groups_resolved": "ProductGroupResolved",
+											"product_substitutions_resolved": "ProductSubstitutionResolved",
+											"shopping_locations": "ShoppingLocation",
+											"stock_current_locations": "StockLocation",
+											"chores_log": "ChoreLogEntry",
+											"battery_charge_cycles": "BatteryChargeCycleEntry",
+											"task_categories": "TaskCategory",
+											"roles": "Role",
+											"quantity_unit_conversions": "QuantityUnitConversion",
+											"quantity_unit_conversions_resolved": "QuantityUnitConversionResolved",
+											"shopping_lists": "ShoppingList",
+											"recipes": "Recipe",
+											"recipes_pos": "RecipePosition",
+											"recipes_nestings": "RecipeNesting",
+											"recipes_pos_resolved": "RecipePositionResolved",
+											"product_groups": "ProductGroup",
+											"product_location_min_stock": "ProductLocationMinimum",
+											"product_substitutions": "ProductSubstitution",
+											"equipment": "Equipment",
+											"userentities": "UserEntity",
+											"userobjects": "UserObject",
+											"meal_plan": "MealPlanEntry",
+											"meal_plan_sections": "MealPlanSection",
+											"products_last_purchased": "ProductLastPurchased",
+											"products_average_price": "ProductAveragePrice",
+											"product_groups_missing": "ProductGroupMissing",
+											"product_location_missing": "ProductLocationMissing",
+											"permission_hierarchy": "PermissionHierarchyEntry",
+											"mqtt_product_entities": "MqttProductEntity",
+											"label_workers": "LabelWorker",
+											"label_drivers": "LabelDriver",
+											"label_worker_capabilities": "LabelWorkerCapability",
+											"label_printers": "LabelPrinter",
+											"label_printer_status": "LabelPrinterStatus",
+											"print_jobs": "PrintJob",
+											"print_attempts": "PrintAttempt",
+											"print_evidence": "PrintEvidence",
+											"label_templates": "LabelTemplate",
+											"label_template_versions": "LabelTemplateVersion",
+											"label_assets": "LabelAsset",
+											"label_media_profiles": "LabelMediaProfile",
+											"label_render_requests": "LabelRenderRequest"
 										},
 										"anyOf": [
 											{
@@ -960,6 +1004,138 @@
 											},
 											{
 												"$ref": "#/components/schemas/ProductBarcodeView"
+											},
+											{
+												"$ref": "#/components/schemas/RecipePositionResolved"
+											},
+											{
+												"$ref": "#/components/schemas/PrintAttempt"
+											},
+											{
+												"$ref": "#/components/schemas/LabelRenderRequest"
+											},
+											{
+												"$ref": "#/components/schemas/PrintJob"
+											},
+											{
+												"$ref": "#/components/schemas/LabelAsset"
+											},
+											{
+												"$ref": "#/components/schemas/LabelMediaProfile"
+											},
+											{
+												"$ref": "#/components/schemas/RecipePosition"
+											},
+											{
+												"$ref": "#/components/schemas/LabelPrinter"
+											},
+											{
+												"$ref": "#/components/schemas/Recipe"
+											},
+											{
+												"$ref": "#/components/schemas/MealPlanEntry"
+											},
+											{
+												"$ref": "#/components/schemas/PrintEvidence"
+											},
+											{
+												"$ref": "#/components/schemas/QuantityUnitConversionResolved"
+											},
+											{
+												"$ref": "#/components/schemas/LabelDriver"
+											},
+											{
+												"$ref": "#/components/schemas/ProductLocationMissing"
+											},
+											{
+												"$ref": "#/components/schemas/LabelTemplateVersion"
+											},
+											{
+												"$ref": "#/components/schemas/LabelPrinterStatus"
+											},
+											{
+												"$ref": "#/components/schemas/ProductGroup"
+											},
+											{
+												"$ref": "#/components/schemas/UserEntity"
+											},
+											{
+												"$ref": "#/components/schemas/ProductLastPurchased"
+											},
+											{
+												"$ref": "#/components/schemas/LabelWorker"
+											},
+											{
+												"$ref": "#/components/schemas/LabelWorkerCapability"
+											},
+											{
+												"$ref": "#/components/schemas/LabelTemplate"
+											},
+											{
+												"$ref": "#/components/schemas/QuantityUnitConversion"
+											},
+											{
+												"$ref": "#/components/schemas/ProductGroupResolved"
+											},
+											{
+												"$ref": "#/components/schemas/ShoppingLocation"
+											},
+											{
+												"$ref": "#/components/schemas/TaskCategory"
+											},
+											{
+												"$ref": "#/components/schemas/ShoppingList"
+											},
+											{
+												"$ref": "#/components/schemas/RecipeNesting"
+											},
+											{
+												"$ref": "#/components/schemas/ProductLocationMinimum"
+											},
+											{
+												"$ref": "#/components/schemas/Equipment"
+											},
+											{
+												"$ref": "#/components/schemas/MealPlanSection"
+											},
+											{
+												"$ref": "#/components/schemas/Task"
+											},
+											{
+												"$ref": "#/components/schemas/ProductSubstitutionResolved"
+											},
+											{
+												"$ref": "#/components/schemas/StockLocation"
+											},
+											{
+												"$ref": "#/components/schemas/Role"
+											},
+											{
+												"$ref": "#/components/schemas/ProductSubstitution"
+											},
+											{
+												"$ref": "#/components/schemas/ProductGroupMissing"
+											},
+											{
+												"$ref": "#/components/schemas/StorageClass"
+											},
+											{
+												"$ref": "#/components/schemas/ChoreLogEntry"
+											},
+											{
+												"$ref": "#/components/schemas/BatteryChargeCycleEntry"
+											},
+											{
+												"$ref": "#/components/schemas/UserObject"
+											},
+											{
+												"$ref": "#/components/schemas/PermissionHierarchyEntry"
+											},
+											{
+												"$ref": "#/components/schemas/MqttProductEntity"
+											},
+											{
+												"$ref": "#/components/schemas/ProductAveragePrice"
 											}
 										]
 									}
@@ -1103,7 +1279,7 @@
 						"in": "path",
 						"name": "objectId",
 						"required": true,
-						"description": "A valid object id of the given entity",
+						"description": "The row id. For label_printer_status use printer_id. A view can have a nonunique placeholder id.",
 						"schema": {
 							"type": "integer"
 						}
@@ -1125,11 +1301,56 @@
 										"shopping_list": "ShoppingListItem",
 										"userfields": "Userfield",
 										"stock": "StockEntry",
+										"locations_resolved": "LocationResolved",
 										"stock_log": "StockLogEntry",
 										"product_barcodes_view": "ProductBarcodeView",
-										"uihelper_shopping_list": "UihelperShoppingListItem"
+										"uihelper_shopping_list": "UihelperShoppingListItem",
+										"tasks": "Task",
+										"storage_classes": "StorageClass",
+										"product_groups_resolved": "ProductGroupResolved",
+										"product_substitutions_resolved": "ProductSubstitutionResolved",
+										"shopping_locations": "ShoppingLocation",
+										"stock_current_locations": "StockLocation",
+										"chores_log": "ChoreLogEntry",
+										"battery_charge_cycles": "BatteryChargeCycleEntry",
+										"task_categories": "TaskCategory",
+										"roles": "Role",
+										"quantity_unit_conversions": "QuantityUnitConversion",
+										"quantity_unit_conversions_resolved": "QuantityUnitConversionResolved",
+										"shopping_lists": "ShoppingList",
+										"recipes": "Recipe",
+										"recipes_pos": "RecipePosition",
+										"recipes_nestings": "RecipeNesting",
+										"recipes_pos_resolved": "RecipePositionResolved",
+										"product_groups": "ProductGroup",
+										"product_location_min_stock": "ProductLocationMinimum",
+										"product_substitutions": "ProductSubstitution",
+										"equipment": "Equipment",
+										"userentities": "UserEntity",
+										"userobjects": "UserObject",
+										"meal_plan": "MealPlanEntry",
+										"meal_plan_sections": "MealPlanSection",
+										"products_last_purchased": "ProductLastPurchased",
+										"products_average_price": "ProductAveragePrice",
+										"product_groups_missing": "ProductGroupMissing",
+										"product_location_missing": "ProductLocationMissing",
+										"permission_hierarchy": "PermissionHierarchyEntry",
+										"mqtt_product_entities": "MqttProductEntity",
+										"label_workers": "LabelWorker",
+										"label_drivers": "LabelDriver",
+										"label_worker_capabilities": "LabelWorkerCapability",
+										"label_printers": "LabelPrinter",
+										"label_printer_status": "LabelPrinterStatus",
+										"print_jobs": "PrintJob",
+										"print_attempts": "PrintAttempt",
+										"print_evidence": "PrintEvidence",
+										"label_templates": "LabelTemplate",
+										"label_template_versions": "LabelTemplateVersion",
+										"label_assets": "LabelAsset",
+										"label_media_profiles": "LabelMediaProfile",
+										"label_render_requests": "LabelRenderRequest"
 									},
-									"description": "The same undiscriminated union as the items of `GET /objects/{entity}`, in the same order, without `LocationResolved`, which has no single-object read. The row additionally carries a `userfields` map. See that operation for how a client picks the member. Issue #648.",
+									"description": "The row includes a userfields object. Choose the schema for the requested entity from x-victual-entity-schemas. Views with a placeholder id can return several rows with that id on the list route. Use the list filters to select a particular row.",
 									"anyOf": [
 										{
 											"$ref": "#/components/schemas/Product"
@@ -1166,8 +1387,152 @@
 										},
 										{
 											"$ref": "#/components/schemas/ProductBarcodeView"
+										},
+										{
+											"$ref": "#/components/schemas/RecipePositionResolved"
+										},
+										{
+											"$ref": "#/components/schemas/PrintAttempt"
+										},
+										{
+											"$ref": "#/components/schemas/LabelRenderRequest"
+										},
+										{
+											"$ref": "#/components/schemas/PrintJob"
+										},
+										{
+											"$ref": "#/components/schemas/LabelAsset"
+										},
+										{
+											"$ref": "#/components/schemas/LabelMediaProfile"
+										},
+										{
+											"$ref": "#/components/schemas/RecipePosition"
+										},
+										{
+											"$ref": "#/components/schemas/LabelPrinter"
+										},
+										{
+											"$ref": "#/components/schemas/Recipe"
+										},
+										{
+											"$ref": "#/components/schemas/MealPlanEntry"
+										},
+										{
+											"$ref": "#/components/schemas/PrintEvidence"
+										},
+										{
+											"$ref": "#/components/schemas/QuantityUnitConversionResolved"
+										},
+										{
+											"$ref": "#/components/schemas/LabelDriver"
+										},
+										{
+											"$ref": "#/components/schemas/ProductLocationMissing"
+										},
+										{
+											"$ref": "#/components/schemas/LabelTemplateVersion"
+										},
+										{
+											"$ref": "#/components/schemas/LabelPrinterStatus"
+										},
+										{
+											"$ref": "#/components/schemas/ProductGroup"
+										},
+										{
+											"$ref": "#/components/schemas/UserEntity"
+										},
+										{
+											"$ref": "#/components/schemas/ProductLastPurchased"
+										},
+										{
+											"$ref": "#/components/schemas/LabelWorker"
+										},
+										{
+											"$ref": "#/components/schemas/LabelWorkerCapability"
+										},
+										{
+											"$ref": "#/components/schemas/LabelTemplate"
+										},
+										{
+											"$ref": "#/components/schemas/QuantityUnitConversion"
+										},
+										{
+											"$ref": "#/components/schemas/LocationResolved"
+										},
+										{
+											"$ref": "#/components/schemas/ProductGroupResolved"
+										},
+										{
+											"$ref": "#/components/schemas/ShoppingLocation"
+										},
+										{
+											"$ref": "#/components/schemas/TaskCategory"
+										},
+										{
+											"$ref": "#/components/schemas/ShoppingList"
+										},
+										{
+											"$ref": "#/components/schemas/RecipeNesting"
+										},
+										{
+											"$ref": "#/components/schemas/ProductLocationMinimum"
+										},
+										{
+											"$ref": "#/components/schemas/Equipment"
+										},
+										{
+											"$ref": "#/components/schemas/MealPlanSection"
+										},
+										{
+											"$ref": "#/components/schemas/Task"
+										},
+										{
+											"$ref": "#/components/schemas/ProductSubstitutionResolved"
+										},
+										{
+											"$ref": "#/components/schemas/StockLocation"
+										},
+										{
+											"$ref": "#/components/schemas/Role"
+										},
+										{
+											"$ref": "#/components/schemas/ProductSubstitution"
+										},
+										{
+											"$ref": "#/components/schemas/ProductGroupMissing"
+										},
+										{
+											"$ref": "#/components/schemas/StorageClass"
+										},
+										{
+											"$ref": "#/components/schemas/ChoreLogEntry"
+										},
+										{
+											"$ref": "#/components/schemas/BatteryChargeCycleEntry"
+										},
+										{
+											"$ref": "#/components/schemas/UserObject"
+										},
+										{
+											"$ref": "#/components/schemas/PermissionHierarchyEntry"
+										},
+										{
+											"$ref": "#/components/schemas/MqttProductEntity"
+										},
+										{
+											"$ref": "#/components/schemas/ProductAveragePrice"
 										}
-									]
+									],
+									"type": "object",
+									"required": [
+										"userfields"
+									],
+									"properties": {
+										"userfields": {
+											"type": "object"
+										}
+									}
 								}
 							}
 						}
@@ -18397,8 +18762,7 @@
 						"type": "integer"
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					},
 					"should_not_be_frozen": {
 						"type": "integer"
@@ -18854,8 +19218,7 @@
 						]
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					},
 					"active": {
 						"type": "integer",
@@ -18930,8 +19293,7 @@
 						"description": "The quantity unit tare_weight and a gross weighing are given in. A location has no stock unit of its own to borrow, so this is independent of any product's units; StockService::WeighLocation() converts through the stocked product's own quantity unit conversions and refuses when no path exists. Not sent in the location and default_consume_location objects of GET /stock/products/{productId} and GET /stock/products/by-barcode/{barcode}, which select only id, name, description, row_created_timestamp, is_freezer, active and parent_location_id (StockService::GetProductDetails())."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					},
 					"is_freezer": {
 						"type": "integer",
@@ -19005,8 +19367,7 @@
 						]
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19019,7 +19380,12 @@
 					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
 					"active": 1,
 					"userfields": {}
-				}
+				},
+				"required": [
+					"id",
+					"name",
+					"treats_as_freezer"
+				]
 			},
 			"LocationResolved": {
 				"type": "object",
@@ -19049,6 +19415,9 @@
 					"path": {
 						"type": "string",
 						"description": "The descendant's display path from its own root, names joined by \" / \" - the same string on every row for a given descendant."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19080,6 +19449,9 @@
 					"path": {
 						"type": "string",
 						"description": "The descendant's display path from its own root, names joined by \" / \" - the same string on every row for a given descendant."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19088,7 +19460,14 @@
 					"descendant_product_group_id": 5,
 					"depth": 2,
 					"path": "Spices / Garlic / Fresh"
-				}
+				},
+				"required": [
+					"ancestor_product_group_id",
+					"descendant_product_group_id",
+					"depth",
+					"path",
+					"id"
+				]
 			},
 			"ProductSubstitutionResolved": {
 				"type": "object",
@@ -19125,6 +19504,9 @@
 						],
 						"format": "date",
 						"description": "The candidate's earliest best-before date currently in stock, or null if it has none."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19134,7 +19516,13 @@
 					"direction": "directed",
 					"from_product_amount_in_stock": 3,
 					"from_product_best_before_date": "2026-10-01"
-				}
+				},
+				"required": [
+					"id",
+					"from_product_id",
+					"to_product_id",
+					"direction"
+				]
 			},
 			"ShoppingLocation": {
 				"type": "object",
@@ -19169,8 +19557,7 @@
 						"description": "1 for an active shopping location, 0 for an inactive one (shopping_locations.active, CHECK 0 or 1)."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19178,8 +19565,16 @@
 					"name": "0",
 					"description": null,
 					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-					"userfields": {}
-				}
+					"userfields": {},
+					"active": 1
+				},
+				"required": [
+					"id",
+					"name",
+					"description",
+					"row_created_timestamp",
+					"active"
+				]
 			},
 			"StockLocation": {
 				"type": "object",
@@ -19201,6 +19596,9 @@
 					},
 					"location_is_freezer": {
 						"type": "integer"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19210,7 +19608,13 @@
 					"location_id": 1,
 					"location_name": "Fridge",
 					"location_is_freezer": 0
-				}
+				},
+				"required": [
+					"id",
+					"product_id",
+					"location_id",
+					"location_is_freezer"
+				]
 			},
 			"StockEntry": {
 				"type": "object",
@@ -19329,8 +19733,7 @@
 						"description": "A server-owned generation: label_current_import_epoch() when the row was written, which a legacy import bumps (migrations/0283.pgsql.php). Label issuance refuses a print request composed for an epoch an import has since replaced. Not sent by GET /stock/products/{productId}/entries, whose rows come from the stock_next_use view"
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields. Sent by GET /objects/stock/{objectId} only."
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
 				"example": {
@@ -19748,8 +20151,7 @@
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields. Sent by GET /objects/product_barcodes/{objectId} only."
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -19803,8 +20205,7 @@
 						]
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields. Sent by GET /objects/product_barcodes_view/{objectId} only: the single-object read attaches the map to every entity, views included."
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -19839,6 +20240,9 @@
 					"type"
 				],
 				"properties": {
+					"id": {
+						"type": "integer"
+					},
 					"entity": {
 						"type": "string"
 					},
@@ -19883,6 +20287,9 @@
 						"format": "date-time",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -20539,8 +20946,7 @@
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					},
 					"done": {
 						"type": [
@@ -20682,8 +21088,7 @@
 						"description": "The product's barcodes, comma separated"
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields. Sent by GET /objects/uihelper_shopping_list/{objectId} only: the single-object read attaches the map to every entity, views included."
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -20741,8 +21146,7 @@
 						"description": "A server-owned generation: label_current_import_epoch() when the row was written, which a legacy import bumps (migrations/0283.pgsql.php)."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -20789,8 +21193,16 @@
 						"format": "date-time",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
-				}
+				},
+				"required": [
+					"id",
+					"battery_id",
+					"tracked_time"
+				]
 			},
 			"Chore": {
 				"type": "object",
@@ -20942,8 +21354,7 @@
 						"description": "A server-owned generation: label_current_import_epoch() when the row was written, which a legacy import bumps (migrations/0283.pgsql.php)."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -21036,8 +21447,16 @@
 							"null"
 						],
 						"description": "The chore's rescheduled_next_execution_assigned_to_user_id that recording this execution cleared, kept so that undoing the execution can restore it (issue #865). Null when no assignee was cleared, and for an execution recorded before this column existed."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
-				}
+				},
+				"required": [
+					"id",
+					"chore_id",
+					"tracked_time"
+				]
 			},
 			"StockLogEntry": {
 				"type": "object",
@@ -21202,6 +21621,9 @@
 					"user_id": {
 						"type": "integer",
 						"description": "The user who made the booking"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -21548,10 +21970,15 @@
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
-				}
+				},
+				"required": [
+					"id",
+					"name",
+					"done",
+					"category_id"
+				]
 			},
 			"TaskCategory": {
 				"type": "object",
@@ -21586,10 +22013,16 @@
 						"description": "1 for an active task category, 0 for an inactive one (task_categories.active, CHECK 0 or 1)."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
-				}
+				},
+				"required": [
+					"id",
+					"name",
+					"description",
+					"row_created_timestamp",
+					"active"
+				]
 			},
 			"CurrentTaskResponse": {
 				"type": "object",
@@ -22534,8 +22967,7 @@
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					},
 					"userfields": {
-						"type": "object",
-						"description": "Key/value pairs of userfields"
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			},
@@ -23964,6 +24396,2072 @@
 						"format": "date",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}$",
 						"description": "The calendar date the order was placed, from the person's local calendar. Required."
+					}
+				}
+			},
+			"QuantityUnitConversion": {
+				"type": "object",
+				"description": "A row from `quantity_unit_conversions`.",
+				"required": [
+					"id",
+					"from_qu_id",
+					"to_qu_id",
+					"factor",
+					"product_id",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"from_qu_id": {
+						"type": "integer"
+					},
+					"to_qu_id": {
+						"type": "integer"
+					},
+					"factor": {
+						"type": "number"
+					},
+					"product_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"QuantityUnitConversionResolved": {
+				"type": "object",
+				"description": "A row from `quantity_unit_conversions_resolved`.",
+				"required": [
+					"id",
+					"product_id",
+					"from_qu_id",
+					"from_qu_name",
+					"from_qu_name_plural",
+					"to_qu_id",
+					"to_qu_name",
+					"to_qu_name_plural",
+					"factor",
+					"path"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"from_qu_id": {
+						"type": "integer"
+					},
+					"from_qu_name": {
+						"type": "string"
+					},
+					"from_qu_name_plural": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"to_qu_id": {
+						"type": "integer"
+					},
+					"to_qu_name": {
+						"type": "string"
+					},
+					"to_qu_name_plural": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"factor": {
+						"type": "number"
+					},
+					"path": {
+						"type": "string"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ShoppingList": {
+				"type": "object",
+				"description": "A row from `shopping_lists`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"row_created_timestamp",
+					"shopping_location_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"shopping_location_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"Recipe": {
+				"type": "object",
+				"description": "A row from `recipes`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"row_created_timestamp",
+					"picture_file_name",
+					"base_servings",
+					"desired_servings",
+					"not_check_shoppinglist",
+					"type",
+					"product_id",
+					"import_epoch",
+					"default_shopping_list_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"picture_file_name": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"base_servings": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"desired_servings": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"not_check_shoppinglist": {
+						"type": "integer"
+					},
+					"type": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"product_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"import_epoch": {
+						"type": "integer"
+					},
+					"default_shopping_list_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"RecipePosition": {
+				"type": "object",
+				"description": "A row from `recipes_pos`.",
+				"required": [
+					"id",
+					"recipe_id",
+					"product_id",
+					"amount",
+					"note",
+					"qu_id",
+					"only_check_single_unit_in_stock",
+					"ingredient_group",
+					"not_check_stock_fulfillment",
+					"row_created_timestamp",
+					"variable_amount",
+					"price_factor",
+					"round_up"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"recipe_id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"amount": {
+						"type": "number"
+					},
+					"note": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"qu_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"only_check_single_unit_in_stock": {
+						"type": "integer"
+					},
+					"ingredient_group": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"not_check_stock_fulfillment": {
+						"type": "integer"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"variable_amount": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"price_factor": {
+						"type": "number"
+					},
+					"round_up": {
+						"type": "integer"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"RecipeNesting": {
+				"type": "object",
+				"description": "A row from `recipes_nestings`.",
+				"required": [
+					"id",
+					"recipe_id",
+					"includes_recipe_id",
+					"row_created_timestamp",
+					"servings"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"recipe_id": {
+						"type": "integer"
+					},
+					"includes_recipe_id": {
+						"type": "integer"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"servings": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"RecipePositionResolved": {
+				"type": "object",
+				"description": "A row from `recipes_pos_resolved`.",
+				"required": [
+					"recipe_id",
+					"recipe_pos_id",
+					"product_id",
+					"recipe_amount",
+					"stock_amount",
+					"need_fulfilled",
+					"missing_amount",
+					"amount_on_shopping_list",
+					"need_fulfilled_with_shopping_list",
+					"qu_id",
+					"is_nested_recipe_pos",
+					"ingredient_group",
+					"product_group",
+					"id",
+					"recipe_type",
+					"child_recipe_id",
+					"note",
+					"recipe_variable_amount",
+					"only_check_single_unit_in_stock",
+					"calories",
+					"product_active",
+					"due_score",
+					"product_id_effective",
+					"product_name"
+				],
+				"properties": {
+					"recipe_id": {
+						"type": "integer"
+					},
+					"recipe_pos_id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"recipe_amount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"stock_amount": {
+						"type": "number"
+					},
+					"need_fulfilled": {
+						"type": "boolean"
+					},
+					"missing_amount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"amount_on_shopping_list": {
+						"type": "number"
+					},
+					"need_fulfilled_with_shopping_list": {
+						"type": "boolean"
+					},
+					"qu_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"costs": {
+						"type": [
+							"number",
+							"null"
+						],
+						"description": "Omitted without STOCK_PRICES_VIEW.",
+						"x-visibility": "STOCK_PRICES_VIEW"
+					},
+					"is_nested_recipe_pos": {
+						"type": "integer"
+					},
+					"ingredient_group": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"product_group": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"id": {
+						"type": "integer"
+					},
+					"recipe_type": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"child_recipe_id": {
+						"type": "integer"
+					},
+					"note": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"recipe_variable_amount": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"only_check_single_unit_in_stock": {
+						"type": "integer"
+					},
+					"calories": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"product_active": {
+						"type": "integer"
+					},
+					"due_score": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"product_id_effective": {
+						"type": "integer"
+					},
+					"product_name": {
+						"type": "string"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductGroup": {
+				"type": "object",
+				"description": "A row from `product_groups`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"row_created_timestamp",
+					"active",
+					"min_stock_amount",
+					"parent_product_group_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"active": {
+						"type": "integer"
+					},
+					"min_stock_amount": {
+						"type": "number"
+					},
+					"parent_product_group_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductLocationMinimum": {
+				"type": "object",
+				"description": "A row from `product_location_min_stock`.",
+				"required": [
+					"id",
+					"product_id",
+					"location_id",
+					"min_stock_amount",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"location_id": {
+						"type": "integer"
+					},
+					"min_stock_amount": {
+						"type": "number"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductSubstitution": {
+				"type": "object",
+				"description": "A row from `product_substitutions`.",
+				"required": [
+					"id",
+					"from_product_id",
+					"to_product_id",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"from_product_id": {
+						"type": "integer"
+					},
+					"to_product_id": {
+						"type": "integer"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"Equipment": {
+				"type": "object",
+				"description": "A row from `equipment`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"instruction_manual_file_name",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"instruction_manual_file_name": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"UserEntity": {
+				"type": "object",
+				"description": "A row from `userentities`.",
+				"required": [
+					"id",
+					"name",
+					"caption",
+					"description",
+					"show_in_sidebar_menu",
+					"icon_css_class",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"caption": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"show_in_sidebar_menu": {
+						"type": "integer"
+					},
+					"icon_css_class": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"UserObject": {
+				"type": "object",
+				"description": "A row from `userobjects`.",
+				"required": [
+					"id",
+					"userentity_id",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"userentity_id": {
+						"type": "integer"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"MealPlanEntry": {
+				"type": "object",
+				"description": "A row from `meal_plan`.",
+				"required": [
+					"id",
+					"day",
+					"type",
+					"recipe_id",
+					"recipe_servings",
+					"note",
+					"product_id",
+					"product_amount",
+					"product_qu_id",
+					"row_created_timestamp",
+					"done",
+					"section_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"day": {
+						"type": "string",
+						"format": "date"
+					},
+					"type": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"recipe_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"recipe_servings": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"note": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"product_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"product_amount": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"product_qu_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"done": {
+						"type": "integer"
+					},
+					"section_id": {
+						"type": "integer"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"MealPlanSection": {
+				"type": "object",
+				"description": "A row from `meal_plan_sections`.",
+				"required": [
+					"id",
+					"name",
+					"sort_number",
+					"row_created_timestamp",
+					"time_info"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"sort_number": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"time_info": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductLastPurchased": {
+				"type": "object",
+				"description": "A row from `products_last_purchased`.",
+				"required": [
+					"id",
+					"product_id",
+					"amount",
+					"best_before_date",
+					"purchased_date",
+					"location_id",
+					"shopping_location_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"amount": {
+						"type": "number"
+					},
+					"best_before_date": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date"
+					},
+					"purchased_date": {
+						"type": "string",
+						"format": "date"
+					},
+					"location_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"shopping_location_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"price": {
+						"type": [
+							"number",
+							"null"
+						],
+						"description": "Omitted without STOCK_PRICES_VIEW.",
+						"x-visibility": "STOCK_PRICES_VIEW"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductAveragePrice": {
+				"type": "object",
+				"description": "A row from `products_average_price`.",
+				"required": [
+					"id",
+					"product_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"price": {
+						"type": "number",
+						"description": "Omitted without STOCK_PRICES_VIEW.",
+						"x-visibility": "STOCK_PRICES_VIEW"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductGroupMissing": {
+				"type": "object",
+				"description": "A row from `product_groups_missing`.",
+				"required": [
+					"id",
+					"name",
+					"min_stock_amount",
+					"amount_missing"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"min_stock_amount": {
+						"type": "number"
+					},
+					"amount_missing": {
+						"type": "number"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"ProductLocationMissing": {
+				"type": "object",
+				"description": "A row from `product_location_missing`.",
+				"required": [
+					"id",
+					"product_id",
+					"product_name",
+					"location_id",
+					"location_name",
+					"min_stock_amount",
+					"amount_missing",
+					"quick_refill_amount",
+					"default_refill_location_id_from"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"product_name": {
+						"type": "string"
+					},
+					"location_id": {
+						"type": "integer"
+					},
+					"location_name": {
+						"type": "string"
+					},
+					"min_stock_amount": {
+						"type": "number"
+					},
+					"amount_missing": {
+						"type": "number"
+					},
+					"quick_refill_amount": {
+						"type": "number"
+					},
+					"default_refill_location_id_from": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"PermissionHierarchyEntry": {
+				"type": "object",
+				"description": "A row from `permission_hierarchy`.",
+				"required": [
+					"id",
+					"name",
+					"parent"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"parent": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"MqttProductEntity": {
+				"type": "object",
+				"description": "A row from `mqtt_product_entities`.",
+				"required": [
+					"id",
+					"product_id",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"product_id": {
+						"type": "integer"
+					},
+					"row_created_timestamp": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelWorker": {
+				"type": "object",
+				"description": "A row from `label_workers`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"configuration_mode",
+					"active",
+					"last_registered_at",
+					"requires_repairing"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"configuration_mode": {
+						"type": "string"
+					},
+					"active": {
+						"type": "integer"
+					},
+					"last_registered_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"requires_repairing": {
+						"type": "integer"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelDriver": {
+				"type": "object",
+				"description": "A row from `label_drivers`.",
+				"required": [
+					"id",
+					"driver_id",
+					"schema_version",
+					"contract_version",
+					"connection_types",
+					"discriminator_properties",
+					"combination_binding",
+					"settings_schemas",
+					"capability_document",
+					"registered_by_worker_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"driver_id": {
+						"type": "string"
+					},
+					"schema_version": {
+						"type": "string"
+					},
+					"contract_version": {
+						"type": "integer"
+					},
+					"connection_types": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"discriminator_properties": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"combination_binding": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"settings_schemas": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"capability_document": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"registered_by_worker_id": {
+						"type": "integer"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelWorkerCapability": {
+				"type": "object",
+				"description": "A row from `label_worker_capabilities`.",
+				"required": [
+					"id",
+					"worker_id",
+					"driver_id",
+					"schema_version",
+					"artifact_forms",
+					"profile_contract_versions",
+					"last_registered_at"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"worker_id": {
+						"type": "integer"
+					},
+					"driver_id": {
+						"type": "string"
+					},
+					"schema_version": {
+						"type": "string"
+					},
+					"artifact_forms": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"profile_contract_versions": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"last_registered_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelPrinter": {
+				"type": "object",
+				"description": "A row from `label_printers`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"active",
+					"is_default",
+					"worker_id",
+					"driver_id",
+					"driver_schema_version",
+					"connection",
+					"connection_type",
+					"model",
+					"settings",
+					"settings_validated_at"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"active": {
+						"type": "integer"
+					},
+					"is_default": {
+						"type": "integer"
+					},
+					"worker_id": {
+						"type": "integer"
+					},
+					"driver_id": {
+						"type": "string"
+					},
+					"driver_schema_version": {
+						"type": "string"
+					},
+					"connection": {
+						"type": "string"
+					},
+					"connection_type": {
+						"type": "string"
+					},
+					"model": {
+						"type": "string"
+					},
+					"settings": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"settings_validated_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelPrinterStatus": {
+				"type": "object",
+				"description": "A row from `label_printer_status`.",
+				"required": [
+					"printer_id",
+					"reported_by_worker_id",
+					"last_seen_at",
+					"reported_media",
+					"device_state",
+					"error_state",
+					"warning_state",
+					"raw_report"
+				],
+				"properties": {
+					"printer_id": {
+						"type": "integer"
+					},
+					"reported_by_worker_id": {
+						"type": "integer"
+					},
+					"last_seen_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"reported_media": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"device_state": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"error_state": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"warning_state": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"raw_report": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"PrintJob": {
+				"type": "object",
+				"description": "A row from `print_jobs`.",
+				"required": [
+					"id",
+					"outbox_id",
+					"printer_id",
+					"label_uid",
+					"attempts_authorized",
+					"attempts_made",
+					"current_attempt_id",
+					"outcome",
+					"outcome_at",
+					"operation",
+					"artifact_id",
+					"render_request_id",
+					"capture_id",
+					"source_job_id",
+					"idempotency_key_id",
+					"cancelled_at",
+					"cancelled_reason"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"outbox_id": {
+						"type": "integer"
+					},
+					"printer_id": {
+						"type": "integer"
+					},
+					"label_uid": {
+						"type": "string"
+					},
+					"attempts_authorized": {
+						"type": "integer"
+					},
+					"attempts_made": {
+						"type": "integer"
+					},
+					"current_attempt_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"outcome": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"outcome_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"operation": {
+						"type": "string"
+					},
+					"artifact_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"render_request_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"capture_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"source_job_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"idempotency_key_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"cancelled_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"cancelled_reason": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"PrintAttempt": {
+				"type": "object",
+				"description": "A row from `print_attempts`.",
+				"required": [
+					"id",
+					"outbox_id",
+					"job_id",
+					"attempt_number",
+					"worker_id",
+					"claimed_at",
+					"lease_expires_at",
+					"lease_hard_deadline",
+					"heartbeats",
+					"bytes_sent_at",
+					"device_reported_at",
+					"ended_at",
+					"outcome",
+					"acknowledged_on",
+					"error_text",
+					"reported_outcome",
+					"reported_at",
+					"reported_detail",
+					"superseded_at"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"outbox_id": {
+						"type": "integer"
+					},
+					"job_id": {
+						"type": "integer"
+					},
+					"attempt_number": {
+						"type": "integer"
+					},
+					"worker_id": {
+						"type": "integer"
+					},
+					"claimed_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"lease_expires_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"lease_hard_deadline": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"heartbeats": {
+						"type": "integer"
+					},
+					"bytes_sent_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"device_reported_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"ended_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"outcome": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"acknowledged_on": {
+						"type": "string"
+					},
+					"error_text": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"reported_outcome": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"reported_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"reported_detail": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"superseded_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"PrintEvidence": {
+				"type": "object",
+				"description": "A row from `print_evidence`.",
+				"required": [
+					"id",
+					"attempt_id",
+					"submission_id",
+					"evidence_type",
+					"source",
+					"observed_at",
+					"received_at",
+					"decoded_uid",
+					"printer_status",
+					"image_ref",
+					"confidence",
+					"detail"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"attempt_id": {
+						"type": "integer"
+					},
+					"submission_id": {
+						"type": "string"
+					},
+					"evidence_type": {
+						"type": "string"
+					},
+					"source": {
+						"type": "string"
+					},
+					"observed_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"received_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"decoded_uid": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"printer_status": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"image_ref": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"confidence": {
+						"type": [
+							"number",
+							"null"
+						]
+					},
+					"detail": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelTemplate": {
+				"type": "object",
+				"description": "A row from `label_templates`.",
+				"required": [
+					"id",
+					"name",
+					"description",
+					"entity_kind",
+					"default_version_id",
+					"archived_at",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"description": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"entity_kind": {
+						"type": "string"
+					},
+					"default_version_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"archived_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"row_created_timestamp": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelTemplateVersion": {
+				"type": "object",
+				"description": "A row from `label_template_versions`.",
+				"required": [
+					"id",
+					"template_id",
+					"version",
+					"document",
+					"document_digest",
+					"asset_ids",
+					"required_capabilities",
+					"published_at",
+					"published_by_user_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"template_id": {
+						"type": "integer"
+					},
+					"version": {
+						"type": "integer"
+					},
+					"document": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"document_digest": {
+						"type": "string"
+					},
+					"asset_ids": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"required_capabilities": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"published_at": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"published_by_user_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelAsset": {
+				"type": "object",
+				"description": "A row from `label_assets`.",
+				"required": [
+					"id",
+					"name",
+					"asset_kind",
+					"mime_type",
+					"byte_length",
+					"content_digest",
+					"file_group",
+					"file_name",
+					"width_px",
+					"height_px",
+					"font_family",
+					"font_style",
+					"licence",
+					"licence_notice",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"name": {
+						"type": "string"
+					},
+					"asset_kind": {
+						"type": "string"
+					},
+					"mime_type": {
+						"type": "string"
+					},
+					"byte_length": {
+						"type": "integer"
+					},
+					"content_digest": {
+						"type": "string"
+					},
+					"file_group": {
+						"type": "string"
+					},
+					"file_name": {
+						"type": "string"
+					},
+					"width_px": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"height_px": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"font_family": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"font_style": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"licence": {
+						"type": "string"
+					},
+					"licence_notice": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"row_created_timestamp": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelMediaProfile": {
+				"type": "object",
+				"description": "A row from `label_media_profiles`.",
+				"required": [
+					"id",
+					"profile_key",
+					"version",
+					"driver_id",
+					"driver_schema_version",
+					"model",
+					"media",
+					"connection_type",
+					"color_mode",
+					"dpi_x",
+					"dpi_y",
+					"raster_width_px",
+					"document",
+					"document_digest",
+					"row_created_timestamp"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"profile_key": {
+						"type": "string"
+					},
+					"version": {
+						"type": "integer"
+					},
+					"driver_id": {
+						"type": "string"
+					},
+					"driver_schema_version": {
+						"type": "string"
+					},
+					"model": {
+						"type": "string"
+					},
+					"media": {
+						"type": "string"
+					},
+					"connection_type": {
+						"type": "string"
+					},
+					"color_mode": {
+						"type": "string"
+					},
+					"dpi_x": {
+						"type": "integer"
+					},
+					"dpi_y": {
+						"type": "integer"
+					},
+					"raster_width_px": {
+						"type": "integer"
+					},
+					"document": {
+						"type": "string",
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"document_digest": {
+						"type": "string"
+					},
+					"row_created_timestamp": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
+					}
+				}
+			},
+			"LabelRenderRequest": {
+				"type": "object",
+				"description": "A row from `label_render_requests`.",
+				"required": [
+					"id",
+					"purpose",
+					"template_version_id",
+					"draft_document",
+					"draft_template_id",
+					"profile_id",
+					"capture_id",
+					"state",
+					"generation",
+					"generation_token",
+					"lease_expires_at",
+					"attempts",
+					"error_code",
+					"error_element",
+					"error_detail",
+					"artifact_id",
+					"expires_at",
+					"row_created_timestamp",
+					"created_by_user_id"
+				],
+				"properties": {
+					"id": {
+						"type": "integer"
+					},
+					"purpose": {
+						"type": "string"
+					},
+					"template_version_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"draft_document": {
+						"type": [
+							"string",
+							"null"
+						],
+						"description": "JSON encoded as a string on the generic read."
+					},
+					"draft_template_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"profile_id": {
+						"type": "integer"
+					},
+					"capture_id": {
+						"type": "integer"
+					},
+					"state": {
+						"type": "string"
+					},
+					"generation": {
+						"type": "integer"
+					},
+					"generation_token": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"lease_expires_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"attempts": {
+						"type": "integer"
+					},
+					"error_code": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"error_element": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"error_detail": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"artifact_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"expires_at": {
+						"type": [
+							"string",
+							"null"
+						],
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"row_created_timestamp": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+					},
+					"created_by_user_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"userfields": {
+						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				}
 			}

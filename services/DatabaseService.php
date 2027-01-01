@@ -217,6 +217,7 @@ class DatabaseService
 			$connection->setPrimary('user_roles', ['user_id', 'role_id']);
 			$connection->setPrimary('user_roles_resolved', ['user_id', 'role_id']);
 			$connection->setPrimary('role_permissions', ['role_id', 'permission_id']);
+			$connection->setPrimary('label_printer_status', 'printer_id');
 
 			$dialect = $this->GetDialect();
 			$connection->setIdentifierDelimiter($dialect->GetIdentifierDelimiter());

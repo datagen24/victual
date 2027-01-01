@@ -1663,32 +1663,6 @@ class ContractTest extends PgsqlSchemaTestCase
 	//     failure. The snapshot records types, not values, so this reads $adminBodies.
 	// ------------------------------------------------------------------------------
 
-	/**
-	 * The component schema that documents each entity's rows, for the generic sweep keys.
-	 * GET /objects/{entity} documents an undiscriminated union that `stock_log` (and
-	 * several others) are not members of, so the union alone would leave the ledger
-	 * unchecked. The pairs are WireContractTest::COLUMN_SCHEMAS's, read the other way.
-	 */
-	private const SWEEP_ENTITY_SCHEMAS = [
-		'products' => 'Product',
-		'quantity_units' => 'QuantityUnit',
-		'locations' => 'Location',
-		'storage_classes' => 'StorageClass',
-		'shopping_locations' => 'ShoppingLocation',
-		'stock' => 'StockEntry',
-		'product_barcodes' => 'ProductBarcode',
-		'userfields' => 'Userfield',
-		'shopping_list' => 'ShoppingListItem',
-		'batteries' => 'Battery',
-		'battery_charge_cycles' => 'BatteryChargeCycleEntry',
-		'chores' => 'Chore',
-		'chores_log' => 'ChoreLogEntry',
-		'stock_log' => 'StockLogEntry',
-		'tasks' => 'Task',
-		'task_categories' => 'TaskCategory',
-		'roles' => 'Role',
-	];
-
 	/** The schema victual.openapi.json documents for a recorded key's response, or null when it documents none. */
 	private static function documentedResponseSchema(array $spec, string $key, int $status): ?array
 	{
@@ -1697,7 +1671,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$path = '/objects/{entity}' . $m[1];
 			$documented = $spec['paths'][$path]['get']['responses'][(string)$status]['content']['application/json']['schema'] ?? [];
 			$members = $m[1] === '' ? ($documented['items']['x-victual-entity-schemas'] ?? []) : ($documented['x-victual-entity-schemas'] ?? []);
-			$name = $members[$m[2]] ?? self::SWEEP_ENTITY_SCHEMAS[$m[2]] ?? null;
+			$name = $members[$m[2]] ?? null;
 			if ($name !== null)
 			{
 				$row = ['$ref' => '#/components/schemas/' . $name];
