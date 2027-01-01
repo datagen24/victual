@@ -22,7 +22,7 @@ BEGIN
 		SELECT n.name FROM jsonb_array_elements_text(snapshot->'names') AS n(name)
 	),
 	snap_principals AS (
-		SELECT p.kind, p.id, p.label FROM jsonb_to_recordset(snapshot->'principals') AS p(kind TEXT, id INTEGER, label TEXT)
+		SELECT p.* FROM jsonb_to_recordset(snapshot->'principals') AS p(kind TEXT, id INTEGER, label TEXT, owner_missing BOOLEAN)
 	),
 	snap_held AS (
 		SELECT h.kind, h.id, h.name FROM jsonb_to_recordset(snapshot->'held') AS h(kind TEXT, id INTEGER, name TEXT)
@@ -62,7 +62,7 @@ BEGIN
 		-- A service package never inherits new descendants, even when a
 		-- stored operation also names a bundle in the user's hierarchy.
 		SELECT p.kind, p.id, g.leaf FROM snap_principals p CROSS JOIN gate_of g
-		WHERE g.everyone AND p.kind NOT IN ('service_key', 'service_credential')
+		WHERE g.everyone AND p.owner_missing IS NOT TRUE AND p.kind NOT IN ('service_key', 'service_credential')
 		UNION
 		SELECT h.kind, h.id, g.leaf FROM gate_of g JOIN snap_held h ON h.name = g.gate
 		WHERE NOT g.everyone AND h.kind NOT IN ('service_key', 'service_credential')

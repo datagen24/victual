@@ -16,7 +16,11 @@ LANGUAGE sql STABLE AS $fn$
 	WITH s AS (SELECT * FROM permission_principal_sets() WHERE principal_kind = ANY (kinds))
 	SELECT jsonb_build_object(
 		'principals', COALESCE((
-			SELECT jsonb_agg(DISTINCT jsonb_build_object('kind', s.principal_kind, 'id', s.principal_id, 'label', s.principal_label))
+			-- A key left by a deleted user had no access, even to open reads. Keep
+			-- it in the comparison so acquiring an owner is a detectable gain.
+			SELECT jsonb_agg(DISTINCT jsonb_build_object('kind', s.principal_kind, 'id', s.principal_id, 'label', s.principal_label,
+				'owner_missing', s.principal_kind = 'api_key' AND NOT EXISTS (
+					SELECT FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = s.principal_id)))
 			FROM s), '[]'::JSONB),
 		'held', COALESCE((
 			SELECT jsonb_agg(DISTINCT jsonb_build_object('kind', s.principal_kind, 'id', s.principal_id, 'name', s.permission_name))
