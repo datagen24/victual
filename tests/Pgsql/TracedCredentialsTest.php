@@ -586,6 +586,7 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 
 	#[TestWith(['update_conversion_factor'])]
 	#[TestWith(['create_quantity_unit_conversion'])]
+	#[TestWith(['apply_barcode_conversion_defaults'])]
 	public function testRefusedBarcodeFactorTracesTheProductDefaultsAndTheConversionOperation(string $operation): void
 	{
 		$pdo = self::Pdo();
@@ -600,8 +601,9 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		$updatesDefault = $operation === 'update_conversion_factor';
 		if (!$updatesDefault)
 		{
-			// A global purchase-to-stock pair suppresses that product default. It has no global path to the far unit.
-			$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($purchase, $stock, 1)");
+			// With a large global factor, the consumption default itself overflows before the barcode.
+			$global = $operation === 'apply_barcode_conversion_defaults' ? '1e300' : '1';
+			$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($purchase, $stock, $global)");
 		}
 		$first = 1 + (int)$pdo->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
 		$class = 'TracedBarcodePlugin' . bin2hex(random_bytes(8));
@@ -642,16 +644,33 @@ PLUGIN);
 		// The product generates the purchase pair first (when needed), then the consume pair.
 		$insertTrigger = 'qu_conversions_custom_constraint_ins';
 		$product = (int)$pdo->query('SELECT last_value FROM products_id_seq')->fetchColumn();
-		$expected = [['products_default_qu_conversions_ins', 'enter', ['id' => $product, 'op' => 'INSERT', 'table' => 'products']]];
-		foreach (range($first, $first + ($updatesDefault ? 3 : 1)) as $id)
+		$defaults = 'apply_barcode_conversion_defaults';
+		$create = 'create_quantity_unit_conversion';
+		$accepted = $operation !== $defaults;
+		$expected = [[$defaults, 'enter', ['id' => $product]]];
+		foreach ($updatesDefault ? [$first, $first + 2] : [$first] as $id)
 		{
-			$expected[] = [$insertTrigger, 'enter', ['id' => $id, 'op' => 'INSERT', 'table' => 'quantity_unit_conversions']];
+			$expected[] = [$create, 'enter', []];
+			if ($accepted)
+			{
+				foreach ([$id, $id + 1] as $row)
+				{
+					$expected[] = [$insertTrigger, 'enter', ['id' => $row, 'op' => 'INSERT', 'table' => 'quantity_unit_conversions']];
+				}
+			}
+			$expected[] = [$create, 'exit', ['id' => $id, 'ok' => $accepted]];
 		}
-		$id = $updatesDefault ? $first : $first + 2;
-		$expected[] = [$operation, 'enter', $updatesDefault ? ['id' => $id] : []];
-		$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => false]];
-		$this->assertSame($expected, self::ConversionEvents($response, $log, 'create_quantity_unit_conversion', 'update_conversion_factor',
-			'products_default_qu_conversions_ins', $insertTrigger, 'qu_conversions_custom_constraint_upd', 'quantity_unit_conversions_upd'));
+		$expected[] = [$defaults, 'exit', ['id' => $product, 'ok' => $accepted]];
+		if ($accepted)
+		{
+			$expected[] = ['products_default_qu_conversions_deferred', 'enter', ['id' => $product, 'op' => 'INSERT', 'table' => 'products']];
+			$id = $updatesDefault ? $first : $first + 2;
+			$expected[] = [$operation, 'enter', $updatesDefault ? ['id' => $id] : []];
+			$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => false]];
+		}
+		$this->assertSame($expected, self::ConversionEvents($response, $log, $defaults, $create, 'update_conversion_factor',
+			'products_default_qu_conversions_ins', 'products_default_qu_conversions_deferred', $insertTrigger,
+			'qu_conversions_custom_constraint_upd', 'quantity_unit_conversions_upd'));
 	}
 
 	public static function ConversionEdits(): iterable
