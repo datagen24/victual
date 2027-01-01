@@ -112,15 +112,21 @@ class UsersController extends BaseController
 		if ($args['userId'] == 'new')
 		{
 			User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_CREATE);
+			$isAgent = ($request->getQueryParams()['kind'] ?? null) === 'agent';
+			if ($isAgent)
+			{
+				User::CheckPermission($request, User::PERMISSION_ADMIN);
+			}
 			// Creation returns 204. The picker needs GET /users to look up the new id
 			// before replacing the default roles with PUT /users/{id}/roles.
 			$canSetRoles = User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ, User::PERMISSION_USER_ROLES_UPDATE, User::PERMISSION_ROLES_READ);
 			return $this->RenderPage($response, 'userform', [
 				'mode' => 'create',
+				'isAgent' => $isAgent,
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
 				'canSetRoles' => $canSetRoles,
 				'roles' => $canSetRoles ? RolesService::GetInstance()->GetAssignableRoles($request) : [],
-				'defaultRoleIds' => $canSetRoles ? RolesService::GetInstance()->GetDefaultRoleIds() : []
+				'defaultRoleIds' => $canSetRoles && !$isAgent ? RolesService::GetInstance()->GetDefaultRoleIds() : []
 			]);
 		}
 		else
@@ -138,12 +144,19 @@ class UsersController extends BaseController
 				User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
 			}
 
+			$user = $this->DB->users($args['userId']);
+			$isAgent = $user?->kind === 'agent';
 			return $this->RenderPage($response, 'userform', [
-				'user' => $this->DB->users($args['userId']),
+				'user' => $user,
 				'mode' => 'edit',
+				'isAgent' => $isAgent,
+				'administrator' => $isAgent ? $this->DB->users($user->administrator_id) : null,
+				'administrators' => $isAgent && User::HasPermissions(User::PERMISSION_ADMIN)
+					? UsersService::GetInstance()->GetAgentAdministrators()
+					: null,
 				// Offered only where the API would accept it, and never for the own account
 				'canChangeState' => $args['userId'] != VICTUAL_USER_ID && User::MayAdminister((int)$args['userId']),
-				'canManageIdentities' => OAuthSettings::IsEnabled() && ($args['userId'] == VICTUAL_USER_ID
+				'canManageIdentities' => !$isAgent && OAuthSettings::IsEnabled() && ($args['userId'] == VICTUAL_USER_ID
 					? User::HasPermissions(User::PERMISSION_USERS_EDIT_SELF)
 					: User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_UPDATE) && User::MayAdminister((int)$args['userId'])),
 				'userfields' => UserfieldsService::GetInstance()->GetFields('users'),
@@ -178,8 +191,16 @@ class UsersController extends BaseController
 	public function UsersList(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_READ);
+		$users = $this->DB->users()->orderBy('username');
+		$usernames = [];
+		foreach ($users as $user)
+		{
+			$usernames[$user->id] = $user->username;
+		}
 		return $this->RenderPage($response, 'users', [
-			'users' => $this->DB->users()->orderBy('username'),
+			'users' => $users,
+			'usernames' => $usernames,
+			'canCreateAgent' => User::HasPermissions(User::PERMISSION_ADMIN),
 			'rolesService' => User::HasPermissions(User::PERMISSION_USER_ROLES_READ, User::PERMISSION_ROLES_READ) ? RolesService::GetInstance() : null,
 			'canReadGrants' => User::HasPermissions(...User::GRANT_READS),
 			'canCreate' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_CREATE),

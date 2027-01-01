@@ -67,7 +67,7 @@ SELECT set_eq($$
 	ARRAY['auth_owner principal_context SELECT', 'auth_owner principal_context INSERT', 'auth_owner principal_context DELETE',
 		'auth_owner auth_audit DELETE', 'auth_owner auth_audit.occurred_at SELECT',
 		'auth_owner api_key_types SELECT', 'auth_owner package_versions SELECT', 'auth_owner user_permissions_resolved SELECT',
-		'auth_owner users.id SELECT', 'auth_owner users.disabled_at SELECT',
+		'auth_owner users.id SELECT', 'auth_owner users.disabled_at SELECT', 'auth_owner users.kind SELECT',
 		'auth_owner sessions.id SELECT', 'auth_owner sessions.user_id SELECT', 'auth_owner sessions.expires SELECT',
 		'auth_owner api_keys.id SELECT', 'auth_owner api_keys.user_id SELECT', 'auth_owner api_keys.expires SELECT', 'auth_owner api_keys.key_type SELECT', 'auth_owner api_keys.read_only SELECT',
 		'auth_owner permission_hierarchy.id SELECT', 'auth_owner permission_hierarchy.name SELECT', 'auth_owner permission_hierarchy.parent SELECT',

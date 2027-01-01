@@ -1,6 +1,8 @@
 @extends('layout.default')
 
-@if($mode == 'edit')
+@if($isAgent)
+@section('title', $mode == 'edit' ? $__t('Edit agent') : $__t('Create agent'))
+@elseif($mode == 'edit')
 @section('title', $__t('Edit user'))
 @else
 @section('title', $__t('Create user'))
@@ -43,6 +45,28 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 		<form id="user-form"
 			novalidate>
 
+			@if($isAgent)
+			<p>{{ $__t('An agent uses its own API keys and permissions. It has no password and cannot sign in to the browser.') }}</p>
+			@if($mode == 'create')
+			<input type="hidden" name="kind" value="agent">
+			<p>{{ $__t('You will be the accountable administrator. The agent starts with no roles unless you select them below.') }}</p>
+			@elseif($administrators !== null)
+			<div class="form-group">
+				<label for="administrator_id">{{ $__t('Accountable administrator') }}</label>
+				<select id="administrator_id" class="form-control">
+					<option value="">{{ $administrator->username }}</option>
+					@foreach($administrators as $candidate)
+					@if($candidate->id != $administrator->id)
+					<option value="{{ $candidate->id }}">{{ $candidate->username }}</option>
+					@endif
+					@endforeach
+				</select>
+			</div>
+			@else
+			<p>{{ $__t('Accountable administrator: %s', $administrator->username) }}</p>
+			@endif
+			@endif
+
 			<div class="form-group">
 				<label for="username">{{ $__t('Username') }}</label>
 				<input type="text"
@@ -73,7 +97,7 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 			</div>
 
 			@if(!VICTUAL_IS_EMBEDDED_INSTALL && !VICTUAL_DISABLE_AUTH)
-			@if(!defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION'))
+			@if(!$isAgent && !defined('VICTUAL_EXTERNALLY_MANAGED_AUTHENTICATION'))
 			@if($mode == 'edit')
 			<div class="form-group mb-1">
 				<div class="custom-control custom-checkbox">
@@ -177,7 +201,7 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 					@endforeach
 				</select>
 				<small id="user-roles-help"
-					class="form-text text-muted">{{ $__t('The selected roles are given to the new user instead of the default roles') }}</small>
+					class="form-text text-muted">{{ $isAgent ? $__t('Only the selected roles apply to this agent.') : $__t('The selected roles are given to the new user instead of the default roles') }}</small>
 			</div>
 
 			<div id="user-roles-error"
@@ -213,14 +237,22 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 
 		<h4>{{ $__t('Access') }}</h4>
 		@if($user->disabled_at === null)
+		@if($isAgent)
+		<p class="text-muted">{{ $__t('Disabling this agent stops its API keys from working.') }}</p>
+		@else
 		<p class="text-muted">{{ $__t('A disabled user cannot log in, and their API keys, calendar link and label workers stop working. Everything they recorded stays.') }}</p>
+		@endif
 		<button id="change-user-state-button"
 			type="button"
 			class="btn btn-danger"
 			data-action="disable"
 			data-confirm="{{ $__t('Are you sure you want to disable this user?') }}">{{ $__t('Disable user') }}</button>
 		@else
+		@if($isAgent)
+		<p class="text-muted">{{ $__t('Enabling this agent restores access through its valid API keys.') }}</p>
+		@else
 		<p class="text-muted">{{ $__t('This user is disabled. Enabling them lets them log in again, and their API keys, calendar link and label workers work again.') }}</p>
+		@endif
 		<button id="change-user-state-button"
 			type="button"
 			class="btn btn-success"

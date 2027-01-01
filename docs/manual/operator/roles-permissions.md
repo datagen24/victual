@@ -83,7 +83,7 @@ role reads as the permission list. The browser also needs `USER_ACCOUNTS_READ` t
 display the account. To list one user's roles through the API, use `USER_ROLES_READ`
 and `ROLES_READ`.
 
-New accounts receive `USERFIELDS_READ` and `USERENTITIES_READ` directly. These allow
+New human accounts receive `USERFIELDS_READ` and `USERENTITIES_READ` directly. These allow
 reading custom field and object definitions. You can revoke them, but check the user's
 roles for the same grants. [Configuration](../configuration.md#authentication) lets you
 add `DEFAULT_PERMISSIONS` and `DEFAULT_ROLES`. Both lists start empty.
@@ -130,6 +130,47 @@ synchronize membership with an identity provider.
 | `ADULT` | Book purchases, view prices, manage shopping lists and delete tasks. |
 | `HOUSEHOLD_MANAGER` | Start with the Adult grants plus `MASTER_DATA_EDIT`. This includes managing products and printing labels. |
 | `ADMIN` | Inherit every permission. Private medication records still require ownership or a share. |
+
+## Independent agents
+
+Use an agent when automation needs its own identity and permissions. An agent
+has no password, cannot sign in through a browser and cannot link a Keycloak
+account. An [assistant using OAuth](#connected-apps) acts with the person's
+permissions within the approved scopes. A [service account](#service-accounts)
+uses a versioned package.
+
+### Create an agent and issue a key
+
+1. As a human administrator with `ADMIN`, open **Users** and choose **Add agent**.
+   Enter a username. You become the accountable administrator. The agent
+   receives no default permissions or roles.
+2. Select the roles the agent needs and save. You can also use
+   [household groups](#household-groups) and direct grants. Check
+   [Explain user access](#explain-access) before issuing a key.
+3. Open **API keys** at `/manageapikeys` and choose **Add**. Change **Key owner**
+   from **My account** to the agent. Agent keys use the **Regular** type.
+   Leave **Read-only** selected unless the agent needs to write.
+4. Give the key to the automation. The key follows the agent's current grants.
+   It inherits no permissions from the administrator. Disable the agent to stop
+   access through all its keys.
+
+To transfer responsibility, edit the agent, select an enabled human with
+`ADMIN` under **Accountable administrator** and save. Reassign or delete
+all the administrator's agents before you disable the administrator, delete
+the account or remove its last source of `ADMIN`. This includes role and
+group changes.
+
+### Agent API
+
+To create an agent, send `{"username":"pantry-reader","kind":"agent"}`
+to `POST /api/users`. Omit both password fields and `administrator_id`.
+Use `GET /api/users` to find the new account. Only agent records include
+`kind` and `administrator_id`. The same fields appear in `GET /api/user`
+when the agent uses its key.
+
+An account cannot change kind. To reassign an agent with
+`PUT /api/users/{userId}`, include its username, the new `administrator_id`
+and the profile fields you want to keep.
 
 ## Service accounts
 
@@ -209,10 +250,10 @@ Disable a user to keep them out without losing what they recorded. Use the **Dis
 button on `/user/{id}`, or `POST /api/users/{userId}/disable`. **Enable user** and
 `POST /api/users/{userId}/enable` undo it.
 
-From their next request on, a disabled user is refused whatever they use: password, session, API
-key, calendar link or a proxy-supplied identity. Their sessions
-end. Their records, permissions and API keys stay, and the keys work again once the user is
-enabled.
+Victual ends the user's sessions. From the next request, Victual refuses the
+user's password, API keys, delegated OAuth tokens, calendar links and proxy
+identity. Their records, permissions and API keys stay. The keys work again
+once you enable the user.
 
 - Changing another user's status requires `USER_ACCOUNTS_UPDATE` and every permission
   that user holds. Opening the edit page also requires `USER_ACCOUNTS_READ`.
@@ -475,7 +516,7 @@ An administrator can limit password login under **Sign-in through Keycloak** in 
 password then logs in only the administrator that the installation started with (the user with the
 ID 1) and users who hold `ADMIN`. Everyone else is told to sign in with Keycloak.
 
-- Users without a link cannot log in. The page lists every enabled user who has none. If any of
+- Users without a link cannot log in. The page lists enabled human users who have no link. If any of
   them would lose access, you have to confirm a second time. Link their accounts first. They cannot do
   it themselves once they are locked out.
 - Sessions end. Turning it on logs out everyone who logged in with a password and may no longer

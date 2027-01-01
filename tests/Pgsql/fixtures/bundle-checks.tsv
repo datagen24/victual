@@ -19,10 +19,17 @@
 # LoginRequirement and its controller (plan 47 piece 8) mean ADMIN itself. ADR-0067 decision 3 lets
 # the holders of ADMIN keep their password login, and whoever may change that setting has to be one
 # of them, or they could lock themselves out.
+#
+# ADR-0057 decision 4 requires a human administrator for each independent agent. The
+# creation and transfer controls, the list of eligible administrators and issuance
+# of a key acting as the agent require ADMIN itself. A user editor cannot assume
+# an agent's permissions by issuing a key or take responsibility for the agent.
+controllers/Api/BaseApiController.php	BaseApiController::RequireHumanAdministrator	ADMIN	1
 controllers/Api/ConsumptionRecipesApiController.php	ConsumptionRecipesApiController::ConsumeRecipe	STOCK_CONSUME	1
 controllers/Api/GenericEntityApiController.php	GenericEntityApiController::CheckWrite	MASTER_DATA_EDIT	1
 controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::CheckAccess	ADMIN	1
 controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::SetRequirement	ADMIN	1
+controllers/Api/OpenApiController.php	OpenApiController::CreateNewApiKey	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RenderApiKeysPage	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RotateApiKey	ADMIN	1
 controllers/Api/RecipesApiController.php	RecipesApiController::ConsumeRecipe	STOCK_CONSUME	1
@@ -32,6 +39,8 @@ controllers/Api/StockApiController.php	StockApiController::ConsumeProduct	STOCK_
 controllers/Api/StockApiController.php	StockApiController::ConsumeProductByBarcode	STOCK_CONSUME	1
 controllers/Users/UserfileOwnerPolicy.php	UserfileOwnerPolicy::MayRead	ADMIN	1
 controllers/Users/UserfileOwnerPolicy.php	UserfileOwnerPolicy::MayReadAsOwner	ADMIN	3
+controllers/UsersController.php	UsersController::UserEditForm	ADMIN	2
+controllers/UsersController.php	UsersController::UsersList	ADMIN	1
 mcp/src/tools/consume-product.ts	consumeProduct	STOCK_CONSUME	1
 mcp/src/tools/purchase-product.ts	purchaseProduct	STOCK_PURCHASE	1
 middleware/TraceMiddleware.php	TraceMiddleware::MayTrace	ADMIN	1
@@ -49,6 +58,7 @@ services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_CONSUME	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PERMISSIONS	STOCK_PURCHASE	1
 services/OAuth/OAuthScopes.php	OAuthScopes::PURCHASE	STOCK_PURCHASE	1
 services/RecipesService.php	RecipesService::ConsumeRecipe	STOCK_PURCHASE	3
+services/UsersService.php	UsersService::GetAgentAdministrators	ADMIN	1
 services/UsersService.php	UsersService::GetEnabledPasswordAdministratorIds	ADMIN	1
 views/consume.blade.php	(template)	STOCK_CONSUME	1
 views/layout/default.blade.php	(template)	ADMIN	1

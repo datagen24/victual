@@ -5,6 +5,9 @@ namespace Victual\Controllers\Api;
 use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\ApplicationService;
+use Victual\Services\RolesService;
+use Victual\Services\UsersService;
+use Slim\Exception\HttpNotFoundException;
 use Victual\Services\UserfieldsService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -109,7 +112,25 @@ class OpenApiController extends BaseApiController
 			$readOnly = in_array($postParams['read_only'] ?? null, ['1', 'on', 'true'], true);
 		}
 
-		$newApiKey = ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, null, $readOnly);
+		$agent = is_array($postParams) && array_key_exists('agent_id', $postParams) ? $postParams['agent_id'] : '';
+		if ($agent === '')
+		{
+			$newApiKey = ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, null, $readOnly);
+		}
+		else
+		{
+			$newApiKey = RolesService::GetInstance()->Mutate($request, User::PERMISSION_ADMIN, function () use ($request, $agent, $keyType, $description, $lifetimeDays, $readOnly)
+			{
+				$this->RequireHumanAdministrator($request);
+				$id = filter_var($agent, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+				$owner = $id === false ? null : UsersService::GetInstance()->FindUser($id);
+				if ($keyType !== ApiKeyService::API_KEY_TYPE_DEFAULT || $owner?->kind !== 'agent' || $owner->disabled_at !== null)
+				{
+					throw new HttpNotFoundException($request);
+				}
+				return ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, $id, $readOnly);
+			});
+		}
 		$newApiKeyId = ApiKeyService::GetInstance()->GetApiKeyId($newApiKey, $keyType);
 
 		// Rendered here rather than redirected to, because this response is the only place

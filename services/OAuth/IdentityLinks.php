@@ -58,7 +58,7 @@ class IdentityLinks extends BaseService
 				throw new EInvalidApiQuery('This identity is reserved for a service');
 			}
 			// The lock keeps the user until the link is there
-			if ($this->Run('SELECT 1 FROM users WHERE id = ? FOR KEY SHARE', [$userId])->fetchColumn() === false)
+			if ($this->Run("SELECT 1 FROM users WHERE id = ? AND kind = 'human' FOR KEY SHARE", [$userId])->fetchColumn() === false)
 			{
 				throw new EObjectNotFound('User does not exist');
 			}

@@ -1919,10 +1919,10 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires USER_ACCOUNTS_READ. "
+				"description": "Requires USER_ACCOUNTS_READ. Only agent accounts include kind and administrator_id. These two response fields cannot be used in query or order."
 			},
 			"post": {
-				"description": "Requires USER_ACCOUNTS_CREATE and permission to grant the default permissions and roles.",
+				"description": "Requires USER_ACCOUNTS_CREATE and permission to grant the default permissions and roles for a human account.\n\nOnly a human with ADMIN can create an agent. Send username and kind set to agent. Omit password, password_base64 and administrator_id. The creator becomes the accountable administrator. An agent starts without permissions or roles and cannot sign in through a browser or link a Keycloak account.",
 				"summary": "Creates a new user",
 				"tags": [
 					"User management"
@@ -1933,7 +1933,15 @@
 					"content": {
 						"application/json": {
 							"schema": {
-								"$ref": "#/components/schemas/User"
+								"$ref": "#/components/schemas/User",
+								"required": [
+									"username"
+								],
+								"not": {
+									"required": [
+										"administrator_id"
+									]
+								}
 							}
 						}
 					}
@@ -2050,10 +2058,10 @@
 						"$ref": "#/components/responses/SchemaUnavailable"
 					}
 				},
-				"description": "Requires USER_ACCOUNTS_UPDATE to edit another user, or USERS_EDIT_SELF to edit your own account - except a must_change_password-flagged account editing itself, which needs neither permission (issue #514): the flag alone authorizes it to change its own password, with the correct current_password, and nothing else in the same request. On this flagged path only, an omitted username, first_name, last_name or picture_file_name defaults to its stored value - the 403 refusal below is about a field that is present and different, not about which fields happen to be sent at all, so a request that sends only the new password and current_password (what this same route's own 403 body, when the flag is still set, recommends) is exactly as valid as one that resubmits every field unchanged. A flagged self-edit that sends no new password, or its current password again, is refused with 400 before anything else is checked. One that does send a new password but also sends a username, first_name, last_name or picture_file_name that differs from what is stored is refused with 403, the same answer a missing permission gets - this is an authorization refusal, not a data one, and applies whether or not a current password was also supplied.\n\nChanging your own password - flagged or not - additionally requires the current one, sent as current_password (or current_password_base64). A password change that succeeds revokes every other session already open on the account (issue #513): when the account being changed is also the acting one and was not flagged, the session that made the request is spared; when it was flagged, every session on the account is revoked, including the one that made the request, and a freshly minted session cookie replaces it."
+				"description": "Requires USER_ACCOUNTS_UPDATE to edit another user, or USERS_EDIT_SELF to edit your own account - except a must_change_password-flagged account editing itself, which needs neither permission (issue #514): the flag alone authorizes it to change its own password, with the correct current_password, and nothing else in the same request. On this flagged path only, an omitted username, first_name, last_name or picture_file_name defaults to its stored value - the 403 refusal below is about a field that is present and different, not about which fields happen to be sent at all, so a request that sends only the new password and current_password (what this same route's own 403 body, when the flag is still set, recommends) is exactly as valid as one that resubmits every field unchanged. A flagged self-edit that sends no new password, or its current password again, is refused with 400 before anything else is checked. One that does send a new password but also sends a username, first_name, last_name or picture_file_name that differs from what is stored is refused with 403, the same answer a missing permission gets - this is an authorization refusal, not a data one, and applies whether or not a current password was also supplied.\n\nChanging your own password - flagged or not - additionally requires the current one, sent as current_password (or current_password_base64). A password change that succeeds revokes every other session already open on the account (issue #513): when the account being changed is also the acting one and was not flagged, the session that made the request is spared; when it was flagged, every session on the account is revoked, including the one that made the request, and a freshly minted session cookie replaces it.\n\nThe account kind cannot change. For an agent, include username and omit password and password_base64. Omitted first_name and last_name are cleared. A human with ADMIN can set administrator_id to the ID of another enabled human with ADMIN."
 			},
 			"delete": {
-				"description": "Requires USER_ACCOUNTS_DELETE and permission to administer the target account.",
+				"description": "Requires USER_ACCOUNTS_DELETE and permission to administer the target account. Before deleting an accountable administrator, reassign or delete each of their agents.",
 				"summary": "Deletes the given user",
 				"tags": [
 					"User management"
@@ -2115,7 +2123,7 @@
 		"/users/{userId}/disable": {
 			"post": {
 				"summary": "Disables the given user",
-				"description": "Refuses every credential of the user from their next request on - password, session, API key, calendar sharing link and label worker credential - and ends their sessions. Their records, permissions and API keys stay. Disabling a user who is already disabled changes nothing.\n\nRequires USER_ACCOUNTS_UPDATE, and every permission the user holds. The last enabled administrator with a usable local password cannot be disabled (400).",
+				"description": "Ends the user's sessions. From the next request, Victual refuses the user's password, API keys, delegated OAuth tokens, calendar sharing links and proxy identity. Their records, permissions and API keys stay. Disabling a user who is already disabled changes nothing.\n\nLabel credentials belong to service accounts and keep working when the person who issued them is disabled. Revoke the credential or deactivate the worker to stop it.\n\nRequires USER_ACCOUNTS_UPDATE and every permission the user holds. The last enabled administrator with a usable local password cannot be disabled (400). Before disabling an accountable administrator, reassign or delete each of their agents.",
 				"tags": [
 					"User management"
 				],
@@ -2176,7 +2184,7 @@
 		"/users/{userId}/enable": {
 			"post": {
 				"summary": "Enables the given user again",
-				"description": "Lets a disabled user log in again, and their API keys work again. Their sessions ended when they were disabled. Enabling a user who is not disabled changes nothing.\n\nRequires USER_ACCOUNTS_UPDATE, and every permission the user holds.",
+				"description": "Restores access for a disabled account, including its API keys. Only human users can sign in. Their sessions ended when they were disabled. Enabling a user who is not disabled changes nothing.\n\nRequires USER_ACCOUNTS_UPDATE, and every permission the user holds.",
 				"tags": [
 					"User management"
 				],
@@ -2297,7 +2305,7 @@
 						}
 					},
 					"404": {
-						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"description": "No OAuth issuer is configured, the account is an agent, or the user or link does not exist.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -2387,7 +2395,7 @@
 						}
 					},
 					"404": {
-						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"description": "No OAuth issuer is configured, the account is an agent, or the user or link does not exist.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -2487,7 +2495,7 @@
 						}
 					},
 					"404": {
-						"description": "No OAuth issuer is configured, or the user or link does not exist",
+						"description": "No OAuth issuer is configured, the account is an agent, or the user or link does not exist.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -2614,7 +2622,7 @@
 		"/oauth/login-requirement": {
 			"get": {
 				"summary": "Returns whether everyone has to sign in through Keycloak",
-				"description": "Also lists the enabled users who have no linked Keycloak account. Requires ADMIN. Not available to an OAuth access token.",
+				"description": "Also lists enabled human users with no linked Keycloak account. Requires ADMIN. Not available to an OAuth access token.",
 				"tags": [
 					"User management"
 				],
@@ -19935,6 +19943,19 @@
 					"username": {
 						"type": "string"
 					},
+					"kind": {
+						"type": "string",
+						"enum": [
+							"human",
+							"agent"
+						],
+						"description": "Defaults to human on creation. An edit cannot change the kind."
+					},
+					"administrator_id": {
+						"type": "integer",
+						"description": "PUT for an agent only. The ID of an enabled human user with ADMIN who will be accountable for the agent.",
+						"minimum": 1
+					},
 					"first_name": {
 						"type": [
 							"string",
@@ -19949,11 +19970,11 @@
 					},
 					"password": {
 						"type": "string",
-						"description": "POST /users: required, except under externally managed (reverse-proxy) authentication, with authentication disabled, or on an embedded install - none of which ever check a local password to authenticate a request at all - where a missing or blank value is accepted and an unusable random password is stored instead, and a non-blank value sent anyway is still honored the same as under every other authentication backend. PUT /users/{userId}: optional; present and non-blank, it is treated as a password change, and changing your own account's password additionally requires current_password (see below); omitted, the stored password is left untouched. May also be sent base64-encoded, as password_base64 - a plain encoding, used because a password may contain characters a client finds awkward to send, not a secret-keeping measure - which takes precedence if both are sent."
+						"description": "Human accounts only. POST /users: required, except under externally managed (reverse-proxy) authentication, with authentication disabled, or on an embedded install - none of which ever check a local password to authenticate a request at all - where a missing or blank value is accepted and an unusable random password is stored instead, and a non-blank value sent anyway is still honored the same as under every other authentication backend. PUT /users/{userId}: optional; present and non-blank, it is treated as a password change, and changing your own account's password additionally requires current_password (see below); omitted, the stored password is left untouched. May also be sent base64-encoded, as password_base64 - a plain encoding, used because a password may contain characters a client finds awkward to send, not a secret-keeping measure - which takes precedence if both are sent."
 					},
 					"password_base64": {
 						"type": "string",
-						"description": "password, base64-encoded. See password's own description."
+						"description": "Human accounts only. Send the password in base64. See password."
 					},
 					"current_password": {
 						"type": "string",
@@ -19978,6 +19999,32 @@
 						"format": "date-time",
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
+					}
+				},
+				"if": {
+					"required": [
+						"kind"
+					],
+					"properties": {
+						"kind": {
+							"const": "agent"
+						}
+					}
+				},
+				"then": {
+					"not": {
+						"anyOf": [
+							{
+								"required": [
+									"password"
+								]
+							},
+							{
+								"required": [
+									"password_base64"
+								]
+							}
+						]
 					}
 				}
 			},
@@ -20049,7 +20096,7 @@
 					},
 					"unlinked_users": {
 						"type": "array",
-						"description": "The enabled users who have no link to the configured issuer",
+						"description": "Enabled human users who have no link to the configured issuer",
 						"items": {
 							"type": "object",
 							"required": [
@@ -20282,13 +20329,21 @@
 			},
 			"UserDto": {
 				"type": "object",
-				"description": "A user object without the *password* and with an additional *display_name* property",
+				"description": "A user record with a display name and no password. GET /users and GET /user include kind and administrator_id together for agents and omit both for humans.",
 				"properties": {
 					"id": {
 						"type": "integer"
 					},
 					"username": {
 						"type": "string"
+					},
+					"kind": {
+						"type": "string",
+						"const": "agent"
+					},
+					"administrator_id": {
+						"type": "integer",
+						"description": "The ID of the human administrator accountable for this agent."
 					},
 					"first_name": {
 						"type": [
@@ -20320,6 +20375,14 @@
 						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$",
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					}
+				},
+				"dependentRequired": {
+					"kind": [
+						"administrator_id"
+					],
+					"administrator_id": [
+						"kind"
+					]
 				}
 			},
 			"ShoppingListItem": {

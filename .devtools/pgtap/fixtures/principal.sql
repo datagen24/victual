@@ -26,6 +26,9 @@ SELECT v.user_id, h.id FROM (VALUES (9001, 'ADMIN'), (9002, 'STOCK_VIEW'), (9003
 INSERT INTO users (id, username, password) VALUES (9004, 'principal-child', 'x');
 INSERT INTO user_roles (user_id, role_id) SELECT 9004, id FROM roles WHERE code = 'CHILD';
 INSERT INTO user_permissions (user_id, permission_id) SELECT 9004, id FROM permission_hierarchy WHERE name = 'RECIPES';
+-- Even a session row left in the database must not let an agent log in.
+INSERT INTO users (id, username, kind, administrator_id, password, password_unusable)
+VALUES (9005, 'principal-agent', 'agent', 9001, '', 1);
 
 INSERT INTO sessions (id, session_key, user_id, expires) VALUES
 	(9011, 'principal-1', 9001, now() + interval '1 day'),
@@ -33,7 +36,8 @@ INSERT INTO sessions (id, session_key, user_id, expires) VALUES
 	(9013, 'principal-3', 9003, now() + interval '1 day'),
 	(9014, 'principal-4', 9001, now() - interval '1 second'),
 	(9015, 'principal-5', 9001, NULL),
-	(9016, 'principal-6', 9004, now() + interval '1 day');
+	(9016, 'principal-6', 9004, now() + interval '1 day'),
+	(9017, 'principal-7', 9005, now() + interval '1 day');
 
 INSERT INTO api_keys (id, api_key, user_id, expires, key_type, read_only) VALUES
 	(9021, 'principal-default', 9001, now() + interval '1 day', 'default', 0),
@@ -42,6 +46,7 @@ INSERT INTO api_keys (id, api_key, user_id, expires, key_type, read_only) VALUES
 	(9024, 'principal-expired', 9001, now() - interval '1 second', 'default', 0),
 	(9025, 'principal-disabled-owner', 9003, now() + interval '1 day', 'default', 0),
 	(9026, 'principal-unknown-type', 9001, now() + interval '1 day', 'not-a-type', 0),
+	(9027, 'principal-agent-key', 9005, now() + interval '1 day', 'default', 0),
 	-- The administrator owns every special-purpose key.
 	(9031, 'principal-calendar', 9001, now() + interval '1 day', 'special-purpose-calendar-ical', 0),
 	(9032, 'principal-worker', 9001, now() + interval '1 day', 'label-worker', 0),

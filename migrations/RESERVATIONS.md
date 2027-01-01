@@ -144,6 +144,9 @@ answered question 5).
 | 0332 | [Issue 1178](https://github.com/datagen24/victual/issues/1178), register the stock booking and label print contracts and version their existing outbox rows | claimed (issue 1178) |
 | 0333 | [Plan 42](../docs/plans/landed/42-permission-catalog.md) piece 11, groups, membership, group roles and five group permissions | claimed (plan 42) |
 | 0334 | [Plan 42](../docs/plans/landed/42-permission-catalog.md) piece 12, service accounts and pinned API role packages | claimed (plan 42) |
+| 0335 | [Issue 1111](https://github.com/datagen24/victual/issues/1111), independent agent users and their human administrators | claimed (ADR-0057) |
+
+Updated on 2027-01-01. Independent agent accounts take **0335**. The next unclaimed number is **0336**.
 
 Updated on 2026-12-31. Plan 42 piece 12 takes **0334**. The next unclaimed number is **0335**.
 

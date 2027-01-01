@@ -16,7 +16,9 @@ class RolesService extends BaseService
 			DatabaseService::GetInstance()->GetDbConnectionRaw()->exec(
 				'LOCK TABLE user_permissions, user_roles, role_permissions, user_groups, group_members, group_roles IN SHARE ROW EXCLUSIVE MODE');
 			User::CheckPermission($request, $permission);
-			return $work();
+			$result = $work();
+			UsersService::GetInstance()->CheckAgentAdministrators();
+			return $result;
 		});
 	}
 

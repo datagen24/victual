@@ -109,8 +109,8 @@ class LoginFlow extends CodeFlow
 	private function OpenSession(#[\SensitiveParameter] array $identity, bool $stayLoggedIn, ?string $remoteAddress): array
 	{
 		// The lock makes an unlink or a disable at the same moment wait, and it then ends this session
-		$user = $this->Run('SELECT u.id, u.disabled_at FROM user_identities i JOIN users u ON u.id = i.user_id
-			WHERE i.issuer = ? AND i.subject = ? FOR SHARE', [VICTUAL_OAUTH_ISSUER, $identity['subject']])->fetch(\PDO::FETCH_ASSOC);
+		$user = $this->Run("SELECT u.id, u.disabled_at FROM user_identities i JOIN users u ON u.id = i.user_id
+			WHERE i.issuer = ? AND i.subject = ? AND u.kind = 'human' FOR SHARE", [VICTUAL_OAUTH_ISSUER, $identity['subject']])->fetch(\PDO::FETCH_ASSOC);
 		$userId = $user === false ? null : (int)$user['id'];
 		$refusal = match (true)
 		{

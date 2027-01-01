@@ -2121,8 +2121,14 @@ class WireContractTest extends PgsqlSchemaTestCase
 				{
 					continue;
 				}
-				// Both BEFORE triggers replace a null start_date before it can be stored.
-				$nullable = $schema === 'Chore' && $name === 'start_date' ? false : $columns[$table][$name];
+				$nullable = match (true)
+				{
+					// Both BEFORE triggers replace a null start_date before it can be stored.
+					$schema === 'Chore' && $name === 'start_date' => false,
+					// Humans omit this field. Agent requests and responses never send it as null.
+					$table === 'users' && $name === 'administrator_id' => false,
+					default => $columns[$table][$name]
+				};
 				if ($nullable !== in_array('null', (array)$property['type'], true))
 				{
 					$failures[] = "$schema.$name: $table.$name nullable=" . (int)$nullable;
@@ -2426,6 +2432,47 @@ class WireContractTest extends PgsqlSchemaTestCase
 		self::assertArrayHasKey(0, $body, 'the response is a JSON array, not an object');
 		self::assertSame(9500, $body[0]['id']);
 		self::assertArrayHasKey('username', $body[0]);
+		self::assertArrayNotHasKey('kind', $body[0]);
+		self::assertArrayNotHasKey('administrator_id', $body[0]);
+		self::assertSame([], self::validateAgainstMember($body[0], 'UserDto'));
+	}
+
+	public function testAgentFieldsTravelTogetherOnTheUserListAndTheAgentsOwnKey(): void
+	{
+		$agent = ['username' => 'wire-agent', 'kind' => 'agent'];
+		self::assertSame([], self::validateAgainstMember($agent, 'User'));
+		foreach (['password', 'password_base64'] as $field)
+		{
+			self::assertNotEmpty(self::validateAgainstMember($agent + [$field => ''], 'User'));
+		}
+		$created = self::send('POST', '/api/users', [], $agent);
+		self::assertSame(204, $created['status'], $created['body']);
+		try
+		{
+			$users = array_column(self::get('/api/users'), null, 'username');
+			self::assertArrayNotHasKey('kind', $users['wire-contract']);
+			self::assertArrayNotHasKey('administrator_id', $users['wire-contract']);
+			$row = $users['wire-agent'];
+			self::assertSame('agent', $row['kind']);
+			self::assertSame(9500, $row['administrator_id']);
+			self::assertSame([], self::validateAgainstMember($row, 'UserDto'));
+			foreach (['kind', 'administrator_id'] as $field)
+			{
+				$incomplete = $row;
+				unset($incomplete[$field]);
+				self::assertNotEmpty(self::validateAgainstMember($incomplete, 'UserDto'));
+			}
+			self::assertNotEmpty(self::validateAgainstMember(['administrator_id' => null] + $row, 'UserDto'));
+
+			$current = self::sendAs(self::issueKey($row['id']), 'GET', '/api/user');
+			self::assertSame(200, $current['status'], $current['body']);
+			self::assertEquals([$row], json_decode($current['body'], true, flags: JSON_THROW_ON_ERROR));
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM api_keys WHERE user_id IN (SELECT id FROM users WHERE username = 'wire-agent')");
+			self::$db->exec("DELETE FROM users WHERE username = 'wire-agent'");
+		}
 	}
 
 	// --------------------------------------------- the schemas no path references

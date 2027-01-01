@@ -73,7 +73,7 @@ class PasswordLogin
 		$db = DatabaseService::GetInstance()->GetDbConnection();
 		$user = $db->users()->where('username', $username)->fetch();
 
-		if ($user === null)
+		if ($user === null || $user->kind === 'agent')
 		{
 			// Deliberately does the work anyway - see DUMMY_PASSWORD_HASH
 			password_verify($inputPassword, self::DUMMY_PASSWORD_HASH);

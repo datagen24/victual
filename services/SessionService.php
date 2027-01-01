@@ -91,13 +91,13 @@ class SessionService extends BaseService
 	}
 
 	/**
-	 * The user with the lowest id (normally the initially created admin), used as the
+	 * The human user with the lowest id (normally the initially created admin), used as the
 	 * acting user in modes without authentication (dev/demo/prerelease, embedded
 	 * installs, VICTUAL_DISABLE_AUTH).
 	 */
 	public function GetDefaultUser()
 	{
-		return $this->DB->users()->orderBy('id')->limit(1)->fetch();
+		return $this->DB->users()->where('kind', 'human')->orderBy('id')->limit(1)->fetch();
 	}
 
 	/**
@@ -177,7 +177,9 @@ class SessionService extends BaseService
 		}
 		else
 		{
-			$sessionRow = DatabaseService::GetInstance()->FetchCredentialRow('sessions', 'SELECT * FROM sessions WHERE session_key = ? AND expires > ?', [self::HashKey((string)$sessionKey), Instant::Now()]);
+			$sessionRow = DatabaseService::GetInstance()->FetchCredentialRow('sessions',
+				"SELECT s.* FROM sessions s JOIN users u ON u.id = s.user_id
+				 WHERE s.session_key = ? AND s.expires > ? AND u.kind = 'human'", [self::HashKey((string)$sessionKey), Instant::Now()]);
 			if ($sessionRow !== null)
 			{
 				// This should not change the database file modification time as this is used

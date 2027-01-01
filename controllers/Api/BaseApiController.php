@@ -7,12 +7,14 @@ use Victual\Controllers\BaseController;
 use Victual\Services\DatabaseService;
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\FieldPolicy;
+use Victual\Services\UsersService;
 use Victual\Services\WireBooleans;
 use Victual\Services\Storage\FileTooLargeException;
 use LessQL\Result;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Slim\Exception\HttpException;
+use Slim\Exception\HttpForbiddenException;
 use Slim\Exception\HttpSpecializedException;
 
 /**
@@ -328,9 +330,22 @@ class BaseApiController extends BaseController
 		$this->AssertWholeObjectReadable($request, $entity);
 		$data = $this->QueryData($request, $data, $query);
 		$rows = $this->MaterialiseFiltered($request, $data, $query);
+		if ($entity === 'users_dto')
+		{
+			$rows = UsersService::GetInstance()->WithAgentDetails($rows);
+		}
 		$rows = FieldPolicy::GetInstance()->RedactRows($entity, $rows);
 		$rows = WireBooleans::CoerceRows($entity, $rows);
 		return $this->ApiResponse($response, $rows);
+	}
+
+	protected function RequireHumanAdministrator(Request $request): void
+	{
+		User::CheckPermission($request, User::PERMISSION_ADMIN);
+		if (UsersService::GetInstance()->IsAgent(VICTUAL_USER_ID))
+		{
+			throw new HttpForbiddenException($request, 'A human administrator is required');
+		}
 	}
 
 	/**

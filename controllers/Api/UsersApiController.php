@@ -26,6 +26,14 @@ class UsersApiController extends BaseApiController
 {
 	protected const NUMERIC_BODY_FIELDS = ['permission_id'];
 
+	private static function RefuseAgentPassword(array $body): void
+	{
+		if (array_key_exists('password', $body) || array_key_exists('password_base64', $body))
+		{
+			throw new EInvalidApiQuery('An agent cannot have a password');
+		}
+	}
+
 	/** GET /api/permission-sources/{kind}/{id} - effective leaves and their contributors. */
 	public function PermissionSources(Request $request, Response $response, array $args)
 	{
@@ -101,6 +109,26 @@ class UsersApiController extends BaseApiController
 					throw new EInvalidApiQuery('Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)');
 				}
 
+				if (array_key_exists('administrator_id', $requestBody))
+				{
+					throw new EInvalidApiQuery('The creating administrator is responsible for a new agent');
+				}
+				if (($requestBody['kind'] ?? null) === 'agent')
+				{
+					$this->RequireHumanAdministrator($request);
+					self::RefuseAgentPassword($requestBody);
+					self::RequireNullableString($requestBody, 'first_name');
+					self::RequireNullableString($requestBody, 'last_name');
+					self::RequireNullableString($requestBody, 'picture_file_name');
+					UsersService::GetInstance()->CreateAgent(self::RequiredField($requestBody, 'username'),
+						$requestBody['first_name'] ?? null, $requestBody['last_name'] ?? null, VICTUAL_USER_ID,
+						$requestBody['picture_file_name'] ?? null);
+					return $this->EmptyApiResponse($response);
+				}
+				if (array_key_exists('kind', $requestBody) && $requestBody['kind'] !== 'human')
+				{
+					throw new EInvalidApiQuery('Unknown user kind');
+				}
 				$requestBody = self::WithDecodedPassword($requestBody, 'password');
 
 				UsersService::GetInstance()->CreateUser(
@@ -267,6 +295,15 @@ class UsersApiController extends BaseApiController
 				throw new EInvalidApiQuery('Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)');
 			}
 
+			$stored = $this->DB->users($targetUserId);
+			if (array_key_exists('kind', $requestBody) && $requestBody['kind'] !== $stored?->kind)
+			{
+				throw new EInvalidApiQuery('The user kind cannot be changed');
+			}
+			if ($stored?->kind === 'agent')
+			{
+				self::RefuseAgentPassword($requestBody);
+			}
 			$requestBody = self::WithDecodedPassword($requestBody, 'password');
 			$requestBody = self::WithDecodedPassword($requestBody, 'current_password');
 
@@ -276,8 +313,6 @@ class UsersApiController extends BaseApiController
 			// late as possible, immediately before the write itself, so it is not this
 			// snapshot going stale that a concurrent picture change would be lost to
 			// (non-blocking finding, validator round 4).
-			$stored = $this->DB->users($targetUserId);
-
 			// Round 9: BaseAuthMiddleware's own guidance to a flagged account
 			// (BaseAuthMiddleware::PasswordChangeRequired()) is to send "the new password
 			// and current_password" - nothing else. Followed literally, that request has no
@@ -365,6 +400,17 @@ class UsersApiController extends BaseApiController
 			$write = function () use ($isSelf, $username, $requestBody, $response, $request, $targetUserId, $actingSessionKey, $acceptedPasswordHash, &$newSessionKey)
 			{
 				if (!$isSelf) User::CheckMayAdminister($request, $targetUserId);
+				if (array_key_exists('administrator_id', $requestBody))
+				{
+					$this->RequireHumanAdministrator($request);
+					// The text purifier stringifies numbers. Validate the original JSON type.
+					$id = $request->getParsedBody()['administrator_id'];
+					if (!is_int($id) || $id < 1 || !UsersService::GetInstance()->IsAgent($targetUserId))
+					{
+						throw new EInvalidApiQuery('Only an agent takes an administrator ID');
+					}
+					UsersService::GetInstance()->AssignAgentAdministrator($targetUserId, $id);
+				}
 
 				// An omitted picture_file_name keeps whatever is already stored, rather than
 				// silently nulling it out: the field-scope check above already reads an
@@ -659,7 +705,8 @@ class UsersApiController extends BaseApiController
 	{
 		return $this->HandleApiCall($response, function () use ($response)
 		{
-			return $this->ApiResponse($response, UsersService::GetInstance()->GetUsersAsDto()->where('id', VICTUAL_USER_ID));
+			$users = UsersService::GetInstance();
+			return $this->ApiResponse($response, $users->WithAgentDetails($users->GetUsersAsDto()->where('id', VICTUAL_USER_ID)->fetchAll()));
 		});
 	}
 
