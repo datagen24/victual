@@ -158,6 +158,12 @@ test("the consent screen shows the bundles, each with a text, and no other scope
   assert.equal(new Set(shown.map((s) => s.consentScreenText)).size, shown.length);
 });
 
+test("shopping consent covers whole lists as well as their items", () => {
+  const { config } = loadConfig(REALM, exampleVars());
+  const shopping = config.clientScopes.find((scope) => scope.name === "victual:shopping");
+  assert.equal(shopping.consentScreenText, "Add, change and remove shopping lists and their items");
+});
+
 test("a client scope with inconsistent consent settings or an unknown key is refused", () => {
   const dir = mkdtempSync(resolve(tmpdir(), "victual-realm-"));
   /** Loads a minimal configuration holding one client scope with `extra` keys. */

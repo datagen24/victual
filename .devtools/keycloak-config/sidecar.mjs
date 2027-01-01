@@ -211,6 +211,14 @@ try {
     return [true, text.join(" | ")];
   });
 
+  await kase("a stock token changes a due date without changing the count", async () => {
+    const product = Number(psql(`SELECT id FROM products WHERE name = 'Rice ${RUN} victual:stock'`));
+    const token = (await login("victual:read.base victual:stock")).access_token;
+    const answer = await call(token, "set_due_date", { product_id: product, due_date: "2035-10-08" });
+    const saved = psql(`SELECT count(*) FROM stock WHERE product_id = ${product} AND amount = 3 AND best_before_date = '2035-10-08'`);
+    return [answer.status === 200 && !answer.result?.isError && saved === "1", `HTTP ${answer.status}, matching entries ${saved}`];
+  });
+
   await kase("Victual's audit names the person, the sidecar and the client", async () => {
     const rows = psql(`SELECT count(*) FROM victual_auth.auth_audit WHERE event = 'token_exchange_used' AND client_id = '${client.client_id}' AND exchanger = 'victual-mcp' AND subject = '${person.id}' AND user_id = ${userId}`);
     return [Number(rows) > 0, `${rows} exchanged tokens recorded`];

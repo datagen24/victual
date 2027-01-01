@@ -3616,7 +3616,7 @@
 				"description": "Requires STOCK_ENTRIES_READ."
 			},
 			"put": {
-				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ.",
+				"description": "Requires STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ. An OAuth token may only set best_before_date and must supply the unchanged amount. Other edits or a stale amount return 403.",
 				"summary": "Edits the stock entry",
 				"tags": [
 					"Stock"
