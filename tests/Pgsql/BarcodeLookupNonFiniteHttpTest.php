@@ -156,6 +156,11 @@ PLUGIN);
 			// A PHP plugin can return bytes JSONB cannot represent. Retain the native failure order.
 			'NUL before flag check' => ["'calories' => 1, 'description' => chr(0), 'active' => 2", $generic, '4000417844022', 1],
 			'invalid UTF-8 before flag check' => ["'calories' => 1, 'description' => chr(255), 'active' => 2", $generic, '4000417844023', 0],
+			// A PHP stringable object cannot pass through the scalar JSON writer.
+			'stringable description with invalid calories' => [
+				"'description' => new class { public function __toString(): string { return 'Beans'; } }, 'calories' => 'NaN'",
+				'The calories must be a finite number', '4000417844025', 1
+			],
 			'int name' => ["'name' => 123", 'Provided name must be a string', '4000417844005', 0],
 			'array name' => ["'name' => ['Beans']", 'Provided name must be a string', '4000417844006', 0],
 		];
