@@ -195,6 +195,12 @@ collection and item routes for [ten object types](../manual/operator/roles-permi
 The entity's read permission must also be in the package. A change of version
 or local revocation takes effect on the next request.
 
+Plan 42 piece 13 excludes `GET /api/permission-sources/{kind}/{id}` from all
+OAuth scopes. The administrative report intersects the scopes the app used
+with its grant ceiling and compares the resulting permissions to the owner's
+current access. It lists file reads that apply only on file routes. A scope alone
+cannot grant a permission the owner lacks.
+
 ### The sidecar
 
 The resolver keeps its static-key branch unchanged and adds a token branch:

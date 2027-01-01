@@ -133,6 +133,9 @@
 				<td>{{ $accounts[$c['service_account_id']]['name'] ?? ('#' . $c['service_account_id']) }}</td>
 				<td>{{ $c['package'] }} · {{ $c['version'] }}</td>
 				<td>
+					@if($canExplain)
+					<a class="btn btn-outline-primary btn-sm" href="{{ $U('/permission-sources/service/' . $c['id']) }}">{{ $__t('Explain access') }}</a>
+					@endif
 					@if($c['revoked'])
 					{{ $__t('Revoked') }}
 					@else

@@ -1472,6 +1472,23 @@
             }
         }
     },
+    "GET /api/permission-sources/{kind}/{id}": {
+        "status": 200,
+        "shape": {
+            "id": "integer",
+            "kind": "string",
+            "leaves": [
+                {
+                    "effective": "boolean",
+                    "permission": "string",
+                    "reason": "null",
+                    "sources": "object"
+                }
+            ],
+            "owner_id": "integer",
+            "read_only": "boolean"
+        }
+    },
     "GET /api/print/shoppinglist/thermal": {
         "status": 200,
         "shape": {

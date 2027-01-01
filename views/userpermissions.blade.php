@@ -6,6 +6,17 @@
 @endpush
 @section('content')
 <h2>@yield('title')</h2>
+@if($sourceIds !== null)
+<nav aria-label="{{ $__t('Permission sources') }}" class="mb-3">
+	<a class="btn btn-outline-primary btn-sm" href="{{ $U('/permission-sources/user/' . $user->id) }}">{{ $__t('Explain user access') }}</a>
+	@foreach($sourceIds['key'] as $id)
+	<a class="btn btn-outline-secondary btn-sm" href="{{ $U('/permission-sources/key/' . $id) }}">{{ $__t('API key #%s', $id) }}</a>
+	@endforeach
+	@foreach($sourceIds['oauth'] as $id)
+	<a class="btn btn-outline-secondary btn-sm" href="{{ $U('/permission-sources/oauth/' . $id) }}">{{ $__t('OAuth grant #%s', $id) }}</a>
+	@endforeach
+</nav>
+@endif
 <form id="permissions-form">
 	<label for="user-roles">{{ $__t('Roles') }}</label>
 	<select id="user-roles" multiple class="form-control" @if(!$canSetRoles) disabled @endif>

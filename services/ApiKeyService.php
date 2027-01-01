@@ -44,6 +44,19 @@ class ApiKeyService extends BaseService
 	const API_KEY_TYPE_LABEL_RENDERER = 'label-renderer';
 	const API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL = 'special-purpose-calendar-ical';
 
+	/** Frozen calendar operations and the event reads each permits, shared with the access explanation. */
+	public const CALENDAR_EVENT_READS = "(VALUES
+		('CALENDAR_VIEW', 'CALENDAR_VIEW'),
+		('STOCK_VIEW', 'STOCK_ENTRIES_READ'),
+		('STOCK_VIEW', 'PRODUCTS_READ'),
+		('MEALPLAN_VIEW', 'MEAL_PLAN_ENTRIES_READ'),
+		('MEALPLAN_VIEW', 'MEAL_PLAN_SECTIONS_READ'),
+		('MEALPLAN_VIEW', 'RECIPES_READ'),
+		('BATTERIES_VIEW', 'BATTERIES_READ'),
+		('CHORES_VIEW', 'CHORES_READ'),
+		('TASKS_VIEW', 'TASKS_READ')
+	)";
+
 	/** All static service keys use their pinned version. Rotation can still accept an expired backing key. */
 	public const ACTIVE_SERVICE_PIN = "
 		JOIN victual_auth.service_credentials sc ON sc.api_key_id = k.id AND sc.revoked_at IS NULL
@@ -325,17 +338,7 @@ class ApiKeyService extends BaseService
 		// A new permission under the same catalog parent cannot widen a live feed.
 		$sql = $calendar
 			? "SELECT k.*, sc.id AS service_credential_id, array_to_json(ARRAY(
-					SELECT event_read FROM (VALUES
-						('CALENDAR_VIEW', 'CALENDAR_VIEW'),
-						('STOCK_VIEW', 'STOCK_ENTRIES_READ'),
-						('STOCK_VIEW', 'PRODUCTS_READ'),
-						('MEALPLAN_VIEW', 'MEAL_PLAN_ENTRIES_READ'),
-						('MEALPLAN_VIEW', 'MEAL_PLAN_SECTIONS_READ'),
-						('MEALPLAN_VIEW', 'RECIPES_READ'),
-						('BATTERIES_VIEW', 'BATTERIES_READ'),
-						('CHORES_VIEW', 'CHORES_READ'),
-						('TASKS_VIEW', 'TASKS_READ')
-					) AS calendar(operation, event_read)
+					SELECT event_read FROM " . self::CALENDAR_EVENT_READS . " AS calendar(operation, event_read)
 					WHERE operation = ANY(p.leaves)
 				)) AS calendar_reads
 				FROM api_keys k " . self::ACTIVE_SERVICE_PIN . "

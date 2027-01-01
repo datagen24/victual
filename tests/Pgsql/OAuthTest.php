@@ -672,6 +672,47 @@ class OAuthTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testPermissionExplanationsRequireTheSourceReadsAndRefuseEveryDelegatedScope(): void
+	{
+		$headers = ['VICTUAL-API-KEY' => self::$apiKey];
+		$path = '/api/permission-sources/';
+		$read = fn (string $suffix) => self::send('GET', $path . $suffix, $headers);
+		$apiKey = self::Number('SELECT id FROM api_keys WHERE user_id = ' . self::USER . " AND key_type = 'default' LIMIT 1");
+		$token = self::token(self::ALL_SCOPES);
+		self::assertSame(200, self::withToken($token, path: '/api/user')['status']);
+		$grant = self::Number('SELECT id FROM oauth_grants WHERE user_id = ' . self::USER);
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		self::grant(...User::GRANT_READS);
+		$user = 'user/' . self::USER;
+		self::assertSame(403, $read($user)['status']);
+		self::grant('USER_ACCOUNTS_READ');
+		self::assertSame(403, $read($user)['status']);
+		self::grant('GROUPS_READ');
+		self::assertSame(200, $read($user)['status']);
+		self::assertSame(403, $read('key/' . $apiKey)['status']);
+		self::assertSame(403, $read('oauth/' . $grant)['status']);
+		self::assertSame(403, $read('service/1')['status']);
+		self::grant('ADMIN');
+		foreach ([$user, 'key/' . $apiKey, 'oauth/' . $grant, 'service/1'] as $suffix)
+		{
+			self::assertSame(403, self::withToken($token, path: $path . $suffix)['status']);
+		}
+		foreach (['key/' . $apiKey, 'oauth/' . $grant] as $suffix)
+		{
+			$result = $read($suffix);
+			self::assertSame(200, $result['status'], $result['body']);
+			self::assertSame(self::USER, $result['json']['owner_id']);
+			self::assertNotEmpty($result['json']['leaves']);
+			self::assertStringNotContainsString(self::$apiKey, $result['body']);
+			self::assertStringNotContainsString('registration_token', $result['body']);
+			$page = self::send('GET', '/permission-sources/' . $suffix, cookie: 'oauth-session');
+			self::assertStringContainsString('id="permission-sources"', $page['body']);
+		}
+		self::assertSame(400, $read('unknown/1')['status']);
+		self::assertSame(400, $read('user/0')['status']);
+		self::assertSame(400, $read('key/2147483647')['status']);
+	}
+
 	public function testOnlyAnAuthorizedUserMayManageServiceCredentials(): void
 	{
 		$path = '/api/service-accounts';
@@ -727,6 +768,12 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(403, self::withToken($token, 'POST', $path, ['name' => 'Blocked'])['status']);
 		self::assertSame(403, self::withToken($token, path: '/api/user')['status']);
 		self::assertSame(403, self::withToken($token, path: '/api/groups')['status']);
+		$report = '/permission-sources/service/' . $credential;
+		self::assertSame(403, self::withToken($token, path: '/api' . $report)['status']);
+		$result = self::send('GET', '/api' . $report, ['VICTUAL-API-KEY' => self::$apiKey]);
+		self::assertSame(200, $result['status']);
+		self::assertSame(['LOCATIONS_READ'], array_column($result['json']['leaves'], 'permission'));
+		self::assertStringContainsString('inventory v1', self::send('GET', $report, cookie: 'oauth-session')['body']);
 		self::assertSame(0, self::Number('SELECT count(*) FROM oauth_grants'));
 
 		foreach ([

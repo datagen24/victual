@@ -4366,3 +4366,99 @@ msgstr ""
 
 msgid "Worker capabilities"
 msgstr ""
+
+msgid "API key #%s"
+msgstr ""
+
+msgid "Direct grant"
+msgstr ""
+
+msgid "Each row lists every source of a permission. Removing one source leaves the others in effect."
+msgstr ""
+
+msgid "Explain access"
+msgstr ""
+
+msgid "Explain user access"
+msgstr ""
+
+msgid "Granted"
+msgstr ""
+
+msgid "Granted through"
+msgstr ""
+
+msgid "Group %s through role %s"
+msgstr ""
+
+msgid "Ineffective"
+msgstr ""
+
+msgid "Key type %s"
+msgstr ""
+
+msgid "No permissions to show."
+msgstr ""
+
+msgid "No workload route allows this permission"
+msgstr ""
+
+msgid "OAuth grant #%s"
+msgstr ""
+
+msgid "Package %s"
+msgstr ""
+
+msgid "Permission"
+msgstr ""
+
+msgid "Permission sources"
+msgstr ""
+
+msgid "Permissions for user #%s"
+msgstr ""
+
+msgid "Read-only access. This credential cannot write, even when the owner has a write permission."
+msgstr ""
+
+msgid "Role %s"
+msgstr ""
+
+msgid "Scope %s"
+msgstr ""
+
+msgid "Service credential #%s"
+msgstr ""
+
+msgid "The client is no longer registered"
+msgstr ""
+
+msgid "The grant was revoked"
+msgstr ""
+
+msgid "The key expired"
+msgstr ""
+
+msgid "The owner does not hold this permission"
+msgstr ""
+
+msgid "The package version was retired"
+msgstr ""
+
+msgid "The service credential was revoked"
+msgstr ""
+
+msgid "The user is disabled"
+msgstr ""
+
+msgid "The worker or its credential is inactive"
+msgstr ""
+
+msgid "The workload binding is unavailable"
+msgstr ""
+
+msgid "This report covers scopes the app has used within the current grant. A single token may have fewer scopes."
+msgstr ""
+
+msgid "User #%s"
+msgstr ""
