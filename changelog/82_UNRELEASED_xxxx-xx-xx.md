@@ -187,6 +187,8 @@
 ### Authentication
 
 - The LDAP backend was removed - see the note at the top
+- Regular and MCP keys can carry selected permissions. Start with a preset or copy a role and review the permissions in the searchable tree. Rotation copies the selection. Changing it revokes the old key immediately. Existing keys keep their access.
+- `GET /api/user/capabilities` reports `scoped`. For a key, both permission lists show only its effective grants. The MCP sidecar uses these grants to list tools.
 - API keys are stored hashed - see the note at the top
 - A user can be disabled on their edit page, or with `POST /api/users/{userId}/disable` and `/enable`. A disabled user is refused on the next request, whether they use a password, a session, an API key, the calendar link, a label worker or an authenticating proxy. Their sessions end. Their records, permissions and API keys stay, and the keys work again once the user is enabled. It needs `USER_ACCOUNTS_UPDATE`, which `USERS_EDIT` includes, and every permission the user holds, and the last enabled administrator with a usable local password cannot be disabled (migration 0323, [ADR-0067](../docs/adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md))
 - Session keys are now stored as a SHA-256 hash, as API keys are. The upgrade hashes the existing rows in place, so nobody is logged out: the browser keeps its cookie, and only what is on disk changes. A copy of the sessions table - a backup, a dump, a replica - no longer holds usable sessions. Going back to an earlier version after this upgrade logs everyone out, because the older code looks sessions up by the raw key

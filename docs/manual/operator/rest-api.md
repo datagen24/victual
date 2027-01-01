@@ -14,7 +14,7 @@ casually, and existing contracts are stable across releases.
 
 Use `/manageapikeys` to issue and revoke your own keys. Viewing other users' key
 metadata requires `API_KEYS_READ`. Revoking another user's key requires `API_KEYS_DELETE`
-and the right to administer its owner. Only `ADMIN` can rotate a key for someone else.
+and the right to administer its owner. Only `ADMIN` can rotate or replace someone else's key.
 Copy the key at creation. Victual shows the secret only once.
 
 Send the key on every request as the `VICTUAL-API-KEY` header. A request authenticates
@@ -37,14 +37,14 @@ by deleting your MCP keys, without touching the keys your other clients use.
 - **MCP-only requests.** A request can send `VICTUAL-API-KEY-TYPE: mcp` to insist on an MCP
   key; any other key is then rejected. The sidecar does this on every call, so a regular
   key given to an assistant does not work through it.
-- **Read-only keys.** An MCP key can be created **read-only**, and the form defaults to
-  it. A read-only key may make GET, HEAD and OPTIONS requests; everything else is answered
+- **Read-only keys.** Both types support read-only access. MCP keys default to it. A read-only key may make GET, HEAD and OPTIONS requests; everything else is answered
   `403`. So are the three GET routes that change something: the calendar sharing link, the
   external barcode lookup, and the thermal shopping-list print. Victual enforces this
   itself, whatever client holds the key.
-- **What a credential can do.** `GET /api/user/capabilities` answers, for the credential
-  making the request, its key type, whether it is read-only, the permissions it may use, and the
-  permissions its user holds. The two lists differ only for an access token.
+- **Check access.** `GET /api/user/capabilities` reports `key_type`, `read_only`,
+  `scoped`, `permissions` and `user_permissions`. Only keys with a fixed selection
+  have `scoped: true`. Both lists show the key's effective permissions. For OAuth,
+  `user_permissions` also includes user grants outside the token's scopes.
 
 ### Access tokens
 
@@ -119,7 +119,9 @@ estimate and the notices. Victual sends nothing; a client polls the notices rout
 
 ## What a key can do
 
-Regular and MCP keys inherit their owner's current permissions. A read-only key
+Regular and MCP keys use the owner's current permissions within the
+[selection made at creation](roles-permissions.md#api-key-rights). A scoped
+key can use `DELETE /api/objects/api_keys/{id}` only for itself. A read-only key
 also blocks writes. Disabling the owner blocks use of their keys until you enable
 the account again. See [Roles and permissions](roles-permissions.md).
 

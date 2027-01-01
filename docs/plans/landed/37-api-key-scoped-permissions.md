@@ -7,22 +7,14 @@ the read leaves its tools need.
 Today the dialog offers a key type and, for MCP keys, a read-only checkbox, and every key acts
 with all of its owner's rights.
 
-**Depends on:** [ADR-0044](../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md)
-(accepted 2026-10-25). Builds on [ADR-0018](../adr/0018-role-grants-and-domain-reads.md) (the permission
-model) and [ADR-0007](../adr/0007-auth-state-outlives-the-process.md) (no state in process
-memory). Touches [plan 02](02-mcp-endpoint.md)'s per-key boundary (spec section 4.2).
+**Depends on:** [ADR-0044](../../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md)
+(accepted 2026-10-25). Builds on [ADR-0018](../../adr/0018-role-grants-and-domain-reads.md) (the permission
+model) and [ADR-0007](../../adr/0007-auth-state-outlives-the-process.md) (no state in process
+memory). Touches [plan 02](../02-mcp-endpoint.md)'s per-key boundary (spec section 4.2).
 
-**Status:** Draft, unscheduled. [Issue 1391](https://github.com/datagen24/victual/issues/1391)
-tracks the choice of permissions for user-owned keys separately from
+**Status:** Landed. See [Executed](#executed) for the implementation of
+[issue 1391](https://github.com/datagen24/victual/issues/1391), split from
 [issue 1111](https://github.com/datagen24/victual/issues/1111).
-Reserve the next free migration number in `migrations/RESERVATIONS.md` when writing the migration.
-ADR-0044 was accepted on 2026-10-25, and its open questions 1 and 2 were answered on
-2026-10-11, so implementation is no longer gated on the record. No release is chosen.
-[ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md), accepted 2026-11-27, keeps the key intersection and expresses key scopes over its
-per-resource catalog (decision 8), which [plan 42](landed/42-permission-catalog.md) lists.
-
-Question 1 below is answered by ADR-0044 decision 7. Questions 2 and 3 retain draft
-recommendations; no maintainer answer is recorded for them.
 
 ## BLUF
 
@@ -39,7 +31,7 @@ ADR-0044 authorizes scoped user-owned keys against the accepted permission catal
 This plan does not depend on selecting an OAuth authorization server. It does not implement
 the accepted ADR-0055 or ADR-0057, or the Proposed ADR-0056.
 
-The accepted [ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
+The accepted [ADR-0057](../../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
 puts roles, key selections and OAuth scopes over one per-resource permission catalog.
 Its groups contribute to the owner's effective permissions; the key remains
 bounded by its own selection. Its service credentials use immutable API role package
@@ -51,12 +43,12 @@ catalog. A catalog migration must compare scoped keys' allowed operations before
 as well as users' access. ADR-0044 currently expands key grants through the hierarchy;
 this plan does not replace that rule with the frozen leaf sets ADR-0057 decision 7 sets for service packages.
 
-The accepted [ADR-0055](../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
+The accepted [ADR-0055](../../adr/0055-api-and-mcp-callers-present-oauth-access-tokens-from-a-swappable-authorization-server.md)
 retains static keys indefinitely on installs without an authorization server.
 On OAuth installs, the operator moves through coexistence, refusal of new keys and
 rotation, and retirement of existing user-issued keys. Scope replacement creates a new key,
 so it is also refused in the second phase. Those lifecycle controls belong to
-[plan 47](47-oauth-implementation.md), which shares this plan's ceiling path.
+[plan 47](../47-oauth-implementation.md), which shares this plan's ceiling path.
 Token exchange, audience validation and exchange attribution do not change this plan's owner-permissions intersection.
 
 ## Existing behavior (source review, 2026-10-10)
@@ -106,7 +98,7 @@ key from that account, which is heavy for a household install.
 ### Enforcement (single choke point)
 
 Update, 2026-12-28: the choke point exists, built as part of
-[plan 47](47-oauth-implementation.md) piece 1. A scoped key calls
+[plan 47](../47-oauth-implementation.md) piece 1. A scoped key calls
 `User::LimitCredentialTo()` with its permission names, and `User` applies the intersection.
 The claim below that `User.php` is the only reader for the current user had stopped being true:
 three consumption services read `user_permissions_resolved` themselves. They now ask
@@ -191,7 +183,7 @@ intersection in PHP is complete; nothing needs pushing into the DB session.
   validation; out of scope here.
 
 ## Accepted decisions and implementation boundaries
-[ADR-0044](../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md) decides: (a) subset-of-owner, not a separate role identity; (b) scope fixed at
+[ADR-0044](../../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md) decides: (a) subset-of-owner, not a separate role identity; (b) scope fixed at
 creation, changed by revocation and replacement; routine rotation preserves scope; (c) roles are templates, not assignments; (d) read-only
 composes with scope; (e) the `DELETE api_keys` rule. Cross-reference ADR-0018, ADR-0007,
 and update `docs/mcp-interface-spec.md` §4.2 with the implementation. ADR-0044 was accepted
@@ -248,14 +240,33 @@ model; this plan does not implement those changes.
 2. Should the first cut hide the permission tree behind presets only (Read-only / Shopping /
    Consume / Custom) to keep the dialog small, or show the full tree?
 
-   Draft recommendation, awaiting a maintainer answer: presets plus Custom opening the
-   grouped, searchable tree. Presets prefill explicit selections from the shared catalog;
-   they create no role assignment or service package. Review their exact permission
-   lists and read requirements before implementation.
+   > **Response:** Offer role presets and a searchable permission tree.
 
 3. Is an expiry shorter than the 365-day default worth defaulting for scoped keys?
 
-   Draft recommendation, awaiting a maintainer answer: retain the current default for
-   this change. OAuth's proposed short access-token lifetime depends on separate renewal
-   mechanisms; it does not determine a static key's expiry. A shorter static-key default
-   needs a separate renewal policy. Existing keys retain their expiry.
+   > **Response:** Keep the configured limit and the 365-day default.
+
+## Executed
+
+[PR 1412](https://github.com/datagen24/victual/pull/1412) added migration 0336
+and the permission checks for regular and MCP keys. Existing keys keep their
+access. PHP and PostgreSQL both use the selected grants and their descendants,
+limited by the owner's current permissions. A key with an empty selection after
+grant removal remains scoped. The read-only restriction still applies separately.
+
+Rotation copies the selection. Changing permissions creates a new key and
+revokes the old one in the same transaction. Scoped keys can revoke only
+themselves. The capabilities endpoint and the MCP tool list use effective
+permissions. OAuth scope mappings and service packages stay unchanged.
+
+[PR 1413](https://github.com/datagen24/victual/pull/1413) added the
+[dialog](../../manual/operator/roles-permissions.md#api-key-rights). It copies
+role grants and displays inherited permissions and missing reads. The Consume
+preset includes the medication operations inherited from `STOCK_CONSUME` in
+the [permission catalog](42-permission-catalog.md).
+
+The authentication suite tests owner demotion, creation, replacement and
+self-revocation. The PostgreSQL tests cover both credential types and the
+empty selection. The browser tests exercise the presets, search, rotation
+and replacement. The upgrade rehearsal checks that existing keys remain
+unscoped after both runs.

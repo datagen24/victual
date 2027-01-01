@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Access · roles, permissions, field policy</title>
+  <title>Access · roles, permissions, API keys and field policy</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -51,11 +51,11 @@
 <body>
   <div class="frame">
     <p class="eyebrow">ER · VICTUAL</p>
-    <h1>Access · roles, permissions, field policy</h1>
+    <h1>Access · roles, permissions, API keys and field policy</h1>
     <div class="scroll">
-    <svg viewBox="0 0 1200 830" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="erd-access-title erd-access-desc">
+    <svg viewBox="0 0 1200 1028" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="erd-access-title erd-access-desc">
       <title id="erd-access-title">Victual roles and permissions data model</title>
-      <desc id="erd-access-desc">A user holds permissions directly through user_permissions or through roles, and both routes end at the permission_hierarchy tree that user_permissions_resolved walks. Five foreign keys are declared here, on the two role join tables and on permission_fields, which names the columns a permission unlocks.</desc>
+      <desc id="erd-access-desc">A user holds permissions directly through user_permissions or through roles, and both routes end at the permission_hierarchy tree that user_permissions_resolved walks. The api_key_permissions table links a key to selected grants in the same tree. A scoped key uses only permissions the owner also holds. The permission_fields table names the columns a permission unlocks.</desc>
       <rect width="100%" height="100%" fill="#f2e7d3"/>
     <path d="M 300,150 H 420" fill="none" stroke="#4a6459" stroke-width="1"/>
     <rect x="308" y="130" width="16" height="12" rx="2" fill="#f2e7d3"/>
@@ -95,6 +95,16 @@
     <text x="844" y="640" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
     <rect x="748" y="630" width="16" height="12" rx="2" fill="#f2e7d3"/>
     <text x="756" y="640" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+    <path d="M 300,836 H 420" fill="none" stroke="#4a6459" stroke-width="1"/>
+    <rect x="308" y="816" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="316" y="826" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+    <rect x="396" y="816" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="404" y="826" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
+    <path d="M 580,684 V 784" fill="none" stroke="#4a6459" stroke-width="1"/>
+    <rect x="588" y="704" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="596" y="714" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">1</text>
+    <rect x="588" y="764" width="16" height="12" rx="2" fill="#f2e7d3"/>
+    <text x="596" y="774" fill="#4a6459" font-size="12" font-family="'Geist Mono', monospace" text-anchor="middle" font-weight="600">N</text>
     <rect x="40" y="96" width="260" height="124" rx="6" fill="#f2e7d3"/>
     <rect x="40" y="96" width="260" height="124" rx="6" fill="rgba(23,75,58,0.03)" stroke="rgba(23,75,58,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
     <rect x="40" y="96" width="260" height="44" rx="6" fill="rgba(23,75,58,0.04)" stroke="none"/>
@@ -186,18 +196,45 @@
     <text x="1144" y="664" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
     <text x="876" y="684" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">field</text>
     <text x="1144" y="684" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">text</text>
-    <line x1="40" y1="752" x2="1160" y2="752" stroke="rgba(23,75,58,0.12)" stroke-width="0.8"/>
-    <text x="40" y="768" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
-    <rect x="40" y="786" width="16" height="12" rx="2" fill="rgba(200,90,61,0.04)" stroke="#c85a3d" stroke-width="1"/>
-    <text x="64" y="796" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Hub entity</text>
-    <rect x="146" y="786" width="16" height="12" rx="2" fill="rgba(23,75,58,0.03)" stroke="rgba(23,75,58,0.30)" stroke-width="1" stroke-dasharray="3,2"/>
-    <text x="170" y="796" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Entity owned by another diagram</text>
-    <line x1="348" y1="792" x2="372" y2="792" stroke="#4a6459" stroke-width="1"/>
-    <text x="380" y="796" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Declared FOREIGN KEY (five, all in this diagram)</text>
-    <line x1="636" y1="792" x2="660" y2="792" stroke="#4a6459" stroke-width="1" stroke-dasharray="4,3"/>
-    <text x="668" y="796" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Convention only — no constraint</text>
-    <text x="846" y="796" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace" font-weight="600">#</text>
-    <text x="866" y="796" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Primary key</text>
+    <rect x="40" y="784" width="260" height="124" rx="6" fill="#f2e7d3"/>
+    <rect x="40" y="784" width="260" height="124" rx="6" fill="rgba(23,75,58,0.03)" stroke="rgba(23,75,58,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
+    <rect x="40" y="784" width="260" height="44" rx="6" fill="rgba(23,75,58,0.04)" stroke="none"/>
+    <rect x="40" y="820" width="260" height="8" fill="rgba(23,75,58,0.04)"/>
+    <line x1="40" y1="828" x2="300" y2="828" stroke="rgba(23,75,58,0.22)" stroke-width="1"/>
+    <text x="56" y="800" fill="#6b8579" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">REFERENCE</text>
+    <text x="56" y="818" fill="#174b3a" font-size="16" font-weight="600" font-family="'Geist', sans-serif">api_keys</text>
+    <text x="56" y="848" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace"># id</text>
+    <text x="284" y="848" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">int</text>
+    <text x="56" y="868" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">scoped</text>
+    <text x="284" y="868" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">0/1</text>
+    <text x="56" y="888" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">read_only</text>
+    <text x="284" y="888" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">0/1</text>
+    <rect x="420" y="784" width="320" height="104" rx="6" fill="#f2e7d3"/>
+    <rect x="420" y="784" width="320" height="104" rx="6" fill="#ffffff" stroke="#174b3a" stroke-width="1"/>
+    <rect x="420" y="784" width="320" height="44" rx="6" fill="rgba(23,75,58,0.04)" stroke="none"/>
+    <rect x="420" y="820" width="320" height="8" fill="rgba(23,75,58,0.04)"/>
+    <line x1="420" y1="828" x2="740" y2="828" stroke="rgba(23,75,58,0.22)" stroke-width="1"/>
+    <text x="436" y="800" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.14em">JOIN · FK</text>
+    <text x="436" y="818" fill="#174b3a" font-size="16" font-weight="600" font-family="'Geist', sans-serif">api_key_permissions</text>
+    <text x="436" y="848" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">→ api_key_id</text>
+    <text x="724" y="848" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">int pk</text>
+    <text x="436" y="868" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace">→ permission_id</text>
+    <text x="724" y="868" fill="#6b8579" font-size="12" font-family="'Geist Mono', monospace" text-anchor="end">int pk</text>
+    <text x="860" y="808" font-size="16" fill="#174b3a" font-family="'Geist', sans-serif">A scoped key can use a permission</text>
+    <text x="860" y="832" font-size="16" fill="#174b3a" font-family="'Geist', sans-serif">only if the key and its owner both</text>
+    <text x="860" y="856" font-size="16" fill="#174b3a" font-family="'Geist', sans-serif">hold it after inheritance.</text>
+    <line x1="40" y1="948" x2="1160" y2="948" stroke="rgba(23,75,58,0.12)" stroke-width="0.8"/>
+    <text x="40" y="964" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+    <rect x="40" y="982" width="16" height="12" rx="2" fill="rgba(200,90,61,0.04)" stroke="#c85a3d" stroke-width="1"/>
+    <text x="64" y="992" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Hub entity</text>
+    <rect x="146" y="982" width="16" height="12" rx="2" fill="rgba(23,75,58,0.03)" stroke="rgba(23,75,58,0.30)" stroke-width="1" stroke-dasharray="3,2"/>
+    <text x="170" y="992" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Entity owned by another diagram</text>
+    <line x1="348" y1="988" x2="372" y2="988" stroke="#4a6459" stroke-width="1"/>
+    <text x="380" y="992" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Declared FOREIGN KEY</text>
+    <line x1="508" y1="988" x2="532" y2="988" stroke="#4a6459" stroke-width="1" stroke-dasharray="4,3"/>
+    <text x="540" y="992" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Convention only — no constraint</text>
+    <text x="718" y="992" fill="#174b3a" font-size="12" font-family="'Geist Mono', monospace" font-weight="600">#</text>
+    <text x="738" y="992" fill="#4a6459" font-size="8" font-family="'Geist', sans-serif">Primary key</text>
     </svg>
     </div>
   </div>

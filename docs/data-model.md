@@ -3,7 +3,7 @@
 Victual stores everything in one PostgreSQL database: tables defined in DDL, views layered
 on top of them, and triggers that stand in for the constraints the schema does not declare.
 
-The DDL files define 85 tables and 50 views, with 75 triggers, counted 2026-10-11 at commit
+The DDL files defined 85 tables and 50 views, with 75 triggers, counted 2026-10-11 at commit
 `41fae4a2` with the file-based script in the
 [diagram generator's README](../.devtools/diagrams/README.md).
 
@@ -12,25 +12,16 @@ more base tables, which are created at run time and appear on no diagram: `migra
 (by `DatabaseMigrationService`) and `system_db_changed_time` (by `PostgresDialect`).
 The catalogue was last read on 2026-10-06 against PostgreSQL 16.15 after `bin/victual-migrate` on branch `claude/opus5_stock-entry-label-revival-53a24c`, at migration 0304 and before migrations 0305 to 0307: 74 base tables, 50 views, 67 triggers. It has not been read since, so the live count for the current schema is not measured here; the query is in the diagram generator's README.
 
-This document names what is where; the twelve diagrams listed below show how the pieces
-connect.
+The diagrams below show how the tables in each domain connect.
 
 Two facts shape every diagram below:
 
-- **Few foreign keys are declared outside the label and consumption subsystems.** Of the 76
-  declared in the schema, 36 belong to the label tables (plans [25](plans/25-label-infrastructure.md)
-  and [27](plans/landed/27-label-templates-and-rendering.md)) and 30 to the consumption tables
-  (migrations 0305 to 0307, counted as `REFERENCES` clauses outside comments on 2026-10-11; the
-  other 46 were read from `pg_constraint` on 2026-10-06). The other ten are
-  `api_keys.rotated_from_id`, `locations.storage_class_id`, `locations.tare_qu_id`,
-  `permission_fields.permission_name`, two on `product_location_min_stock`, and the four
-  role join keys in [`db/pgsql/roles-schema.sql`](../db/pgsql/roles-schema.sql) —
-  `role_permissions` to `roles` and to `permission_hierarchy`, `user_roles` to `users` and
-  to `roles`. Every other `*_id` column is a reference by convention. Referential integrity is maintained by
-  the service layer and by triggers such as `remove_recipe_from_meal_plans` and
-  `remove_items_from_deleted_shopping_list`, which delete dependents when a parent row
-  goes. A `DELETE` issued outside those paths leaves orphans, and nothing in the engine
-  stops it.
+- **Some references rely on convention.** The access diagram shows declared foreign keys
+  from `api_key_permissions` to `api_keys` and `permission_hierarchy`. Deleting a key
+  removes its grants. [`roles-schema.sql`](../db/pgsql/roles-schema.sql) declares the
+  foreign keys for `role_permissions` and `user_roles`. Other references, such as
+  `user_permissions.user_id`, rely on the service code or triggers to remove dependent
+  rows. Check those paths before deleting a row directly.
 - **Views are the read model.** The `uihelper_*` and `*_resolved` views carry the joins and
   the derived amounts; services and controllers read them the same way they read tables,
   through LessQL. Three of them are expensive enough that triggers materialise them into
@@ -44,12 +35,12 @@ step. Scroll horizontally on a narrow screen to see the full diagram.
 | Diagram | Shows |
 |---|---|
 | [Data access · from request to engine](diagrams/orm-stack.html) | How a request reaches the database: controllers and services, LessQL, `DatabaseService`, the dialect, and the work deferred to commit. |
-| [Schema map](diagrams/schema-map.html) | All 92 tables as eight clusters, and the columns by which one cluster names another's rows. |
+| [Schema map](diagrams/schema-map.html) | Eight clusters of tables and the columns that connect them. |
 | [Stock & products](diagrams/erd-stock.html) | The hub cluster: `products` and the seven tables around it, including `product_substitutions`. |
 | [Places](diagrams/erd-locations.html) | Locations and their tree, storage classes, stores, shopping lists, and per-location minimums. |
 | [Recipes & meal plan](diagrams/erd-recipes.html) | Recipes, their line items, recipe nesting, and the meal plan. |
-| [Identity](diagrams/erd-identity.html) | Users, sessions, API keys (type, read-only flag, rotation), and user settings. |
-| [Access](diagrams/erd-access.html) | Tables for role assignments, direct grants, permission inheritance and field visibility. |
+| [Identity](diagrams/erd-identity.html) | Users, sessions, API keys (type, scope, read-only flag and rotation), and user settings. |
+| [Access](diagrams/erd-access.html) | Tables for role assignments, direct grants, API key grants, permission inheritance and field visibility. |
 | [Permission tree](diagrams/permission-tree.html) | Every permission and its immediate parent. Select a parent to see the permissions it grants. |
 | [Household](diagrams/erd-household.html) | Chores, tasks, batteries, and the userfields pair that can attach to any of them. |
 | [Labels](diagrams/erd-labels.html) | Label identity, templates and their versions, media profiles, captures, render requests and artifacts. |
@@ -75,9 +66,9 @@ PDO connection underneath both.
   resolves the table name at call time, which is why a view is queryable through exactly
   the same call as a table. `GenericEntityApiController` depends on that — it substitutes
   the entity name from the URL directly, gated by the `ExposedEntity` enums in
-  `victual.openapi.json`. Primary keys are inferred from column names, so the two tables
-  with composite keys, `user_roles` and `role_permissions`, are declared explicitly through
-  `setPrimary()` in `DatabaseService::GetDbConnection()`.
+  `victual.openapi.json`. `DatabaseService::GetDbConnection()` calls `setPrimary()`
+  for composite keys that LessQL uses, including `user_roles` and `role_permissions`.
+  `ApiKeyService` uses SQL directly for `api_key_permissions`.
 - **`DatabaseService`** owns the single PDO connection, the LessQL wrapper, and the
   dialect. Its query callback fires on every LessQL statement, and `ExecuteDbStatement()`
   covers the raw SQL that bypasses LessQL, so change tracking sees both. It also owns
@@ -260,8 +251,8 @@ special case, since `product_group_id` and `parent_product_group_id` are indepen
 (ADR-0023 decision 6) — `Garlic` can be both a product's group and a subgroup's parent in the
 same row.
 
-**Identity & access (19)** — `users`, `user_settings`, `user_settings_defaults`,
-`sessions`, `api_keys`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
+**Identity & access (20)** — `users`, `user_settings`, `user_settings_defaults`,
+`sessions`, `api_keys`, `api_key_permissions`, `user_permissions`, `permission_hierarchy`, `permission_fields`,
 `roles`, `role_permissions`, `user_roles`, `login_attempts`, `user_identities`, `oauth_clients`,
 `oauth_grants`, `oauth_signing_keys`, `oauth_link_requests`,
 `oauth_sessions`, `oauth_login_settings`.
@@ -270,9 +261,15 @@ same row.
 the host keeps for a user no login page asked, one per user and origin: `reverse_proxy` and
 `default_user`. Nothing writes those two yet ([#1179](https://github.com/datagen24/victual/issues/1179)).
 
-`permission_hierarchy` is a self-referencing tree: holding a parent permission grants every
-child. `permission_tree` expands it and `user_permissions_resolved` unions direct grants
-with grants inherited through roles, which is the view every authorisation check reads.
+`permission_tree` expands each grant in `permission_hierarchy` to include its descendants.
+`user_permissions_resolved` combines the user's direct grants with grants from roles
+and groups. `api_key_permissions_resolved` expands the grants selected in
+`api_key_permissions` through the same tree.
+
+When `api_keys.scoped` is 1, each request can use only the permissions in both resolved
+sets. An empty selection grants no permissions. When `scoped` is 0, a user-issued key
+inherits all its owner's permissions. The `read_only` flag applies separately in both
+cases. See [ADR-0044](adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md).
 
 Migration 0325 ([plan 47](plans/47-oauth-implementation.md) piece 1) adds the tables that OAuth
 access tokens need. The API reads them when an OAuth issuer is configured. None is an exposed entity.

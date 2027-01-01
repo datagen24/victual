@@ -146,18 +146,13 @@ and it is small:
    `ApiKeyService::StoredValueOf()` decides what the lookup compares, and the key is
    readable exactly once — at creation. A sidecar that expects to read its key back out
    of the database will not be able to.
-3. **A per-key `read_only` flag** (02-Q3's response): one column on `api_keys`, set at
-   creation from the key-management screen. Enforcement is one rule in the same
-   middleware: a request authenticated by a `read_only` key that is not `GET`, `HEAD`,
-   or `OPTIONS` is answered `403`. This is deliberately server-side — the sidecar also
-   gates (write tools are not registered unless an operator enables them by name), but the boundary that matters
-   is enforced where the key is validated, so a compromised or buggy sidecar cannot
-   exceed it. The migration is a portable dual-engine `NNNN.sql` per the roadmap's
-   ground rules.
-4. **Key management UI**: the existing `/manageapikeys` screen grows a type selector
-   (default/MCP) and the read-only checkbox for MCP keys.
+3. The `read_only` flag limits a key to GET, HEAD and OPTIONS. Victual also
+   refuses the [three GET requests with side effects](manual/operator/rest-api.md#key-types-and-read-only-keys).
+   The sidecar requires the operator to enable write tools by name.
+4. At `/manageapikeys`, select the regular or MCP type, the read-only setting and
+   the [permissions for the key](manual/operator/roles-permissions.md#api-key-rights).
 5. **A self-describing capabilities endpoint**, `GET /api/user/capabilities`: returns
-   `{ key_type, read_only, permissions: [...] }` for the *acting* credential, callable
+   `{ key_type, read_only, scoped, permissions: [...], user_permissions: [...] }` for the *acting* credential, callable
    by any authenticated key about itself. The sidecar uses this endpoint to list tools.
    `GET /api/users/{id}/permissions` checks the account and role grant reads in
    `User::GRANT_READS` and is unnecessary for a key checking its own access.
@@ -184,13 +179,16 @@ and it is small:
 >    rotatable. Rotation keeps the type and the read-only flag.
 
 > **Amended 2026-12-29 ([plan 47](plans/47-oauth-implementation.md) piece 2).**
-> `GET /api/user/capabilities` also answers `user_permissions`: what the user holds, whatever the
-> credential may use of it. For a key or a session it equals `permissions`. For an access token,
-> `permissions` is narrowed by the token's scopes, `key_type` is null, and `read_only` is true
-> when the token has no write scope. The endpoint needs no scope.
+> For an OAuth token, `user_permissions` lists the user's grants. The token's scopes
+> narrow `permissions`. The key type is null and `read_only` is true when the token
+> has no write scope. The endpoint needs no scope.
 
-Scoping and revocation therefore live in exactly one place, the key row — no new
-`PERMISSION_*` constant, per 02-Q3.
+[Plan 37](plans/landed/37-api-key-scoped-permissions.md) adds `scoped`. It is true
+only for a key with chosen permissions. For keys, both lists contain the same
+effective permissions. A scoped key receives the intersection of its expanded
+selection and its owner's current grants. An empty intersection grants nothing.
+The sidecar filters `tools/list` by `permissions` and checks `read_only` separately.
+Rotation copies the selection. Changing the selection revokes the old key.
 
 ### 4.3 OAuth access tokens
 

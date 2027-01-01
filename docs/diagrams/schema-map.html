@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Schema map · 92 tables in eight clusters</title>
+  <title>Schema map · 93 selected tables in eight clusters</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -51,11 +51,11 @@
 <body>
   <div class="frame">
     <p class="eyebrow">ARCHITECTURE · VICTUAL</p>
-    <h1>Schema map · 92 tables in eight clusters</h1>
+    <h1>Schema map · 93 selected tables in eight clusters</h1>
     <div class="scroll">
     <svg viewBox="0 0 1200 700" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="schema-map-title schema-map-desc">
       <title id="schema-map-title">Victual schema map</title>
-      <desc id="schema-map-desc">Eight table clusters around a stock and products hub: recipes, household chores and tasks, identity and access, extensibility, label printing, caches, and consumption recipes. Arrows are the columns that name another cluster's rows; a read layer of 50 views sits below the hub.</desc>
+      <desc id="schema-map-desc">Eight table clusters around a stock and products hub: recipes, household chores and tasks, identity and access, extensibility, label printing, caches, and consumption recipes. Arrows are the columns that name another cluster's rows. Views below the hub include the resolved permissions for users and API keys.</desc>
       <rect width="100%" height="100%" fill="#f2e7d3"/>
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4a6459"/></marker>
@@ -107,9 +107,9 @@
     <rect x="840" y="80" width="280" height="88" rx="6" fill="#f2e7d3"/>
     <rect x="840" y="80" width="280" height="88" rx="6" fill="#ffffff" stroke="#174b3a" stroke-width="1"/>
     <rect x="852" y="90" width="60" height="12" rx="2" fill="none" stroke="#4a6459" stroke-opacity="0.45" stroke-width="0.8"/>
-    <text x="882" y="99" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">19 TABLES</text>
+    <text x="882" y="99" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">20 TABLES</text>
     <text x="980" y="140" fill="#174b3a" font-size="16" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Identity &amp; access</text>
-    <text x="980" y="156" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">users · roles · permissions · sessions</text>
+    <text x="980" y="156" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">users · roles · permissions · API keys · sessions</text>
     <rect x="80" y="288" width="200" height="104" rx="6" fill="#f2e7d3"/>
     <rect x="80" y="288" width="200" height="104" rx="6" fill="rgba(23,75,58,0.02)" stroke="rgba(23,75,58,0.30)" stroke-width="1" stroke-dasharray="4,3"/>
     <rect x="92" y="298" width="52" height="12" rx="2" fill="none" stroke="#6b8579" stroke-opacity="0.45" stroke-width="0.8"/>
@@ -133,7 +133,7 @@
     <rect x="352" y="506" width="48" height="12" rx="2" fill="none" stroke="#4a6459" stroke-opacity="0.45" stroke-width="0.8"/>
     <text x="376" y="515" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.10em">DERIVED</text>
     <text x="540" y="556" fill="#174b3a" font-size="16" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Read layer</text>
-    <text x="540" y="572" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">50 views · 3 of them materialised as cache__*</text>
+    <text x="540" y="572" fill="#4a6459" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle">views · resolved permissions · cache__* tables</text>
     <rect x="840" y="496" width="280" height="104" rx="6" fill="#f2e7d3"/>
     <rect x="840" y="496" width="280" height="104" rx="6" fill="#ffffff" stroke="#174b3a" stroke-width="1"/>
     <rect x="852" y="506" width="60" height="12" rx="2" fill="none" stroke="#4a6459" stroke-opacity="0.45" stroke-width="0.8"/>

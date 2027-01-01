@@ -58,7 +58,9 @@ Other reports have an additional requirement.
 | OAuth grant | Select the grant ID on the same page | `AUTH_AUDIT_VIEW` |
 | Service credential | Open **Services** and choose **Explain access** beside the credential | `SERVICE_ACCOUNTS_MANAGE` |
 
-An API key follows its owner's grants. A read-only key cannot write. An OAuth
+For a key with selected permissions, the report lists the selection and marks
+a permission **Ineffective** if the owner no longer holds it. A read-only key
+cannot write. An OAuth
 report shows the scopes the app has used within its current grant. A token can
 carry fewer scopes. If the owner loses a permission that a scope includes, the
 report marks it **Ineffective** and gives the reason. Service reports show the
@@ -146,6 +148,44 @@ synchronize membership with an identity provider.
 | `HOUSEHOLD_MANAGER` | Start with the Adult grants plus `MASTER_DATA_EDIT`. This includes managing products and printing labels. |
 | `ADMIN` | Inherit every permission. Private medication records still require ownership or a share. |
 
+## API key rights
+
+A regular or MCP key can use all the owner's current permissions or a selection.
+Existing keys keep their access after the upgrade.
+
+1. Open **API keys** at `/manageapikeys` and choose **Add**. Select the type and
+   expiry. The configured maximum still applies and defaults to 365 days.
+2. Under **Rights**, select **Only these permissions**. Start with **Custom**,
+   **Read-only**, **Shopping** or **Consume**. If you have `ROLES_READ` and
+   `ROLE_PERMISSIONS_READ`, you can also copy a role. Editing the role later
+   leaves the selection unchanged.
+3. Search the tree and review the selected permissions, including any that
+   a parent grants. The editor disables permissions the owner lacks. Review
+   suggested reads and add the ones the client needs. For example, a shopping
+   client that creates items may also need to read the lists.
+4. Check **Read-only** if the client needs no writes. MCP keys start with this
+   restriction. Review the list, save and copy the key before leaving the page.
+   Victual shows the secret only once.
+
+**Consume** includes `STOCK_CONSUME`. That permission also grants creation of
+medication presets and updates and deletions of consumption events and
+mappings. Check the inherited permissions before issuing a key.
+
+Victual checks the selection against the owner on every request. If the owner
+loses a selected permission, the key loses it too. Restoring the permission
+restores access. New grants outside the selection have no effect. The **Rights**
+column shows the selection and identifies permissions the owner has lost.
+
+A selection limits permission checks. Routes that require only authentication
+remain available, including the caller's profile, settings and capabilities.
+A scoped key cannot create, list or edit keys. It can revoke only itself.
+A read-only key cannot revoke any key.
+
+Use **Rotate** to copy the selection and read-only setting. Delete the old key
+after switching clients. To change the selection, choose **Change permissions**,
+review the new list and choose **Revoke and replace key**. The old key stops
+working immediately. Give the replacement to the client.
+
 ## Independent agents
 
 Use an agent when automation needs its own identity and permissions. An agent
@@ -165,7 +205,7 @@ uses a versioned package.
 3. Open **API keys** at `/manageapikeys` and choose **Add**. Change **Key owner**
    from **My account** to the agent. Agent keys use the **Regular** type.
    Leave **Read-only** selected unless the agent needs to write.
-4. Give the key to the automation. The key follows the agent's current grants.
+4. Give the key to the automation. The key can use only the agent's grants within its selection.
    It inherits no permissions from the administrator. Disable the agent to stop
    access through all its keys.
 
