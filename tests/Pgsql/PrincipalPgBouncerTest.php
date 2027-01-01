@@ -80,6 +80,7 @@ class PrincipalPgBouncerTest extends TestCase
 			'082-conversion-create.sql',
 			'083-conversion-projection.sql',
 			'084-conversion-delete.sql',
+			'086-barcode-defaults.sql',
 			'domain-error-registry-access.sql',
 		], array_map('basename', $files));
 
