@@ -178,6 +178,12 @@ keycloakSetup:
 # VICTUAL_REGISTRATION_KEY from the Secret keycloakSetup.realmSecret names.
 settings: {}
 
+# Forward revocations to these Keycloak clients only. The chart README describes
+# the required Keycloak permissions and the three identifiers for each target.
+workloadDisabler:
+  enabled: false
+  targets: []
+
 # --- Passwords and tokens ------------------------------------------------------------------
 secrets:
   # placeholder:  Secrets holding values that will not connect. Only for rendering a base
@@ -267,6 +273,9 @@ resources:
     limits: {cpu: "1", memory: 128Mi}
   # The daily database housekeeping.
   maintenance:
+    requests: {cpu: 10m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  workloadDisabler:
     requests: {cpu: 10m, memory: 64Mi}
     limits: {memory: 256Mi}
   # The hook Jobs above.

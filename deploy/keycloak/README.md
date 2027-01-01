@@ -128,6 +128,43 @@ Clients find Victual's endpoint through Keycloak's discovery document. That need
 which `realm.json` cannot set and which applies to every realm on the server. The manual's
 [configuration page](../../docs/manual/configuration.md#oauth-registration) describes it.
 
+## Disable revoked workloads
+
+Victual checks the local credential on every request. Revoking the credential or
+its service account stops access immediately. To stop token issuance as well,
+configure the optional worker below. It handles Kubernetes workloads with a
+dedicated client, a projected assertion and no interactive grants.
+
+1. Apply `realm.json` with the correct `VICTUAL_NAMESPACE`. The label worker
+   and renderer receive a Boolean `victual_service` access token claim. The
+   reconciler preserves their disabled state. The separate client
+   `victual-workload-disabler` accepts only its own service account assertion.
+   It has no realm management roles and no Victual API audience.
+2. In the Victual realm, enable
+   [fine-grained admin permissions](https://www.keycloak.org/docs/latest/server_admin/index.html#_fine_grain_permissions).
+   Create a user policy that selects only the service account user of
+   `victual-workload-disabler`. Attach it to a Clients permission for **view**
+   and **manage** on the specific workload clients. Do not select all clients
+   or grant `manage-clients`. Keep the web, registration and login clients
+   outside the permission. Keycloak permits other changes to those selected
+   clients under **manage**, so keep the projected token in the worker pod.
+3. Bind each workload on the Services page. Copy its client ID, internal client
+   UUID and service account user ID into the
+   [Helm target list](../helm/victual/README.md#disable-revoked-workloads-in-keycloak).
+   The configured discovery address must reach the same realm's token and admin
+   endpoints. Use TLS or a protected internal network. Enable the job.
+4. Test with a disposable workload. Revoke it in Victual. Verify that its current
+   token loses access, the next job succeeds, and Keycloak shows the client
+   disabled. Verify that an unrelated client remains enabled. A new client with
+   the same name has a different UUID and needs a new binding and target.
+
+The job checks the deployment list once a minute. It matches the issuer, client
+and subject to a local revocation before contacting Keycloak. It checks the
+client UUID, authentication settings and service account subject, sends only
+`{"enabled":false}` and reads the client back. A failed job leaves revocation
+in force. Later runs retry from the same database rows, including after an
+outage. Monitor failed Jobs. For a client outside the list, disable it manually.
+
 ## Consent screen
 
 Every MCP client requires consent, so Keycloak asks the user before it grants a client a scope

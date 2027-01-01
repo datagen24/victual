@@ -434,7 +434,7 @@ async function phasePolicies(ctx, sa) {
     const g1 = L.claims(t.access_token).groups ?? [], g2 = L.claims(t.id_token).groups ?? [];
     return [g1.includes("household") && g2.includes("household"), `access ${JSON.stringify(g1)}; id ${JSON.stringify(g2)}`];
   });
-  await kase("N10a", "ADR-0057 q6: the label worker gets a token with its service-account token", "200; aud is /api", async () => { const t = await L.tokenCall({ grant_type: "client_credentials", client_id: "victual-label-worker", ...L.assertion(sa.mint(SA("victual-label-worker"))) }); return [t.status === 200 && L.claims(t.body.access_token).aud === L.ENV.VICTUAL_API_AUDIENCE, `${t.status} aud ${t.body.access_token ? L.claims(t.body.access_token).aud : t.body.error}`]; });
+  await kase("N10a", "ADR-0057 q6: the label worker gets a token with its service-account token", "200; aud is /api", async () => { const t = await L.tokenCall({ grant_type: "client_credentials", client_id: "victual-label-worker", ...L.assertion(sa.mint(SA("victual-label-worker"))) }); return [t.status === 200 && L.claims(t.body.access_token).victual_service === true && L.claims(t.body.access_token).aud === L.ENV.VICTUAL_API_AUDIENCE, `${t.status} aud ${t.body.access_token ? L.claims(t.body.access_token).aud : t.body.error}`]; });
   await kase("N10b", "ADR-0057 q6: the renderer's token cannot act as the worker", "refused", async () => { const t = await L.tokenCall({ grant_type: "client_credentials", client_id: "victual-label-worker", ...L.assertion(sa.mint(SA("victual-label-renderer"))) }); return [t.status >= 400, `${t.status} ${t.body.error}`]; });
 }
 

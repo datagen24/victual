@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { loadRecipe, OWNER, OWNER_ATTR, pickSlot, reconcileAdapter, registrableScopes, SLOT_ATTR, slotNames } from "../../deploy/keycloak/adapter.mjs";
 import { ConfigError, FORMAT, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
 
+import { clientRep } from "../../deploy/keycloak/reconcile.mjs";
+
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
 const REALM = resolve(ROOT, "deploy/keycloak/realm.json");
 const V1 = resolve(ROOT, ".devtools/keycloak-config/fixtures/realm-v1.json");
@@ -181,4 +183,40 @@ test("a client scope with inconsistent consent settings or an unknown key is ref
 test("the configuration holds no literal secret", () => {
   const { config } = loadConfig(REALM, exampleVars());
   for (const c of config.clients.filter((x) => "secret" in x)) assert.match(c.secret, /^test-[a-z_]+_secret$/, `${c.clientId}'s secret is not a variable`);
+});
+
+test("only label workloads carry the service marker and keep a revoked client disabled", () => {
+  const { config } = loadConfig(REALM, exampleVars());
+  const names = ["victual-label-renderer", "victual-label-worker"];
+  const marked = config.clients.filter((c) => c.protocolMappers?.some((m) => m.config["claim.name"] === "victual_service"));
+  assert.deepEqual(marked.map((c) => c.clientId).sort(), names);
+  for (const client of marked) {
+    const mapper = client.protocolMappers.find((m) => m.config["claim.name"] === "victual_service");
+    assert.equal(mapper.protocolMapper, "oidc-hardcoded-claim-mapper");
+    assert.equal(mapper.config["jsonType.label"], "boolean");
+    assert.equal(mapper.config["claim.value"], "true");
+    assert.equal(mapper.config["access.token.claim"], "true");
+    assert.equal(clientRep(config, client).enabled, true);
+    assert.equal(clientRep(config, client, { enabled: false }).enabled, false);
+    assert.equal(clientRep(config, client, { enabled: true }).enabled, true);
+  }
+  const login = config.clients.find((c) => c.clientId === "victual");
+  assert.equal(clientRep(config, login, { enabled: false }).enabled, true);
+});
+
+test("the disabler has its own assertion, no Victual audience and no realm-wide grants", () => {
+  const env = exampleVars();
+  const { config } = loadConfig(REALM, env);
+  const client = config.clients.find((c) => c.clientId === "victual-workload-disabler");
+  assert.equal(client.clientAuthenticatorType, "federated-jwt");
+  assert.equal(client.attributes["jwt.credential.issuer"], "kubernetes");
+  assert.equal(client.attributes["jwt.credential.sub"], "system:serviceaccount:" + env.VICTUAL_NAMESPACE + ":victual-workload-disabler");
+  assert.equal(client.attributes["standard.token.exchange.enabled"], "false");
+  assert.equal(client.standardFlowEnabled, false);
+  assert.equal(client.serviceAccountsEnabled, true);
+  assert.equal(client.fullScopeAllowed, false);
+  assert.deepEqual(client.defaultClientScopes, ["basic", "service_account"]);
+  assert.deepEqual(client.optionalClientScopes, []);
+  assert.deepEqual(client.serviceAccountClientRoles, {});
+  assert.deepEqual(client.serviceAccountRealmRoles ?? [], []);
 });
