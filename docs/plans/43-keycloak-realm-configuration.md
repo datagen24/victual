@@ -8,10 +8,12 @@ acceptance prerequisite 8 on Keycloak, and for
 [ADR-0058](../adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)
 decision 11.
 
-Status: draft, 2026-11-27. The configuration, the reconciler and the harness are in the tree
-(`deploy/keycloak/`, `.devtools/keycloak-config/`). The Helm chart runs the reconciler as an
-opt-in hook Job from its own image; the chart does not run Keycloak itself yet (see
-[Executed](#executed)). ADR-0055 was accepted 2026-12-28, and ADR-0058 stays
+Status: draft, 2026-11-27; built, and at configuration version 7 since 2026-12-31. The
+configuration, the reconciler and the harness are in the tree (`deploy/keycloak/`,
+`.devtools/keycloak-config/`). Victual's Helm chart runs the reconciler as an opt-in hook Job from
+its own image. Keycloak has its own chart, and both ran on kind on 2026-12-30
+([plan 47 piece 6](47-oauth-implementation.md#piece-6-progress)). The plan stays open for the session
+poller and an Entra ID tenant, which ADR-0058 needs. ADR-0055 was accepted 2026-12-28, and ADR-0058 stays
 Proposed. Nothing here accepts or amends a record. All five open questions are answered
 (2026-11-27 and 2026-12-01).
 
@@ -66,7 +68,8 @@ Each item names its source clause and the harness cases that test it. Case resul
 | `victual`: confidential, authorization code with S256 PKCE only, no back-channel logout URL | ADR-0058 d2, open question 4 | N3b, N9 | N3e, N5a, N5b, D1 |
 | `/api` resource client, every flow off | ADR-0055 d7 | N6a | — |
 | `victual-mcp`: standard token exchange, Kubernetes service-account authentication | ADR-0055 d7, ADR-0057 q6 | N6a | N6b to N6d |
-| `victual-label-worker`, `victual-label-renderer`: client credentials, Kubernetes service-account authentication | ADR-0057 q6, ADR-0058 d9 | N10a | N10b |
+| `victual-label-worker`, `victual-label-renderer`: client credentials, Kubernetes service-account authentication, the `victual_service` claim | ADR-0057 q6, ADR-0058 d9 | N10a | N10b |
+| `victual-workload-disabler`: client credentials, Kubernetes service-account authentication, no realm role | ADR-0057 q8 | — | — |
 | `victual-registration-adapter`: `create-client` | ADR-0055 d8, q32 | G1, G2 | G4, D1 (a wider role revoked) |
 | `victual-session-poller`: `view-events`, `view-users`, `manage-users` | ADR-0058 d6 | — | — |
 | `victual-scim`: client credentials, `manage-users`, `view-users`, `query-groups`, SCIM audience mapper | ADR-0058 d5 | N1a | N1b, N1c, D1 |
@@ -84,6 +87,7 @@ Each item names its source clause and the harness cases that test it. Case resul
 
 `victual-session-poller` is configured and reconciled but has no case. Nothing in the harness
 calls the admin API with its token, because the poller does not exist as a workload.
+`victual-workload-disabler` has no live case either; `config.test.mjs` checks its configuration.
 
 The realm declares bundle scopes only (ADR-0055 decision 5). Migration 0320 seeded the
 permissions in [plan 42](landed/42-permission-catalog.md). Victual maps scopes to those
@@ -404,15 +408,15 @@ container:
   `KeycloakSetupTest` cases, the matrix entries in `ci/inline-all-features.yaml` and
   `ci/existing-secrets.yaml`, and `render_k3s.py --check`.
 
-Remaining:
+Remaining, as of 2027-01-01. Keycloak's own chart and the first run of the Job in a cluster were on
+this list, and [plan 47 piece 6](47-oauth-implementation.md#piece-6-progress) delivered both.
 
-- Keycloak in its own chart, for the all-in-one pair of values files (ADR-0068; plan 44
-  has its image).
-- An install on kind with the published images. The Job has not run in a cluster.
+- An install with published images. The kind runs used images Nix built, and no release has
+  published these yet.
 - The two Secrets through `secrets.source`'s 1Password mode, if an operator wants them managed
   outside `kubectl`.
 - [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md) decision 5 (Proposed) names
-  six images; the release now publishes seven.
+  six images. The release workflow now has eight, and `victual-sources`.
 
 ### Configuration version 3: bundles on the consent screen, 2026-12-28
 
@@ -502,6 +506,12 @@ that has a password. An identity provider added by hand does not limit it.
 A Keycloak session that a password opened before an upstream was configured keeps working after
 the switch (W3, an observation). It ends at the 8-hour session maximum at the latest.
 
+Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
+26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven
+cases are observations. [`results.md`](../../.devtools/keycloak-config/results/results.md)
+holds this run; the version 4 results are in commit `e6f49bdf`. No Entra ID tenant was used: phase
+W applies the template with made-up values, and nobody signs in through it.
+
 ### Configuration version 6: the split read scope, 2026-12-30
 
 Version 6 implements [ADR-0070](../adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md). `victual:read.base`,
@@ -516,8 +526,26 @@ text. Adapter recipe 5 gives them to every registered client, and the discovery 
   for it has to ask again. No release has offered OAuth, so no installation is affected.
 - N11g and N11h show the two new consent texts on a step-up. The harness has 91 cases, and none fails.
 
-Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
-26.8.1 on PostgreSQL 16. From commit `01384991`, all 82 pass or fail cases passed and seven
-cases are observations. [`results.md`](../../.devtools/keycloak-config/results/results.md) now
-holds this run; the version 4 results are in commit `e6f49bdf`. No Entra ID tenant was used: phase
-W applies the template with made-up values, and nobody signs in through it.
+Verification: plan 47 records [the harness run](47-oauth-implementation.md#the-split-read-scope) of 2026-12-30.
+`results.md` still holds the version 5 run.
+
+### Configuration version 7: workload tokens and their disabler, 2026-12-31
+
+Version 7 is the realm's part of [plan 42 piece 12](landed/42-permission-catalog.md#piece-12-implementation).
+
+- Access tokens of `victual-label-worker` and `victual-label-renderer` carry the Boolean claim
+  `victual_service`. Victual requires it on a workload token.
+- The new client `victual-workload-disabler` signs in with its own Kubernetes service account. It
+  has no realm management role and no `/api` audience. An administrator grants it each workload client
+  through Keycloak's fine-grained admin permissions, as
+  [`deploy/keycloak/README.md`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md#disable-revoked-workloads)
+  describes. The reconciler does not configure those permissions.
+- The reconciler keeps a disabled label client disabled. Other declared clients are still enabled again.
+- The adapter recipe stays at version 5.
+
+Verification: the realm harness ran in GitHub Actions on 2027-01-01 against Keycloak 26.8.1, from
+`5276921e` with the workflow of [PR 1380](https://github.com/datagen24/victual/pull/1380)
+([job](https://github.com/datagen24/victual/actions/runs/53149606356/job/164585575556)). Of its 91 cases,
+7 are observations and the other 84 passed. They include the upgrade from version 1 to version 7 and
+the workload claim (N10a). No case covers the disabler client. `config.test.mjs` checks its
+configuration offline.

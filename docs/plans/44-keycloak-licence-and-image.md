@@ -11,13 +11,13 @@ therefore be published to GHCR with the others under the Proposed
 [ADR-0030](../adr/0030-released-images-are-published-to-ghcr.md). Publishing it is binary
 redistribution of everything the image contains.
 
-Status: draft, 2026-11-27. On the maintainer's 2026-11-27 decision (recommendation 2), the spike's
-`nix/image.nix` deletes the MySQL and MariaDB drivers. No production image, workflow or flake
-output is changed. ADR-0055 was accepted 2026-12-28, and its gate F covers this work. The
-same day the maintainer accepted recommendations 3 to 5 and ruled that the first Keycloak image
-waits for its source (question 1). All of it was built 2026-12-29 as piece 7 of
-[plan 47](47-oauth-implementation.md#piece-7-progress), except the link to an SBOM, which needs plan 40.
-Recommendations 6 and 7 are not decided.
+Status: draft, 2026-11-27; recommendations 2 to 5 built 2026-12-29, except the link to an SBOM,
+which needs plan 40 (see [Executed](#executed)). No release has published the image yet.
+Recommendations 6 and 7 are not decided. ADR-0055 was accepted 2026-12-28, and its gate F covers
+this work.
+
+The sections from Summary to Size describe the spike's image as reviewed on 2026-11-27. The
+production image differs as Executed states.
 
 ## Summary
 
@@ -382,3 +382,20 @@ only by `kc.sh build`, which has already run. That saving was not measured as an
   is published.
 - A later Keycloak release repeats the inventory with the three scripts. A new copyleft-only
   row in `group.py`'s output needs review before the image is published.
+
+## Executed
+
+Built 2026-12-29 as [piece 7 of plan 47](47-oauth-implementation.md#piece-7-progress), which holds the
+details and the evidence for gate F.
+
+| Recommendation | State |
+|---|---|
+| 1. Accept the licence | The review found nothing that forbids redistribution, and the maintainer's rulings on 3 to 5 apply it |
+| 2. Delete the MySQL and MariaDB drivers | Done. The core probe passed on amd64 and arm64 against the trimmed image, which answers the run question 2 left open |
+| 3. Licence texts in the image | Done, in `/share/licenses` of all eight images |
+| 4. Source with each release | Built, as the image `victual-sources`. The release workflow pushes it first, and stops until it is public |
+| 5. Licence label | Corrected. The SBOM link waits for plan 40 |
+| 6. `jlink` runtime | Not decided. The JDK is not trimmed |
+| 7. Extend plan 40 | Not decided |
+
+Remaining: the first release that runs these publishing steps, and recommendations 6 and 7.

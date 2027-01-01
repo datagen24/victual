@@ -7,7 +7,9 @@ This plan orders the work, ties each piece to the record's gates A to H, and lis
 source and the accepted records do not yet settle.
 
 Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 8
-are built; the realm versions are configuration versions 5 and 6 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
+are built. Gates A to F have passed, and A to E are to be repeated for the release
+([why](#evidence-for-the-release)). The realm changes are configuration versions 5 to 7
+([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -644,6 +646,18 @@ used the image of the spike. The realm came from `victual-keycloak-setup` at con
 `b8e750cc8f3ac`, keycloak-setup `4c2e332cab51b`, keycloak `cb75bce75bd08`. As before, nginx ran
 without its IPv6 listener, both pods shared one node, and a lost node was imitated by cutting a
 pod's network.
+
+### Evidence for the release
+
+The runs above used images from 2026-12-30, up to `ae6ba1a8`. Plan 42's pieces 3 to 14 merged after
+that. They changed the scope lists, the token checks, the registration code, the sidecar's scopes
+and the realm (configuration version 7). The release that first offers OAuth therefore needs gates A
+to E again, with images built from its own commit.
+
+[PR 1380](https://github.com/datagen24/victual/pull/1380) proposes a workflow that runs the harnesses on
+GitHub Actions. Its realm job passed from `5276921e` on 2027-01-01
+([plan 43](43-keycloak-realm-configuration.md#configuration-version-7-workload-tokens-and-their-disabler-2026-12-31)).
+That job runs no Victual image, so it does not repeat a gate.
 
 ## Verification
 
