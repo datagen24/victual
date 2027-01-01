@@ -119,6 +119,38 @@ class SqlText
 		return $out;
 	}
 
+	/** The condition inside WHEN (...) in a pg_get_triggerdef rendering. */
+	public static function TriggerCondition(string $definition): string
+	{
+		$condition = '';
+		$inWhen = false;
+		$depth = 0;
+		foreach (self::Tokens($definition) as [$kind, $text])
+		{
+			if (!$inWhen)
+			{
+				$inWhen = $kind === 'other' && strtoupper($text) === 'WHEN';
+				continue;
+			}
+			if ($text === '(')
+			{
+				if (++$depth === 1)
+				{
+					continue;
+				}
+			}
+			elseif ($text === ')' && --$depth === 0)
+			{
+				return $condition;
+			}
+			if ($depth > 0)
+			{
+				$condition .= $text;
+			}
+		}
+		return '';
+	}
+
 	/**
 	 * The code of a text: comments and string literals blanked, and what is inside dollar quotes
 	 * kept, because a DO block or a function body names objects too.
@@ -179,7 +211,7 @@ class SqlText
 	}
 
 	/** @return \Generator<array{0: string, 1: string}> */
-	private static function Tokens(string $sql): \Generator
+	public static function Tokens(string $sql): \Generator
 	{
 		$offset = 0;
 		$length = strlen($sql);

@@ -15,6 +15,7 @@
 
 $root = getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2);
 require_once $root . '/packages/autoload.php';
+require_once __DIR__ . '/managed-names.php';
 
 use Victual\Services\Database\Schema\ManagedObject;
 use Victual\Services\Database\Schema\ManagedSchema;
@@ -24,7 +25,49 @@ use Victual\Services\Database\Schema\SqlText;
 /** The schemas a SECURITY DEFINER function may search. Nobody but the migrating role creates in them. */
 const TRUSTED_SCHEMAS = ['pg_catalog', 'public', 'victual_auth'];
 
-const NAME = '(?:"?[A-Za-z_][\w$]*"?\.)?"?[A-Za-z_][\w$]*"?';
+/** ADR-0060 and ADR-0072 both allow one trigger definition and its own optional comment. */
+function TriggerProblems(ManagedObject $object, string $first, array $statements): array
+{
+	$problems = [];
+	if ($object->IsConstraintTrigger())
+	{
+		$definition = '/^CREATE\s+CONSTRAINT\s+TRIGGER\s+(' . MANAGED_IDENTIFIER . ')'
+			. '\s+AFTER\s+INSERT\s+ON\s+(' . MANAGED_NAME . ')'
+			. '\s+DEFERRABLE\s+INITIALLY\s+IMMEDIATE\s+FOR\s+EACH\s+ROW'
+			. '(?:\s+WHEN\s*\(.+\))?\s+EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+' . MANAGED_NAME . '\s*\(.*\)$/is';
+		$expected = 'must define an AFTER INSERT constraint trigger with DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW';
+	}
+	else
+	{
+		$definition = '/^CREATE\s+OR\s+REPLACE\s+TRIGGER\s+(' . MANAGED_IDENTIFIER . ')\s.*?\sON\s+(' . MANAGED_NAME . ')/is';
+		$expected = 'does not start with "CREATE OR REPLACE TRIGGER" or a supported "CREATE CONSTRAINT TRIGGER"';
+	}
+
+	if (preg_match($definition, $first, $match) !== 1)
+	{
+		$problems[] = $expected;
+	}
+	else
+	{
+		$defined = ManagedName($match[2]) . '/' . ManagedName($match[1]);
+		if ($defined !== $object->Name)
+		{
+			$problems[] = 'defines "' . $defined . '" and is named for "' . $object->Name . '"';
+		}
+	}
+
+	if (isset($statements[1]))
+	{
+		$comment = '/^COMMENT\s+ON\s+TRIGGER\s+(' . MANAGED_IDENTIFIER . ')\s+ON\s+(' . MANAGED_NAME . ")\\s+IS\\s+(?:''|NULL)$/i";
+		if (count($statements) !== 2 || preg_match($comment, trim(SqlText::Skeleton($statements[1])), $match) !== 1
+			|| ManagedName($match[2]) . '/' . ManagedName($match[1]) !== $object->Name)
+		{
+			$problems[] = 'may contain only its definition and one matching COMMENT ON TRIGGER';
+		}
+	}
+
+	return $problems;
+}
 
 /** @return string[] */
 function ProblemsWithFile(ManagedObject $object): array
@@ -49,36 +92,38 @@ function ProblemsWithFile(ManagedObject $object): array
 	}
 
 	$first = trim(SqlText::Skeleton($statements[0]));
-	// As PostgreSQL stores it: quoted names keep their case, others are folded to lower case.
-	$unquoted = fn (string $name) => implode('.', array_map(fn ($part) => str_starts_with($part, '"') ? trim($part, '"') : strtolower($part), explode('.', $name)));
-
-	$defined = match ($object->Kind)
+	if ($object->Kind === ManagedObject::TRIGGER)
 	{
-		ManagedObject::FUNCTION => preg_match('/^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(' . NAME . ')\s*\(/i', $first, $match) === 1 ? $unquoted($match[1]) : null,
-		ManagedObject::VIEW => preg_match('/^CREATE\s+OR\s+REPLACE\s+VIEW\s+(' . NAME . ')/i', $first, $match) === 1 ? $unquoted($match[1]) : null,
-		default => preg_match('/^CREATE\s+OR\s+REPLACE\s+TRIGGER\s+(' . NAME . ')\s.*?\sON\s+(' . NAME . ')/is', $first, $match) === 1 ? $unquoted($match[2]) . '/' . $unquoted($match[1]) : null
-	};
-
-	if ($defined === null)
-	{
-		$problems[] = 'does not start with "CREATE OR REPLACE ' . strtoupper($object->Kind) . '"';
+		array_push($problems, ...TriggerProblems($object, $first, $statements));
 	}
-	elseif ($defined !== $object->Name)
+	else
 	{
-		$problems[] = 'defines "' . $defined . '" and is named for "' . $object->Name . '"';
-	}
+		$definition = $object->Kind === ManagedObject::FUNCTION
+			? '/^CREATE\s+OR\s+REPLACE\s+FUNCTION\s+(' . MANAGED_NAME . ')\s*\(/i'
+			: '/^CREATE\s+OR\s+REPLACE\s+VIEW\s+(' . MANAGED_NAME . ')/i';
+		$defined = preg_match($definition, $first, $match) === 1 ? ManagedName($match[1]) : null;
 
-	foreach (array_slice($statements, 1) as $statement)
-	{
-		$skeleton = trim(SqlText::Skeleton($statement));
-
-		if (preg_match('/^(?:GRANT|REVOKE|COMMENT\s+ON)\b/i', $skeleton) !== 1)
+		if ($defined === null)
 		{
-			$problems[] = 'holds a second statement that is not a GRANT, a REVOKE or a COMMENT: ' . substr(preg_replace('/\s+/', ' ', $skeleton), 0, 60);
+			$problems[] = 'does not start with "CREATE OR REPLACE ' . strtoupper($object->Kind) . '"';
 		}
-		elseif (preg_match('/^GRANT\b.*\bTO\b.*\bPUBLIC\b/is', $skeleton) === 1)
+		elseif ($defined !== $object->Name)
 		{
-			$problems[] = 'grants to PUBLIC, which is every role on the server';
+			$problems[] = 'defines "' . $defined . '" and is named for "' . $object->Name . '"';
+		}
+
+		foreach (array_slice($statements, 1) as $statement)
+		{
+			$skeleton = trim(SqlText::Skeleton($statement));
+
+			if (preg_match('/^(?:GRANT|REVOKE|COMMENT\s+ON)\b/i', $skeleton) !== 1)
+			{
+				$problems[] = 'holds a second statement that is not a GRANT, a REVOKE or a COMMENT: ' . substr(preg_replace('/\s+/', ' ', $skeleton), 0, 60);
+			}
+			elseif (preg_match('/^GRANT\b.*\bTO\b.*\bPUBLIC\b/is', $skeleton) === 1)
+			{
+				$problems[] = 'grants to PUBLIC, which is every role on the server';
+			}
 		}
 	}
 
@@ -260,12 +305,27 @@ catch (Exception $ex)
 }
 
 $problems = [];
+$constraints = [];
 
 foreach ($schema->Objects() as $object)
 {
 	foreach (ProblemsWithFile($object) as $problem)
 	{
 		$problems[] = substr($object->Path, strlen($path) + 1) . ' ' . $problem;
+	}
+
+	if ($object->Kind === ManagedObject::TRIGGER && $object->IsConstraintTrigger())
+	{
+		[$table, $trigger] = explode('/', $object->Name);
+		$namespace = str_contains($table, '.') ? explode('.', $table, 2)[0] : 'public';
+
+		if (isset($constraints[$namespace][$trigger]))
+		{
+			$problems[] = 'Duplicate constraint trigger name in ' . $namespace . ': '
+				. $constraints[$namespace][$trigger] . ' and ' . $object->Name;
+		}
+
+		$constraints[$namespace][$trigger] = $object->Name;
 	}
 
 	foreach ($object->Depends as $name)

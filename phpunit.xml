@@ -50,6 +50,7 @@
 		<testsuite name="managedschema">
 			<file>tests/Pgsql/ManagedSchemaFilesTest.php</file>
 			<file>tests/Pgsql/ManagedSchemaPassTest.php</file>
+			<file>tests/Pgsql/ManagedConstraintTriggerTest.php</file>
 			<file>tests/Pgsql/ReleaseRunnerTest.php</file>
 		</testsuite>
 		<testsuite name="shopliststores">

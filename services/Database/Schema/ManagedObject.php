@@ -37,6 +37,12 @@ class ManagedObject
 		return $this->OwnerPurpose !== null;
 	}
 
+	public function IsConstraintTrigger(): bool
+	{
+		return $this->Kind === self::TRIGGER
+			&& preg_match('/^\s*CREATE\s+CONSTRAINT\s+TRIGGER\b/i', SqlText::Skeleton($this->Text)) === 1;
+	}
+
 	/** The hash of the file itself. Role names are not in it, so every deployment of an image agrees on it. */
 	public function FileHash(): string
 	{

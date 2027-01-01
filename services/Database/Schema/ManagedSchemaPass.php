@@ -14,6 +14,7 @@ class ManagedSchemaPass
 	private ManagedSchema $Schema;
 	private RoleNames $Roles;
 	private ImageKey $Image;
+	private ConstraintTriggers $Triggers;
 
 	/** @var callable(string, bool): void Called with a message and whether it is a security event */
 	private $Report;
@@ -48,14 +49,34 @@ class ManagedSchemaPass
 	 */
 	public function Run(array $dropped = [], bool $restated = false, bool $all = false): array
 	{
+		// If a batch rolls this pass back to its savepoint, the definitions held before its
+		// numbered migrations are still needed, but none captured during the failed pass are.
+		$heldBeforePass = $this->Held;
+		try
+		{
+			$result = $this->ApplyObjects($dropped, $restated, $all);
+			$this->Held = [];
+			return $result;
+		}
+		catch (\Throwable $ex)
+		{
+			$this->Held = $heldBeforePass;
+			throw $ex;
+		}
+	}
+
+	private function ApplyObjects(array $dropped, bool $restated, bool $all): array
+	{
 		$this->Dropped = $dropped;
 		$this->Applied = [];
 		$this->Catalog = SchemaState::Catalog($this->Pdo);
 		$recorded = SchemaState::Recorded($this->Pdo);
 		$server = SchemaState::ServerMajor($this->Pdo);
 
-		$removed = $this->RemoveTombstoned($recorded);
 		$pins = SchemaState::Pins($this->Pdo);
+		$this->Triggers = new ConstraintTriggers($this->Pdo, $this->Schema, $this->Roles);
+		$this->Triggers->Prepare($recorded, $pins, $this->Catalog);
+		$removed = $this->RemoveTombstoned($recorded);
 
 		foreach ($this->Schema->Objects() as $key => $object)
 		{
@@ -107,6 +128,7 @@ class ManagedSchemaPass
 			$this->Apply($object);
 		}
 
+		$this->Triggers->Verify();
 		$reconciled = $this->Reconcile($recorded, $all);
 		$this->Record($reconciled);
 		$this->AssertNothingUnmanaged();
@@ -182,6 +204,7 @@ class ManagedSchemaPass
 			{
 				ManagedObject::FUNCTION => $this->ApplyFunction($object, $statements),
 				ManagedObject::VIEW => $this->ApplyView($object, $statements),
+				ManagedObject::TRIGGER => $this->ApplyTrigger($object, $statements),
 				default => $this->ExecuteAll($statements)
 			};
 		}
@@ -192,6 +215,24 @@ class ManagedSchemaPass
 
 		unset($this->Dropped[$object->Key()]);
 		$this->Applied[$object->Key()] = true;
+	}
+
+	private function ApplyTrigger(ManagedObject $object, array $statements): void
+	{
+		$key = $object->Key();
+		if (!isset($this->Dropped[$key]) && $this->Triggers->RequiresReplacement($key))
+		{
+			$this->DropTrigger($key);
+		}
+		$this->ExecuteAll($statements);
+	}
+
+	private function DropTrigger(string $key): void
+	{
+		[$table, $name] = explode('/', substr($key, 8), 2);
+		$table = $this->Qualified($table);
+		$this->Triggers->BeforeDrop($key, $table);
+		$this->Pdo->exec('DROP TRIGGER ' . RoleNames::Quote($name) . ' ON ' . $table . ' RESTRICT');
 	}
 
 	private function ApplyFunction(ManagedObject $object, array $statements): void
@@ -382,6 +423,15 @@ class ManagedSchemaPass
 				throw new SchemaReleaseException($object->Key() . ' cannot be replaced in place, and ' . $dependent['description'] . ' uses it. '
 					. 'A numbered migration has to change a function that a table definition uses.');
 			}
+			if ($dependent['kind'] === 'trigger')
+			{
+				$key = 'trigger:' . $this->Unqualified($dependent['nspname'], $dependent['relname']) . '/' . $dependent['tgname'];
+				if ($this->Triggers->HasRetainedPin($key)
+					&& ($this->Schema->Get($object->Key()) === null || SchemaState::Recorded($this->Pdo)[$object->Key()]['source_sha256'] !== $object->SourceHash($this->Roles)))
+				{
+					throw new SchemaReleaseException($object->Key() . ' cannot be removed or recreated with a changed definition while ' . $key . ' is pinned.');
+				}
+			}
 		}
 
 		$this->DropViews(array_values(array_unique(array_column(array_filter($dependents, fn ($d) => $d['kind'] === 'view'), 'view_oid'))));
@@ -397,7 +447,7 @@ class ManagedSchemaPass
 			$key = 'trigger:' . $this->Unqualified($dependent['nspname'], $dependent['relname']) . '/' . $dependent['tgname'];
 			$this->AssertManaged($key);
 			$this->Hold($key);
-			$this->Pdo->exec('DROP TRIGGER ' . RoleNames::Quote($dependent['tgname']) . ' ON ' . RoleNames::Quote($dependent['nspname']) . '.' . RoleNames::Quote($dependent['relname']));
+			$this->DropTrigger($key);
 			$this->Dropped[$key] = true;
 		}
 
@@ -496,8 +546,7 @@ class ManagedSchemaPass
 			{
 				if ($kind === ManagedObject::TRIGGER)
 				{
-					[$table, $trigger] = explode('/', $name, 2);
-					$this->Pdo->exec('DROP TRIGGER IF EXISTS ' . RoleNames::Quote($trigger) . ' ON ' . $this->Qualified($table));
+					$this->DropTrigger($key);
 				}
 				elseif ($kind === ManagedObject::VIEW)
 				{
@@ -559,6 +608,10 @@ class ManagedSchemaPass
 		}
 		catch (\PDOException $ex)
 		{
+			if ($this->Triggers->HasRetainedPin($key))
+			{
+				throw new SchemaReleaseException('Cannot restore the retained pin for ' . $key, 0, $ex);
+			}
 			return false;
 		}
 
@@ -579,16 +632,23 @@ class ManagedSchemaPass
 			return;
 		}
 
-		$oid = (int)$this->Catalog[$key][0]['oid'];
-		if (!str_starts_with($key, 'view:'))
-		{
-			$this->Held[$key] = $this->Pdo->query('SELECT pg_get_triggerdef(' . $oid . ')')->fetchColumn();
-			return;
-		}
-
 		// Run clears a stale pin and applies its file. Hashes from different server majors cannot be compared.
 		if ((int)$pin['server_major'] === SchemaState::ServerMajor($this->Pdo) && $this->HashOf($key) !== $pin['catalog_sha256'])
 		{
+			return;
+		}
+
+		$oid = (int)$this->Catalog[$key][0]['oid'];
+		if (!str_starts_with($key, 'view:'))
+		{
+			$this->Held[$key] = $this->Pdo->query(<<<SQL
+				SELECT pg_get_triggerdef(t.oid) || ';' ||
+					-- CREATE already enables the trigger. ALTER TABLE cannot change a view trigger.
+					CASE WHEN t.tgenabled = 'O' THEN '' ELSE format('ALTER TABLE %s %s TRIGGER %I;', t.tgrelid::regclass,
+						CASE t.tgenabled WHEN 'A' THEN 'ENABLE ALWAYS' WHEN 'R' THEN 'ENABLE REPLICA' ELSE 'DISABLE' END, t.tgname) END
+					|| format('COMMENT ON TRIGGER %I ON %s IS %L', t.tgname, t.tgrelid::regclass, obj_description(t.oid, 'pg_trigger'))
+				FROM pg_trigger t WHERE t.oid = $oid
+				SQL)->fetchColumn();
 			return;
 		}
 

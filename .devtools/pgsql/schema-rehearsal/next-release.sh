@@ -66,6 +66,18 @@ UPDATE stock_log SET price = price * 2 WHERE id % 5 = 0 AND price IS NOT NULL;
 ALTER TABLE stock_log ENABLE TRIGGER stock_log_upd;
 SQL
 
+# A managed constraint trigger has a pg_constraint row. The next numbered migration
+# must not be charged for that row when a batch applies the managed files.
+mkdir -p "$NEW/db/pgsql/schema/triggers/locations"
+cat > "$NEW/db/pgsql/schema/functions/rehearsal_location.sql" <<'SQL'
+CREATE OR REPLACE FUNCTION rehearsal_location() RETURNS trigger LANGUAGE plpgsql
+AS $$ BEGIN RETURN NULL; END $$;
+SQL
+cat > "$NEW/db/pgsql/schema/triggers/locations/rehearsal_location_check.sql" <<'SQL'
+CREATE CONSTRAINT TRIGGER rehearsal_location_check AFTER INSERT ON locations
+DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION rehearsal_location();
+SQL
+
 cat > "$NEW/db/pgsql/schema/functions/rehearsal_batch_of.sql" <<'SQL'
 CREATE OR REPLACE FUNCTION rehearsal_batch_of(entry stock) RETURNS integer
 LANGUAGE sql STABLE

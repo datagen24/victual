@@ -21,6 +21,8 @@ class ManagedSchemaFilesTest extends TestCase
 {
 	private string $Root;
 
+	private const CONSTRAINT_TRIGGER = 'CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION probe();';
+
 	/** The number after the last real migration, for the test's own */
 	private int $Next;
 
@@ -107,12 +109,71 @@ class ManagedSchemaFilesTest extends TestCase
 		$this->assertStringContainsString($message, $output);
 	}
 
+	/** @return array<string, array{string, string}> */
+	public static function InvalidConstraintTriggers(): array
+	{
+		$trigger = self::CONSTRAINT_TRIGGER;
+		$comment = " COMMENT ON TRIGGER x ON t IS 'one; comment';";
+
+		return [
+			'ordinary trigger without OR REPLACE' => [str_replace('CONSTRAINT ', '', $trigger), 'CREATE OR REPLACE TRIGGER'],
+			'replace constraint trigger' => [str_replace('CREATE ', 'CREATE OR REPLACE ', $trigger), 'CREATE OR REPLACE TRIGGER'],
+			'wrong trigger' => [str_replace('TRIGGER x', 'TRIGGER y', $trigger), 'defines "t/y" and is named for "t/x"'],
+			'wrong table' => [str_replace('ON t', 'ON u', $trigger), 'defines "u/x" and is named for "t/x"'],
+			'before insert' => [str_replace('AFTER', 'BEFORE', $trigger), 'AFTER INSERT'],
+			'update only' => [str_replace('AFTER INSERT', 'AFTER UPDATE', $trigger), 'AFTER INSERT'],
+			'another event' => [str_replace('INSERT', 'INSERT OR DELETE', $trigger), 'AFTER INSERT'],
+			'not deferrable' => [str_replace('DEFERRABLE', 'NOT DEFERRABLE', $trigger), 'DEFERRABLE INITIALLY IMMEDIATE'],
+			'initially deferred' => [str_replace('IMMEDIATE', 'DEFERRED', $trigger), 'DEFERRABLE INITIALLY IMMEDIATE'],
+			'implicit timing' => [str_replace('INITIALLY IMMEDIATE ', '', $trigger), 'DEFERRABLE INITIALLY IMMEDIATE'],
+			'deferrability only in a comment' => [str_replace('DEFERRABLE INITIALLY IMMEDIATE', '/* DEFERRABLE INITIALLY IMMEDIATE */', $trigger), 'DEFERRABLE INITIALLY IMMEDIATE'],
+			'per statement' => [str_replace('FOR EACH ROW', 'FOR EACH STATEMENT', $trigger), 'FOR EACH ROW'],
+			'per row only in a literal' => [str_replace('FOR EACH ROW EXECUTE FUNCTION probe()', "EXECUTE FUNCTION probe('FOR EACH ROW')", $trigger), 'FOR EACH ROW'],
+			'comment on another trigger' => [$trigger . str_replace('TRIGGER x', 'TRIGGER y', $comment), 'COMMENT ON TRIGGER'],
+			'comment on another table' => [$trigger . str_replace('ON t IS', 'ON u IS', $comment), 'COMMENT ON TRIGGER'],
+			'comment on another kind' => [$trigger . " COMMENT ON TABLE t IS 'other';", 'COMMENT ON TRIGGER'],
+			'two comments' => [$trigger . $comment . $comment, 'COMMENT ON TRIGGER'],
+			'grant' => [$trigger . ' GRANT SELECT ON t TO {{role:app}};', 'COMMENT ON TRIGGER'],
+			'revoke' => [$trigger . ' REVOKE ALL ON t FROM PUBLIC;', 'COMMENT ON TRIGGER'],
+			'extra definition' => [$trigger . $trigger, 'COMMENT ON TRIGGER'],
+			'unknown dependency' => ["-- @depends: missing\n" . $trigger, 'names missing in its "@depends" header']
+		];
+	}
+
+	#[DataProvider('InvalidConstraintTriggers')]
+	public function testTheFileCheckerRefusesInvalidTriggerDefinitions(string $sql, string $message): void
+	{
+		$this->Write('db/pgsql/schema/triggers/t/x.sql', $sql);
+		[$exit, $output] = $this->Check('check-schema-files.php');
+		$this->assertSame(1, $exit, $output);
+		$this->assertStringContainsString($message, $output);
+	}
+
+	public function testManagedConstraintNamesAreDistinctAcrossTablesInOneSchema(): void
+	{
+		$this->Write('db/pgsql/schema/triggers/t/x.sql', self::CONSTRAINT_TRIGGER);
+		$this->Write('db/pgsql/schema/triggers/u/x.sql', str_replace('ON t', 'ON u', self::CONSTRAINT_TRIGGER));
+		[$exit, $output] = $this->Check('check-schema-files.php');
+		$this->assertSame(1, $exit, $output);
+		$this->assertStringContainsString('Duplicate constraint trigger name', $output);
+		$this->assertStringContainsString('t/x', $output);
+		$this->assertStringContainsString('u/x', $output);
+	}
+
 	/** What the rules allow, in one tree: a definer, a grant, a comment, a quoted name and a tombstone. */
 	public function testTheFileCheckerAcceptsAWellFormedTree(): void
 	{
 		$this->Write('db/pgsql/schema/functions/f.sql', "-- @owner: {{role:stock_owner}}\n/* no; statement */ CREATE OR REPLACE FUNCTION f(a text DEFAULT ';') RETURNS integer LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS \$x\$ SELECT 1; \$x\$;\nREVOKE ALL ON FUNCTION f(text) FROM PUBLIC;\nGRANT EXECUTE ON FUNCTION f(text) TO {{role:app}}, {{role:events_owner}};");
 		$this->Write('db/pgsql/schema/views/a.sql', "-- @depends: probe\nCREATE OR REPLACE VIEW a AS SELECT probe() AS one; COMMENT ON VIEW a IS 'x';");
 		$this->Write('db/pgsql/schema/triggers/t/T_Ins.sql', 'CREATE OR REPLACE TRIGGER "T_Ins" AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION probe();');
+		$this->Write('db/pgsql/schema/triggers/t/x.sql', self::CONSTRAINT_TRIGGER);
+		$this->Write('db/pgsql/schema/triggers/test.T/Case_Ins.sql', <<<'SQL'
+-- @depends: probe
+CREATE CONSTRAINT TRIGGER "Case_Ins" AFTER INSERT ON test."T"
+    DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW
+    WHEN ((NEW.note <> 'quoted; text') IS TRUE) EXECUTE FUNCTION probe();
+COMMENT ON TRIGGER "Case_Ins" ON test."T" IS 'a comment; with punctuation';
+SQL);
 		$this->Write('db/pgsql/schema/removed.list', "# a comment\n\nview:gone 1.0.0\n");
 		[$exit, $output] = $this->Check('check-schema-files.php');
 		$this->assertSame(0, $exit, $output);
@@ -146,6 +207,18 @@ class ManagedSchemaFilesTest extends TestCase
 			'a definition' => ["-- @alters none\nCREATE OR REPLACE FUNCTION probe() RETURNS integer LANGUAGE sql AS 'SELECT 2';", 'names the function probe'],
 			'a view' => ["-- @alters t\nINSERT INTO t SELECT * FROM probe_view;", 'names the view probe_view'],
 			'a trigger' => ["-- @alters t\nCREATE TRIGGER x AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION other();", 'creates the trigger x on t'],
+			'a managed constraint trigger' => ["-- @alters t\nCREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other();", 'creates the trigger x on t'],
+			'a public-qualified managed constraint trigger' => ['-- @alters t' . "\n" . 'CREATE CONSTRAINT TRIGGER "x" AFTER INSERT ON "public"."t" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other();', 'creates the trigger x on t'],
+			'a managed constraint trigger in another schema' => ['-- @alters none' . "\n" . 'CREATE CONSTRAINT TRIGGER "X$1" AFTER INSERT ON "area"."T$2" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other();', 'creates the trigger X$1 on area.T$2'],
+			'a managed trigger inside a migration block' => ['-- @alters t' . "\n" . 'DO $$ BEGIN CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other(); END $$;', 'creates the trigger x on t'],
+			'a managed trigger inside a single-quoted block' => ["-- @alters t\nDO 'BEGIN CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other(); END';", 'creates the trigger x on t'],
+			'quoted data inside a single-quoted block' => ["-- @alters none\nDO LANGUAGE plpgsql 'BEGIN PERFORM ''CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t''; END';", null],
+			'quoted data inside a dollar-quoted block' => ['-- @alters none' . "\n" . 'DO $body$ BEGIN PERFORM $text$CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t$text$; END $body$ LANGUAGE plpgsql;', null],
+			'executed trigger definition' => ['-- @alters t' . "\n" . 'DO $$ BEGIN EXECUTE $q$CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other()$q$; END $$;', 'creates the trigger x on t'],
+			'executed view query' => ['-- @alters none' . "\n" . 'DO $$ BEGIN EXECUTE $q$SELECT * FROM probe_view$q$; END $$;', 'names the view probe_view'],
+			'an escaped command in a block' => ["-- @alters t\nDO \$\$ BEGIN EXECUTE E'CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION other()'; END \$\$;", 'use a dollar-quoted or standard single-quoted DO body'],
+			'a block using escape-string syntax' => ["-- @alters none\nDO E'BEGIN PERFORM 1; END';", 'use a dollar-quoted or standard single-quoted DO body'],
+			'trigger definition in quoted data' => ['-- @alters t' . "\n" . 'INSERT INTO t (note) VALUES ($$CREATE CONSTRAINT TRIGGER x AFTER INSERT ON t$$);', null],
 			'an index built concurrently' => ["-- @alters t\nCREATE INDEX CONCURRENTLY i ON t (a);", 'uses CONCURRENTLY, which cannot run in the release\'s transaction'],
 			'a vacuum' => ["-- @alters none\nVACUUM t;", 'uses VACUUM'],
 			'a commit' => ["-- @alters none\nCOMMIT;", 'uses a transaction command']
@@ -157,6 +230,7 @@ class ManagedSchemaFilesTest extends TestCase
 	{
 		$this->Write('db/pgsql/schema/views/probe_view.sql', 'CREATE OR REPLACE VIEW probe_view AS SELECT 1 AS one;');
 		$this->Write('db/pgsql/schema/triggers/t/x.sql', 'CREATE OR REPLACE TRIGGER x AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION probe();');
+		$this->Write('db/pgsql/schema/triggers/area.T$2/X$1.sql', 'CREATE CONSTRAINT TRIGGER "X$1" AFTER INSERT ON area."T$2" DEFERRABLE INITIALLY IMMEDIATE FOR EACH ROW EXECUTE FUNCTION probe();');
 		$this->Write('migrations/0' . $this->Next . '.pgsql.sql', "-- @engine-exclusive\n" . $sql);
 		$reservations = file_get_contents($this->Root . '/migrations/RESERVATIONS.md');
 		$this->Write('migrations/RESERVATIONS.md', $reservations . "\n| 0{$this->Next} | a test | in this tree |\n");
