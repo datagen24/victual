@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(39);
+SELECT plan(47);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'conversion creation returns one invoker result')
@@ -46,6 +46,66 @@ SELECT is((SELECT ok FROM public.update_conversion_factor((SELECT id FROM quanti
 	WHERE product_id = :lookup_id AND from_qu_id = :source_id AND to_qu_id = :target_id), 3)),
 	true, 'the barcode edit reuses the locks from product creation');
 ROLLBACK TO barcode_cases;
+
+SELECT is((SELECT count(*) FROM pg_proc
+	WHERE oid IN ('public.barcode_defaults_fit'::regproc, 'public.resolve_conversion_with_defaults'::regproc)
+		AND NOT prosecdef AND provolatile = 's' AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE')),
+	2::bigint, 'both barcode projections are stable invokers closed to an unrelated login');
+
+SAVEPOINT later_default;
+INSERT INTO quantity_units (name) VALUES ('outside A') RETURNING id AS outside_a \gset
+INSERT INTO quantity_units (name) VALUES ('outside B') RETURNING id AS outside_b \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:outside_a, :source_id, power(2::float8, 511)), (:third_id, :outside_b, power(2::float8, 512));
+SELECT pg_get_serial_sequence('public.quantity_unit_conversions', 'id') AS lookup_seq \gset
+-- The inverse consumes one ID. The occupied ID is then just beyond the
+-- four IDs for the purchase and consume pairs.
+INSERT INTO quantity_units (name) VALUES ('unrelated A') RETURNING id AS unrelated_a \gset
+INSERT INTO quantity_units (name) VALUES ('unrelated B') RETURNING id AS unrelated_b \gset
+INSERT INTO quantity_unit_conversions (id, from_qu_id, to_qu_id, factor)
+VALUES (currval(:'lookup_seq') + 6, :unrelated_a, :unrelated_b, 2) RETURNING id AS occupied \gset
+SET LOCAL victual.barcode_conversion = 'on';
+SELECT set_config('victual.barcode_offer', json_build_object('name', 'lookup refused', 'purchase', :source_id,
+	'stock', :target_id, 'factor', '0.75')::text, true) IS NOT NULL AS configured \gset
+SELECT throws_ok(format('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume)
+	VALUES (%L,%s,%s,%s,%s)', 'lookup refused', :location_id, :source_id, :target_id, :third_id),
+	'VQ952', NULL, 'a refused consume pair does not replay the purchase pair and collide with an unrelated ID');
+SELECT is(currval(:'lookup_seq'), :occupied::bigint - 1, 'only the two original pairs took IDs');
+ROLLBACK TO later_default;
+
+SAVEPOINT temporary_pair;
+INSERT INTO quantity_units (name) VALUES ('lookup source') RETURNING id AS x_id \gset
+INSERT INTO quantity_units (name) VALUES ('lookup end') RETURNING id AS y_id \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:x_id, :source_id, power(2::float8, 511)), (:target_id, :y_id, power(2::float8, 512));
+SET LOCAL victual.barcode_conversion = 'on';
+SELECT set_config('victual.barcode_offer', json_build_object('name', 'lookup accepted', 'purchase', :source_id,
+	'stock', :target_id, 'factor', '0.5')::text, true) IS NOT NULL AS configured \gset
+SELECT throws_ok(format('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock) VALUES (%L,%s,%s,%s)',
+	'another product', :location_id, :source_id, :target_id), 'VQ952', NULL, 'a different product cannot use the lookup factor');
+SAVEPOINT late_price;
+INSERT INTO quantity_units (name) VALUES ('price end') RETURNING id AS end_id \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:fourth_id, :end_id, power(2::float8, -513));
+INSERT INTO quantity_units (name) VALUES ('unrelated A') RETURNING id AS unrelated_a \gset
+INSERT INTO quantity_units (name) VALUES ('unrelated B') RETURNING id AS unrelated_b \gset
+INSERT INTO quantity_unit_conversions (id, from_qu_id, to_qu_id, factor)
+VALUES (currval(:'lookup_seq') + 4, :unrelated_a, :unrelated_b, 2) RETURNING id AS occupied \gset
+SELECT throws_ok(format('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+	VALUES (%L,%s,%s,%s,%s,%s)', 'lookup accepted', :location_id, :source_id, :target_id, :third_id, :fourth_id),
+	'VQ952', NULL, 'an invalid price pair preserves the purchase refusal even with the next consume ID occupied');
+SELECT is(currval(:'lookup_seq'), :occupied::bigint - 1, 'only the original purchase pair took IDs');
+ROLLBACK TO late_price;
+
+INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock)
+VALUES ('lookup accepted', :location_id, :source_id, :target_id) RETURNING id AS accepted_id \gset
+SELECT results_eq(format('SELECT from_qu_id, to_qu_id, factor FROM quantity_unit_conversions WHERE product_id = %s ORDER BY id', :accepted_id),
+	format('VALUES (%s,%s,0.5::double precision),(%s,%s,2::double precision)', :source_id, :target_id, :target_id, :source_id),
+	'the purchase pair uses the offered factor when the temporary factor is out of range');
+SELECT is((SELECT factor::double precision FROM cache__quantity_unit_conversions_resolved
+	WHERE product_id = :accepted_id AND from_qu_id = :x_id AND to_qu_id = :y_id),
+	power(2::float8, 1022), 'the cached chain reaches the inclusive limit');
+ROLLBACK TO temporary_pair;
 
 SELECT to_jsonb(public.create_quantity_unit_conversion(:source_id, :target_id, 4, NULL)) AS created \gset
 SELECT is(:'created'::jsonb, jsonb_build_object('ok', true, 'code', NULL, 'context', '{}'::jsonb, 'payload',

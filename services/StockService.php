@@ -1614,14 +1614,19 @@ class StockService extends BaseService
 					$writeFactor = $pluginOutput['qu_id_stock'] != $pluginOutput['qu_id_purchase'];
 					if ($writeFactor)
 					{
-						// Opt in to extra locks in the product default trigger only for this insert.
+						// The default trigger may need the final factor before the barcode exists.
+						// Bind the same decimal representation as the subsequent factor write.
 						$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
-						$pdo->exec("SET LOCAL victual.barcode_conversion = 'on'");
+						$offer = $pdo->prepare("SELECT set_config('victual.barcode_conversion', 'on', true),
+							set_config('victual.barcode_offer', json_build_object('name', ?::text,
+								'purchase', ?::text, 'stock', ?::text, 'factor', ?::text)::text, true)");
+						$offer->execute([$pluginOutput['name'], $pluginOutput['qu_id_purchase'], $pluginOutput['qu_id_stock'],
+							$this->DB->format($pluginOutput['__qu_factor_purchase_to_stock'])]);
 					}
 					$product->save();
 					if ($writeFactor)
 					{
-						$pdo->exec("SET LOCAL victual.barcode_conversion = 'off'");
+						$pdo->exec("SELECT set_config('victual.barcode_conversion', 'off', true), set_config('victual.barcode_offer', '', true)");
 					}
 
 					$this->DB->product_barcodes()->createRow([
@@ -1703,8 +1708,8 @@ class StockService extends BaseService
 
 	private function WriteBarcodeConversion(\PDO $pdo, DomainResult $mapping, int $productId, array $lookup): void
 	{
-		// The product trigger adds a 1:1 pair unless a global path already
-		// covers these units. Only the generated pair belongs to this product.
+		// The product trigger may already have applied the factor to keep
+		// its defaults in range. Never edit a shared global conversion.
 		$purchase = $lookup['qu_id_purchase'];
 		$stock = $lookup['qu_id_stock'];
 		$factor = $this->DB->format($lookup['__qu_factor_purchase_to_stock']);
