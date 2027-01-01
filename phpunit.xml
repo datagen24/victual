@@ -71,6 +71,7 @@
 			<file>tests/Pgsql/RefillAccessTest.php</file>
 			<file>tests/Pgsql/OAuthRegistrationTest.php</file>
 			<file>tests/Pgsql/OAuthLoginTest.php</file>
+			<file>tests/Pgsql/PermissionSourcesTest.php</file>
 			<file>tests/Pgsql/WorkloadDisablerTest.php</file>
 		</testsuite>
 		<testsuite name="bootstrapadmin">

@@ -1515,6 +1515,43 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 	}
 
 	/** The permission page shows for each permission whether the target holds it directly, through a role, or both; a USERS_READ caller gets disabled controls, and a caller without USERS_READ gets 403. */
+	public function testPermissionSourcesRequireGroupReadsAndEscapeEachSource(): void
+	{
+		$editor = fn () => self::$users->PermissionList(self::request(), self::response(), ['userId' => 9001]);
+		$report = fn ($id) => self::$users->PermissionSources(self::request(), self::response(), ['kind' => 'user', 'id' => $id]);
+		self::$db->beginTransaction();
+		try
+		{
+			$group = (int)self::$db->query("INSERT INTO user_groups(name) VALUES ('Staff <cooks>') RETURNING id")->fetchColumn();
+			self::$db->exec("INSERT INTO group_members(group_id, user_id) VALUES ($group, 9001);
+				INSERT INTO group_roles(group_id, role_id) SELECT $group, id FROM roles WHERE code = 'CHILD';
+				INSERT INTO user_permissions(user_id, permission_id) SELECT 9001, id FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'");
+			$key = (int)self::$db->query("INSERT INTO api_keys (user_id, api_key, expires)
+				VALUES (9001, 'source-key-secret', now() + interval '1 day') RETURNING id")->fetchColumn();
+			$reads = [...\Victual\Controllers\Users\User::GRANT_READS, 'USER_ACCOUNTS_READ'];
+			self::grant($reads);
+			$this->expectStatus(fn () => $report('9001'), 403, 'A role read cannot reveal group membership');
+			self::assertStringNotContainsString('/permission-sources/', self::render($editor, 'Editor without group read'));
+			self::grant([...$reads, 'GROUPS_READ']);
+			$html = self::render($editor, 'Editor without key read');
+			self::assertStringContainsString('/permission-sources/user/9001', $html);
+			self::assertStringNotContainsString('/permission-sources/key/', $html);
+			self::grant(['ADMIN']);
+			self::assertStringContainsString('/permission-sources/key/' . $key, self::render($editor, 'Editor with key read'));
+			$html = self::render(fn () => $report('9001'), 'User permission sources');
+			self::assertStringContainsString('Staff &lt;cooks&gt;', $html);
+			self::assertStringNotContainsString('Staff <cooks>', $html);
+			self::assertStringContainsString('through role CHILD', $html);
+			self::assertStringContainsString('Direct grant', $html);
+			self::assertStringNotContainsString('source-key-secret', $html);
+			$this->expectStatus(fn () => $report('9001tail'), 404, 'Do not coerce an invalid ID to an existing user');
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
 	public function testPermissionListRendersTheTargetsGrantsAndSaysWhetherTheCallerMayEdit(): void
 	{
 		// Give the target a grant of its own, so the page has something true to report.

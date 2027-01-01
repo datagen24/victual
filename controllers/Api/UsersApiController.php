@@ -2,6 +2,7 @@
 
 namespace Victual\Controllers\Api;
 
+use Victual\Controllers\Users\PermissionSourcePolicy;
 use Victual\Controllers\Users\User;
 use Victual\Middleware\Auth\SessionCookie;
 use Victual\Services\ApiKeyService;
@@ -24,6 +25,13 @@ use Slim\Exception\HttpForbiddenException;
 class UsersApiController extends BaseApiController
 {
 	protected const NUMERIC_BODY_FIELDS = ['permission_id'];
+
+	/** GET /api/permission-sources/{kind}/{id} - effective leaves and their contributors. */
+	public function PermissionSources(Request $request, Response $response, array $args)
+	{
+		return $this->HandleApiCall($response, fn () =>
+			$this->ApiResponse($response, PermissionSourcePolicy::Explain($request, $args)));
+	}
 
 	/**
 	 * POST /api/users/{userId}/permissions - assigns the permission given by the body

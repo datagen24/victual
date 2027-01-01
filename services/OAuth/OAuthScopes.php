@@ -181,11 +181,11 @@ class OAuthScopes
 
 	/**
 	 * Reads no token may make: the calendar link returns a key that outlives the token, the
-	 * thermal print drives a printer. Tokens cannot read household groups, API keys, account links, connected
+	 * thermal print drives a printer. Tokens cannot read permission sources, household groups, API keys, account links, connected
 	 * apps, the sign-in requirement or the authentication audit (ADR-0055 decision 5, ADR-0067 decision 8).
 	 */
 	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit', '/api/users/{userId}/identities', '/api/user/connected-apps', '/api/oauth/login-requirement',
-		'/api/groups', '/api/groups/{groupId}', '/api/service-accounts'];
+		'/api/groups', '/api/groups/{groupId}', '/api/service-accounts', '/api/permission-sources/{kind}/{id}'];
 	private const ENTITIES_REFUSED = ['api_keys'];
 
 	/**
@@ -262,7 +262,7 @@ class OAuthScopes
 		return array_merge([], ...array_map(fn (string $scope) => self::PERMISSIONS[$scope], self::Known($scopes)));
 	}
 
-	/** For impact previews only. File reads apply on file routes, never as a general token ceiling. */
+	/** For impact previews and grant explanations only. File reads apply on file routes, never as a general token ceiling. */
 	public static function PermissionsAcrossRoutes(array $scopes): array
 	{
 		$permissions = self::PermissionsOf($scopes);

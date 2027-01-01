@@ -78,6 +78,7 @@ $app->group('', function (RouteCollectorProxy $group)
 	// User routes
 	$group->get('/users', [UsersController::class, 'UsersList']);
 	$group->get('/user/{userId}', [UsersController::class, 'UserEditForm']);
+	$group->get('/permission-sources/{kind}/{id}', [UsersController::class, 'PermissionSources']);
 	$group->get('/user/{userId}/permissions', [UsersController::class, 'PermissionList']);
 	$group->get('/usersettings', [UsersController::class, 'UserSettings']);
 
@@ -237,6 +238,7 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->delete('/users/{userId}', [UsersApiController::class, 'DeleteUser']);
 	$group->post('/users/{userId}/disable', [UsersApiController::class, 'DisableUser']);
 	$group->post('/users/{userId}/enable', [UsersApiController::class, 'EnableUser']);
+	$group->get('/permission-sources/{kind}/{id}', [UsersApiController::class, 'PermissionSources']);
 	$group->get('/users/{userId}/permissions', [UsersApiController::class, 'ListPermissions']);
 	$group->post('/users/{userId}/permissions', [UsersApiController::class, 'AddPermission']);
 	$group->put('/users/{userId}/permissions', [UsersApiController::class, 'SetPermissions']);

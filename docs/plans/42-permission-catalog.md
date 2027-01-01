@@ -710,6 +710,13 @@ describes the controls. The service package editor lists the object reads a
 workload can use. The classic key dialog still offers full and read-only access.
 Choosing individual permissions for a key belongs to plan 37.
 
+The [access report](../manual/operator/roles-permissions.md#explain-access)
+and its API use the same checks and grant sources. They include overlapping
+direct, role and group assignments. For credentials, the report names the key
+type, package version or OAuth scope. It retains permissions the owner lost
+when a scope or calendar package still names them. The report explains the
+saved grant. Each request still checks its own token and resource.
+
 ### Found while building piece 1
 
 - Seven consumption writes sit under `STOCK_VIEW` (preset update and delete, the four share

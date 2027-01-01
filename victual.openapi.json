@@ -8724,6 +8724,104 @@
 				"description": "Requires SHOPPING_LIST_ITEMS_READ and SHOPPING_LISTS_PRINT."
 			}
 		},
+		"/permission-sources/{kind}/{id}": {
+			"get": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Explain effective permissions and their sources",
+				"description": "Requires USER_ACCOUNTS_READ, USER_PERMISSIONS_READ, PERMISSIONS_READ, USER_ROLES_READ, ROLES_READ, ROLE_PERMISSIONS_READ and GROUPS_READ. Keys also require API_KEYS_READ, service credentials require SERVICE_ACCOUNTS_MANAGE and OAuth grants require AUTH_AUDIT_VIEW. OAuth tokens cannot use this route. The report describes permissions, not authorization for a specific request. A read-only key still refuses writes. OAuth grants show observed scopes within the current grant ceiling. An individual token can have fewer scopes.",
+				"parameters": [
+					{
+						"in": "path",
+						"name": "kind",
+						"required": true,
+						"schema": {
+							"type": "string",
+							"enum": [
+								"user",
+								"key",
+								"service",
+								"oauth"
+							]
+						}
+					},
+					{
+						"in": "path",
+						"name": "id",
+						"required": true,
+						"description": "User ID, API key ID, service credential ID or OAuth grant ID, according to kind.",
+						"schema": {
+							"type": "integer",
+							"minimum": 1
+						}
+					}
+				],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionExplanation"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/service-accounts": {
 			"get": {
 				"tags": [
@@ -21923,6 +22021,108 @@
 					},
 					"retired": {
 						"type": "boolean"
+					}
+				}
+			},
+			"PermissionExplanation": {
+				"type": "object",
+				"required": [
+					"kind",
+					"id",
+					"owner_id",
+					"read_only",
+					"leaves"
+				],
+				"properties": {
+					"kind": {
+						"type": "string",
+						"enum": [
+							"user",
+							"key",
+							"service",
+							"oauth"
+						]
+					},
+					"id": {
+						"type": "integer"
+					},
+					"owner_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"read_only": {
+						"type": "boolean"
+					},
+					"leaves": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ExplainedPermission"
+						}
+					}
+				}
+			},
+			"ExplainedPermission": {
+				"type": "object",
+				"required": [
+					"permission",
+					"effective",
+					"reason",
+					"sources"
+				],
+				"properties": {
+					"permission": {
+						"type": "string"
+					},
+					"effective": {
+						"type": "boolean"
+					},
+					"reason": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"sources": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/PermissionSource"
+						}
+					}
+				}
+			},
+			"PermissionSource": {
+				"type": "object",
+				"required": [
+					"type",
+					"name",
+					"grant",
+					"group"
+				],
+				"properties": {
+					"type": {
+						"type": "string",
+						"enum": [
+							"direct",
+							"role",
+							"group",
+							"key",
+							"scope",
+							"package"
+						]
+					},
+					"name": {
+						"type": "string"
+					},
+					"grant": {
+						"type": "string"
+					},
+					"group": {
+						"type": [
+							"string",
+							"null"
+						]
 					}
 				}
 			},

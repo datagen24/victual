@@ -486,6 +486,8 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'RecipeFulfillmentResponse.need_fulfilled_with_shopping_list' => 'recipes_resolved',
 		'RecipeFulfillmentResponse.prices_incomplete' => 'recipes_resolved',
 		'StockLogEntry.spoiled' => 'stock_log',
+		'PermissionExplanation.read_only' => 'php',
+		'ExplainedPermission.effective' => 'php',
 		// ServiceAccountsService returns PostgreSQL boolean expressions.
 		'ServiceAccount.revoked' => 'php',
 		'ServiceCredential.revoked' => 'php',

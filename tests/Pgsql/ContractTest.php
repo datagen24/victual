@@ -869,6 +869,7 @@ class ContractTest extends PgsqlSchemaTestCase
 
 		self::invokeAdmin('GET /api/users', fn() => $users->GetUsers(self::request(), new Response(), []));
 		self::invokeAdmin('PUT /api/users/{userId}', fn() => $users->EditUser(self::request('PUT', ['first_name' => 'Contract']), new Response(), ['userId' => self::$ids['user']]));
+		self::invokeAdmin('GET /api/permission-sources/{kind}/{id}', fn() => $users->PermissionSources(self::request(), new Response(), ['kind' => 'user', 'id' => self::$ids['user']]));
 		self::invokeAdmin('GET /api/users/{userId}/permissions', fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]));
 		self::invokeAdmin('POST /api/users/{userId}/permissions', fn() => $users->AddPermission(self::request('POST', ['permission_id' => 1]), new Response(), ['userId' => self::$ids['user']]));
 
@@ -1185,6 +1186,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/batteries/{batteryId}' => fn() => $batteries->BatteryDetails(self::request(), new Response(), ['batteryId' => self::$ids['battery']]),
 			$key === 'GET /api/tasks' => fn() => $tasks->Current(self::request(), new Response(), []),
 			$key === 'GET /api/users' => fn() => $users->GetUsers(self::request(), new Response(), []),
+			$key === 'GET /api/permission-sources/{kind}/{id}' => fn() => $users->PermissionSources(self::request(), new Response(), ['kind' => 'user', 'id' => self::$ids['user']]),
 			$key === 'GET /api/users/{userId}/permissions' => fn() => $users->ListPermissions(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/auth-audit' => fn() => $users->ListAuthAudit(self::request(), new Response(), []),
 			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),

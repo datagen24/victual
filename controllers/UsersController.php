@@ -2,12 +2,16 @@
 
 namespace Victual\Controllers;
 
+use Slim\Exception\HttpNotFoundException;
+use Victual\Controllers\Api\EInvalidApiQuery;
+use Victual\Controllers\Users\PermissionSourcePolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\User;
 use Victual\Services\GroupsService;
 use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\PermissionCatalog;
+use Victual\Services\PermissionSourcesService;
 use Victual\Services\UserfieldsService;
 use Victual\Services\RolesService;
 use Victual\Services\ServiceAccountsService;
@@ -22,6 +26,23 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 class UsersController extends BaseController
 {
+	public function PermissionSources(Request $request, Response $response, array $args)
+	{
+		try
+		{
+			$report = PermissionSourcePolicy::Explain($request, $args);
+		}
+		catch (EInvalidApiQuery $ex)
+		{
+			throw new HttpNotFoundException($request);
+		}
+
+		return $this->RenderPage($response, 'permissionsources', [
+			'report' => $report,
+			'catalog' => PermissionCatalog::Entries()
+		]);
+	}
+
 	/** Group the catalog without changing the parent links used to resolve grants. */
 	private static function PermissionEditor(): array
 	{
@@ -61,6 +82,10 @@ class UsersController extends BaseController
 		return $this->RenderPage($response, 'userpermissions', self::PermissionEditor() + [
 			'user' => $this->DB->users($args['userId']),
 			'viaRoles' => $viaRoles,
+			'sourceIds' => User::HasPermissions(...PermissionSourcePolicy::READS)
+				? PermissionSourcesService::GetInstance()->CredentialIds((int)$args['userId'],
+					User::HasPermissions(User::PERMISSION_API_KEYS_READ), User::HasPermissions(User::PERMISSION_AUTH_AUDIT_VIEW))
+				: null,
 			'directIds' => $direct,
 			'roles' => RolesService::GetInstance()->GetRoles()->fetchAll(),
 			'assignedIds' => $assigned,
@@ -224,6 +249,7 @@ class UsersController extends BaseController
 		return $this->RenderPage($response, 'services', [
 			'catalog' => $catalog,
 			'workloadReads' => $workloadReads,
+			'canExplain' => User::HasPermissions(...PermissionSourcePolicy::READS),
 			'accounts' => $accounts,
 			'credentials' => $inventory['credentials'],
 			'versions' => $inventory['versions'],

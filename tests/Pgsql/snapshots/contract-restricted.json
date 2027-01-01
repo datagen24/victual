@@ -1127,6 +1127,12 @@
             }
         }
     },
+    "GET /api/permission-sources/{kind}/{id}": {
+        "status": 403,
+        "shape": {
+            "error_message": "string"
+        }
+    },
     "GET /api/print/shoppinglist/thermal": {
         "status": 403,
         "shape": {

@@ -38,6 +38,34 @@ the direct grant while keeping inherited access, choose **Remove direct grant**.
 Save the change. The same permission stays checked until you remove the last
 source of access.
 
+### Explain access
+
+On a user's permissions page, choose **Explain user access**. Find a permission
+in the report and read **Granted through**. A direct grant, a role and several
+groups can all grant the same permission. Check the bundle name beside each
+source before removing access. The report shows saved grants.
+
+You need all the reads for the user's permissions page plus `GROUPS_READ`.
+Other reports have an additional requirement.
+
+| Report | Where to open it | Additional permission |
+|---|---|---|
+| API key | Select the key ID on the user's permissions page | `API_KEYS_READ` |
+| OAuth grant | Select the grant ID on the same page | `AUTH_AUDIT_VIEW` |
+| Service credential | Open **Services** and choose **Explain access** beside the credential | `SERVICE_ACCOUNTS_MANAGE` |
+
+An API key follows its owner's grants. A read-only key cannot write. An OAuth
+report shows the scopes the app has used within its current grant. A token can
+carry fewer scopes. If the owner loses a permission that a scope includes, the
+report marks it **Ineffective** and gives the reason. Service reports show the
+assigned package version. A calendar link also requires the owner's permission
+to see each type of event.
+
+Use `GET /api/permission-sources/{kind}/{id}` for the same report. Set `kind`
+to `user`, `key`, `oauth` or `service` and use the corresponding numeric ID.
+Use the credential ID for a service. The API accepts no OAuth tokens for this
+administrative request.
+
 ### Account and role permissions
 
 | Task | Permissions |
