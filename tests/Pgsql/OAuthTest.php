@@ -25,6 +25,25 @@ class OAuthTest extends PgsqlSchemaTestCase
 {
 	use OAuthFixtures;
 
+	public function testObjectRouteInventoryWithoutAnEntityNeverLooksUpANullKey(): void
+	{
+		// RouteInventory visits the pattern before the request supplies an entity.
+		set_error_handler(static function (int $severity, string $message): never
+		{
+			throw new \ErrorException($message, 0, $severity);
+		}, E_DEPRECATED);
+		try
+		{
+			$pattern = '/api/objects/{entity}';
+			self::assertNull(OAuthScopes::Requirements('POST', $pattern, null));
+			self::assertSame([[OAuthScopes::READ_BASE], []], OAuthScopes::Requirements('GET', $pattern, null));
+		}
+		finally
+		{
+			restore_error_handler();
+		}
+	}
+
 	// ------------------------------------------------------------------ the credential
 
 	/** An RS256 and an ES256 token are accepted, and the first use creates the grant with the client's scopes as its ceiling. */

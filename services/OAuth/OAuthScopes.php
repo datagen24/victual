@@ -317,7 +317,7 @@ class OAuthScopes
 			return null;
 		}
 
-		if (str_starts_with($pattern, '/api/objects/') && isset(self::OBJECT_WRITES[$entity][$method]))
+		if ($entity !== null && str_starts_with($pattern, '/api/objects/') && isset(self::OBJECT_WRITES[$entity][$method]))
 		{
 			return [[self::OBJECT_WRITES[$entity][$method]], [EntityWritePolicy::PERMISSIONS[$entity][$method]]];
 		}
