@@ -455,12 +455,12 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public static function conversionCreateRefusals(): array
+	public static function conversionCreateAndUpdateRefusals(): array
 	{
 		return self::conversionChainRefusals() + ['direct factor' => ['VQ954', [], 'its own factor']];
 	}
 
-	#[DataProvider('conversionCreateRefusals')]
+	#[DataProvider('conversionCreateAndUpdateRefusals')]
 	public function testConversionCreateRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
 	{
 		$mapping = DomainResult::ForConversionCreate(self::$db);
@@ -484,6 +484,32 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$this->expectException(\Error::class);
 		$this->expectExceptionMessage('The database returned an invalid domain operation result');
 		$mapping->RequireEntityId([['ok' => false, 'code' => $code, 'context' => $context, 'payload' => null]]);
+	}
+
+	#[DataProvider('conversionCreateAndUpdateRefusals')]
+	public function testConversionUpdateRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
+	{
+		$mapping = DomainResult::ForConversionUpdate(self::$db);
+		try
+		{
+			$mapping->RequireBooleanPayload([['ok' => false, 'code' => $code, 'context' => json_encode((object)$context, JSON_THROW_ON_ERROR), 'payload' => null]], true);
+			self::fail('The database refused the update');
+		}
+		catch (DomainRefusal $refusal)
+		{
+			self::assertConversionRefusal($refusal, $subject);
+		}
+	}
+
+	#[TestWith(['VQ954', '{"from_unit":"Cup"}'])]
+	#[TestWith(['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":"0"}'])]
+	#[TestWith(['VQ001', '{}'])]
+	public function testConversionUpdateRejectsAnInvalidRefusal(string $code, string $context): void
+	{
+		$mapping = DomainResult::ForConversionUpdate(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireBooleanPayload([['ok' => false, 'code' => $code, 'context' => $context, 'payload' => null]], true);
 	}
 
 	public static function invalidConversionDeleteResults(): array
@@ -564,7 +590,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 	#[TestWith(['VQ953'])]
 	#[TestWith(['VQ954'])]
 	#[TestWith(['VQ955'])]
-	public function testConversionCreateRequiresEveryVersionOneEntry(string $code): void
+	public function testConversionCreateAndUpdateRequireEveryVersionOneEntry(string $code): void
 	{
 		$db = self::MigratorPdo();
 		$db->beginTransaction();
@@ -574,21 +600,27 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 				INSERT INTO victual_auth.error_registry
 					SELECT 2, code, error_key, category, http_status, wire_error, message_template, context_schema, backstop_message
 					FROM victual_auth.error_registry WHERE version = 1 AND code IN ('VQ952', 'VQ953', 'VQ954', 'VQ955')");
-			$mapping = DomainResult::ForConversionCreate($db);
-			$row = [['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '0']];
-			self::assertSame(0, $mapping->RequireEntityId($row));
+			$create = DomainResult::ForConversionCreate($db);
+			$update = DomainResult::ForConversionUpdate($db);
+			self::assertSame(0, $create->RequireEntityId([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '0']]));
+			$update->RequireBooleanPayload([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => 'true']], true);
 			$db->prepare('DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = ?')->execute([$code]);
 			if ($code === 'VQ954')
 			{
 				DomainResult::ForConversionDelete($db);
 			}
-			else
+			foreach ([DomainResult::ForConversionCreate(...), DomainResult::ForConversionUpdate(...)] as $loadMapping)
 			{
-				DomainResult::ForConversionFactor($db);
+				try
+				{
+					$loadMapping($db);
+					self::fail("The host accepted a registry without version one of $code");
+				}
+				catch (\Error $error)
+				{
+					self::assertSame('The database error registry is incompatible with this host', $error->getMessage());
+				}
 			}
-			$this->expectException(\Error::class);
-			$this->expectExceptionMessage('The database error registry is incompatible with this host');
-			DomainResult::ForConversionCreate($db);
 		}
 		finally
 		{
@@ -614,7 +646,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			$db->exec("UPDATE victual_auth.error_registry SET backstop_message = 'Fixed conversion backstop' WHERE version = 1 AND code = 'VQ952'");
 			$delete = DomainResult::ForConversionDelete($db);
 			$create = DomainResult::ForConversionCreate($db);
-			$factor = DomainResult::ForConversionFactor($db);
+			$update = DomainResult::ForConversionUpdate($db);
 			$db->exec("DO \$\$ BEGIN RAISE EXCEPTION 'Conversion diagnostic' USING ERRCODE = '$sqlstate'; END \$\$");
 			self::fail('The statement should raise a database error');
 		}
@@ -623,7 +655,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			self::assertSame($sqlstate, $exception->errorInfo[0]);
 			self::assertSame($expected, $delete->ForException($exception));
 			self::assertSame($expected, $create->ForException($exception));
-			self::assertNull($factor->ForException($exception));
+			self::assertSame($expected, $update->ForException($exception));
 		}
 		finally
 		{

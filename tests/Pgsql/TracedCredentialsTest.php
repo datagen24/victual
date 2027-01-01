@@ -554,6 +554,35 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testPutChainRefusalsTraceNoMutationOrNames(): void
+	{
+		$pdo = self::Pdo();
+		foreach (['update_conversion_factor', 'update_conversion_fields', 'move_quantity_unit_conversion'] as $operation)
+		{
+			$units = [];
+			foreach (['a', 'b', 'c', 'd'] as $letter)
+			{
+				$units[] = (int)$pdo->query("INSERT INTO quantity_units (name) VALUES ('private edit $operation $letter') RETURNING id")->fetchColumn();
+			}
+			[$a, $b, $c, $d] = $units;
+			$to = $operation === 'update_conversion_factor' ? $b : $d;
+			$power = $operation === 'move_quantity_unit_conversion' ? 512 : 0;
+			$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($b, $c, power(2::float8, 511))");
+			$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+				VALUES ($a, $to, power(2::float8, $power)) RETURNING id")->fetchColumn();
+			$fields = ['notesList' => []] + ($power === 0 ? ['factor' => 2.0 ** 512] : []) + ($to === $d ? ['to_qu_id' => $b] : []);
+			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => $fields];
+			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'PUT', "/api/objects/quantity_unit_conversions/$id", $spec, false));
+			$this->assertSame(400, $response['status'], $response['body']);
+			$this->AssertHoldsNoCredential($log);
+			$this->assertStringNotContainsString('private edit', $log);
+			$this->assertSame([
+				[$operation, 'enter', ['id' => $id]],
+				[$operation, 'exit', ['id' => $id, 'ok' => false]],
+			], self::ConversionEvents($response, $log, $operation, 'qu_conversions_custom_constraint_upd', 'quantity_unit_conversions_upd'));
+		}
+	}
+
 	public static function ConversionEdits(): iterable
 	{
 		yield 'factor alone' => ['update_conversion_factor'];

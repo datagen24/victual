@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(32);
+SELECT plan(46);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'factor edits return the domain result as an invoker')
@@ -33,8 +33,8 @@ SELECT results_eq(format('SELECT from_qu_id, to_qu_id, factor::double precision 
 	'the product cache contains both directions');
 
 CREATE TEMP VIEW conversion_state AS SELECT jsonb_build_object(
-	'conversions', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM quantity_unit_conversions c WHERE from_qu_id IN (:source_id, :target_id)),
-	'cache', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM cache__quantity_unit_conversions_resolved c WHERE from_qu_id IN (:source_id, :target_id))
+	'conversions', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM quantity_unit_conversions c),
+	'cache', (SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM cache__quantity_unit_conversions_resolved c)
 ) AS state;
 SELECT state AS before_refusals FROM conversion_state \gset
 
@@ -96,6 +96,58 @@ SELECT results_eq(format('SELECT from_qu_id, to_qu_id, factor FROM quantity_unit
 	WHERE from_qu_id IN (%s, %s) AND product_id IS NULL ORDER BY id', :source_id, :target_id),
 	format('VALUES (%s, %s, 2::double precision), (%s, %s, 0.5::double precision)', :source_id, :target_id, :target_id, :source_id),
 	'both directions return to the global conversions');
+
+SELECT is((SELECT count(*) FROM pg_proc WHERE oid IN ('public.move_quantity_unit_conversion'::regproc,
+	'public.apply_conversion_edit'::regproc, 'public.lock_conversion_write_paths'::regproc)
+	AND NOT prosecdef AND provolatile = 'v' AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE')),
+	3::bigint, 'the move, edit and lock helpers run as invokers and exclude unrelated logins');
+SELECT throws_ok(format('SELECT public.move_quantity_unit_conversion(%s, %L)', :conversion_id, '{}'),
+	'22023', NULL, 'an empty move cannot rewrite the stored pair');
+SELECT throws_ok(format('SELECT public.move_quantity_unit_conversion(%s, %L)', :conversion_id, '{"factor":2}'),
+	'22023', NULL, 'a unit move cannot submit a factor');
+SELECT throws_ok(format('SELECT public.move_quantity_unit_conversion(%s, %L)', :conversion_id, '{"product_id":[]}'),
+	'22023', NULL, 'a unit move requires scalar fields');
+SELECT throws_ok(format('SELECT public.move_quantity_unit_conversion(%s, %L)', :conversion_id, '{"from_qu_id":null}'),
+	'23502', NULL, 'an explicit null source reaches NOT NULL on a move');
+SELECT throws_ok($$SELECT public.move_quantity_unit_conversion(-1234567, '{"from_qu_id":"heavy"}')$$,
+	'22P02', NULL, 'an invalid integer fails the cast even when a concurrent delete won');
+SELECT is(to_jsonb(public.move_quantity_unit_conversion(-1234567, '{"from_qu_id":1}')),
+	'{"ok":true,"code":null,"context":{},"payload":true}'::jsonb, 'a move of a missing row succeeds');
+
+INSERT INTO quantity_units (name) VALUES ('end {from_unit}') RETURNING id AS end_id \gset
+INSERT INTO quantity_units (name) VALUES ('new source') RETURNING id AS new_source \gset
+INSERT INTO quantity_units (name) VALUES ('new target') RETURNING id AS new_target \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:target_id, :end_id, power(2::float8, 511));
+SELECT state AS before_chain FROM conversion_state \gset
+SELECT results_eq(format('SELECT * FROM public.update_conversion_factor(%s, power(2::float8, 512))', :conversion_id),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"factor edit source","to_unit":"end {from_unit}"}'::jsonb, NULL::jsonb)$$,
+	'the named global refusal precedes a product refusal on the same path');
+SELECT results_eq(format('SELECT * FROM public.update_conversion_fields(%s, %L)', :conversion_id,
+	jsonb_build_object('product_id', :product_id, 'factor', power(2::float8, 512))),
+	format($$VALUES (false, 'VQ953'::text, jsonb_build_object('from_unit', 'factor edit source',
+		'to_unit', 'end {from_unit}', 'product_id', %s), NULL::jsonb)$$, :product_id),
+	'the mixed edit names the proposed product and both units');
+SELECT results_eq(format('SELECT * FROM public.update_conversion_factor(%s, power(2::float8, 513))', :conversion_id),
+	$$VALUES (false, 'VQ955'::text, '{}'::jsonb, NULL::jsonb)$$, 'chain overflow returns the arithmetic refusal');
+SELECT throws_ok(format('UPDATE quantity_unit_conversions SET factor = power(2::float8, 512) WHERE id = %s', :conversion_id),
+	'VQ952', NULL, 'direct UPDATE retains its native chain backstop');
+SELECT is(state, :'before_chain'::jsonb, 'refusals preserve both conversion directions and cached paths') FROM conversion_state;
+
+-- Moving a shortcut away exposes an invalid route at the old endpoints.
+INSERT INTO quantity_units (name) VALUES ('old source') RETURNING id AS old_source \gset
+INSERT INTO quantity_units (name) VALUES ('old middle') RETURNING id AS old_middle \gset
+INSERT INTO quantity_units (name) VALUES ('old target') RETURNING id AS old_target \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:old_source, :old_target, 1) RETURNING id AS shortcut \gset
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+VALUES (:old_middle, :old_target, power(2::float8, 511)), (:old_source, :old_middle, power(2::float8, 512));
+SELECT state AS before_move FROM conversion_state \gset
+SELECT results_eq(format('SELECT * FROM public.move_quantity_unit_conversion(%s, %L)', :shortcut,
+	jsonb_build_object('from_qu_id', :new_source, 'to_qu_id', :new_target)),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"old source","to_unit":"old target"}'::jsonb, NULL::jsonb)$$,
+	'a move with no new factor checks the old endpoints');
+SELECT is(state, :'before_move'::jsonb, 'a refused move does not replace the shortcut or refresh its cache') FROM conversion_state;
 
 SELECT * FROM finish();
 ROLLBACK;
