@@ -2,8 +2,11 @@
 
 - **Status:** Proposed
 - **Decider:** datagen24
-- **Recorded:** 2026-12-30 against `master` at `1cbef403`
+- **Recorded:** 2026-12-30 against `master` at `1cbef403`; revised 2027-01-01 against `b5f08cfe`
 - **Referenced by:** [issue 1163](https://github.com/datagen24/victual/issues/1163), [plan 18](../plans/18-mqtt-state-publication.md)
+- **Relationship:** Would supersede in part, for state publication only: [ADR-0010](0010-workload-standard.md) property 3,
+  [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) decisions 7 and 9, [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 6 and
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decisions 6 and 7. Consequences states each change.
 
 ## Context
 
@@ -54,8 +57,21 @@ direct write access to opt-in flags or the changed-time table.
 A managed `SECURITY DEFINER` operation owned by `catalog_owner` locks the product if
 present, locks its flag and rechecks that the product is absent or inactive before deleting
 the flag. A concurrent reactivation that wins the product lock preserves the flag. Advance
-the installation's changed time only on removal, in the same transaction. Grant the owner
-only `SELECT` on the singleton key and `UPDATE` on the timestamp in that table.
+the installation's changed time only on removal, in the same transaction.
+
+`mqtt_product_entities` belongs to the catalog area of ADR-0063 decision 6. The cleanup
+operation needs the following owner grants. A migration creates them.
+
+| Table | Grants to `catalog_owner` for cleanup |
+|---|---|
+| `products` | `SELECT (id, active)`, and `UPDATE (row_created_timestamp)` for the row lock. |
+| `mqtt_product_entities` | `SELECT (product_id)`, `DELETE`, and `UPDATE (row_created_timestamp)` for the row lock. |
+| `system_db_changed_time` | `SELECT (id)` and `UPDATE (changed_time)`. |
+
+PostgreSQL requires `UPDATE` on at least one column before a role can lock a row with
+`FOR SHARE` or `FOR UPDATE`. The operation never writes `row_created_timestamp`. Lock the
+product with at least `FOR SHARE`, which conflicts with an update of `active`.
+`FOR KEY SHARE` does not.
 
 Restrict execution to the publisher and use ADR-0063 decision 5's fixed search path.
 Grant the owner execution on the trace helpers. Qualify both helpers with `public` in
@@ -111,7 +127,7 @@ passwords are independent.
 
 ## Consequences
 
-Acceptance would amend these records for state publication.
+Acceptance would supersede parts of these records for state publication.
 
 - [ADR-0010](0010-workload-standard.md) property 3 gives each database workload its own credential. The Job and PHP-FPM app container share the one credential for the same publishing work.
 - [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) decision 9 assigns the app Secret to the Job. The publisher Secret replaces it. Decisions 7 and 10 would cover a third database credential. Their Secret modes and operator-run provisioning and rotation through `roles.sql` still apply.
@@ -119,6 +135,22 @@ Acceptance would amend these records for state publication.
 - [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 7 provisions nine named roles.
   The publisher adds a tenth purpose, a login with no principal. As a narrow exception to
   decision 6, the catalog owner also advances the shared changed-time row during flag cleanup.
+  Decision 6's catalog area gains `mqtt_product_entities`.
+
+With MQTT enabled, each request that changes data opens a second PostgreSQL connection at
+request end. Today it reuses the request connection. The costs are:
+
+- **Connections.** PHP-FPM can hold up to two connections per worker, because the request
+  connection stays open until the process finishes the request. Requests waiting for the
+  publication lock hold both. Operators must size `max_connections` and any session-mode pool
+  for the peak. Requests that change nothing, and installations without MQTT, open no
+  publisher connection.
+- **Latency.** Each publish adds a connection, authentication, the login check and the
+  effective-privilege check. The existing [role check](../../services/Database/Schema/RoleBinding.php)
+  runs only at readiness because it takes most of a millisecond on a new connection. The
+  publisher check runs on every connection. Publication is already serialized by the lock,
+  so time spent inside the lock also delays waiting requests. Run the connection checks
+  before taking the lock.
 
 ## Implementation verification
 
@@ -133,5 +165,6 @@ Render all four Secret modes with MQTT enabled and disabled. Check each containe
 Exercise publish, full refresh, retraction and the separate outbox modes. With requests behind
 a transaction pool, race two publishers and inject connection, broker, ledger and unlock
 failures. Verify backend identity, lock release, retry behavior, request success and CLI exit
-codes. Exercise PostgreSQL 15 and 16. Give each PHPUnit class its own database under
+codes. Measure the added request-end time and peak connection count with concurrent writes,
+and record both in the operator guide. Exercise PostgreSQL 15 and 16. Give each PHPUnit class its own database under
 [ADR-0069](0069-each-test-class-has-its-own-database.md).
