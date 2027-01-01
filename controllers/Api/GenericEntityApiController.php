@@ -357,7 +357,8 @@ class GenericEntityApiController extends BaseApiController
 				// class edit triggers) commit or roll back together - audit finding H5 / issue
 				// #494, and M9 / issue #509 for the class-edit propagation specifically.
 				// EditObject() is likewise always this request's outermost transaction.
-				return $this->InRequestTransaction($request, function () use ($args, $request, $requestBody, $response, $row)
+				$conversion = null;
+				$edit = function () use ($args, $request, $requestBody, $row, &$conversion)
 				{
 					if ($args['entity'] === 'locations')
 					{
@@ -395,21 +396,19 @@ class GenericEntityApiController extends BaseApiController
 						}
 					}
 					elseif ($args['entity'] === 'quantity_unit_conversions'
-						&& array_diff(array_keys($requestBody), self::CONVERSION_WRITE_COLUMNS) === []
-						&& array_filter($requestBody, 'is_array') === [])
+						&& array_filter($requestBody, static fn ($value) => is_array($value) && $value !== []) === [])
 					{
-						$changes = $row->setData($requestBody)->getModified();
-						if (array_keys($changes) === ['factor'])
+						// As on create, LessQL skips empty lists and resolves an empty product to NULL.
+						$row->setData($requestBody)->updateReferences();
+						$changes = $row->getModified();
+						if (array_diff(array_keys($changes), self::CONVERSION_WRITE_COLUMNS) !== [])
 						{
-							$this->UpdateConversionFactor((int)$row->id, $changes['factor']);
-						}
-						elseif (array_key_exists('factor', $changes))
-						{
-							$this->UpdateConversionFields((int)$row->id, $changes);
+							$row->save();
 						}
 						elseif ($changes !== [])
 						{
-							$row->save();
+							$conversion = DomainResult::ForConversionUpdate(DatabaseService::GetInstance()->GetDbConnectionRaw());
+							$this->UpdateQuantityUnitConversion((int)$row->id, $changes, $conversion);
 						}
 					}
 					elseif ($args['entity'] === 'products' && array_intersect(array_keys($requestBody), DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
@@ -441,9 +440,23 @@ class GenericEntityApiController extends BaseApiController
 					{
 						$this->AutoAddMissingProducts();
 					}
+				};
 
-					return $this->EmptyApiResponse($response);
-				});
+				try
+				{
+					$this->InRequestTransaction($request, $edit);
+				}
+				catch (\PDOException $ex)
+				{
+					$backstop = $conversion?->ForException($ex);
+					if ($backstop === null)
+					{
+						throw $ex;
+					}
+					return $this->GenericErrorResponse($response, $backstop['message'], $backstop['status']);
+				}
+
+				return $this->EmptyApiResponse($response);
 			});
 		}
 		else
@@ -792,24 +805,23 @@ class GenericEntityApiController extends BaseApiController
 		return $id;
 	}
 
-	private function UpdateConversionFactor(int $id, mixed $factor): void
+	private function UpdateQuantityUnitConversion(int $id, array $changes, DomainResult $mapping): void
 	{
 		$database = DatabaseService::GetInstance();
 		$pdo = $database->GetDbConnectionRaw();
-		$mapping = DomainResult::ForConversionFactor($pdo);
-		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_factor(?, ?)');
-		$write->execute([$id, is_bool($factor) ? (int)$factor : $this->DB->format($factor)]);
-		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
-		self::MarkEntityWritten($database);
-	}
-
-	private function UpdateConversionFields(int $id, array $changes): void
-	{
-		$database = DatabaseService::GetInstance();
-		$pdo = $database->GetDbConnectionRaw();
-		$mapping = DomainResult::ForConversionFactor($pdo);
-		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_fields(?, ?::jsonb)');
-		$write->execute([$id, $this->ScalarFieldsJson($changes)]);
+		if (array_keys($changes) === ['factor'])
+		{
+			$factor = $changes['factor'];
+			$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_factor(?, ?)');
+			$write->execute([$id, is_bool($factor) ? (int)$factor : $this->DB->format($factor)]);
+		}
+		else
+		{
+			$write = $pdo->prepare(array_key_exists('factor', $changes)
+				? 'SELECT ok, code, context, payload FROM public.update_conversion_fields(?, ?::jsonb)'
+				: 'SELECT ok, code, context, payload FROM public.move_quantity_unit_conversion(?, ?::jsonb)');
+			$write->execute([$id, $this->ScalarFieldsJson($changes)]);
+		}
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
 		self::MarkEntityWritten($database);
 	}

@@ -1109,6 +1109,124 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame(2.0 ** -1022, (float)self::$db->query("SELECT factor FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product AND from_qu_id = $c AND to_qu_id = $a")->fetchColumn(), 'and its inverse at exactly 2^-1022');
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith(['factor'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['mixed'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['units'])]
+	public function testPutChainAfterAnAdjacentEdit(string $edit): void
+	{
+		[$a, $b, $c, $d] = array_map(self::unit(...), ["Cup\n{to_unit}", 'B', 'Tray {from_unit}', 'D']);
+		$product = self::productStockedIn($c);
+		$adjacent = self::conversion($b, $c, 1, $product);
+		$id = self::conversion($a, $edit === 'factor' ? $b : $d, $edit === 'units' ? 2.0 ** 512 : 1, $product);
+		$fields = match ($edit)
+		{
+			'factor' => ['factor' => 2.0 ** 512],
+			'mixed' => ['factor' => 2.0 ** 512, 'to_qu_id' => $b],
+			'units' => ['to_qu_id' => $b],
+		};
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("UPDATE quantity_unit_conversions SET factor = power(2::float8, 511) WHERE id = $adjacent");
+			$before = self::touching([$a, $b, $c, $d]);
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", $fields,
+				whileRunning: function ()
+				{
+					self::waitForBlockedConversionWrite();
+					self::$db->commit();
+				});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		$name = self::$db->query("SELECT name FROM quantity_units WHERE id = $a")->fetchColumn();
+		$subject = str_replace($name, json_encode($name, JSON_THROW_ON_ERROR), self::namedConversionSubject($a, $c, $product));
+		self::assertRangeRefusal($response, $edit, $subject);
+		self::assertSame($before, self::touching([$a, $b, $c, $d]));
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith(['notesList'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['product'])]
+	public function testPutEmptyReferencesKeepLessqlSemantics(string $field): void
+	{
+		[$a, $b, $c] = array_map(self::unit(...), ['A', 'B', 'C']);
+		$product = self::productStockedIn($b);
+		self::conversion($b, $c, 2.0 ** 511);
+		$id = self::conversion($a, $b, 1, $product);
+		$path = "/api/objects/quantity_unit_conversions/$id";
+		$before = self::touching([$a, $b, $c]);
+		$expected = $field === 'product' ? null : $product;
+		$response = self::send('PUT', $path, [$field => [], 'factor' => 2.0 ** 512]);
+		self::assertRangeRefusal($response, $field, self::namedConversionSubject($a, $c, $expected));
+		self::assertSame($before, self::touching([$a, $b, $c]));
+		self::assertSame(204, self::send('PUT', $path, [$field => [], 'factor' => 2])['status']);
+		self::assertSame([[$expected, 2.0], [$expected, 0.5]], self::$db->query("SELECT product_id, factor
+			FROM quantity_unit_conversions WHERE from_qu_id = $a OR to_qu_id = $a ORDER BY id")->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testPutChainRechecksProductsReachedOnlyThroughTheDestination(): void
+	{
+		[$a, $b, $c, $d, $x, $y, $z] = array_map(self::unit(...), ['A', 'B', 'C', 'D', 'X', 'Y', 'Z']);
+		$product = self::productStockedIn($x);
+		self::conversion($z, $x, 2.0 ** 123, $product);
+		self::conversion($x, $c, 2.0 ** 300);
+		self::conversion($d, $y, 2.0 ** 300);
+		$id = self::conversion($a, $b, 2.0 ** 300);
+		$units = [$a, $b, $c, $d, $x, $y, $z];
+		$before = self::touching($units);
+		// The global X to Y path collapses to its endpoints. Only the
+		// second refresh sees the invalid product path through X.
+		$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['from_qu_id' => $c, 'to_qu_id' => $d]);
+		self::assertRangeRefusal($response, 'the newly reachable product', self::namedConversionSubject($y, $z, $product));
+		self::assertSame($before, self::touching($units));
+	}
+
+	public function testPutRollsBackAnInvalidResultAndADeferredBackstop(): void
+	{
+		[$a, $b] = array_map(self::unit(...), ['A', 'B']);
+		$id = self::conversion($a, $b, 2, self::productStockedIn($b));
+		$before = self::touching([$a, $b]);
+		$send = static fn () => self::send('PUT', "/api/objects/quantity_unit_conversions/$id", ['factor' => 4], logErrors: true);
+		$migrator = self::MigratorPdo();
+		$original = $migrator->query("SELECT pg_get_functiondef('public.update_conversion_factor'::regproc)")->fetchColumn();
+		try
+		{
+			$migrator->exec(str_replace('RETURN result;', "result.payload := 'false'::jsonb; RETURN result;", $original, $count));
+			self::assertSame(1, $count);
+			$response = $send();
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database returned an invalid domain operation result', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec($original);
+		}
+
+		$migrator->exec("CREATE FUNCTION fail_conversion_edit() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'Private diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+			CREATE CONSTRAINT TRIGGER fail_conversion_edit AFTER UPDATE ON quantity_unit_conversions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_conversion_edit()");
+		try
+		{
+			$response = $send();
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+			self::assertStringContainsString('quantity_unit_conversion.update', $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertStringNotContainsString('Private diagnostic', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_conversion_edit ON quantity_unit_conversions; DROP FUNCTION fail_conversion_edit()');
+		}
+	}
+
 	/** Editing an existing conversion into an overflowing chain is refused and leaves the old factor. */
 	public function testAnEditThatMakesAChainOverflowIsRefused(): void
 	{

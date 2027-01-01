@@ -53,15 +53,16 @@ final class DomainResult
 		return self::ForValidation($database, ['VQ003' => 'number.non_finite'], 400, null, self::PRODUCT_NUMBER_COLUMNS);
 	}
 
-	public static function ForConversionFactor(PDO $database): self
-	{
-		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR, 400, null);
-	}
-
 	public static function ForConversionCreate(PDO $database): self
 	{
 		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR + self::CONVERSION_CHAIN_ERRORS, 400, null,
 			backstopOperation: 'quantity_unit_conversion.create');
+	}
+
+	public static function ForConversionUpdate(PDO $database): self
+	{
+		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR + self::CONVERSION_CHAIN_ERRORS, 400, null,
+			backstopOperation: 'quantity_unit_conversion.update');
 	}
 
 	public static function ForConversionDelete(PDO $database): self
