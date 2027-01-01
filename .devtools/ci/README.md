@@ -25,7 +25,8 @@ The selection falls back to every phase when it cannot place a file:
 
 Three kinds of file have rules in `select_checks.py`:
 
-- Files no phase reads, such as `nix/` and `mcp/`, select nothing.
+- Files no phase reads, such as those under `nix/`, select nothing. The shared MCP role
+  fixture selects `mcpauth` because the PHP tests read it.
 - A change to the list of files in a `phpunit.xml` suite selects that suite.
 - Some tests read source files as text. `SOURCE_READERS` names their phases, which run for
   every change to such a file. Add a phase there when a test in it starts to do so.

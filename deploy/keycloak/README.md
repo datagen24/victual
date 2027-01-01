@@ -265,7 +265,7 @@ Keycloak cannot enforce the rest by configuration:
 - **Offline tokens for a device-flow client** (ADR-0058 open question 3): refused for every
   client.
 - **Leaf scopes** (ADR-0055 decision 5): only the bundles are declared. The leaf list
-  depends on ADR-0057's catalog ([plan 42](../../docs/plans/42-permission-catalog.md)).
+  depends on ADR-0057's catalog ([plan 42](../../docs/plans/landed/42-permission-catalog.md)).
 
 ## Run it from the Helm chart
 

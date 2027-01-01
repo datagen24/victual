@@ -55,7 +55,7 @@ class User
 	const PERMISSION_USERS_EDIT_SELF = 'USERS_EDIT_SELF';
 	const PERMISSION_USERS_READ = 'USERS_READ';
 
-	// ADR-0057's catalog (plan 42, docs/plans/42-permission-catalog.md), seeded by migration
+	// ADR-0057's catalog (plan 42, docs/plans/landed/42-permission-catalog.md), seeded by migration
 	// 0320 under the parents migrations/0320.pgsql.sql's permission_catalog_leaves() lists, in
 	// that function's order. One constant per leaf, named after it.
 	// tests/Pgsql/PermissionConstantsTest.php holds this set equal to permission_hierarchy.

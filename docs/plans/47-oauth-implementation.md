@@ -15,7 +15,7 @@ are built; the realm versions are configuration versions 5 and 6 ([plan 43](43-k
 **Depends on:** ADR-0055, accepted 2026-12-28;
 [ADR-0044](../adr/0044-api-keys-carry-a-subset-of-their-owners-permissions.md) and
 [plan 37](37-api-key-scoped-permissions.md) for the shared permission ceiling;
-[plan 42](42-permission-catalog.md) for the leaves behind each scope;
+[plan 42](landed/42-permission-catalog.md) for the leaves behind each scope;
 [plan 43](43-keycloak-realm-configuration.md) for the realm;
 [plan 44](44-keycloak-licence-and-image.md) for the image. Pieces 2, 3 and 8 also need
 [ADR-0067](../adr/0067-victual-signs-people-in-through-keycloak-and-links-accounts-explicitly.md),
@@ -68,7 +68,7 @@ Not in the first release:
   conditions, and phase 3 also needs question 6's answer.
 - Upstream sign-in, SCIM, group mapping and the session poller (gate G, ADR-0058).
 - Remote connectors such as claude.ai (gate H, ADR-0052 stage 3).
-- Automatic Keycloak device pairing. [Plan 42 piece 12](42-permission-catalog.md#piece-12-implementation)
+- Automatic Keycloak device pairing. [Plan 42 piece 12](landed/42-permission-catalog.md#piece-12-implementation)
   covers label service accounts, their existing keys and manually bound Keycloak clients.
 - Leaf scopes for interactive clients, which ADR-0055 decision 5 defers.
 
@@ -200,6 +200,10 @@ OAuth scopes. The administrative report intersects the scopes the app used
 with its grant ceiling and compares the resulting permissions to the owner's
 current access. It lists file reads that apply only on file routes. A scope alone
 cannot grant a permission the owner lacks.
+
+Plan 42 piece 14 checks the owner's permissions on household reads before
+returning `insufficient_scope`. A missing permission gives an ordinary `403`.
+No scope grants account or role administration.
 
 ### The sidecar
 

@@ -26,3 +26,4 @@ follow-ups each plan left. This folder holds the documents only; nothing here is
 | 30 | [Nested product groups](30-nested-product-groups.md) |
 | 31 | [Directed substitution](31-directed-substitution.md) |
 | 32 | [Label kinds](32-label-kinds.md) |
+| 42 | [The permission catalog and household roles](42-permission-catalog.md) |
