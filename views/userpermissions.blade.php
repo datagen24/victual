@@ -1,7 +1,7 @@
 @extends('layout.default')
 @section('title', $__t('Permissions for user %s', GetUserDisplayName($user)))
 @push('pageScripts')
-<script src="{{ $U('/js/victual_permissions.js') }}"></script>
+<script src="{{ $U('/js/victual_permissions.js', true) }}"></script>
 <script>Victual.EditObjectId = {{ $user->id }}; Victual.CanEditPermissions = @json($canEdit);</script>
 @endpush
 @section('content')
@@ -14,9 +14,9 @@
 		@endforeach
 	</select>
 	@if($canSetRoles)<button id="roles-save" type="button" class="btn btn-primary my-2">{{ $__t('Save roles') }}</button>@endif
-	<h3>{{ $__t('Permissions') }}</h3>
+	<h3 class="mt-3">{{ $__t('Direct grants') }}</h3>
 	<p>{{ $__t('Role permissions are inherited. Direct grants remain when a role is removed.') }}</p>
-	@include('components.permission_tree', ['parentId' => null])
+	@include('components.permission_tree')
 	@if($canEdit)<button id="permission-save" type="button" class="btn btn-success">{{ $__t('Save permissions') }}</button>@endif
 </form>
 @endsection

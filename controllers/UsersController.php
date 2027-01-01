@@ -2,9 +2,12 @@
 
 namespace Victual\Controllers;
 
+use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\User;
 use Victual\Services\GroupsService;
+use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\OAuth\OAuthSettings;
+use Victual\Services\PermissionCatalog;
 use Victual\Services\UserfieldsService;
 use Victual\Services\RolesService;
 use Victual\Services\ServiceAccountsService;
@@ -19,6 +22,18 @@ use Psr\Http\Message\ServerRequestInterface as Request;
  */
 class UsersController extends BaseController
 {
+	/** Group the catalog without changing the parent links used to resolve grants. */
+	private static function PermissionEditor(): array
+	{
+		$catalog = PermissionCatalog::Entries();
+		$groups = [];
+		foreach ($catalog as $name => $entry)
+		{
+			$groups[$entry['feature']][$entry['resource']][] = $name;
+		}
+		return ['catalog' => $catalog, 'permissionGroups' => $groups];
+	}
+
 	/**
 	 * Serves the permission list view for one user (route GET /user/{userId}/permissions).
 	 * Requires the user account and grant reads.
@@ -38,9 +53,14 @@ class UsersController extends BaseController
 		{
 			$assigned[] = (int)$role->id;
 		}
-		return $this->RenderPage($response, 'userpermissions', [
+		$viaRoles = [];
+		foreach ($this->DB->uihelper_user_permissions()->where('user_id', $args['userId']) as $row)
+		{
+			$viaRoles[$row->permission_name] = $row->via_roles;
+		}
+		return $this->RenderPage($response, 'userpermissions', self::PermissionEditor() + [
 			'user' => $this->DB->users($args['userId']),
-			'permissionRows' => $this->DB->uihelper_user_permissions()->where('user_id', $args['userId'])->fetchAll(),
+			'viaRoles' => $viaRoles,
 			'directIds' => $direct,
 			'roles' => RolesService::GetInstance()->GetRoles()->fetchAll(),
 			'assignedIds' => $assigned,
@@ -172,16 +192,9 @@ class UsersController extends BaseController
 		$canEditRole = User::HasPermissions($role === null ? User::PERMISSION_ROLES_CREATE : User::PERMISSION_ROLES_UPDATE);
 		$showGrants = User::HasPermissions(User::PERMISSION_PERMISSIONS_READ)
 			&& ($role === null || User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_READ));
-		$rows = [];
-		foreach ($showGrants ? $this->DB->permission_hierarchy() : [] as $permission)
-		{
-			$rows[] = (object)['permission_id' => $permission->id, 'permission_name' => $permission->name,
-				'parent' => $permission->parent, 'via_roles' => null];
-		}
 		$canEdit = $showGrants && ($role !== null || $canEditRole) && User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_UPDATE);
-		return $this->RenderPage($response, 'roleform', [
+		return $this->RenderPage($response, 'roleform', ($showGrants ? self::PermissionEditor() : []) + [
 			'role' => $role,
-			'permissionRows' => $rows,
 			'directIds' => !$showGrants || $role === null ? [] : RolesService::GetInstance()->GetPermissionIds((int)$id),
 			'showGrants' => $showGrants,
 			'canEditRole' => $canEditRole,
@@ -195,7 +208,22 @@ class UsersController extends BaseController
 		User::CheckPermission($request, User::PERMISSION_SERVICE_ACCOUNTS_MANAGE);
 		$inventory = ServiceAccountsService::GetInstance()->GetInventory($request);
 		$accounts = array_column($inventory['accounts'], null, 'id');
+		$catalog = [];
+		$workloadReads = [];
+		if (User::HasPermissions(User::PERMISSION_PERMISSIONS_READ))
+		{
+			$catalog = PermissionCatalog::Entries();
+			foreach (EntityReadPolicy::PERMISSIONS as $entity => $name)
+			{
+				if (OAuthScopes::AllowsServiceRead('GET', '/api/objects/{entity}', $entity))
+				{
+					$workloadReads[$name] = $catalog[$name]['label'];
+				}
+			}
+		}
 		return $this->RenderPage($response, 'services', [
+			'catalog' => $catalog,
+			'workloadReads' => $workloadReads,
 			'accounts' => $accounts,
 			'credentials' => $inventory['credentials'],
 			'versions' => $inventory['versions'],

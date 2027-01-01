@@ -72,15 +72,35 @@
 	$('.copy-version').on('click', function ()
 	{
 		var row = $(this).closest('tr');
-		$('#package-name').val(version(row).package);
+		$('#package-name').val(version(row).package).trigger('input');
 		$('#package-permissions').val(row.find('code').map(function () { return $(this).text(); }).get().join('\n')).trigger('focus');
+	});
+
+	$('#package-name').on('input', function ()
+	{
+		$('#workload-reads').prop('hidden', this.value.trim().startsWith('special-key/'));
+	}).trigger('input');
+
+	function packagePermissions()
+	{
+		return $('#package-permissions').val().split(/[\n,]/).map(function (item) { return item.trim(); }).filter(Boolean);
+	}
+
+	$('#add-workload-read').on('click', function ()
+	{
+		var name = $('#workload-read').val();
+		var permissions = packagePermissions();
+		if (name && !permissions.includes(name))
+		{
+			permissions.push(name);
+			$('#package-permissions').val(permissions.join('\n'));
+		}
 	});
 
 	$('#service-publish').on('submit', function (event)
 	{
 		event.preventDefault();
-		var permissions = $('#package-permissions').val().split(/[\n,]/).map(function (item) { return item.trim(); }).filter(Boolean);
-		submit('/packages', { package: $('#package-name').val().trim(), permissions: permissions });
+		submit('/packages', { package: $('#package-name').val().trim(), permissions: packagePermissions() });
 	});
 
 	$('#service-package').on('change', function ()

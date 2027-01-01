@@ -1835,10 +1835,25 @@
                     "ADMIN": [
                         "string"
                     ],
+                    "API_KEYS_DELETE": [
+                        "string"
+                    ],
+                    "API_KEYS_READ": [
+                        "string"
+                    ],
                     "AUTH_AUDIT_VIEW": [
                         "string"
                     ],
                     "BATTERIES": [
+                        "string"
+                    ],
+                    "BATTERIES_CREATE": [
+                        "string"
+                    ],
+                    "BATTERIES_DELETE": [
+                        "string"
+                    ],
+                    "BATTERIES_READ": [
                         "string"
                     ],
                     "BATTERIES_TRACK_CHARGE_CYCLE": [
@@ -1847,10 +1862,46 @@
                     "BATTERIES_UNDO_CHARGE_CYCLE": [
                         "string"
                     ],
+                    "BATTERIES_UPDATE": [
+                        "string"
+                    ],
+                    "BATTERIES_VIEW": [
+                        "string"
+                    ],
+                    "BATTERY_CHARGE_CYCLES_READ": [
+                        "string"
+                    ],
                     "CALENDAR": [
                         "string"
                     ],
+                    "CALENDAR_VIEW": [
+                        "string"
+                    ],
                     "CHORES": [
+                        "string"
+                    ],
+                    "CHORES_ASSIGN": [
+                        "string"
+                    ],
+                    "CHORES_CREATE": [
+                        "string"
+                    ],
+                    "CHORES_DELETE": [
+                        "string"
+                    ],
+                    "CHORES_MERGE": [
+                        "string"
+                    ],
+                    "CHORES_READ": [
+                        "string"
+                    ],
+                    "CHORES_UPDATE": [
+                        "string"
+                    ],
+                    "CHORES_VIEW": [
+                        "string"
+                    ],
+                    "CHORE_LOG_READ": [
                         "string"
                     ],
                     "CHORE_TRACK_EXECUTION": [
@@ -1859,7 +1910,178 @@
                     "CHORE_UNDO_EXECUTION": [
                         "string"
                     ],
+                    "CONSUMPTION_EVENTS_DELETE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_EVENTS_READ": [
+                        "string"
+                    ],
+                    "CONSUMPTION_EVENTS_UPDATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_MAPPINGS_DELETE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_MAPPINGS_READ": [
+                        "string"
+                    ],
+                    "CONSUMPTION_MAPPINGS_UPDATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_PRESETS_CREATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_PRESETS_DELETE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_PRESETS_READ": [
+                        "string"
+                    ],
+                    "CONSUMPTION_PRESETS_UPDATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_REFILLS_CREATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_REFILLS_READ": [
+                        "string"
+                    ],
+                    "CONSUMPTION_REFILLS_UPDATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_SHARES_CREATE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_SHARES_DELETE": [
+                        "string"
+                    ],
+                    "CONSUMPTION_SHARES_READ": [
+                        "string"
+                    ],
+                    "CONSUMPTION_SHARES_UPDATE": [
+                        "string"
+                    ],
                     "EQUIPMENT": [
+                        "string"
+                    ],
+                    "EQUIPMENT_CREATE": [
+                        "string"
+                    ],
+                    "EQUIPMENT_DELETE": [
+                        "string"
+                    ],
+                    "EQUIPMENT_MANUALS_CREATE": [
+                        "string"
+                    ],
+                    "EQUIPMENT_MANUALS_DELETE": [
+                        "string"
+                    ],
+                    "EQUIPMENT_MANUALS_READ": [
+                        "string"
+                    ],
+                    "EQUIPMENT_READ": [
+                        "string"
+                    ],
+                    "EQUIPMENT_UPDATE": [
+                        "string"
+                    ],
+                    "EQUIPMENT_VIEW": [
+                        "string"
+                    ],
+                    "GROUPS_CREATE": [
+                        "string"
+                    ],
+                    "GROUPS_DELETE": [
+                        "string"
+                    ],
+                    "GROUPS_READ": [
+                        "string"
+                    ],
+                    "GROUPS_UPDATE": [
+                        "string"
+                    ],
+                    "GROUP_MEMBERS_UPDATE": [
+                        "string"
+                    ],
+                    "LABELS_ADMIN": [
+                        "string"
+                    ],
+                    "LABELS_PRINT": [
+                        "string"
+                    ],
+                    "LABEL_ARTIFACTS_PROMOTE": [
+                        "string"
+                    ],
+                    "LABEL_ASSETS_CREATE": [
+                        "string"
+                    ],
+                    "LABEL_ASSETS_READ": [
+                        "string"
+                    ],
+                    "LABEL_DRIVERS_READ": [
+                        "string"
+                    ],
+                    "LABEL_JOBS_CANCEL": [
+                        "string"
+                    ],
+                    "LABEL_JOBS_REPRINT": [
+                        "string"
+                    ],
+                    "LABEL_MEDIA_PROFILES_READ": [
+                        "string"
+                    ],
+                    "LABEL_PRINTERS_CREATE": [
+                        "string"
+                    ],
+                    "LABEL_PRINTERS_DELETE": [
+                        "string"
+                    ],
+                    "LABEL_PRINTERS_READ": [
+                        "string"
+                    ],
+                    "LABEL_PRINTERS_UPDATE": [
+                        "string"
+                    ],
+                    "LABEL_PRINTER_STATUS_READ": [
+                        "string"
+                    ],
+                    "LABEL_RENDER_REQUESTS_READ": [
+                        "string"
+                    ],
+                    "LABEL_TEMPLATES_CREATE": [
+                        "string"
+                    ],
+                    "LABEL_TEMPLATES_READ": [
+                        "string"
+                    ],
+                    "LABEL_TEMPLATES_UPDATE": [
+                        "string"
+                    ],
+                    "LABEL_TEMPLATE_VERSIONS_READ": [
+                        "string"
+                    ],
+                    "LABEL_WORKERS_CREATE": [
+                        "string"
+                    ],
+                    "LABEL_WORKERS_READ": [
+                        "string"
+                    ],
+                    "LABEL_WORKERS_UPDATE": [
+                        "string"
+                    ],
+                    "LABEL_WORKER_CAPABILITIES_READ": [
+                        "string"
+                    ],
+                    "LOCATIONS_CREATE": [
+                        "string"
+                    ],
+                    "LOCATIONS_DELETE": [
+                        "string"
+                    ],
+                    "LOCATIONS_READ": [
+                        "string"
+                    ],
+                    "LOCATIONS_UPDATE": [
                         "string"
                     ],
                     "MASTER_DATA_ADD": [
@@ -1868,10 +2090,226 @@
                     "MASTER_DATA_EDIT": [
                         "string"
                     ],
+                    "MEALPLAN_VIEW": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_ENTRIES_CREATE": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_ENTRIES_DELETE": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_ENTRIES_READ": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_ENTRIES_UPDATE": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_SECTIONS_CREATE": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_SECTIONS_DELETE": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_SECTIONS_READ": [
+                        "string"
+                    ],
+                    "MEAL_PLAN_SECTIONS_UPDATE": [
+                        "string"
+                    ],
+                    "MQTT_PRODUCT_ENTITIES_CREATE": [
+                        "string"
+                    ],
+                    "MQTT_PRODUCT_ENTITIES_DELETE": [
+                        "string"
+                    ],
+                    "MQTT_PRODUCT_ENTITIES_READ": [
+                        "string"
+                    ],
+                    "MQTT_PRODUCT_ENTITIES_UPDATE": [
+                        "string"
+                    ],
+                    "PERMISSIONS_READ": [
+                        "string"
+                    ],
+                    "PRINT_ATTEMPTS_READ": [
+                        "string"
+                    ],
+                    "PRINT_EVIDENCE_READ": [
+                        "string"
+                    ],
+                    "PRINT_JOBS_READ": [
+                        "string"
+                    ],
+                    "PRODUCTS_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCTS_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCTS_MERGE": [
+                        "string"
+                    ],
+                    "PRODUCTS_READ": [
+                        "string"
+                    ],
+                    "PRODUCTS_UPDATE": [
+                        "string"
+                    ],
+                    "PRODUCT_BARCODES_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCT_BARCODES_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCT_BARCODES_READ": [
+                        "string"
+                    ],
+                    "PRODUCT_BARCODES_UPDATE": [
+                        "string"
+                    ],
+                    "PRODUCT_GROUPS_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCT_GROUPS_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCT_GROUPS_READ": [
+                        "string"
+                    ],
+                    "PRODUCT_GROUPS_UPDATE": [
+                        "string"
+                    ],
+                    "PRODUCT_MINIMUM_STOCK_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCT_MINIMUM_STOCK_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCT_MINIMUM_STOCK_READ": [
+                        "string"
+                    ],
+                    "PRODUCT_MINIMUM_STOCK_UPDATE": [
+                        "string"
+                    ],
+                    "PRODUCT_PICTURES_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCT_PICTURES_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCT_PICTURES_READ": [
+                        "string"
+                    ],
+                    "PRODUCT_SUBSTITUTIONS_CREATE": [
+                        "string"
+                    ],
+                    "PRODUCT_SUBSTITUTIONS_DELETE": [
+                        "string"
+                    ],
+                    "PRODUCT_SUBSTITUTIONS_READ": [
+                        "string"
+                    ],
+                    "PRODUCT_SUBSTITUTIONS_UPDATE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNITS_CREATE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNITS_DELETE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNITS_READ": [
+                        "string"
+                    ],
+                    "QUANTITY_UNITS_UPDATE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNIT_CONVERSIONS_CREATE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNIT_CONVERSIONS_DELETE": [
+                        "string"
+                    ],
+                    "QUANTITY_UNIT_CONVERSIONS_READ": [
+                        "string"
+                    ],
+                    "QUANTITY_UNIT_CONVERSIONS_UPDATE": [
+                        "string"
+                    ],
                     "RECIPES": [
                         "string"
                     ],
+                    "RECIPES_CREATE": [
+                        "string"
+                    ],
+                    "RECIPES_DELETE": [
+                        "string"
+                    ],
                     "RECIPES_MEALPLAN": [
+                        "string"
+                    ],
+                    "RECIPES_READ": [
+                        "string"
+                    ],
+                    "RECIPES_UPDATE": [
+                        "string"
+                    ],
+                    "RECIPES_VIEW": [
+                        "string"
+                    ],
+                    "RECIPE_INGREDIENTS_CREATE": [
+                        "string"
+                    ],
+                    "RECIPE_INGREDIENTS_DELETE": [
+                        "string"
+                    ],
+                    "RECIPE_INGREDIENTS_READ": [
+                        "string"
+                    ],
+                    "RECIPE_INGREDIENTS_UPDATE": [
+                        "string"
+                    ],
+                    "RECIPE_NESTINGS_CREATE": [
+                        "string"
+                    ],
+                    "RECIPE_NESTINGS_DELETE": [
+                        "string"
+                    ],
+                    "RECIPE_NESTINGS_READ": [
+                        "string"
+                    ],
+                    "RECIPE_NESTINGS_UPDATE": [
+                        "string"
+                    ],
+                    "RECIPE_PICTURES_CREATE": [
+                        "string"
+                    ],
+                    "RECIPE_PICTURES_DELETE": [
+                        "string"
+                    ],
+                    "RECIPE_PICTURES_READ": [
+                        "string"
+                    ],
+                    "ROLES_CREATE": [
+                        "string"
+                    ],
+                    "ROLES_DELETE": [
+                        "string"
+                    ],
+                    "ROLES_READ": [
+                        "string"
+                    ],
+                    "ROLES_UPDATE": [
+                        "string"
+                    ],
+                    "ROLE_PERMISSIONS_READ": [
+                        "string"
+                    ],
+                    "ROLE_PERMISSIONS_UPDATE": [
+                        "string"
+                    ],
+                    "SERVICE_ACCOUNTS_MANAGE": [
                         "string"
                     ],
                     "SHOPPINGLIST": [
@@ -1883,7 +2321,40 @@
                     "SHOPPINGLIST_ITEMS_DELETE": [
                         "string"
                     ],
+                    "SHOPPINGLIST_VIEW": [
+                        "string"
+                    ],
+                    "SHOPPING_LISTS_CREATE": [
+                        "string"
+                    ],
+                    "SHOPPING_LISTS_DELETE": [
+                        "string"
+                    ],
+                    "SHOPPING_LISTS_PRINT": [
+                        "string"
+                    ],
+                    "SHOPPING_LISTS_READ": [
+                        "string"
+                    ],
+                    "SHOPPING_LISTS_UPDATE": [
+                        "string"
+                    ],
+                    "SHOPPING_LIST_ITEMS_CREATE": [
+                        "string"
+                    ],
+                    "SHOPPING_LIST_ITEMS_DELETE": [
+                        "string"
+                    ],
+                    "SHOPPING_LIST_ITEMS_READ": [
+                        "string"
+                    ],
+                    "SHOPPING_LIST_ITEMS_UPDATE": [
+                        "string"
+                    ],
                     "STOCK": [
+                        "string"
+                    ],
+                    "STOCK_BOOKINGS_UNDO": [
                         "string"
                     ],
                     "STOCK_CONSUME": [
@@ -1892,10 +2363,22 @@
                     "STOCK_EDIT": [
                         "string"
                     ],
+                    "STOCK_ENTRIES_READ": [
+                        "string"
+                    ],
+                    "STOCK_ENTRIES_UPDATE": [
+                        "string"
+                    ],
                     "STOCK_INVENTORY": [
                         "string"
                     ],
+                    "STOCK_JOURNAL_READ": [
+                        "string"
+                    ],
                     "STOCK_OPEN": [
+                        "string"
+                    ],
+                    "STOCK_PRICES_VIEW": [
                         "string"
                     ],
                     "STOCK_PURCHASE": [
@@ -1904,13 +2387,115 @@
                     "STOCK_TRANSFER": [
                         "string"
                     ],
+                    "STOCK_VIEW": [
+                        "string"
+                    ],
+                    "STORAGE_CLASSES_CREATE": [
+                        "string"
+                    ],
+                    "STORAGE_CLASSES_DELETE": [
+                        "string"
+                    ],
+                    "STORAGE_CLASSES_READ": [
+                        "string"
+                    ],
+                    "STORAGE_CLASSES_UPDATE": [
+                        "string"
+                    ],
+                    "STORES_CREATE": [
+                        "string"
+                    ],
+                    "STORES_DELETE": [
+                        "string"
+                    ],
+                    "STORES_READ": [
+                        "string"
+                    ],
+                    "STORES_UPDATE": [
+                        "string"
+                    ],
+                    "SYSTEM_INFO_READ": [
+                        "string"
+                    ],
                     "TASKS": [
+                        "string"
+                    ],
+                    "TASKS_CREATE": [
+                        "string"
+                    ],
+                    "TASKS_DELETE": [
                         "string"
                     ],
                     "TASKS_MARK_COMPLETED": [
                         "string"
                     ],
+                    "TASKS_READ": [
+                        "string"
+                    ],
                     "TASKS_UNDO_EXECUTION": [
+                        "string"
+                    ],
+                    "TASKS_UPDATE": [
+                        "string"
+                    ],
+                    "TASKS_VIEW": [
+                        "string"
+                    ],
+                    "TASK_CATEGORIES_CREATE": [
+                        "string"
+                    ],
+                    "TASK_CATEGORIES_DELETE": [
+                        "string"
+                    ],
+                    "TASK_CATEGORIES_READ": [
+                        "string"
+                    ],
+                    "TASK_CATEGORIES_UPDATE": [
+                        "string"
+                    ],
+                    "USERENTITIES_CREATE": [
+                        "string"
+                    ],
+                    "USERENTITIES_DELETE": [
+                        "string"
+                    ],
+                    "USERENTITIES_READ": [
+                        "string"
+                    ],
+                    "USERENTITIES_UPDATE": [
+                        "string"
+                    ],
+                    "USERFIELDS_CREATE": [
+                        "string"
+                    ],
+                    "USERFIELDS_DELETE": [
+                        "string"
+                    ],
+                    "USERFIELDS_READ": [
+                        "string"
+                    ],
+                    "USERFIELDS_UPDATE": [
+                        "string"
+                    ],
+                    "USERFIELD_VALUES_UPDATE": [
+                        "string"
+                    ],
+                    "USERFILES_CREATE": [
+                        "string"
+                    ],
+                    "USERFILES_DELETE": [
+                        "string"
+                    ],
+                    "USEROBJECTS_CREATE": [
+                        "string"
+                    ],
+                    "USEROBJECTS_DELETE": [
+                        "string"
+                    ],
+                    "USEROBJECTS_READ": [
+                        "string"
+                    ],
+                    "USEROBJECTS_UPDATE": [
                         "string"
                     ],
                     "USERS": [
@@ -1926,6 +2511,39 @@
                         "string"
                     ],
                     "USERS_READ": [
+                        "string"
+                    ],
+                    "USER_ACCOUNTS_CREATE": [
+                        "string"
+                    ],
+                    "USER_ACCOUNTS_DELETE": [
+                        "string"
+                    ],
+                    "USER_ACCOUNTS_READ": [
+                        "string"
+                    ],
+                    "USER_ACCOUNTS_UPDATE": [
+                        "string"
+                    ],
+                    "USER_PERMISSIONS_READ": [
+                        "string"
+                    ],
+                    "USER_PERMISSIONS_UPDATE": [
+                        "string"
+                    ],
+                    "USER_PICTURES_CREATE": [
+                        "string"
+                    ],
+                    "USER_PICTURES_DELETE": [
+                        "string"
+                    ],
+                    "USER_PICTURES_READ": [
+                        "string"
+                    ],
+                    "USER_ROLES_READ": [
+                        "string"
+                    ],
+                    "USER_ROLES_UPDATE": [
                         "string"
                     ],
                     "adaptive": [

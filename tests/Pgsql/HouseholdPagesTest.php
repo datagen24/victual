@@ -1355,6 +1355,16 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		self::grant(['ROLES_READ', 'ROLE_PERMISSIONS_READ', 'PERMISSIONS_READ', 'ROLE_PERMISSIONS_UPDATE']);
 		$grants = self::render($role, 'GET role grants');
 		self::assertStringContainsString('class="permission-cb"', $grants);
+		self::assertStringContainsString('id="permission-editor"', $grants);
+		self::assertStringContainsString('id="permission-filter"', $grants);
+		self::assertStringContainsString('class="permission-feature ', $grants);
+		self::assertStringContainsString('class="permission-resource ', $grants);
+		self::assertStringContainsString('All of these', $grants);
+		self::assertStringContainsString('class="permission-add-reads ', $grants);
+		self::assertSame(1, preg_match('/data-permission-name="PRODUCTS_CREATE"(.*?)<\/section>/s', $grants, $matches));
+		self::assertStringContainsString('Create products', $matches[1]);
+		self::assertStringContainsString('data-read="QUANTITY_UNITS_READ"', $matches[1]);
+		self::assertStringContainsString('data-read="LOCATIONS_READ"', $matches[1]);
 		self::assertStringContainsString('Victual.CanEditRole = false', $grants);
 		self::assertStringContainsString('Victual.CanEditPermissions = true', $grants);
 		self::assertStringContainsString('Victual.CanPreviewPermissions = false', $grants);
@@ -1533,6 +1543,9 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 			self::grant(['USERS_READ']);
 			$readOnly = self::render(fn () => self::$users->PermissionList(self::request(), self::response(), ['userId' => 9001]), 'GET /user/9001/permissions with USERS_READ');
 			self::assertStringContainsString('household-other', $readOnly);
+			self::assertStringContainsString('id="permission-editor"', $readOnly);
+			self::assertStringContainsString('data-read="LOCATIONS_READ"', $readOnly);
+			self::assertStringNotContainsString('class="permission-add-reads ', $readOnly);
 			self::assertStringContainsString('disabled', explode('<h3', $readOnly)[0], 'a caller who may read but not edit gets the controls disabled');
 
 			self::grant(['CHORES_VIEW']);
@@ -1586,6 +1599,12 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 				VALUES (9000, 'calendar-browser-secret', 'special-purpose-calendar-ical', now() + interval '1 day')");
 			$html = self::render($page, 'GET /services');
 			self::assertStringContainsString('/services"', $html);
+			self::assertStringNotContainsString('id="workload-reads"', $html);
+			self::grant(['SERVICE_ACCOUNTS_MANAGE', 'PERMISSIONS_READ']);
+			$withReads = self::render($page, 'GET /services with permission catalog read');
+			self::assertStringContainsString('id="workload-reads"', $withReads);
+			self::assertStringContainsString('value="LOCATIONS_READ"', $withReads);
+			self::assertStringNotContainsString('value="PRODUCTS_CREATE"', $withReads);
 			self::assertStringContainsString('Kitchen &lt;staff&gt;', $html);
 			self::assertStringContainsString('special-key/calendar-sharing', $html);
 			self::assertStringContainsString('Publish version', $html);
