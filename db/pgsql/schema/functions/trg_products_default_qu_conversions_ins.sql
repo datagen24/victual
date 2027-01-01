@@ -1,6 +1,18 @@
 -- Before the cut-over at 0322: baseline.
 CREATE OR REPLACE FUNCTION trg_products_default_qu_conversions_INS() RETURNS TRIGGER AS $$
 BEGIN
+	IF victual_tracing() THEN
+		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id));
+	END IF;
+
+	-- A lookup can edit a default or add an override after this trigger.
+	-- The product owns its unique name now. Lock the graph before writing
+	-- the first pair, while a row conflict can still release all unit locks.
+	IF current_setting('victual.barcode_conversion', true) = 'on' AND NEW.qu_id_purchase <> NEW.qu_id_stock THEN
+		PERFORM public.lock_conversion_creation_paths(NEW.qu_id_purchase, NEW.qu_id_stock,
+			COALESCE(NEW.qu_id_consume, NEW.qu_id_stock), COALESCE(NEW.qu_id_price, NEW.qu_id_purchase));
+	END IF;
+
 	-- Create product specific 1:1 conversions when QU stock != QU purchase/consume/price
 	-- and when no default QU conversion apply
 

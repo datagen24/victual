@@ -4,6 +4,7 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Victual\Helpers\RequestTrace;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalReference;
@@ -134,12 +135,12 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		$this->secrets += [$name => $key, "digest of the $name" => hash('sha256', $key)];
 	}
 
-	private static function Send(string $mode, bool $withHeader, string $method, string $path, array $spec, bool $control = true): array
+	private static function Send(string $mode, bool $withHeader, string $method, string $path, array $spec, bool $control = true, array $settings = []): array
 	{
 		$spec['headers'] = ($spec['headers'] ?? []) + ['Origin' => 'http://localhost'] + ($withHeader ? ['X-Victual-Trace' => 'on'] : []);
 		$finished = Subprocess::Completed(Subprocess::run(
 			[PHP_BINARY, __DIR__ . '/authstack-subprocess-helper.php', base64_encode(json_encode(['method' => $method, 'path' => $path, 'control' => $control] + $spec))],
-			['VICTUAL_ROOT' => VICTUAL_ROOT_PATH, 'RBAC_TEST_SCHEMA' => self::Schema(), 'VICTUAL_DB_TRACE' => $mode] + getenv()
+			['VICTUAL_ROOT' => VICTUAL_ROOT_PATH, 'RBAC_TEST_SCHEMA' => self::Schema(), 'VICTUAL_DB_TRACE' => $mode] + $settings + getenv()
 		));
 		$response = json_decode($finished['stdout'], true);
 		self::assertIsArray($response, $finished['stdout'] . $finished['stderr']);
@@ -581,6 +582,76 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 				[$operation, 'exit', ['id' => $id, 'ok' => false]],
 			], self::ConversionEvents($response, $log, $operation, 'qu_conversions_custom_constraint_upd', 'quantity_unit_conversions_upd'));
 		}
+	}
+
+	#[TestWith(['update_conversion_factor'])]
+	#[TestWith(['create_quantity_unit_conversion'])]
+	public function testRefusedBarcodeFactorTracesTheProductDefaultsAndTheConversionOperation(string $operation): void
+	{
+		$pdo = self::Pdo();
+		$units = [];
+		foreach (['purchase', 'stock', 'consume', 'far'] as $name)
+		{
+			$units[] = (int)$pdo->query("INSERT INTO quantity_units (name) VALUES ('private barcode unit $operation $name') RETURNING id")->fetchColumn();
+		}
+		[$purchase, $stock, $consume, $far] = $units;
+		// The product's default consume-to-stock pair connects the plugin's factor to this global edge.
+		$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($consume, $far, 1e10)");
+		$updatesDefault = $operation === 'update_conversion_factor';
+		if (!$updatesDefault)
+		{
+			// A global purchase-to-stock pair suppresses that product default. It has no global path to the far unit.
+			$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($purchase, $stock, 1)");
+		}
+		$first = 1 + (int)$pdo->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		$class = 'TracedBarcodePlugin' . bin2hex(random_bytes(8));
+		$directory = getenv('VICTUAL_DATAPATH') . '/plugins';
+		@mkdir($directory, 0777, true);
+		$file = "$directory/$class.php";
+		file_put_contents($file, <<<PLUGIN
+<?php
+class {$class} extends \\Victual\\Helpers\\BaseBarcodeLookupPlugin
+{
+	public const PLUGIN_NAME = 'TracedBarcode';
+	protected function ExecuteLookup(\$barcode)
+	{
+		return [
+			'name' => 'Traced lookup product ' . \$barcode, 'location_id' => 9811,
+			'qu_id_purchase' => {$purchase}, 'qu_id_stock' => {$stock}, 'qu_id_consume' => {$consume},
+			'__qu_factor_purchase_to_stock' => 1e300, '__barcode' => \$barcode
+		];
+	}
+}
+PLUGIN);
+		try
+		{
+			$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN]];
+			$settings = ['VICTUAL_STOCK_BARCODE_LOOKUP_PLUGIN' => $class];
+			$path = "/api/stock/barcodes/external-lookup/952952$purchase?add=true";
+			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'GET', $path, $spec, false, $settings));
+		}
+		finally
+		{
+			unlink($file);
+		}
+		$this->assertSame(400, $response['status'], $response['body']);
+		$this->assertStringContainsString('a conversion it is chained with', $response['body']);
+		$this->AssertHoldsNoCredential($log);
+		$this->assertFalse(str_contains($log, 'private barcode unit'), 'the server log holds a quantity unit name');
+
+		// The product generates the purchase pair first (when needed), then the consume pair.
+		$insertTrigger = 'qu_conversions_custom_constraint_ins';
+		$product = (int)$pdo->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+		$expected = [['products_default_qu_conversions_ins', 'enter', ['id' => $product, 'op' => 'INSERT', 'table' => 'products']]];
+		foreach (range($first, $first + ($updatesDefault ? 3 : 1)) as $id)
+		{
+			$expected[] = [$insertTrigger, 'enter', ['id' => $id, 'op' => 'INSERT', 'table' => 'quantity_unit_conversions']];
+		}
+		$id = $updatesDefault ? $first : $first + 2;
+		$expected[] = [$operation, 'enter', $updatesDefault ? ['id' => $id] : []];
+		$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => false]];
+		$this->assertSame($expected, self::ConversionEvents($response, $log, 'create_quantity_unit_conversion', 'update_conversion_factor',
+			'products_default_qu_conversions_ins', $insertTrigger, 'qu_conversions_custom_constraint_upd', 'quantity_unit_conversions_upd'));
 	}
 
 	public static function ConversionEdits(): iterable

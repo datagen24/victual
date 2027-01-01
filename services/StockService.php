@@ -6,6 +6,7 @@ use Victual\Services\Time\Instant;
 
 use Victual\Controllers\Users\User;
 use Victual\Helpers\Grocycode;
+use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\ProductQuFactor;
 use Victual\Services\Influx\BookingEventPublisher;
@@ -1606,53 +1607,49 @@ class StockService extends BaseService
 					}
 				}
 
-				DatabaseService::GetInstance()->InTransaction(function () use ($productData, $pluginOutput, &$newProductRow)
+				$mapping = null;
+				$add = function () use ($productData, $pluginOutput, &$mapping)
 				{
-					$newProductRow = $this->DB->products()->createRow($productData);
-					$newProductRow->save();
+					$product = $this->DB->products()->createRow($productData);
+					$writeFactor = $pluginOutput['qu_id_stock'] != $pluginOutput['qu_id_purchase'];
+					if ($writeFactor)
+					{
+						// Opt in to extra locks in the product default trigger only for this insert.
+						$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
+						$pdo->exec("SET LOCAL victual.barcode_conversion = 'on'");
+					}
+					$product->save();
+					if ($writeFactor)
+					{
+						$pdo->exec("SET LOCAL victual.barcode_conversion = 'off'");
+					}
 
 					$this->DB->product_barcodes()->createRow([
-						'product_id' => $newProductRow->id,
+						'product_id' => $product->id,
 						'barcode' => $pluginOutput['__barcode']
 					])->save();
 
-					if ($pluginOutput['qu_id_stock'] != $pluginOutput['qu_id_purchase'])
+					if ($writeFactor)
 					{
-						// products_default_qu_conversions_INS only creates the 1:1
-						// purchase->stock conversion for this product when no conversion
-						// (including a global, product_id IS NULL one) already resolves
-						// that unit pair. When it did create one, set the plugin's factor
-						// onto that row instead of inserting a second one for the same
-						// pair, which qu_conversions_custom_constraint_INS refuses as a
-						// duplicate. When it did not - a global conversion already covers
-						// the pair - insert the product-specific conversion ourselves, as
-						// the old code did; that is accepted because the constraint keys
-						// on (from_qu_id, to_qu_id, product_id) and a global row's
-						// product_id is NULL, not this product's id.
-						$conversionRow = $this->DB->quantity_unit_conversions()->where(
-							'product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3',
-							$newProductRow->id,
-							$pluginOutput['qu_id_purchase'],
-							$pluginOutput['qu_id_stock']
-						)->fetch();
-
-						if ($conversionRow !== null)
-						{
-							$conversionRow->update([
-								'factor' => $pluginOutput['__qu_factor_purchase_to_stock'],
-							]);
-						}
-						else
-						{
-							$this->DB->quantity_unit_conversions()->createRow([
-								'product_id' => $newProductRow->id,
-								'from_qu_id' => $pluginOutput['qu_id_purchase'],
-								'to_qu_id' => $pluginOutput['qu_id_stock'],
-								'factor' => $pluginOutput['__qu_factor_purchase_to_stock'],
-							])->save();
-						}
+						$mapping = DomainResult::ForBarcodeConversion($pdo);
+						$this->WriteBarcodeConversion($pdo, $mapping, $product->id, $pluginOutput);
 					}
-				});
+					return $product;
+				};
+
+				try
+				{
+					$newProductRow = DatabaseService::GetInstance()->InTransaction($add);
+				}
+				catch (\PDOException $ex)
+				{
+					$backstop = $mapping?->ForException($ex);
+					if ($backstop === null)
+					{
+						throw $ex;
+					}
+					throw new DomainRefusal($backstop['message'], $backstop['status']);
+				}
 
 				// Written only now, after the transaction committed, and updated onto
 				// the durable product row directly - not as part of the transaction
@@ -1702,6 +1699,31 @@ class StockService extends BaseService
 		}
 
 		return $pluginOutput;
+	}
+
+	private function WriteBarcodeConversion(\PDO $pdo, DomainResult $mapping, int $productId, array $lookup): void
+	{
+		// The product trigger adds a 1:1 pair unless a global path already
+		// covers these units. Only the generated pair belongs to this product.
+		$purchase = $lookup['qu_id_purchase'];
+		$stock = $lookup['qu_id_stock'];
+		$factor = $this->DB->format($lookup['__qu_factor_purchase_to_stock']);
+		$existing = $this->DB->quantity_unit_conversions()->where(
+			'product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $productId, $purchase, $stock
+		)->fetch();
+
+		if ($existing !== null)
+		{
+			$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_conversion_factor(?, ?)');
+			$write->execute([$existing->id, $factor]);
+			$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
+		}
+		else
+		{
+			$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_quantity_unit_conversion(?, ?, ?, ?)');
+			$write->execute([$purchase, $stock, $factor, $productId]);
+			$mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
+		}
 	}
 
 	/**

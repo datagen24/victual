@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(35);
+SELECT plan(39);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'conversion creation returns one invoker result')
@@ -25,6 +25,27 @@ INSERT INTO quantity_units (name) VALUES ('conversion creation third unit') RETU
 INSERT INTO quantity_units (name) VALUES ('conversion creation fourth unit') RETURNING id AS fourth_id \gset
 INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
 VALUES ('conversion creation product', :location_id, :target_id, :target_id, :target_id, :target_id) RETURNING id AS product_id \gset
+
+SAVEPOINT barcode_cases;
+SELECT ok(NOT prosecdef AND provolatile = 'v'
+	AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE'),
+	'only authorized callers can lock a pending conversion graph')
+FROM pg_proc WHERE oid = 'public.lock_conversion_creation_paths'::regproc;
+
+-- The default trigger can join two disconnected components before the
+-- barcode factor is applied. Lock all four units, including the price.
+SET LOCAL victual.barcode_conversion = 'on';
+INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+VALUES ('lookup product', :location_id, :source_id, :target_id, :third_id, :fourth_id) RETURNING id AS lookup_id \gset
+SELECT is((SELECT count(*) FROM pg_locks WHERE pid = pg_backend_pid()
+	AND locktype = 'advisory' AND classid = 1181 AND objsubid = 2 AND granted
+	AND objid IN (:source_id, :target_id, :third_id, :fourth_id)), 4::bigint, 'all four unit locks survive the product insert');
+SELECT is((SELECT count(*) FROM quantity_unit_conversions WHERE product_id = :lookup_id AND factor = 1),
+	6::bigint, 'the three default pairs and their inverses are present');
+SELECT is((SELECT ok FROM public.update_conversion_factor((SELECT id FROM quantity_unit_conversions
+	WHERE product_id = :lookup_id AND from_qu_id = :source_id AND to_qu_id = :target_id), 3)),
+	true, 'the barcode edit reuses the locks from product creation');
+ROLLBACK TO barcode_cases;
 
 SELECT to_jsonb(public.create_quantity_unit_conversion(:source_id, :target_id, 4, NULL)) AS created \gset
 SELECT is(:'created'::jsonb, jsonb_build_object('ok', true, 'code', NULL, 'context', '{}'::jsonb, 'payload',
