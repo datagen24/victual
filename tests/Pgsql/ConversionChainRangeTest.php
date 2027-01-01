@@ -1699,4 +1699,83 @@ PLUGIN);
 		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
 		self::assertSame($before, self::touching([$a, $b]));
 	}
+
+	public static function competingConversionMoves(): array
+	{
+		return [
+			'insert at destination' => [false, false],
+			'insert in reverse at destination' => [false, true],
+			'move to destination' => [true, false],
+			'move in reverse to destination' => [true, true],
+			'move a restored single direction to the inverse destination' => [true, true, true],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('competingConversionMoves')]
+	public function testMovingBothUnitsRefusesAConcurrentDestination(bool $moveFirst, bool $reverse, bool $singleDirection = false): void
+	{
+		[$a, $b, $c, $d, $e, $f] = array_map(self::unit(...), range('A', 'F'));
+		self::productStockedIn($b);
+		self::productStockedIn($d);
+		$id = self::conversion($a, $b, 2);
+		$other = $moveFirst ? self::conversion($e, $f, 3) : null;
+		if ($singleDirection)
+		{
+			// A restored conversion can lack its reciprocal. The competing move
+			// will occupy only the inverse destination of the API request.
+			self::MigratorPdo()->exec("ALTER TABLE quantity_unit_conversions DISABLE TRIGGER quantity_unit_conversions_del;
+				DELETE FROM quantity_unit_conversions WHERE from_qu_id = $f AND to_qu_id = $e;
+				ALTER TABLE quantity_unit_conversions ENABLE TRIGGER quantity_unit_conversions_del");
+		}
+		[$from, $to] = $reverse ? [$d, $c] : [$c, $d];
+		$this->assertMoveRefusesConcurrentDestination($id, ['from_qu_id' => $c, 'to_qu_id' => $d, 'factor' => 4],
+			[$a, $b, $c, $d, $e, $f], function () use ($other, $from, $to)
+			{
+				if ($other === null)
+				{
+					self::conversion($from, $to, 3);
+				}
+				else
+				{
+					self::$db->exec("UPDATE quantity_unit_conversions SET from_qu_id = $from, to_qu_id = $to WHERE id = $other");
+				}
+			}, $singleDirection ? 3 : 4);
+	}
+
+	public function testMovingOnlyTheProductRefusesAConcurrentInverseInsert(): void
+	{
+		[$a, $b] = array_map(self::unit(...), ['A', 'B']);
+		$first = self::productStockedIn($a);
+		$second = self::productStockedIn($b);
+		$id = self::conversion($a, $b, 49, $first);
+		$this->assertMoveRefusesConcurrentDestination($id, ['product_id' => $second], [$a, $b],
+			fn () => self::conversion($b, $a, 3, $second));
+	}
+
+	private function assertMoveRefusesConcurrentDestination(int $id, array $fields, array $units, callable $writeDestination, int $directions = 4): void
+	{
+		self::$db->beginTransaction();
+		try
+		{
+			$writeDestination();
+			$before = self::touching($units);
+			self::assertCount($directions, $before['conversions']);
+			self::assertCount($directions, array_filter($before['cache'], fn ($row) => $row['from_qu_id'] !== $row['to_qu_id']));
+			$response = self::send('PUT', "/api/objects/quantity_unit_conversions/$id", $fields, whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status'], json_encode($response['body']));
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching($units));
+	}
 }

@@ -4,6 +4,7 @@
 CREATE OR REPLACE FUNCTION trg_quantity_unit_conversions_UPD() RETURNS TRIGGER AS $$
 DECLARE
 	disjoint boolean;
+	inverse_id integer;
 BEGIN
 	IF victual_tracing() THEN
 		PERFORM victual_trace(TG_NAME, 'enter', jsonb_build_object('op', TG_OP, 'table', TG_TABLE_NAME, 'id', NEW.id));
@@ -32,13 +33,19 @@ BEGIN
 	WHERE from_qu_id = OLD.to_qu_id
 		AND to_qu_id = OLD.from_qu_id
 		AND product_id IS NOT DISTINCT FROM OLD.product_id
-		AND id <> NEW.id;
+		AND id <> NEW.id
+	RETURNING id INTO inverse_id;
 
-	-- A move can add an edge to a POST's graph without touching any of
-	-- its existing rows. Join the insert locks after updating the inverse
-	-- and before taking any cache locks.
-	IF OLD.from_qu_id <> NEW.from_qu_id OR OLD.to_qu_id <> NEW.to_qu_id THEN
+	-- An insert or another move can occupy the destination after the
+	-- BEFORE triggers check it. Recheck each moved row after the wait,
+	-- before taking any cache locks.
+	IF OLD.from_qu_id <> NEW.from_qu_id OR OLD.to_qu_id <> NEW.to_qu_id
+		OR OLD.product_id IS DISTINCT FROM NEW.product_id THEN
 		PERFORM public.lock_conversion_insert_paths(NEW.from_qu_id, NEW.to_qu_id);
+		PERFORM public.assert_conversion_update_unique(NEW.id, NEW.from_qu_id, NEW.to_qu_id, NEW.product_id);
+		IF inverse_id IS NOT NULL THEN
+			PERFORM public.assert_conversion_update_unique(inverse_id, NEW.to_qu_id, NEW.from_qu_id, NEW.product_id);
+		END IF;
 	END IF;
 
 	-- A shared endpoint selects both direct directions of the old pair.
