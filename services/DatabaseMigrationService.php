@@ -827,7 +827,29 @@ class DatabaseMigrationService extends BaseService
 		{
 			DatabaseService::GetInstance()->InTransaction(function () use ($migrationId, $sql, &$migrationCounter)
 			{
-				DatabaseService::GetInstance()->ExecuteDbStatement($sql);
+				// 0.5.5 retains keys when a user is deleted. Migration 0320 counts each key
+				// as its owner and assumes everyone had two public reads. Only keys with
+				// owners can participate in that comparison. Keep the historical file
+				// unchanged and the table (including its foreign keys) intact for 0334.
+				$db = DatabaseService::GetInstance();
+				$filterKeys = $migrationId === 320 && $db->ExecuteDbQuery(
+					'SELECT 1 FROM api_keys k WHERE NOT EXISTS (SELECT FROM users u WHERE u.id = k.user_id) LIMIT 1'
+				)->fetchColumn();
+				if ($filterKeys)
+				{
+					$db->ExecuteDbStatement('ALTER TABLE api_keys RENAME TO api_keys_before_0320');
+					$db->ExecuteDbStatement('CREATE VIEW api_keys AS SELECT k.* FROM api_keys_before_0320 k
+						WHERE EXISTS (SELECT FROM users u WHERE u.id = k.user_id)');
+				}
+
+				$db->ExecuteDbStatement($sql);
+
+				// On failure the enclosing transaction rolls both DDL statements back.
+				if ($filterKeys)
+				{
+					$db->ExecuteDbStatement('DROP VIEW api_keys');
+					$db->ExecuteDbStatement('ALTER TABLE api_keys_before_0320 RENAME TO api_keys');
+				}
 
 				if ($migrationId != self::EMERGENCY_MIGRATION_ID && $migrationId != self::DOALWAYS_MIGRATION_ID)
 				{

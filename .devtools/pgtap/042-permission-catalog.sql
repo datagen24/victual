@@ -14,7 +14,7 @@
 
 BEGIN;
 
-SELECT plan(52);
+SELECT plan(55);
 
 -- Part 1: the tree --------------------------------------------------------------------------------
 
@@ -84,6 +84,7 @@ INSERT INTO users (id, username, password) VALUES
 INSERT INTO user_roles (user_id, role_id) SELECT v.u, r.id FROM (VALUES (9701, 'ADULT'), (9702, 'CHILD'), (9703, 'GUEST'), (9707, 'ADMIN')) v(u, code) JOIN roles r ON r.code = v.code;
 INSERT INTO user_permissions (user_id, permission_id) SELECT v.u, p.id FROM (VALUES (9704, 'MASTER_DATA_EDIT'), (9705, 'TASKS')) v(u, name) JOIN permission_hierarchy p ON p.name = v.name;
 INSERT INTO api_keys (id, api_key, user_id) VALUES (9701, 'p42-key-adult', 9701), (9704, 'p42-key-mde', 9704);
+INSERT INTO api_keys (id, api_key, user_id) VALUES (9706, 'p42-key-empty', 9706), (9708, 'p42-key-missing', 9708);
 INSERT INTO roles (code, name) VALUES ('P42_MDE_ONLY', 'p42 master data only');
 INSERT INTO role_permissions (role_id, permission_id) SELECT r.id, p.id FROM roles r, permission_hierarchy p WHERE r.code = 'P42_MDE_ONLY' AND p.name = 'MASTER_DATA_EDIT';
 
@@ -102,6 +103,17 @@ SELECT is((SELECT COUNT(*)::INTEGER FROM users u WHERE NOT EXISTS (
 	'rehearsal: every existing user is granted USERFIELDS_READ directly');
 
 CREATE TEMPORARY TABLE d AS SELECT * FROM permission_upgrade_differences((SELECT s FROM snap), permission_catalog_gates());
+SELECT is((SELECT count(*)::INTEGER FROM d WHERE principal_kind = 'api_key' AND principal_id = 9708), 0,
+	'a missing owner had no access to the open reads');
+SELECT set_eq($$ SELECT permission_name FROM permission_principal_sets() WHERE principal_kind = 'api_key' AND principal_id = 9706 $$,
+	ARRAY['USERFIELDS_READ', 'USERENTITIES_READ'], 'an existing owner with no grants keeps both reads');
+INSERT INTO users (id, username, password) VALUES (9708, 'p42-new-owner', 'x');
+INSERT INTO user_permissions (user_id, permission_id) SELECT 9708, id FROM permission_hierarchy WHERE name = 'USERFIELDS_READ';
+SELECT is((SELECT change FROM permission_upgrade_differences((SELECT s FROM snap), permission_catalog_gates())
+	WHERE principal_kind = 'api_key' AND principal_id = 9708 AND permission_name = 'USERFIELDS_READ'), 'gained',
+	'a formerly ownerless key acquiring an open read is an unexpected gain');
+DELETE FROM user_permissions WHERE user_id = 9708;
+DELETE FROM users WHERE id = 9708;
 
 SELECT is((SELECT COUNT(*)::INTEGER FROM d WHERE permission_name NOT IN ('TASKS_DELETE', 'SYSTEM_INFO_READ')), 0,
 	'rehearsal: the only differences are plan 42''s two intentional changes');

@@ -245,6 +245,10 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 	{
 		$db = self::Pdo();
 		self::UndoMigration();
+		// Deleting a user in 0.5.5 could leave keys behind. They must survive
+		// both the refusal and a retry without obscuring a real catalog error.
+		$db->exec("INSERT INTO api_keys (api_key, user_id) VALUES ('removed-owner', 9899)");
+		$keyTable = $db->query("SELECT 'api_keys'::regclass::oid")->fetchColumn();
 		// A tree the catalog does not expect: PRODUCTS_READ already exists, under the wrong parent.
 		$db->exec("INSERT INTO permission_hierarchy (name, parent) SELECT 'PRODUCTS_READ', id FROM permission_hierarchy WHERE name = 'MASTER_DATA_EDIT'");
 		$before = $db->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn();
@@ -262,12 +266,16 @@ class PermissionCatalogMigrationTest extends PgsqlSchemaTestCase
 		self::assertNotNull($failure, 'The migration refused');
 		self::assertStringContainsString('PRODUCTS_READ (expected under STOCK_VIEW, found under MASTER_DATA_EDIT)', $failure->getMessage());
 		self::assertSame(0, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 320')->fetchColumn(), '0320 is not recorded');
+		self::assertSame($keyTable, $db->query("SELECT 'api_keys'::regclass::oid")->fetchColumn());
 		self::assertSame($before, $db->query('SELECT COUNT(*) FROM permission_hierarchy')->fetchColumn(), 'The tree is as it was: the transaction rolled back');
 		self::assertSame(0, (int)$db->query("SELECT COUNT(*) FROM roles WHERE code = 'HOUSEHOLD_MANAGER'")->fetchColumn(), 'No household manager was left behind');
 
 		// Put it right and let the runner finish, so the class leaves a migrated schema.
 		$db->exec("DELETE FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'");
 		DatabaseMigrationService::GetInstance()->MigrateDatabase();
+		self::assertSame($keyTable, $db->query("SELECT 'api_keys'::regclass::oid")->fetchColumn());
+		self::assertSame(9899, (int)$db->query("SELECT user_id FROM api_keys WHERE api_key = 'removed-owner'")->fetchColumn());
+		self::assertSame(1, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 320')->fetchColumn());
 		self::assertSame(1, (int)$db->query('SELECT COUNT(*) FROM migrations WHERE migration = 320')->fetchColumn());
 	}
 
