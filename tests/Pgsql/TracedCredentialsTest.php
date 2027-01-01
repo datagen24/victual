@@ -477,6 +477,31 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testRefusedConversionCreateTracesNoMutationOrUnitNames(): void
+	{
+		$pdo = self::Pdo();
+		$ids = [];
+		foreach (['first', 'second', 'third'] as $name)
+		{
+			$ids[] = (int)$pdo->query("INSERT INTO quantity_units (name) VALUES ('private measure $name') RETURNING id")->fetchColumn();
+		}
+		[$a, $b, $c] = $ids;
+		$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($b, $c, power(2::float8, 511))");
+		$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN], 'body' => [
+			'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512,
+		]];
+		[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'POST', '/api/objects/quantity_unit_conversions', $spec, false));
+		$this->assertSame(400, $response['status'], $response['body']);
+		$this->AssertHoldsNoCredential($log);
+		$this->assertStringNotContainsString('private measure', $log);
+		$operation = 'create_quantity_unit_conversion';
+		$forward = (int)$pdo->query('SELECT last_value - 1 FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		$this->assertSame([
+			[$operation, 'enter', []],
+			[$operation, 'exit', ['id' => $forward, 'ok' => false]],
+		], self::ConversionEvents($response, $log, $operation, 'qu_conversions_custom_constraint_ins'));
+	}
+
 	public function testRefusedConversionDeleteTracesNoMutationOrUnitNames(): void
 	{
 		$pdo = self::Pdo();

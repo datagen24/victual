@@ -533,7 +533,7 @@ that is new or changed since 0322 names the issue instead.
 | `assert_product_nesting_level` | function | #1181 | `013-product-nesting-guard.sql`, `078-product-numbers.sql` |
 | `update_conversion_factor`, `update_conversion_fields` | function | #1181 | `081-conversion-factor.sql` |
 | `assert_conversion_update_unique`, `trg_qu_conversions_custom_constraint_UPD` (trigger `qu_conversions_custom_constraint_UPD`) | function + trigger | #1181 | `081-conversion-factor.sql` |
-| `create_quantity_unit_conversion` | function | #1181 | `082-conversion-create.sql` |
+| `create_quantity_unit_conversion`, `conversion_create_refusal`, `check_conversion_ranges`, `conversion_insert_units` | functions | #1181 | `082-conversion-create.sql` |
 | `resolve_conversion_graph`, `resolve_quantity_unit_conversions`, `quantity_unit_conversions_resolved` | functions and view | #1181 | `083-conversion-projection.sql` |
 | `lock_conversion_insert_paths`, `assert_conversion_insert_unique`, `trg_qu_conversions_custom_constraint_INS` (trigger `qu_conversions_custom_constraint_INS`) | function + trigger | #1181 | `082-conversion-create.sql` |
 | `stock_booking_event_facts` | function | #1171 | `068-stock-booking-event.sql`, `scaling/017-stock-booking-event.sql` |
@@ -553,7 +553,8 @@ that is new or changed since 0322 names the issue instead.
 | `delete_quantity_unit_conversion`, `conversion_range_refusal`, `lock_conversion_delete_paths` | function | #1181 | `084-conversion-delete.sql` |
 | `refresh_conversion_paths` | function | #1181 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |
-| `trg_quantity_unit_conversions_INS`, `trg_quantity_unit_conversions_UPD`, `trg_quantity_unit_conversions_DEL` (refuse an out-of-range factor) | function | redefined 0318 | `040-conversion-chain-range.sql` |
+| `trg_quantity_unit_conversions_UPD` | function | #1181 | `040-conversion-chain-range.sql`, `082-conversion-create.sql` |
+| `trg_quantity_unit_conversions_INS`, `trg_quantity_unit_conversions_DEL` (refuse an out-of-range factor) | function | redefined 0318 | `040-conversion-chain-range.sql` |
 | `victual_barcode_canonicalize` | function | 0319 | `041-barcode-canonicalize.sql` |
 | `victual_gs1_check_digit` | function | 0319 | `041-barcode-canonicalize.sql` |
 | `permission_catalog_leaves` | function | 0320 | `042-permission-catalog.sql` |

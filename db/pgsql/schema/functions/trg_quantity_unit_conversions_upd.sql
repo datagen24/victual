@@ -34,6 +34,13 @@ BEGIN
 		AND product_id IS NOT DISTINCT FROM OLD.product_id
 		AND id <> NEW.id;
 
+	-- A move can add an edge to a POST's graph without touching any of
+	-- its existing rows. Join the insert locks after updating the inverse
+	-- and before taking any cache locks.
+	IF OLD.from_qu_id <> NEW.from_qu_id OR OLD.to_qu_id <> NEW.to_qu_id THEN
+		PERFORM public.lock_conversion_insert_paths(NEW.from_qu_id, NEW.to_qu_id);
+	END IF;
+
 	-- A shared endpoint selects both direct directions of the old pair.
 	disjoint := OLD.from_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id)
 		AND OLD.to_qu_id NOT IN (NEW.from_qu_id, NEW.to_qu_id);

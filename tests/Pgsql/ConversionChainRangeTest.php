@@ -91,9 +91,9 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 	}
 
 	/** One request through the real middleware as the ADMIN caller, in its own process. */
-	private static function send(string $method, string $path, ?array $body = null, array $environment = [], ?callable $whileRunning = null): array
+	private static function send(string $method, string $path, ?array $body = null, array $environment = [], ?callable $whileRunning = null, bool $logErrors = false): array
 	{
-		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
+		$spec = ['logErrors' => $logErrors, 'method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
 		if ($body !== null)
 		{
 			$spec['body'] = $body;
@@ -126,6 +126,10 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 			$result['body'] = json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR);
 		}
 
+		if ($logErrors)
+		{
+			$result['stderr'] = $errors;
+		}
 		return $result;
 	}
 
@@ -411,6 +415,51 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::touching([$from, $to]));
 	}
 
+	public function testCreateRollsBackAnInvalidResultAndADeferredRangeBackstop(): void
+	{
+		[$a, $b] = array_map(self::unit(...), ['A', 'B']);
+		$product = self::productStockedIn($b);
+		$before = self::touching([$a, $b]);
+		$send = static fn () => self::send('POST', '/api/objects/quantity_unit_conversions', [
+			'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2, 'product_id' => $product,
+		], logErrors: true);
+
+		$migrator = self::MigratorPdo();
+		$original = $migrator->query("SELECT pg_get_functiondef('public.create_quantity_unit_conversion'::regproc)")->fetchColumn();
+		try
+		{
+			$migrator->exec(str_replace('to_jsonb(created_id)', 'to_jsonb(false)', $original, $count));
+			self::assertSame(1, $count);
+			$response = $send();
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database returned an invalid domain operation result', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec($original);
+		}
+
+		$migrator->exec("CREATE FUNCTION fail_conversion_create() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'Private diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+			CREATE CONSTRAINT TRIGGER fail_conversion_create AFTER INSERT ON quantity_unit_conversions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_conversion_create()");
+		try
+		{
+			$response = $send();
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+			self::assertStringContainsString('quantity_unit_conversion.create', $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertStringNotContainsString('Private diagnostic', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_conversion_create ON quantity_unit_conversions; DROP FUNCTION fail_conversion_create()');
+		}
+	}
+
 	public static function overlappingInserts(): array
 	{
 		return [
@@ -484,17 +533,29 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 			WHERE product_id = $third AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_COLUMN));
 	}
 
-	public function testPostChainSeesTheFactorCommittedDuringTheMergeWait(): void
+	#[\PHPUnit\Framework\Attributes\TestWith(['merge'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['factor'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['move'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['shared'])]
+	public function testPostChainSeesTheFactorCommittedDuringTheWriteWait(string $change): void
 	{
-		[$a, $b, $c] = array_map(self::unit(...), range('A', 'C'));
-		$product = self::productStockedIn($c);
-		$edge = self::conversion($b, $c, 1, $product);
+		[$a, $b, $c, $d, $e] = array_map(self::unit(...), range('A', 'E'));
+		$product = self::productStockedIn($change === 'shared' ? $b : $c);
+		$edge = match ($change)
+		{
+			'move' => self::conversion($d, $e, 1, $product),
+			'shared' => self::conversion($d, $c, 1, $product),
+			default => self::conversion($b, $c, 1, $product),
+		};
 
 		self::$db->beginTransaction();
 		try
 		{
-			self::$db->exec('LOCK TABLE quantity_unit_conversions IN SHARE MODE');
-			self::$db->exec("UPDATE quantity_unit_conversions SET factor = power(2::float8, 511) WHERE id = $edge");
+			if ($change === 'merge')
+			{
+				self::$db->exec('LOCK TABLE quantity_unit_conversions IN SHARE MODE');
+			}
+			self::$db->exec("UPDATE quantity_unit_conversions SET from_qu_id = $b, to_qu_id = $c, factor = power(2::float8, 511) WHERE id = $edge");
 			$before = self::touching([$a, $b, $c]);
 			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
 				'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $product,
