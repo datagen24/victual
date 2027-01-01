@@ -65,3 +65,6 @@ if [[ $result != 0 ]]; then
   grep -E 'did not become ready$| at .*cluster\.mjs:[0-9]+:[0-9]+' "$work/cluster.log" | head -12 >&2 || true
   exit "$result"
 fi
+
+# This permanently revokes one disposable client. Run it after the restore.
+timeout 6m node .devtools/keycloak-config/workload.mjs
