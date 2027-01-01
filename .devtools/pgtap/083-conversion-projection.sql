@@ -1,6 +1,6 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(26);
+SELECT plan(43);
 
 SELECT results_eq($$SELECT attname::text COLLATE "default", format_type(atttypid, atttypmod)
 	FROM pg_attribute WHERE attrelid = 'public.quantity_unit_conversions_resolved'::regclass
@@ -21,6 +21,10 @@ SELECT ok(NOT prosecdef AND provolatile = 's' AND NOT proisstrict AND proretset,
 FROM pg_proc WHERE oid = 'public.resolve_conversion_graph(integer[],integer,integer,double precision,integer)'::regprocedure;
 SELECT ok(NOT has_function_privilege(:'second_login', 'public.resolve_conversion_graph'::regproc, 'EXECUTE'),
 	'an unrelated login cannot execute the graph projection');
+SELECT ok(bool_and(NOT prosecdef AND provolatile = 's' AND NOT proisstrict
+	AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE')),
+	'the replacement resolver and range check are stable invoker functions restricted to the application')
+FROM pg_proc WHERE oid IN ('public.resolve_conversion_change'::regproc, 'public.check_conversion_change'::regproc);
 
 INSERT INTO locations (name) VALUES ('projection shelf') RETURNING id AS shelf \gset
 INSERT INTO quantity_units (id, name, name_plural) VALUES
@@ -30,6 +34,11 @@ INSERT INTO quantity_units (id, name, name_plural) VALUES
 INSERT INTO products (id, name, location_id, qu_id_stock, qu_id_purchase, qu_id_consume, qu_id_price) VALUES
 	(98301, 'projection override', :shelf, 98301, 98301, 98301, 98301),
 	(98302, 'projection global', :shelf, 98301, 98301, 98301, 98301);
+
+SELECT bag_eq($$SELECT from_qu_id, to_qu_id, factor FROM public.resolve_conversion_graph(NULL, 98302, 98305, NULL, 98301)
+	WHERE product_id = 98301 AND from_qu_id <> to_qu_id$$,
+	$$VALUES (98302, 98305, NULL::float8), (98305, 98302, NULL::float8)$$,
+	'the existing projection returns both directions when the proposed factor is NULL');
 
 -- The same three edges exist globally and on product 98301. Product paths
 -- retain the middle units. The global closure exposes only its endpoints.
@@ -131,6 +140,90 @@ SELECT is(pg_temp.projected_insert('{}', 98301), :'after_product_insert'::jsonb,
 	'adding the product pair predicts every resolved row after a product insertion');
 SELECT is(rows, :'original'::jsonb, 'rolling back the insertions restores the complete view') FROM resolver_snapshot;
 
+-- Each endpoint pair below has a single route before and after the move.
+INSERT INTO quantity_units (id, name) SELECT g, 'projection ' || g FROM generate_series(98321, 98325) g;
+INSERT INTO products (id, name, location_id, qu_id_stock, qu_id_purchase, qu_id_consume, qu_id_price)
+VALUES (98321, 'projection disjoint move', :shelf, 98321, 98321, 98321, 98321);
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES
+	(98321, 98322, 2), (98322, 98323, 3), (98321, 98324, 5);
+CREATE TEMP VIEW disjoint_routes AS SELECT to_qu_id, factor FROM public.quantity_unit_conversions_resolved
+WHERE product_id = 98321 AND from_qu_id = 98321 AND to_qu_id IN (98323, 98325);
+SELECT results_eq('TABLE disjoint_routes', 'VALUES (98323, 6::float8)',
+	'the stock unit reaches the old endpoint before the move');
+SELECT array_agg(id) AS moving_ids FROM quantity_unit_conversions
+WHERE (from_qu_id, to_qu_id) IN ((98322, 98323), (98323, 98322)) \gset
+SELECT jsonb_agg(to_jsonb(r) ORDER BY product_id, from_qu_id, to_qu_id) AS projected_move
+FROM public.resolve_conversion_graph(:'moving_ids', 98324, 98325, 1.5, NULL) r \gset
+UPDATE quantity_unit_conversions SET from_qu_id = 98324, to_qu_id = 98325, factor = 1.5
+WHERE from_qu_id = 98322 AND to_qu_id = 98323;
+SELECT is(rows, :'projected_move'::jsonb,
+	'excluding both old directions and adding the new ones predicts every row after a disjoint update') FROM resolver_snapshot;
+SELECT results_eq('TABLE disjoint_routes', 'VALUES (98325, 7.5::float8)',
+	'the stock unit reaches the new endpoint and loses the old one');
+
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor, product_id) VALUES (98304, 98305, 49, 98301);
+SELECT array_agg(id) AS moved_ids FROM quantity_unit_conversions WHERE product_id = 98301
+	AND (from_qu_id, to_qu_id) IN ((98304, 98305), (98305, 98304)) \gset
+-- An update to the product on the inverse preserves the stored forward factor.
+-- The existing projection can represent this pair by starting at its forward end.
+SELECT jsonb_agg(to_jsonb(r) ORDER BY product_id, from_qu_id, to_qu_id) AS projected_product_move
+FROM public.resolve_conversion_graph(:'moved_ids', 98304, 98305, 49, 98302) r \gset
+SELECT jsonb_agg(to_jsonb(r) ORDER BY product_id, from_qu_id, to_qu_id) AS projected_from_inverse
+FROM public.resolve_conversion_change(:'moved_ids', 98305, 98304, 1 / 49::float8, 98302, 49) r \gset
+UPDATE quantity_unit_conversions SET product_id = 98302
+WHERE product_id = 98301 AND from_qu_id = 98305 AND to_qu_id = 98304;
+SELECT is(rows, :'projected_product_move'::jsonb,
+	'moving the product from its inverse preserves both factors and all resolved routes') FROM resolver_snapshot;
+SELECT is(rows, :'projected_from_inverse'::jsonb,
+	'projecting the edited inverse with its stored forward factor predicts every resolved row') FROM resolver_snapshot;
+SELECT ok(factor = 49 AND factor <> 1 / (1 / 49::double precision),
+	'the stored forward factor differs from the reciprocal of the edited inverse')
+FROM quantity_unit_conversions WHERE product_id = 98302 AND from_qu_id = 98304 AND to_qu_id = 98305;
+
+-- A direct global edge hides the longer route. Its replacement uses different
+-- units, so the trigger checks the new endpoints before it checks the old ones.
+INSERT INTO quantity_units (id, name) SELECT g, 'projection ' || g FROM generate_series(98311, 98315) g;
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES
+	(98311, 98313, 1), (98312, 98313, power(2::float8, 511)), (98311, 98312, power(2::float8, 512));
+SELECT array_agg(id) AS shortcut_ids FROM quantity_unit_conversions
+WHERE (from_qu_id, to_qu_id) IN ((98311, 98313), (98313, 98311)) \gset
+SELECT ok((public.check_conversion_ranges(98314, 98315, NULL, :'shortcut_ids', 1, NULL)).ok,
+	'the proposed replacement passes the range check at the new endpoints');
+SELECT ok((public.check_conversion_change(98314, 98315, NULL, :'shortcut_ids', 98314, 98315, 1, NULL, 1)).ok,
+	'the replacement graph passes at the new endpoints');
+SELECT results_eq(format('SELECT * FROM public.check_conversion_change(98311, 98313, NULL, %L, 98314, 98315, 1, NULL, 1)', :'shortcut_ids'),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"projection 98311","to_unit":"projection 98313"}'::jsonb, NULL::jsonb)$$,
+	'checking the old endpoints on the same replacement graph identifies the exposed global chain');
+SELECT results_eq(format('SELECT * FROM public.conversion_range_refusal(98311, 98313, NULL, %L)', :'shortcut_ids'),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"projection 98311","to_unit":"projection 98313"}'::jsonb, NULL::jsonb)$$,
+	'removing the shortcut exposes an invalid chain at the old endpoints');
+SELECT throws_ok($$UPDATE quantity_unit_conversions SET from_qu_id = 98314, to_qu_id = 98315
+	WHERE from_qu_id = 98311 AND to_qu_id = 98313$$, 'VQ952',
+	'This quantity unit conversion would make the conversion from projection 98311 to projection 98313 too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022',
+	'the disjoint update reports the chain at the old endpoints');
+
+-- Two unpaired rows model raw data. UPDATE changes a matching inverse only.
+-- Adding a synthetic inverse here would create 98332→98331→98333 at 2^1023.
+INSERT INTO quantity_units (id, name) SELECT g, 'projection ' || g FROM generate_series(98331, 98333) g;
+INSERT INTO products (id, name, location_id, qu_id_stock, qu_id_purchase, qu_id_consume, qu_id_price)
+VALUES (98331, 'projection orphan', :shelf, 98331, 98331, 98331, 98331);
+SET LOCAL victual.in_quc_ins = '1';
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (98331, 98333, power(2::float8, 512));
+INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (98331, 98332, 1) RETURNING id AS orphan_id \gset
+SET LOCAL victual.in_quc_ins = '0';
+SELECT jsonb_agg(to_jsonb(r) ORDER BY product_id, from_qu_id, to_qu_id) AS projected_orphan
+FROM public.resolve_conversion_change(ARRAY[:orphan_id], 98331, 98332, power(2::float8, -511), NULL, NULL) r \gset
+SELECT ok((public.check_conversion_change(98331, 98332, NULL, ARRAY[:orphan_id],
+	98331, 98332, power(2::float8, -511), NULL, NULL)).ok,
+	'the range check accepts the unpaired update');
+SELECT results_eq(format('SELECT * FROM public.check_conversion_change(98331, 98332, NULL, ARRAY[%s],
+	98331, 98332, power(2::float8, -511), NULL, power(2::float8, 511))', :orphan_id),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"projection 98332","to_unit":"projection 98333"}'::jsonb, NULL::jsonb)$$,
+	'adding the missing inverse would identify an invalid global chain');
+UPDATE quantity_unit_conversions SET factor = power(2::float8, -511) WHERE id = :orphan_id;
+SELECT is(rows, :'projected_orphan'::jsonb,
+	'projecting one direction predicts every row after updating an unpaired conversion') FROM resolver_snapshot;
+
 -- An opaque set-returning function would materialize every row before applying
 -- the caller's product filter. Check that each plan exposes the recursion.
 CREATE FUNCTION pg_temp.plan_shows_recursion(statement text) RETURNS boolean LANGUAGE plpgsql AS $$
@@ -149,6 +242,9 @@ SELECT ok(pg_temp.plan_shows_recursion(format(
 SELECT ok(pg_temp.plan_shows_recursion(
 	'SELECT factor FROM public.resolve_conversion_graph(NULL, 98304, 98305, 1.5, 98301) WHERE product_id = 98301'),
 	'the graph projection also inlines when adding a proposed pair');
+SELECT ok(pg_temp.plan_shows_recursion(
+	'SELECT factor FROM public.resolve_conversion_change(ARRAY[1], 98304, 98305, 49, 98301, NULL) WHERE product_id = 98301'),
+	'the replacement resolver inlines when projecting a single direction');
 
 SELECT * FROM finish();
 ROLLBACK;
