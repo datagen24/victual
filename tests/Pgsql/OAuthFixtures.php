@@ -291,6 +291,23 @@ trait OAuthFixtures
 		self::assertStringContainsString($reason, $response['json']['error_message'], $message);
 	}
 
+	/** @return int The backend that waits for $pid */
+	private static function waitForBlockedBy(int $pid): int
+	{
+		$waiting = self::$db->prepare('SELECT max(pid) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
+		for ($i = 0; $i < 500; $i++)
+		{
+			$waiting->execute([$pid]);
+			$blocked = (int)$waiting->fetchColumn();
+			if ($blocked > 0)
+			{
+				return $blocked;
+			}
+			usleep(20000);
+		}
+		self::fail('the request did not wait for the open transaction');
+	}
+
 	private static function Number(string $sql): int
 	{
 		return (int)self::$db->query($sql)->fetchColumn();
