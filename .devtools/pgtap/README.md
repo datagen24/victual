@@ -534,7 +534,7 @@ that is new or changed since 0322 names the issue instead.
 | `update_conversion_factor`, `update_conversion_fields` | function | #1181 | `081-conversion-factor.sql` |
 | `assert_conversion_update_unique`, `trg_qu_conversions_custom_constraint_UPD` (trigger `qu_conversions_custom_constraint_UPD`) | function + trigger | #1181 | `081-conversion-factor.sql` |
 | `create_quantity_unit_conversion` | function | #1181 | `082-conversion-create.sql` |
-| `resolve_quantity_unit_conversions`, `quantity_unit_conversions_resolved` | function and view | #1181 | `083-conversion-projection.sql` |
+| `resolve_conversion_graph`, `resolve_quantity_unit_conversions`, `quantity_unit_conversions_resolved` | functions and view | #1181 | `083-conversion-projection.sql` |
 | `assert_conversion_insert_unique`, `trg_qu_conversions_custom_constraint_INS` (trigger `qu_conversions_custom_constraint_INS`) | function + trigger | #1181 | `082-conversion-create.sql` |
 | `stock_booking_event_facts` | function | #1171 | `068-stock-booking-event.sql`, `scaling/017-stock-booking-event.sql` |
 | `stock_booking_idempotency_keys` primary key and checks, `stock_log_transaction_id_idx` | table, constraints, indexes | 0314 | `037-stock-booking-idempotency-keys.sql` |
