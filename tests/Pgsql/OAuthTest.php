@@ -123,9 +123,11 @@ class OAuthTest extends PgsqlSchemaTestCase
 			$response = self::send($method, $path, $headers);
 			self::assertSame(400, $response['status'], $path);
 			self::assertStringContainsString('error="invalid_request"', $response['challenge']);
+			self::assertSame(['application/json'], $response['headers']['Content-Type']);
+			self::assertSame(['error_message'], array_keys($response['json']));
 		}
 
-		self::assertSame(401, self::withToken(self::token(self::ALL_SCOPES), 'POST', '/api/labels/jobs/claim')['status'], 'a worker route takes no token');
+		self::assertSame(401, self::withToken(self::token(self::ALL_SCOPES), 'POST', '/api/labels/jobs/claim')['status'], 'a worker route refuses a delegated token');
 	}
 
 	/** Another Authorization scheme is left alone, and a token opens no rendered page. */
@@ -1195,6 +1197,8 @@ class OAuthTest extends PgsqlSchemaTestCase
 		$response = self::withToken(self::token());
 		self::assertSame(503, $response['status'], $response['body']);
 		self::assertSame(['60'], $response['headers']['Retry-After']);
+		self::assertSame(['application/json'], $response['headers']['Content-Type']);
+		self::assertSame(['error_message'], array_keys($response['json']));
 		self::assertStringContainsString('could not be read', $response['errors'], 'the reason is logged');
 		self::assertStringNotContainsString('HTTP 404', $response['body'], 'and not told to the caller');
 		self::assertSame(503, self::withToken(self::token())['status']);
