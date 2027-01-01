@@ -43,6 +43,7 @@ KNOWN = [
     ("public/viewjs/labeltemplateeditor.js", {"labelservices"}),
     ("public/*.js", set()),
     ("public/*.css", set()),
+    ("mcp/tests/fixtures/role-tools.json", {"mcpauth"}),
     ("mcp/*", set()),
     ("nix/*", set()),
     ("flake.*", set()),

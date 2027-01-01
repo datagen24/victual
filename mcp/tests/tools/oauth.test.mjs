@@ -584,26 +584,73 @@ test("each tool asks only for the scopes of its required operations", () => {
   }
 });
 
-test("all tools respect the key ceiling and OAuth lists only tools the user could reach", async () => {
+async function enableAllTools() {
   await sidecar.close();
   sidecar = buildServer({ ...config, MCP_ENABLED_TOOLS: Object.keys(required) });
   await sidecar.listen();
   base = "http://127.0.0.1:" + sidecar.httpServer.address().port;
+}
+
+const toolNames = async (credential) => (await result(await list(credential))).tools.map((tool) => tool.name);
+
+test("all tools respect the key ceiling and OAuth lists only tools the user could reach", async () => {
+  await enableAllTools();
   const token = await idp.mint();
   const all = [...new Set(Object.values(required).flatMap(([, grants]) => grants))];
-  const names = async (credential) => (await result(await list(credential))).tools.map((tool) => tool.name);
   for (const missing of [null, ...all]) {
     const held = all.filter((name) => name !== missing);
     const expected = Object.keys(required).filter((name) => !required[name][1].includes(missing));
     victual.state.capabilities = { key_type: "mcp", read_only: false, permissions: held, user_permissions: all };
-    assert.deepEqual(await names("abc"), expected, "key without " + missing);
+    assert.deepEqual(await toolNames("abc"), expected, "key without " + missing);
     victual.state.capabilities = { key_type: null, read_only: true, permissions: [], user_permissions: held };
-    assert.deepEqual(await names(token), expected, "user without " + missing);
+    assert.deepEqual(await toolNames(token), expected, "user without " + missing);
   }
   victual.state.capabilities = { key_type: "mcp", read_only: true, permissions: all };
-  assert.deepEqual(await names("abc"), Object.keys(required).filter((name) => required[name][0].every((scope) => scope === READ_SCOPE)));
+  assert.deepEqual(await toolNames("abc"), Object.keys(required).filter((name) => required[name][0].every((scope) => scope === READ_SCOPE)));
   victual.state.capabilities = { key_type: "mcp", read_only: false, permissions: ["STOCK_VIEW", "MASTER_DATA_ADD", "STOCK_EDIT"] };
-  assert.deepEqual(await names("abc"), []);
+  assert.deepEqual(await toolNames("abc"), []);
+});
+
+test("the five household roles see their own tools and only eligible calls ask for consent", async () => {
+  await enableAllTools();
+  // McpAuthTest checks these permissions against each role's real /api/user/capabilities response.
+  const matrix = JSON.parse(await readFile(new URL("../fixtures/role-tools.json", import.meta.url), "utf8"));
+  assert.deepEqual(matrix.flatMap((group) => group.tools).sort(), Object.keys(required).sort());
+  assert.deepEqual(new Set(matrix.flatMap((group) => group.permissions)), new Set(Object.values(required).flatMap(([, grants]) => grants)));
+  for (const role of ["ADMIN", "HOUSEHOLD_MANAGER", "ADULT", "CHILD", "GUEST"]) {
+    await check(role, async () => {
+      const groups = matrix.filter((group) => group.roles.includes(role));
+      const permissions = groups.flatMap((group) => group.permissions);
+      const expected = groups.flatMap((group) => group.tools).sort();
+      const reads = expected.filter((name) => required[name][0].every((scope) => scope === READ_SCOPE));
+      victual.state.capabilities = { key_type: "mcp", read_only: false, permissions };
+      assert.deepEqual((await toolNames("abc")).sort(), expected);
+      victual.state.capabilities.read_only = true;
+      assert.deepEqual((await toolNames("abc")).sort(), reads);
+
+      const token = await idp.mint();
+      victual.state.capabilities = { key_type: null, read_only: true, permissions: [], user_permissions: permissions };
+      assert.deepEqual((await toolNames(token)).sort(), expected);
+      assert.equal((await result(await overview(token))).isError, undefined);
+      for (const [name, args, scope] of [
+        ["add_to_shopping_list", { product_id: 1 }, "victual:shopping"],
+        ["purchase_product", { product_id: 1, amount: 1 }, "victual:stock"],
+        ["create_location", { name: "Pantry" }, "victual:catalog"],
+      ]) {
+        victual.state.requests.length = 0;
+        const response = await call(name, args, token);
+        if (expected.includes(name)) {
+          assert.equal(response.status, 403, name);
+          assert.ok(response.headers.get("www-authenticate").endsWith(`scope="victual:read.base ${scope}"`), name);
+          assert.deepEqual(victual.state.requests.map(({ path }) => path), ["/api/user/capabilities"]);
+        } else {
+          // Victual refuses the write. Asking for more scope cannot change the user's role.
+          assert.equal(response.status, 200, name);
+          assert.equal((await result(response)).isError, true, name);
+        }
+      }
+    });
+  }
 });
 
 test("write-only tokens reach the write route without a read challenge or name lookup", async () => {

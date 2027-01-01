@@ -1,0 +1,35 @@
+[
+  {
+    "roles": ["ADMIN", "HOUSEHOLD_MANAGER", "ADULT", "CHILD", "GUEST"],
+    "permissions": [
+      "STOCK_ENTRIES_READ", "PRODUCTS_READ", "QUANTITY_UNITS_READ", "PRODUCT_BARCODES_READ",
+      "LOCATIONS_READ", "PRODUCT_SUBSTITUTIONS_READ", "RECIPES_READ", "RECIPE_INGREDIENTS_READ",
+      "RECIPE_NESTINGS_READ", "PRODUCT_GROUPS_READ", "STOCK_JOURNAL_READ"
+    ],
+    "tools": [
+      "stock_overview", "expiring_soon", "missing_products", "find_product", "recipes_i_can_cook",
+      "list_locations", "list_quantity_units", "list_product_groups", "lookup_barcode", "recent_transactions"
+    ]
+  },
+  {
+    "roles": ["ADMIN", "HOUSEHOLD_MANAGER", "ADULT", "CHILD"],
+    "permissions": [
+      "SHOPPING_LIST_ITEMS_READ", "SHOPPING_LIST_ITEMS_CREATE", "SHOPPING_LIST_ITEMS_UPDATE",
+      "STOCK_CONSUME", "STOCK_OPEN"
+    ],
+    "tools": ["shopping_list", "add_to_shopping_list", "check_off_shopping_list_item", "consume_product", "open_product"]
+  },
+  {
+    "roles": ["ADMIN", "HOUSEHOLD_MANAGER", "ADULT"],
+    "permissions": ["STOCK_PURCHASE", "STOCK_INVENTORY", "STOCK_TRANSFER", "STOCK_BOOKINGS_UNDO", "STOCK_ENTRIES_UPDATE"],
+    "tools": ["purchase_product", "inventory_product", "transfer_product", "undo_transaction", "set_due_date"]
+  },
+  {
+    "roles": ["ADMIN", "HOUSEHOLD_MANAGER"],
+    "permissions": [
+      "PRODUCTS_CREATE", "PRODUCTS_UPDATE", "LOCATIONS_CREATE", "QUANTITY_UNITS_CREATE",
+      "PRODUCT_GROUPS_CREATE", "PRODUCT_BARCODES_CREATE"
+    ],
+    "tools": ["create_product", "update_product", "create_location", "create_quantity_unit", "create_product_group", "add_barcode"]
+  }
+]

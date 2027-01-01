@@ -8,7 +8,7 @@ import unittest
 from select_checks import KNOWN, RUNNER, SOURCE_READERS, all_phases, build_map, changed_suites, phases_for, read_map, select, select_jobs, suites
 
 ROOT = Path(__file__).resolve().parents[2]
-PHASES = ["stock", "rbac", "helperunits", "labels"]
+PHASES = ["stock", "rbac", "helperunits", "labels", "mcpauth"]
 MAP = {
     "phases": PHASES,
     "shared": {"services/DatabaseService.php"},
@@ -51,6 +51,11 @@ class SelectPhasesTests(unittest.TestCase):
     def test_permission_diagram_and_source_select_the_catalog_test(self):
         for path in ("docs/diagrams/permission-tree.html", ".devtools/diagrams/permissions.tsv"):
             self.assertEqual(chosen(path), ["rbac"])
+
+    def test_shared_role_tools_fixture_runs_both_consumers(self):
+        path = "mcp/tests/fixtures/role-tools.json"
+        self.assertEqual(chosen(path), ["mcpauth"])
+        self.assertTrue(select_jobs([path], MAP)["mcp"])
 
     def test_changes_no_phase_depends_on(self):
         self.assertEqual(chosen("README.md", "docs/plans/1.md"), [])

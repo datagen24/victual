@@ -1086,15 +1086,20 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 		self::assertSame([], self::DurableNames($backend, 'userfiles'), 'Nothing was stored');
 	}
 
-	public function testFilePermissionsSeparateUploadReadAndDelete(): void
+	private static function fileCases(): array
 	{
-		$cases = [
+		return [
 			'productpictures' => ['PRODUCT_PICTURES', 'picture.png', self::$png],
 			'recipepictures' => ['RECIPE_PICTURES', 'recipe.png', self::$png],
 			'equipmentmanuals' => ['EQUIPMENT_MANUALS', 'manual.pdf', self::$pdf],
 			'userfiles' => ['USERFILES', 'attachment.txt', 'an attached note, in plain text and nothing else'],
 			'userpictures' => ['USER_PICTURES', 'avatar.png', self::$png]
 		];
+	}
+
+	public function testFilePermissionsSeparateUploadReadAndDelete(): void
+	{
+		$cases = self::fileCases();
 		self::assertEqualsCanonicalizing(array_keys($cases), array_keys(FilesApiController::GROUP_WRITE_PERMISSIONS));
 		$storage = self::Storage('filesystem', array_keys($cases));
 		foreach ($cases as $group => [$resource, $name, $body])
@@ -1126,6 +1131,56 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 			$this->expectStatus($read, 403, "$group delete cannot read");
 			$this->expectStatus($delete, 204, "$group delete");
 			self::assertFalse($storage->Exists($group, $name));
+		}
+	}
+
+	public function testHouseholdRolesReadUploadAndDeleteFiles(): void
+	{
+		$cases = self::fileCases();
+		// An avatar owned by someone else excludes the self-editor exception.
+		self::$db->prepare("INSERT INTO users(id, username, password, picture_file_name) VALUES (9121, 'role-avatar-owner', 'fixture', ?)")
+			->execute([$cases['userpictures'][1]]);
+		$all = array_keys($cases);
+		$pictures = ['productpictures', 'recipepictures'];
+		$household = [...$pictures, 'equipmentmanuals', 'userpictures'];
+		// An unattached userfile can be uploaded and deleted by the manager. Only ADMIN can read it.
+		$roles = [
+			'ADMIN' => [$all, $all],
+			'HOUSEHOLD_MANAGER' => [$household, [...$pictures, 'equipmentmanuals', 'userfiles']],
+			'ADULT' => [$household, ['recipepictures', 'equipmentmanuals']],
+			'CHILD' => [$pictures, []],
+			'GUEST' => [$pictures, []],
+		];
+		foreach ($roles as $role => [$reads, $writes])
+		{
+			self::grant([]);
+			$assign = self::$db->prepare('INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE code = ? AND builtin = 1');
+			$assign->execute([self::CALLER_ID, $role]);
+			self::assertSame(1, $assign->rowCount(), $role);
+			$storage = self::Storage('database', $all);
+			foreach ($cases as $group => [, $name, $body])
+			{
+				$args = ['group' => $group, 'fileName' => base64_encode($name)];
+				$write = in_array($group, $writes, true);
+				$read = in_array($group, $reads, true);
+				$this->expectStatus(fn () => self::$files->UploadFile(self::requestWithRawBody('PUT', $body), new Response(), $args),
+					$write ? 204 : 403, "$role uploads $group");
+				self::assertSame($write ? $body : null, self::DurableBytes('database', $group, $name), "$role uploads $group");
+				if (!$write)
+				{
+					// Exercise both remaining operations on a file that exists.
+					$storage->Write($group, $name, $body);
+				}
+				$served = $this->expectStatus(fn () => self::$files->ServeFile(self::request(), new Response(), $args),
+					$read ? 200 : 403, "$role reads $group");
+				if ($read)
+				{
+					self::assertSame($body, (string)$served->getBody(), "$role reads $group");
+				}
+				$this->expectStatus(fn () => self::$files->DeleteFile(self::request('DELETE'), new Response(), $args),
+					$write ? 204 : 403, "$role deletes $group");
+				self::assertSame($write ? null : $body, self::DurableBytes('database', $group, $name), "$role deletes $group");
+			}
 		}
 	}
 

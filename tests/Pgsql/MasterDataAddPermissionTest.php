@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\EntityWritePolicy;
 use Victual\Services\ApiKeyService;
@@ -65,6 +66,9 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 			9722 => ['values', ['USERFIELD_VALUES_UPDATE'], []],
 			9723 => ['field-editor', ['USERFIELDS_UPDATE', 'LOCATIONS_READ'], []],
 			9724 => ['field-mover', ['USERFIELDS_UPDATE', 'USEROBJECTS_READ', 'PRODUCTS_READ', 'LOCATIONS_READ'], []],
+			9725 => ['role-admin', [], ['ADMIN']],
+			9726 => ['manager', [], ['HOUSEHOLD_MANAGER']],
+			9727 => ['guest', [], ['GUEST']],
 		];
 		foreach ($callers as $id => [$name, $permissions, $roles])
 		{
@@ -75,7 +79,9 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 			}
 			foreach ($roles as $role)
 			{
-				self::$db->prepare('INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE code = ? AND builtin = 1')->execute([$id, $role]);
+				$assign = self::$db->prepare('INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE code = ? AND builtin = 1');
+				$assign->execute([$id, $role]);
+				self::assertSame(1, $assign->rowCount(), $role);
 			}
 			self::$keys[$name] = self::issueKey($id);
 		}
@@ -176,6 +182,7 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 			'products' => ['name' => $tag, 'location_id' => self::$locationId, 'qu_id_stock' => self::$unitId, 'qu_id_purchase' => self::$unitId, 'qu_id_consume' => self::$unitId, 'qu_id_price' => self::$unitId],
 			'product_barcodes' => ['product_id' => self::insertProduct("$tag product"), 'barcode' => $tag],
 			'chores' => ['name' => $tag, 'period_type' => 'manually'],
+			'userentities' => ['name' => $tag, 'caption' => $tag],
 			default => ['name' => $tag],
 		};
 	}
@@ -425,32 +432,83 @@ class MasterDataAddPermissionTest extends PgsqlSchemaTestCase
 		self::assertSame($tasks, self::tableCount('tasks'), 'No task row was written');
 	}
 
-	/** The built-in Adult role creates and edits chores and tasks and can delete only tasks. */
-	public function testTheAdultRoleCreatesAndEditsChoresAndTasks(): void
+	/** Plan 42. Each letter grants create, read, update or delete on the named entity. */
+	public static function householdObjects(): iterable
 	{
-		foreach (['chores', 'tasks'] as $entity)
+		$callers = ['role-admin', 'manager', 'adult', 'child', 'guest'];
+		$access = [
+			'products' =>           ['CRUD', 'CRUD', 'R',    'R',   'R'],
+			'locations' =>          ['CRUD', 'CRUD', 'R',    'R',   'R'],
+			'shopping_locations' => ['CRUD', 'CRUD', 'R',    'R',   'R'],
+			'shopping_lists' =>     ['CRUD', 'CRUD', 'CRUD', 'CRU', ''],
+			'chores' =>             ['CRUD', 'CRUD', 'CRU',  'R',   ''],
+			'tasks' =>              ['CRUD', 'CRUD', 'CRUD', 'R',   ''],
+			'userentities' =>       ['CRUD', 'R',    'R',    'R',   'R'],
+		];
+		foreach ($access as $entity => $operations)
 		{
-			$create = self::send('POST', "/api/objects/$entity", 'adult', self::createBody($entity, "adult $entity"));
-			self::assertSame(200, $create['status'], "The Adult role creates $entity: " . json_encode($create['body']));
-			$edit = self::send('PUT', "/api/objects/$entity/" . (int)$create['body']['created_object_id'], 'adult', ['name' => "adult edited $entity"]);
-			self::assertSame(204, $edit['status'], "The Adult role edits $entity");
-			$delete = self::send('DELETE', "/api/objects/$entity/" . (int)$create['body']['created_object_id'], 'adult');
-			self::assertSame($entity === 'tasks' ? 204 : 403, $delete['status'], $entity);
+			foreach (array_combine($callers, $operations) as $caller => $allowed)
+			{
+				yield "$caller $entity" => [$caller, $entity, $allowed];
+			}
 		}
 	}
 
-	/** The built-in Child role gets 403 naming the missing leaf when it creates or edits chores and tasks, and nothing is written or changed. */
-	public function testTheChildRoleCannotCreateOrEditChoresAndTasks(): void
+	#[DataProvider('householdObjects')]
+	public function testHouseholdRoleObjectAccess(string $caller, string $entity, string $allowed): void
 	{
-		foreach (['chores' => 'CHORES', 'tasks' => 'TASKS'] as $entity => $permission)
+		$path = "/api/objects/$entity";
+		$tag = str_replace('-', '_', "{$caller}_$entity");
+		$resource = self::resource($entity);
+		$create = self::send('POST', $path, $caller, self::createBody($entity, $tag));
+		if (str_contains($allowed, 'C'))
 		{
-			$tag = "child $entity";
-			self::assertRefused(self::send('POST', "/api/objects/$entity", 'child', self::createBody($entity, $tag)), $permission . '_CREATE', "The Child role must not create $entity");
+			self::assertSame(200, $create['status'], json_encode($create['body']));
+			$id = (int)$create['body']['created_object_id'];
+		}
+		else
+		{
+			self::assertRefused($create, $resource . '_CREATE', $tag);
 			self::assertSame(0, self::rowCount($entity, $tag));
+			$id = self::seedRow($entity, $tag);
+		}
 
-			$id = self::seedRow($entity, "$tag target");
-			self::assertRefused(self::send('PUT', "/api/objects/$entity/$id", 'child', ['name' => "$tag edited"]), $permission . '_UPDATE', "The Child role must not edit $entity");
-			self::assertSame(1, self::rowCount($entity, "$tag target"));
+		$row = "$path/$id";
+		$storedName = fn () => self::$db->query("SELECT name FROM $entity WHERE id = $id")->fetchColumn();
+		self::assertSame($tag, $storedName());
+		$read = self::send('GET', $row, $caller);
+		if (str_contains($allowed, 'R'))
+		{
+			self::assertSame(200, $read['status'], json_encode($read['body']));
+			self::assertSame($tag, $read['body']['name']);
+		}
+		else
+		{
+			self::assertRefused($read, $resource . '_READ', $tag);
+		}
+
+		$edit = self::send('PUT', $row, $caller, ['name' => $tag . '_edited']);
+		if (str_contains($allowed, 'U'))
+		{
+			self::assertSame(204, $edit['status'], json_encode($edit['body']));
+			$tag .= '_edited';
+		}
+		else
+		{
+			self::assertRefused($edit, $resource . '_UPDATE', $tag);
+		}
+		self::assertSame($tag, $storedName());
+
+		$delete = self::send('DELETE', $row, $caller);
+		if (str_contains($allowed, 'D'))
+		{
+			self::assertSame(204, $delete['status'], json_encode($delete['body']));
+			self::assertFalse($storedName());
+		}
+		else
+		{
+			self::assertRefused($delete, $resource . '_DELETE', $tag);
+			self::assertSame($tag, $storedName());
 		}
 	}
 

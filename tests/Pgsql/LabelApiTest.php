@@ -3040,4 +3040,50 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		self::assertSame(200, self::Send('GET', $path, null, self::$operatorKey)['status']);
 	}
 
+	#[Depends('testTemplatesExistForEveryKindThePrintRoutesAccept')]
+	#[Depends('testAdminCreatesAPrinter')]
+	public function testHouseholdRolesSeparatePrintingFromWorkerAndPrinterAdministration(): void
+	{
+		foreach (['ADMIN', 'HOUSEHOLD_MANAGER', 'ADULT', 'CHILD', 'GUEST'] as $role)
+		{
+			$user = self::Row("INSERT INTO users (username, password) VALUES (?, 'fixture') RETURNING id", ["labelapi-role-$role"]);
+			$assign = self::$db->prepare('INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE code = ? AND builtin = 1');
+			$assign->execute([$user['id'], $role]);
+			self::assertSame(1, $assign->rowCount(), $role);
+			$key = self::IssueUserKey((int)$user['id']);
+
+			$location = self::Row('INSERT INTO locations (name) VALUES (?) RETURNING id', ["Print target for $role"]);
+			$expected = self::Counts();
+			$canPrint = in_array($role, ['ADMIN', 'HOUSEHOLD_MANAGER'], true);
+			$print = self::Send('POST', '/api/labels/location/' . $location['id'] . '/print',
+				['import_epoch' => 0, 'printer_id' => self::$printerId], $key);
+			self::assertSame($canPrint ? 202 : 403, $print['status'], "$role print: " . $print['body']);
+			if ($canPrint)
+			{
+				$expected['labels']++;
+				$expected['print_jobs']++;
+				$expected['print_requests']++;
+				$job = self::Row("SELECT l.target_id FROM print_jobs j JOIN labels l ON l.uid = j.label_uid
+					WHERE j.id = ? AND j.printer_id = ? AND l.kind = 'location'", [$print['json']['job_id'], self::$printerId]);
+				self::assertSame((int)$location['id'], (int)$job['target_id'], "$role queued the requested location");
+			}
+			self::assertSame($expected, self::Counts(), "$role print");
+
+			$requests = [
+				'workers' => ['name' => "Worker for $role", 'configuration_mode' => 'declared'],
+				'printers' => self::PrinterBody(self::$workerId, ['name' => "Printer for $role"]),
+			];
+			foreach ($requests as $resource => $body)
+			{
+				$created = self::Send('POST', "/api/labels/$resource", $body, $key);
+				self::assertSame($role === 'ADMIN' ? 200 : 403, $created['status'], "$role $resource: " . $created['body']);
+				if ($role === 'ADMIN')
+				{
+					$expected[$resource]++;
+				}
+				self::assertSame($expected, self::Counts(), "$role $resource");
+			}
+		}
+	}
+
 }
