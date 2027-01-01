@@ -4465,3 +4465,48 @@ msgstr ""
 
 msgid "User #%s"
 msgstr ""
+
+msgid "All permissions of the key owner"
+msgstr ""
+
+msgid "Change permissions"
+msgstr ""
+
+msgid "Custom"
+msgstr ""
+
+msgid "Limited"
+msgstr ""
+
+msgid "Missing reads for forms (%s)"
+msgstr ""
+
+msgid "Omitted because the owner lacks these permissions (%s)"
+msgstr ""
+
+msgid "Only permissions the owner holds are available. Later changes to a role do not change this selection."
+msgstr ""
+
+msgid "Only these permissions"
+msgstr ""
+
+msgid "Read-only"
+msgstr ""
+
+msgid "Replacing this key revokes it immediately. To keep both keys working with the same permissions, use Rotate instead."
+msgstr ""
+
+msgid "Revoke and replace key"
+msgstr ""
+
+msgid "Rights"
+msgstr ""
+
+msgid "Selected permissions including bundles (%s)"
+msgstr ""
+
+msgid "Start with a preset or a copy of a role"
+msgstr ""
+
+msgid "The previous key has been revoked. Update the client with this key now."
+msgstr ""

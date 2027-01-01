@@ -339,6 +339,7 @@ const SINKS = {
 	// to, and a class selector would read that one instead and report a clean sink forever.
 	'file-label': { selector: '#product-picture-label', read: 'textContent' },
 	'scanned-codes': { selector: '#scanned_codes', read: 'textContent' },
+	'key-role': { selector: '#key-preset option:checked', read: 'textContent' },
 	// The two lists of the table options dialog. They are separate sinks: one column title is
 	// written into both, so reading the whole dialog would pass with either of them broken.
 	'column-list': { selector: '.bootbox .form-group:has(.change-table-columns-visibility-toggle)', read: 'innerText' },
@@ -712,6 +713,12 @@ let browser = null;
 			await createApiKey(page, PAYLOAD_LIVE);
 			await page.locator('.alert-success .apikey-show-qr-button').first().click();
 		}, 'dialog'],
+		['manageapikeys-role', '/manageapikeys', async page =>
+		{
+			await page.locator('#add-api-key-button').click();
+			await page.locator('input[name="scoped"][value="1"]').check();
+			await page.locator('#key-preset').selectOption({ label: PAYLOAD_LIVE });
+		}, 'key-role'],
 		['tasks-delete', '/tasks', clickDelete('.delete-task-button[data-task-id="' + ids.task + '"]'), 'dialog'],
 		['tasks-toast', '/tasks', clickDelete('.do-task-button[data-task-id="' + ids.task + '"]'), 'toast'],
 		['batteries', '/batteries', clickDelete('.battery-delete-button[data-battery-id="' + ids.battery + '"]'), 'dialog'],

@@ -4,7 +4,39 @@
 
 @section('title', $__t('API keys'))
 
+@push('pageScripts')
+<script src="{{ $U('/js/victual_permissions.js', true) }}"></script>
+@endpush
+
 @section('content')
+@php
+$keyPresets = \Victual\Services\PermissionCatalog::KeyPresets($permissionCatalog);
+$permissionNames = array_flip(array_map(static fn ($entry) => $entry['id'], $permissionCatalog));
+$rights = [];
+$newKeyReadOnly = false;
+foreach ($apiKeys as $key)
+{
+	if (!in_array($key->key_type, \Victual\Services\ApiKeyService::USER_ISSUED_KEY_TYPES, true)) continue;
+	if ($key->id == $selectedKeyId) $newKeyReadOnly = (bool)$key->read_only;
+	if (!$key->scoped)
+	{
+		$rights[$key->id] = $__t('All');
+		continue;
+	}
+	if (!isset($keyPermissions[$key->id])) continue;
+	$names = [];
+	foreach ($keyPermissions[$key->id] as $id)
+	{
+		$name = $permissionNames[$id];
+		foreach ([$name, ...$permissionCatalog[$name]['includes']] as $grant)
+		{
+			$inactive = isset($ownerPermissions[$key->user_id]) && !in_array($grant, $ownerPermissions[$key->user_id], true);
+			$names[$grant] = $permissionCatalog[$grant]['label'] . ' (' . $grant . ')' . ($inactive ? ' — ' . $__t('The owner does not hold this permission') : '');
+		}
+	}
+	$rights[$key->id] = $names;
+}
+@endphp
 <div class="row">
 	<div class="col">
 		<div class="title-related-links">
@@ -47,12 +79,25 @@
 			@if(!empty($newApiKeyDescription))
 			<h5 class="text-muted">{{ $newApiKeyDescription }}</h5>
 			@endif
-			@if(!empty($rotatedFromId))
+			@if(!empty($replacedKey))
+			<p>{{ $__t('The previous key has been revoked. Update the client with this key now.') }}</p>
+			@elseif(!empty($rotatedFromId))
 			{{-- This request was a rotation (issue #130), not a plain "add" - the successor is
 			     live now, and the predecessor keeps authenticating until it is explicitly
 			     retired. Said here rather than assumed, since retiring it is a separate action
 			     on its own row and easy to forget once the new value is copied. --}}
 			<p>{{ $__t('This key replaces the one you rotated. It keeps working alongside its predecessor until you delete that key from the table below.') }}</p>
+			@endif
+			@if(is_array($rights[$selectedKeyId] ?? null))
+			<details class="mb-2 text-break">
+				<summary>{{ $__t('Selected permissions including bundles (%s)', count($rights[$selectedKeyId])) }}</summary>
+				<div id="new-api-key-rights">{{ implode(', ', $rights[$selectedKeyId]) }}</div>
+			</details>
+			@else
+			<p id="new-api-key-rights">{{ $__t('All permissions of the key owner') }}</p>
+			@endif
+			@if($newKeyReadOnly)
+			<p>{{ $__t('Read-only access. This credential cannot write, even when the owner has a write permission.') }}</p>
 			@endif
 			@if($newApiKeyType === \Victual\Services\ApiKeyService::API_KEY_TYPE_MCP)
 			{{-- Issue #208. An MCP client presents the key as a bearer token to the sidecar,
@@ -125,11 +170,13 @@
 					<th>{{ $__t('Created') }}</th>
 					<th class="allow-grouping">{{ $__t('Key type') }}</th>
 					<th class="allow-grouping">{{ $__t('Read-only') }}</th>
+					<th>{{ $__t('Rights') }}</th>
 				</tr>
 			</thead>
 			<tbody class="d-none">
 				@foreach($apiKeys as $apiKey)
 				@php
+				$ownerName = GetUserDisplayName(FindObjectInArrayByPropertyValue($users, 'id', $apiKey->user_id));
 				$own = $apiKey->user_id == VICTUAL_USER_ID;
 				$mayReveal = $own || $canIssueForOthers;
 				$display = !$mayReveal && ApiKeyIsReadable($apiKey) ? '••••' : ApiKeyDisplayValue($apiKey);
@@ -166,6 +213,21 @@
 							title="{{ $__t('Rotate this API key') }}">
 							<i class="fa-solid fa-rotate"></i>
 						</a>
+						@if(isset($ownerPermissions[$apiKey->user_id], $rights[$apiKey->id]))
+						<button type="button" class="btn btn-secondary btn-sm apikey-replace-button"
+							data-apikey-id="{{ $apiKey->id }}"
+							data-owner="{{ $apiKey->user_id }}"
+							data-owner-name="{{ $ownerName }}"
+							data-description="{{ empty($apiKey->description) ? $display : $apiKey->description }}"
+							data-key-type="{{ $apiKey->key_type }}"
+							data-read-only="{{ (int)$apiKey->read_only }}"
+							data-scoped="{{ (int)$apiKey->scoped }}"
+							data-permissions="{{ json_encode($keyPermissions[$apiKey->id] ?? []) }}"
+							aria-label="{{ $__t('Change permissions') }}"
+							title="{{ $__t('Change permissions') }}">
+							<i class="fa-solid fa-user-lock"></i>
+						</button>
+						@endif
 						@endif
 						@if($mayReveal && ApiKeyIsReadable($apiKey))
 						{{-- Only a special-purpose key can still be shown: it is stored as issued,
@@ -189,7 +251,7 @@
 						{{ $display }}
 					</td>
 					<td>
-						{{ GetUserDisplayName(FindObjectInArrayByPropertyValue($users, 'id', $apiKey->user_id)) }}
+						{{ $ownerName }}
 					</td>
 					<td>
 						{{ $apiKey->expires }}
@@ -212,6 +274,13 @@
 					<td>
 						@if($apiKey->read_only == 1){{ $__t('Yes') }}@else{{ $__t('No') }}@endif
 					</td>
+					<td class="apikey-rights">
+						@if(is_array($rights[$apiKey->id] ?? null))
+						<span tabindex="0" data-toggle="tooltip" title="{{ implode(', ', $rights[$apiKey->id]) }}">{{ count($rights[$apiKey->id]) }}</span>
+						@else
+						{{ $rights[$apiKey->id] ?? ($apiKey->scoped ? $__t('Limited') : '—') }}
+						@endif
+					</td>
 				</tr>
 				@endforeach
 			</tbody>
@@ -221,20 +290,26 @@
 
 <div class="modal fade"
 	id="add-api-key-modal"
+	data-owners="{{ json_encode($ownerPermissions) }}"
+	aria-labelledby="key-dialog-title"
 	tabindex="-1">
-	<div class="modal-dialog">
+	<div class="modal-dialog modal-lg modal-dialog-scrollable">
 		<div class="modal-content">
 			<div class="modal-header">
-				<h4 class="modal-title w-100">{{ $__t('Create new API key') }}</h4>
+				<h4 id="key-dialog-title" class="modal-title w-100">{{ $__t('Create new API key') }}</h4>
 			</div>
 			<div class="modal-body">
+				<div id="replacement-warning" class="alert alert-warning" hidden>
+					<strong class="d-block text-break"></strong>
+					{{ $__t('Replacing this key revokes it immediately. To keep both keys working with the same permissions, use Rotate instead.') }}
+				</div>
 				@if($canIssueForOthers)
-				<div class="form-group">
+				<div class="form-group" id="owner-group">
 					<label for="agent_id">{{ $__t('Key owner') }}</label>
 					<select class="custom-select" id="agent_id" aria-describedby="agent-key-help">
 						<option value="">{{ $__t('My account') }}</option>
 						@foreach($users as $candidate)
-						@if($candidate->kind === 'agent' && $candidate->disabled_at === null)
+						@if($candidate->kind === 'agent' && $candidate->disabled_at === null && isset($ownerPermissions[$candidate->id]))
 						<option value="{{ $candidate->id }}">{{ $candidate->username }}</option>
 						@endif
 						@endforeach
@@ -259,15 +334,14 @@
 					</select>
 				</div>
 				{{-- MCP and agent keys start read-only. Victual enforces the restriction. --}}
-				<div class="form-group d-none"
+				<div class="form-group"
 					id="read_only_group">
 					<div class="custom-control custom-checkbox">
 						<input type="checkbox"
 							class="form-check-input custom-control-input"
 							id="read_only"
 							name="read_only"
-							value="1"
-							checked>
+							value="1">
 						<label class="form-check-label custom-control-label"
 							for="read_only">{{ $__t('Read-only') }}
 							&nbsp;<i class="fa-solid fa-question-circle text-muted"
@@ -287,6 +361,38 @@
 						max="{{ $maxLifetimeDays }}"
 						value="{{ $maxLifetimeDays }}">
 				</div>
+				<fieldset>
+					<legend class="h5">{{ $__t('Rights') }}</legend>
+					<label class="mr-3"><input type="radio" name="scoped" value="0" checked> {{ $__t('All permissions of the key owner') }}</label>
+					<label><input type="radio" name="scoped" value="1"> {{ $__t('Only these permissions') }}</label>
+					<div id="key-scope" hidden>
+						<label for="key-preset">{{ $__t('Start with a preset or a copy of a role') }}</label>
+						<select class="custom-select" id="key-preset">
+							<option value="custom">{{ $__t('Custom') }}</option>
+							<option value="read" data-permissions="{{ json_encode($keyPresets['read']) }}">{{ $__t('Read-only') }}</option>
+							<option value="shopping" data-permissions="{{ json_encode($keyPresets['shopping']) }}">{{ $__t('Shopping') }}</option>
+							<option value="consume" data-permissions="{{ json_encode($keyPresets['consume']) }}">{{ $__t('Consume') }}</option>
+							@if($scopeRoles)
+							<optgroup label="{{ $__t('Roles') }}">
+								@foreach($scopeRoles as $index => $role)
+								<option value="role-{{ $index }}" data-permissions="{{ json_encode($role['permissions']) }}">{{ $role['name'] }}</option>
+								@endforeach
+							</optgroup>
+							@endif
+						</select>
+						<small class="form-text text-muted">{{ $__t('Only permissions the owner holds are available. Later changes to a role do not change this selection.') }}</small>
+						<div class="my-2" role="status">
+							<details open>
+								<summary id="key-rights-count" class="font-weight-bold"></summary>
+								<div id="key-rights-list" class="small text-break"></div>
+							</details>
+							<div id="key-rights-unavailable" class="text-warning"></div>
+							<div id="key-missing-reads" class="text-warning"></div>
+							<div id="key-read-only-warning" hidden>{{ $__t('Read-only access. This credential cannot write, even when the owner has a write permission.') }}</div>
+						</div>
+						@include('components.permission_tree', ['catalog' => $permissionCatalog, 'directIds' => [], 'viaRoles' => [], 'canEdit' => true])
+					</div>
+				</fieldset>
 			</div>
 			<div class="modal-footer">
 				<button type="button"
