@@ -51,6 +51,7 @@
 // files themselves.
 
 require_once (getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2)) . '/packages/autoload.php';
+require_once __DIR__ . '/managed-names.php';
 
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\Database\Schema\ManagedObject;
@@ -330,6 +331,57 @@ const NOT_IN_A_TRANSACTION = [
 	'/^(?:BEGIN|START\s+TRANSACTION|COMMIT|END|ROLLBACK(?!\s+TO\b)|ABORT)\b/i' => 'a transaction command'
 ];
 
+/** A DO body and literal EXECUTE commands inside it are SQL. Other strings are data. */
+function MigrationBlockCode(string $statement): ?string
+{
+	$unwrap = static function (string $kind, string $text): string
+	{
+		if ($kind === 'dollar')
+		{
+			$length = strpos($text, '$', 1) + 1;
+			return substr($text, $length, -$length);
+		}
+		return str_replace("''", "'", substr($text, 1, -1));
+	};
+
+	$body = null;
+	foreach (SqlText::Tokens($statement) as [$kind, $text])
+	{
+		if ($kind === 'estring' || ($body !== null && in_array($kind, ['string', 'dollar'], true)))
+		{
+			return null;
+		}
+		if ($kind === 'string' || $kind === 'dollar')
+		{
+			$body = $unwrap($kind, $text);
+		}
+	}
+	if ($body === null)
+	{
+		return null;
+	}
+
+	$code = SqlText::Skeleton($body);
+	$execute = false;
+	foreach (SqlText::Tokens($body) as [$kind, $text])
+	{
+		if ($kind === 'line' || $kind === 'block' || trim($text) === '')
+		{
+			continue;
+		}
+		if ($execute && $kind === 'estring')
+		{
+			return null;
+		}
+		if ($execute && ($kind === 'string' || $kind === 'dollar'))
+		{
+			$code .= ';' . SqlText::Skeleton($unwrap($kind, $text));
+		}
+		$execute = $kind === 'other' && strtoupper($text) === 'EXECUTE';
+	}
+	return $code;
+}
+
 /** @return string[] What is wrong with one migration at or above the cut-over */
 function CutoverProblems(int $number, string $file, ManagedSchema $schema): array
 {
@@ -368,13 +420,33 @@ function CutoverProblems(int $number, string $file, ManagedSchema $schema): arra
 			continue;
 		}
 
-		if (preg_match('/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+"?([A-Za-z0-9_]+)"?.*?\bON\s+(?:\w+\.)?"?([A-Za-z0-9_]+)"?/is', $skeleton, $trigger) === 1
-			&& array_filter(array_keys($schema->Objects(ManagedObject::TRIGGER)), fn ($key) => strcasecmp($key, 'trigger:' . $trigger[2] . '/' . $trigger[1]) === 0) !== [])
+		// A DO block may hold several definitions. Outside a block, only a statement
+		// starting with CREATE defines a trigger.
+		$inBlock = preg_match('/^DO\b/i', $skeleton) === 1;
+		$triggerCode = $inBlock ? MigrationBlockCode($statement) : $skeleton;
+		if ($triggerCode === null)
 		{
-			$found[] = "$number: \"$name\" creates the trigger {$trigger[1]} on {$trigger[2]}, which db/pgsql/schema/ defines. Change its file instead.";
+			$found[] = "$number: \"$name\" must use a dollar-quoted or standard single-quoted DO body and EXECUTE literal so the checker can inspect the SQL.";
+			continue;
 		}
 
+		$triggerDefinition = '/' . ($inBlock ? '\b' : '^') . 'CREATE\s+(?:OR\s+REPLACE\s+)?(?:CONSTRAINT\s+)?TRIGGER\s+(' . MANAGED_IDENTIFIER
+			. ')\s+[^;]*?\sON\s+(' . MANAGED_NAME . ')/is';
 		$code = SqlText::Code($statement);
+		preg_match_all($triggerDefinition, $triggerCode, $triggers, PREG_SET_ORDER);
+
+		foreach ($triggers as $trigger)
+		{
+			$triggerName = ManagedName($trigger[1]);
+			$table = ManagedName($trigger[2]);
+			$local = str_starts_with($table, 'public.') ? substr($table, strlen('public.')) : $table;
+			$qualified = str_contains($table, '.') ? $table : 'public.' . $table;
+			if ($schema->Get('trigger:' . $local . '/' . $triggerName) !== null
+				|| $schema->Get('trigger:' . $qualified . '/' . $triggerName) !== null)
+			{
+				$found[] = "$number: \"$name\" creates the trigger $triggerName on $local, which db/pgsql/schema/ defines. Change its file instead.";
+			}
+		}
 
 		foreach ($schema->Objects() as $object)
 		{

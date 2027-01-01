@@ -783,8 +783,22 @@ constraint or data change is still a numbered migration
 ([migrations/README.md](../../migrations/README.md)).
 
 - **One object per file**, named as PostgreSQL stores the name, in lower case unless the
-  definition quotes it. Each file uses `CREATE OR REPLACE`. A function's settings, comment, owner
-  and grants are in its file. No migration alters them.
+  definition quotes it. Use `CREATE OR REPLACE` except for the constraint triggers described
+  below. A function's settings, comment, owner and grants are in its file. No migration alters them.
+- **A deferrable trigger** uses `CREATE CONSTRAINT TRIGGER` on an ordinary table. Specify
+  `AFTER INSERT`, `DEFERRABLE INITIALLY IMMEDIATE` and `FOR EACH ROW`. Choose a constraint name
+  unique across the schema. Keep the definition and its optional `COMMENT ON TRIGGER` in
+  `schema/triggers/<table>/<trigger>.sql`. The runner replaces a constraint trigger by dropping
+  and recreating it in one transaction.
+- **A conditional pair** calls the same trigger function on the same table. Use the same
+  expression with `IS TRUE` on the deferrable trigger and `IS NOT TRUE` on its ordinary partner.
+  PostgreSQL evaluates the conditions separately. The runner accepts a Boolean column of
+  `NEW` or a comparison such as `NULLIF(current_setting('example.target', true), '') = NEW.name`.
+  A null result then fires the ordinary trigger. To revert, restore the unconditional ordinary
+  trigger and list the removed constraint trigger in `removed.list` in the same release. Use a
+  runner that supports both forms until the change commits.
+  [ADR-0072](../../docs/adr/0072-managed-constraint-triggers-can-defer-product-defaults.md)
+  lists the deployment checks.
 - **A view or reconciler declares what it reads** in a header, `-- @depends: stock_current,
   victual_user_setting`. It lists managed views and functions, not tables. The order of the views
   comes from these headers.

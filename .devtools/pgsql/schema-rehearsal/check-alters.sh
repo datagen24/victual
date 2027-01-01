@@ -17,7 +17,16 @@ OUT=$(mkdir -p "${2:?out dir}" && cd "$2" && pwd)
 DB=rehearsal1157_alters
 
 fresh $DB
-psql -X -q -v ON_ERROR_STOP=1 -d $DB <<'SQL'
+# A managed pass between batches can add a trigger constraint (ADR-0072). Exclude
+# only those exact keys. Keep every table constraint, even one of the same name.
+triggers=$(php -r '
+	use Victual\Services\Database\Schema\ManagedObject;
+	use Victual\Services\Database\Schema\ManagedSchema;
+	require $argv[1] . "/packages/autoload.php";
+	$objects = ManagedSchema::Load()->Objects(ManagedObject::TRIGGER);
+	echo json_encode(array_keys(array_filter($objects, fn ($object) => $object->IsConstraintTrigger())), JSON_THROW_ON_ERROR);
+' "$TREE")
+psql -X -q -v ON_ERROR_STOP=1 -v triggers="$triggers" -d $DB <<'SQL'
 CREATE SCHEMA alters_check;
 CREATE TABLE alters_check.seen (migration integer, tablename text, shape text);
 CREATE VIEW alters_check.shape AS
@@ -25,7 +34,9 @@ SELECT c.relname::text AS tablename, concat_ws(E'\n',
 	(SELECT string_agg(format('%s %s %s %s %s', a.attname, format_type(a.atttypid, a.atttypmod), a.attcollation, a.attnotnull, pg_get_expr(d.adbin, d.adrelid)), E'\n' ORDER BY a.attnum)
 		FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
 		WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
-	(SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), E'\n' ORDER BY conname) FROM pg_constraint WHERE conrelid = c.oid),
+	(SELECT string_agg(conname || ' ' || pg_get_constraintdef(oid), E'\n' ORDER BY conname)
+		FROM pg_constraint WHERE conrelid = c.oid
+			AND NOT (contype = 't' AND :'triggers'::jsonb ? ('trigger:' || c.relname || '/' || conname))),
 	(SELECT string_agg(pg_get_indexdef(indexrelid), E'\n' ORDER BY indexrelid::regclass::text) FROM pg_index WHERE indrelid = c.oid),
 	c.reloptions::text, c.relrowsecurity::text, c.relacl::text) AS shape
 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p');
