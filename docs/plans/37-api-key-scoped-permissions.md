@@ -12,8 +12,10 @@ with all of its owner's rights.
 model) and [ADR-0007](../adr/0007-auth-state-outlives-the-process.md) (no state in process
 memory). Touches [plan 02](02-mcp-endpoint.md)'s per-key boundary (spec section 4.2).
 
-**Status:** draft, research only; revised 2026-10-25. No issue exists yet and no migration number is
-claimed; claim the next free one in `migrations/RESERVATIONS.md` when it is written.
+**Status:** Draft, unscheduled. [Issue 1391](https://github.com/datagen24/victual/issues/1391)
+tracks the choice of permissions for user-owned keys separately from
+[issue 1111](https://github.com/datagen24/victual/issues/1111).
+Reserve the next free migration number in `migrations/RESERVATIONS.md` when writing the migration.
 ADR-0044 was accepted on 2026-10-25, and its open questions 1 and 2 were answered on
 2026-10-11, so implementation is no longer gated on the record. No release is chosen.
 [ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md), accepted 2026-11-27, keeps the key intersection and expresses key scopes over its
