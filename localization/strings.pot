@@ -3879,7 +3879,7 @@ msgstr ""
 msgid "Access"
 msgstr ""
 
-msgid "A disabled user cannot log in, and their API keys, calendar link and label workers stop working. Everything they recorded stays."
+msgid "Disabling this user ends their sessions and blocks sign-in, API keys, delegated OAuth tokens and calendar links. Their records stay."
 msgstr ""
 
 msgid "Are you sure you want to disable this user?"
@@ -3888,7 +3888,10 @@ msgstr ""
 msgid "Disable user"
 msgstr ""
 
-msgid "This user is disabled. Enabling them lets them log in again, and their API keys, calendar link and label workers work again."
+msgid "Enabling this user lets them sign in again and restores access through their valid API keys and calendar links."
+msgstr ""
+
+msgid "Label workers keep running when you disable or enable this user. To stop a worker, revoke its credential or deactivate it."
 msgstr ""
 
 msgid "Enable user"
