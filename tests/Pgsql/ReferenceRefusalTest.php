@@ -6,6 +6,7 @@ use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -413,6 +414,143 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			{
 				self::assertSame('The database returned an invalid domain operation result', $error->getMessage());
 			}
+		}
+	}
+
+	public static function conversionDeleteRefusals(): array
+	{
+		return [
+			'unit names supplied for display' => ['VQ952', ['from_unit' => '"Cuillère\n{to_unit}"', 'to_unit' => 'Crate {from_unit}'],
+				'the conversion from "Cuillère\n{to_unit}" to Crate {from_unit}'],
+			'minimum imported product id' => ['VQ953', ['product_id' => -2147483648, 'to_unit' => 'Tray', 'from_unit' => 'Scoop {product_id}'],
+				'the conversion from Scoop {product_id} to Tray for product -2147483648'],
+			'zero product id' => ['VQ953', ['from_unit' => 'Cup', 'to_unit' => 'Tray', 'product_id' => 0],
+				'the conversion from Cup to Tray for product 0'],
+			'maximum product id' => ['VQ953', ['from_unit' => 'Cup', 'to_unit' => 'Tray', 'product_id' => 2147483647],
+				'the conversion from Cup to Tray for product 2147483647'],
+			'unnamed chain' => ['VQ955', [], 'a conversion it is chained with'],
+		];
+	}
+
+	#[DataProvider('conversionDeleteRefusals')]
+	public function testConversionDeleteRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
+	{
+		$mapping = DomainResult::ForConversionDelete(self::$db);
+		try
+		{
+			$mapping->RequireBooleanPayload([['ok' => false, 'code' => $code, 'context' => json_encode((object)$context, JSON_THROW_ON_ERROR), 'payload' => null]], true);
+			self::fail('The database refused the deletion');
+		}
+		catch (DomainRefusal $refusal)
+		{
+			self::assertSame(400, $refusal->getCode());
+			self::assertNull($refusal->wireError);
+			self::assertSame("This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022", $refusal->getMessage());
+		}
+	}
+
+	public static function invalidConversionDeleteResults(): array
+	{
+		return [
+			'insert or edit code' => ['VQ954', '{}'],
+			'malformed JSON' => ['VQ952', '{'],
+			'absent context' => ['VQ952', null],
+			'missing source' => ['VQ952', '{"to_unit":"Tray"}'],
+			'non-string destination' => ['VQ952', '{"from_unit":"Cup","to_unit":3}'],
+			'product attached to global units' => ['VQ952', '{"from_unit":"Cup","to_unit":"Tray","product_id":7}'],
+			'product missing' => ['VQ953', '{"from_unit":"Cup","to_unit":"Tray"}'],
+			'product is a string' => ['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":"7"}'],
+			'product is fractional' => ['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":1.5}'],
+			'product below int32' => ['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":-2147483649}'],
+			'product above int32' => ['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":2147483648}'],
+			'chain has fields' => ['VQ955', '{"from_unit":"Cup"}'],
+			'chain has an array' => ['VQ955', '[]'],
+			'refusal with a JSON null payload' => ['VQ955', '{}', 'null'],
+			'success with a false payload' => [null, '{}', 'false'],
+		];
+	}
+
+	#[DataProvider('invalidConversionDeleteResults')]
+	public function testConversionDeleteRejectsAnInvalidResult(?string $code, ?string $context, ?string $payload = null): void
+	{
+		$mapping = DomainResult::ForConversionDelete(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireBooleanPayload([['ok' => $code === null, 'code' => $code, 'context' => $context, 'payload' => $payload]], true);
+	}
+
+	public static function incompatibleConversionDeleteMappings(): array
+	{
+		return [
+			'missing units entry' => ["DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = 'VQ952'"],
+			'missing product entry' => ["DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = 'VQ953'"],
+			'missing chain entry' => ["DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = 'VQ955'"],
+			'wrong key' => ["UPDATE victual_auth.error_registry SET error_key = 'other' WHERE version = 1 AND code = 'VQ953'"],
+			'wrong category' => ["UPDATE victual_auth.error_registry SET category = 'integrity' WHERE version = 1 AND code = 'VQ952'"],
+			'wrong status' => ["UPDATE victual_auth.error_registry SET http_status = 409 WHERE version = 1 AND code = 'VQ955'"],
+			'wrong wire error' => ["UPDATE victual_auth.error_registry SET wire_error = 'other' WHERE version = 1 AND code = 'VQ952'"],
+			'wrong schema' => ["UPDATE victual_auth.error_registry SET context_schema = DEFAULT WHERE version = 1 AND code = 'VQ952'"],
+			'substitution repeated' => ["UPDATE victual_auth.error_registry SET message_template = '{to_unit} {from_unit} {to_unit}' WHERE version = 1 AND code = 'VQ952'"],
+			'substitution missing' => ["UPDATE victual_auth.error_registry SET message_template = '{to_unit} {from_unit}' WHERE version = 1 AND code = 'VQ953'"],
+			'unexpected substitution' => ["UPDATE victual_auth.error_registry SET message_template = '{extra}' WHERE version = 1 AND code = 'VQ955'"],
+			'blank backstop' => ["UPDATE victual_auth.error_registry SET backstop_message = '  ' WHERE version = 1 AND code = 'VQ952'"],
+			'dynamic backstop' => ["UPDATE victual_auth.error_registry SET backstop_message = '{to_unit}' WHERE version = 1 AND code = 'VQ952'"],
+			'unexpected backstop' => ["UPDATE victual_auth.error_registry SET backstop_message = 'wrong' WHERE version = 1 AND code = 'VQ953'"],
+		];
+	}
+
+	#[DataProvider('incompatibleConversionDeleteMappings')]
+	public function testConversionDeleteRequiresAllThreeCompatibleVersionOneEntries(string $change): void
+	{
+		$db = self::MigratorPdo();
+		$db->beginTransaction();
+		try
+		{
+			$db->exec("INSERT INTO victual_auth.error_registry_versions VALUES (2);
+				INSERT INTO victual_auth.error_registry
+					SELECT 2, code, error_key, category, http_status, wire_error, message_template, context_schema, backstop_message
+					FROM victual_auth.error_registry WHERE version = 1 AND code IN ('VQ952', 'VQ953', 'VQ955')");
+			$mapping = DomainResult::ForConversionDelete($db);
+			$mapping->RequireBooleanPayload([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => 'true']], true);
+			$db->exec($change);
+			$this->expectException(\Error::class);
+			$this->expectExceptionMessage('The database error registry is incompatible with this host');
+			DomainResult::ForConversionDelete($db);
+		}
+		finally
+		{
+			$db->rollBack();
+		}
+	}
+
+	public static function conversionDeleteBackstops(): array
+	{
+		return [
+			'raised range backstop' => ['VQ952', ['status' => 400, 'message' => 'Fixed conversion backstop', 'error' => null]],
+			'foreign key uses its own mapping' => ['23503', null],
+		];
+	}
+
+	#[DataProvider('conversionDeleteBackstops')]
+	public function testConversionDeleteUsesTheBackstopHeldBeforeTheTransactionFailed(string $sqlstate, ?array $expected): void
+	{
+		$db = self::MigratorPdo();
+		$db->beginTransaction();
+		try
+		{
+			$db->exec("UPDATE victual_auth.error_registry SET backstop_message = 'Fixed conversion backstop' WHERE version = 1 AND code = 'VQ952'");
+			$mapping = DomainResult::ForConversionDelete($db);
+			$db->exec("DO \$\$ BEGIN RAISE EXCEPTION 'Conversion diagnostic' USING ERRCODE = '$sqlstate'; END \$\$");
+			self::fail('The statement should raise a database error');
+		}
+		catch (PDOException $exception)
+		{
+			self::assertSame($sqlstate, $exception->errorInfo[0]);
+			self::assertSame($expected, $mapping->ForException($exception));
+		}
+		finally
+		{
+			$db->rollBack();
 		}
 	}
 
