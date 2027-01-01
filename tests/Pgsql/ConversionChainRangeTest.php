@@ -1851,6 +1851,63 @@ PLUGIN);
 			'the refused purchase and consume pairs each reserve their two IDs once');
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith(['purchase'], 'purchase default overflows double precision')]
+	#[\PHPUnit\Framework\Attributes\TestWith(['consume'], 'consume default when purchase equals stock')]
+	#[\PHPUnit\Framework\Attributes\TestWith(['price'], 'price default after an ordinary consume pair')]
+	public function testLookupRefusesTheFirstOutOfRangeProductDefault(string $default): void
+	{
+		[$x, $stock, $source, $y] = array_map(self::unit(...), ['X {to_unit}', 'stock', 'source', 'Y {product_id}']);
+		$purchase = $default === 'purchase' ? $source : $stock;
+		$price = $default === 'price' ? $source : $stock;
+		$consume = match ($default)
+		{
+			'consume' => $source,
+			'price' => self::unit('ordinary consume'),
+			default => $stock,
+		};
+		$units = [$x, $stock, $source, $y, $consume];
+		$product = self::productStockedIn($x) + 1;
+		self::conversion($x, $stock, 2.0 ** 511);
+		self::conversion($source, $y, 2.0 ** ($default === 'purchase' ? 600 : 512));
+		$before = self::touching($units);
+		$lastConversion = (int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		$barcodeSequence = static fn () => self::$db->query('SELECT last_value, is_called FROM product_barcodes_id_seq')->fetch(PDO::FETCH_NUM);
+		$beforeBarcode = $barcodeSequence();
+
+		$response = self::addLookupProduct($purchase, $stock, $consume, 1, price: $price);
+
+		$subject = $default === 'purchase' ? 'a conversion it is chained with' : self::namedConversionSubject($x, $y, $product);
+		self::assertRangeRefusal($response, "the $default default", $subject);
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = $product")->fetchColumn());
+		self::assertFalse(self::$db->query("SELECT id FROM product_barcodes WHERE barcode = '952952952$purchase'")->fetchColumn());
+		self::assertSame($before, self::touching($units));
+		self::assertSame($product, (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn());
+		self::assertSame($lastConversion + ($default === 'price' ? 4 : 2),
+			(int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn());
+		self::assertSame($beforeBarcode, $barcodeSequence(), 'the barcode is allocated only after the product defaults succeed');
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'all four units match')]
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'consume and price share one default')]
+	public function testLookupWithOnePurchaseAndStockUnitCreatesOnlyTheRequiredDefaults(bool $allMatch): void
+	{
+		$stock = self::unit('stock');
+		$consume = $allMatch ? $stock : self::unit('consume and price');
+
+		$response = self::addLookupProduct($stock, $stock, $consume, 3, price: $consume);
+
+		self::assertSame(200, $response['status'], json_encode($response['body']));
+		self::assertIsString($response['body']['id']);
+		$product = (int)$response['body']['id'];
+		self::assertSame("952952952$stock", self::$db->query("SELECT barcode FROM product_barcodes WHERE product_id = $product")->fetchColumn());
+		$rows = self::$db->query("SELECT from_qu_id, to_qu_id, factor FROM quantity_unit_conversions WHERE product_id = $product ORDER BY id")->fetchAll(PDO::FETCH_NUM);
+		self::assertSame($allMatch ? [] : [[$consume, $stock, 1.0], [$stock, $consume, 1.0]], $rows);
+		$cache = self::$db->query("SELECT from_qu_id, to_qu_id, factor::double precision
+			FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $product AND from_qu_id <> to_qu_id ORDER BY from_qu_id DESC")->fetchAll(PDO::FETCH_NUM);
+		self::assertSame($rows, $cache);
+	}
+
 	public function testAnEarlyProductRefusalDoesNotExposeADatabaseDiagnostic(): void
 	{
 		[$purchase, $stock] = array_map(self::unit(...), ['purchase', 'stock']);
