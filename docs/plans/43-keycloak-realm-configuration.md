@@ -85,8 +85,9 @@ Each item names its source clause and the harness cases that test it. Case resul
 `victual-session-poller` is configured and reconciled but has no case. Nothing in the harness
 calls the admin API with its token, because the poller does not exist as a workload.
 
-Leaf scopes (ADR-0055 decision 5) are not declared. Their names come from ADR-0057's catalog,
-which [plan 42](42-permission-catalog.md) lists and no migration has seeded.
+The realm declares bundle scopes only (ADR-0055 decision 5). Migration 0320 seeded the
+permissions in [plan 42](landed/42-permission-catalog.md). Victual maps scopes to those
+permissions in `OAuthScopes`.
 
 ## Mechanisms compared
 

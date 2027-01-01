@@ -3,7 +3,7 @@
 - **Status:** **Accepted 2026-11-27**, before ADR-0055 fixes its scope list, as
   [issue 1111](https://github.com/datagen24/victual/issues/1111) asks. The accepting pull
   request states how each acceptance prerequisite was met: the inventory re-checked against `947daa80`, the catalog and household
-  roles in [plan 42](../plans/42-permission-catalog.md), and the open questions answered on
+  roles in [plan 42](../plans/landed/42-permission-catalog.md), and the open questions answered on
   2026-10-25 and 2026-11-27. Acceptance does not choose the release that implements it.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
@@ -150,7 +150,7 @@ This partly supersedes ADR-0043 decisions 1 and 2: `MASTER_DATA_ADD` stops being
 that gates create on a stated set and becomes the parent of per-resource create leaves.
 It also supersedes the task half of the bullet of ADR-0043 decision 7 that keeps chore and
 task delete with `MASTER_DATA_EDIT`: `TASKS_DELETE` sits under `TASKS`, an intentional change
-the upgrade's list names ([plan 42](../plans/42-permission-catalog.md) answer 1).
+the upgrade's list names ([plan 42](../plans/landed/42-permission-catalog.md) answer 1).
 `CHORES_DELETE` stays under `MASTER_DATA_EDIT`, because deleting a chore erases its history.
 Decisions 3 to 6 of ADR-0043 hold, and the rest of decision 7. Decision 6 matters
 most here: creating a row still confers no right over it.
@@ -164,7 +164,7 @@ that describes the caller. The exemption also covers the routes the front end ne
 the caller may do: system configuration, server time, the database change time, translations
 and the API description. The environment fields of `/api/system/info` (PHP, database engine
 and kernel versions) need `SYSTEM_INFO_READ` under `ADMIN` and are absent without it
-([plan 42](../plans/42-permission-catalog.md) answer 3).
+([plan 42](../plans/landed/42-permission-catalog.md) answer 3).
 
 Where today's code checks no permission on a read, the upgrade gives every existing user
 and every existing role that read, as ADR-0018 did for its six view leaves. New users get

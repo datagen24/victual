@@ -39,7 +39,7 @@ application.
 | Plan 38 treats an ISBN as an edition and each copy as its own asset | [Product metadata lookup](38-household-inventory.md#product-metadata-lookup) | A loan always names a copy. Two copies of one edition can be lent to different people. |
 | Plan 38 proposes contacts without logins for heirs and service records | [Requirements](38-household-inventory.md#requirements), the intended-inheritance row | Outside borrowers can reuse that contact record. Plan 38 already states that being named grants no access. |
 | Book metadata lookup is researched | [Plan 09](09-barcode-lookup-sources.md), the Inventaire entry | ISBN prefill belongs to plans 09 and 38. This plan adds nothing to lookup. |
-| Equipment rights are `EQUIPMENT_*` leaves | [Plan 42](42-permission-catalog.md), equipment row | `CHILD` and `GUEST` hold no equipment leaf today. Loan leaves must be added to the catalog. |
+| Equipment rights are `EQUIPMENT_*` leaves | [Plan 42](landed/42-permission-catalog.md), equipment row | `CHILD` and `GUEST` hold no equipment leaf today. Loan leaves must be added to the catalog. |
 | Due dates reach clients through the calendar | `GET /api/calendar/ical`, [Calendar](../manual/using-victual/calendar.md) | Loan due dates can use the same feed. Push notification delivery is still undecided (plan 38 question 6). |
 
 ## Scope

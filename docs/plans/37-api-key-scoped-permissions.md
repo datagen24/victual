@@ -17,7 +17,7 @@ claimed; claim the next free one in `migrations/RESERVATIONS.md` when it is writ
 ADR-0044 was accepted on 2026-10-25, and its open questions 1 and 2 were answered on
 2026-10-11, so implementation is no longer gated on the record. No release is chosen.
 [ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md), accepted 2026-11-27, keeps the key intersection and expresses key scopes over its
-per-resource catalog (decision 8), which [plan 42](42-permission-catalog.md) lists.
+per-resource catalog (decision 8), which [plan 42](landed/42-permission-catalog.md) lists.
 
 Question 1 below is answered by ADR-0044 decision 7. Questions 2 and 3 retain draft
 recommendations; no maintainer answer is recorded for them.

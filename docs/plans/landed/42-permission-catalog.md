@@ -1,18 +1,15 @@
 # 42. The permission catalog and household roles
 
 Write down every permission leaf the accepted
-[ADR-0057](../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
+[ADR-0057](../../adr/0057-permissions-are-per-resource-leaves-assigned-through-roles-groups-and-service-packages.md)
 introduces, its parent in today's tree, its read prerequisites and the operations each
 resource does not support. Then define the household roles as exact leaf lists. This is the
 input ADR-0057 acceptance prerequisites 2 and 3 ask for.
 
-Status: accepted catalog, 2026-11-27. ADR-0057 was accepted on 2026-11-27 in
-[PR 1146](https://github.com/datagen24/victual/pull/1146), which named this plan as the
-evidence for prerequisites 2 and 3. This plan now records the accepted catalog and household
-roles. The maintainer answered all six open questions on 2026-11-27, which approved the role
-lists in [Household roles](#household-roles). This document is design input: it adds no
-migration, seed or code change, and acceptance does not choose the release that implements
-the catalog.
+**Status:** Landed. [PR 1146](https://github.com/datagen24/victual/pull/1146) accepted
+ADR-0057 on 2026-11-27, using this catalog and the [household roles](#household-roles)
+as evidence for prerequisites 2 and 3. The maintainer answered all six open questions
+on that date. See [Executed](#executed) for the implementation and its tests.
 
 ## Problem and outcome
 
@@ -433,7 +430,7 @@ editor shows each leaf's read prerequisites and offers to add them (ADR-0057 dec
   reason. Count the new resource leaves with:
 
   ```bash
-  sed -n '/^## Catalog/,/^## Domain actions/p' docs/plans/42-permission-catalog.md \
+  sed -n '/^## Catalog/,/^## Domain actions/p' docs/plans/landed/42-permission-catalog.md \
     | grep -oE '`[A-Z_]+_(CREATE|READ|UPDATE|DELETE)`' | sort -u | wc -l
   ```
 
@@ -657,6 +654,30 @@ reads and is listed.
 | 13 | The permission UI: leaves grouped by feature and resource, plain-language labels in `localization/permissions.pot` for the 190 new names, bundles shown as "all of these", read prerequisites offered and never added silently (decision 3), and "which leaves, and why" (decision 6). | none | 2, 11 |
 | 14 | The allowed-and-refused probe from [Verification](#verification), per role and workflow, on web, API, generic object routes, MCP and file routes. | all | 3–9 |
 
+## Executed
+
+### Pieces 1–10
+
+Migration 0320 added 190 permissions and the household manager role. The
+[permission tree](../../diagrams/permission-tree.html) shows each permission's
+parent. The upgrade comparison allows changes to two permissions. Task
+deletion moved from `MASTER_DATA_EDIT` to `TASKS`, so an adult can delete
+a task. The four environment fields on
+`/api/system/info` require `SYSTEM_INFO_READ`. OAuth tokens receive only the
+basic response, even when the account holds that permission.
+
+Pieces 3–8 applied the catalog to object routes, domain actions, pages, files,
+labels, accounts, keys and medication records. Record checks still apply to
+medication and file access. The bundle test keeps an explicit list in
+`tests/Pgsql/fixtures/bundle-checks.tsv`. Some permissions still authorize
+actions even though they have children. For example, purchasing uses
+`STOCK_PURCHASE`, while reading prices uses its child `STOCK_PRICES_VIEW`.
+
+Piece 9 derives an MCP tool's scopes from the permissions its required REST
+calls use. [Plan 47](../47-oauth-implementation.md#scopes-and-the-permission-catalog)
+records the scope limits. A scope names individual permissions, so adding a
+child in the tree does not extend existing consent.
+
 ### Piece 11 implementation
 
 Migration 0333 added `user_groups`, `group_members` and `group_roles`. The managed
@@ -673,7 +694,7 @@ The write repeats the permission checks under the grant lock.
 
 A provider mapping reserves membership for that provider. Victual assigns the roles.
 This piece adds no provider synchronization, agent provisioning or service packages.
-See [Household groups](../manual/operator/roles-permissions.md#household-groups).
+See [Household groups](../../manual/operator/roles-permissions.md#household-groups).
 
 ### Piece 12 implementation
 
@@ -684,7 +705,7 @@ migrated key against its original permissions. A mismatch stops the upgrade.
 Label credentials survive deletion of the person who issued them. The calendar
 feed still needs its user for event visibility and settings.
 
-The [service accounts page](../manual/operator/roles-permissions.md#service-accounts)
+The [service accounts page](../../manual/operator/roles-permissions.md#service-accounts)
 and `/api/service-accounts` manage credentials and immutable package versions.
 Publishing expands bundles once. Reassignment checks the current and proposed
 permissions under the grant lock. Confirmation must match the preview, including
@@ -692,7 +713,7 @@ every affected credential ID. A bulk move can only reduce permissions within one
 package. Rotation preserves the assigned version of a label key.
 
 Operators can bind a client they configured in Keycloak. A workload token permits
-only the assigned label operations or the [object reads for services](47-oauth-implementation.md#scopes-and-the-permission-catalog).
+only the assigned label operations or the [object reads for services](../47-oauth-implementation.md#scopes-and-the-permission-catalog).
 Victual checks the assignment and local revocation on every request. An optional worker
 disables matching Keycloak clients on the next successful run (ADR-0057 answer 8).
 The operator lists the clients and grants the worker access to each one.
@@ -705,17 +726,38 @@ The role and direct grant editors group permissions by feature and resource.
 They show translated labels alongside the names the API uses. Expanding a
 bundle shows its descendants. Each write with catalog prerequisites lists the
 reads its form needs. Adding missing reads takes an explicit choice. The
-[operator guide](../manual/operator/roles-permissions.md#choose-permissions)
+[operator guide](../../manual/operator/roles-permissions.md#choose-permissions)
 describes the controls. The service package editor lists the object reads a
 workload can use. The classic key dialog still offers full and read-only access.
 Choosing individual permissions for a key belongs to plan 37.
 
-The [access report](../manual/operator/roles-permissions.md#explain-access)
+The [access report](../../manual/operator/roles-permissions.md#explain-access)
 and its API use the same checks and grant sources. They include overlapping
 direct, role and group assignments. For credentials, the report names the key
 type, package version or OAuth scope. It retains permissions the owner lost
 when a scope or calendar package still names them. The report explains the
 saved grant. Each request still checks its own token and resource.
+
+### Piece 14 implementation
+
+The [page, object, file, label and MCP tests](https://github.com/datagen24/victual/pull/1376)
+and [API tests](https://github.com/datagen24/victual/pull/1377) assign one built-in role at a time.
+They check the administrator, household manager, adult, child and guest
+against the same workflows.
+The tests also check credential limits. For example, an administrator cannot
+add groceries with a read-only MCP key.
+
+| Surface | Regression tests |
+|---|---|
+| Web pages | `HouseholdPagesTest` and `StockPagesTest` check access to pages and controls, including price visibility. |
+| Domain API | `RoleWorkflowTest` checks API keys and OAuth tokens. It covers stock, shopping, recipes, meal plans, chores, tasks, batteries, calendars, account administration and direct grants for recovery. |
+| Generic objects and labels | `MasterDataAddPermissionTest` checks object operations. `LabelApiTest` separates printing from printer administration. |
+| Files | `StorageFilesTest` checks reads, uploads and deletions for pictures, manuals and user files. |
+| MCP | `McpAuthTest` checks the grants and requests of each role through the API. The sidecar tests read the same `mcp/tests/fixtures/role-tools.json` to check tool lists and consent requests. |
+
+For household reads, Victual checks the owner's permissions before asking
+an app for more scope. Account and role administration remain outside
+delegated access.
 
 ### Found while building piece 1
 
