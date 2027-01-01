@@ -249,6 +249,52 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		self::assertNotSame('', (string)($response['json']['error_message'] ?? ''), 'a refusal names the problem');
 	}
 
+	/** Check the live body against the schema clients see for this route and status. */
+	private static function AssertJobResponse(string $path, array $response): void
+	{
+		static $document = null;
+		$document ??= json_decode(file_get_contents(VICTUAL_ROOT_PATH . '/victual.openapi.json'), false, flags: JSON_THROW_ON_ERROR);
+		$responses = $document->paths->{$path}->post->responses;
+		$status = (string)$response['status'];
+		$contentType = array_change_key_case($response['headers'])['content-type'] ?? '';
+		self::assertSame('application/json', trim(explode(';', $contentType)[0]), $path);
+		$ref = $responses->{$status}->content->{'application/json'}->schema->{'$ref'} ?? null;
+		self::assertSame('#/components/schemas/LabelJobResult', $ref, "$path $status");
+		if ($status === '202')
+		{
+			// A matching Idempotency-Key returns the original body with status 200.
+			self::assertSame($ref, $responses->{'200'}->content->{'application/json'}->schema->{'$ref'} ?? null, "$path replay");
+		}
+
+		$schema = $document->components->schemas->LabelJobResult;
+		self::assertEqualsCanonicalizing(array_keys($response['json']), $schema->required, $path);
+		$validator = new \Opis\JsonSchema\Validator();
+		$validator->parser()->setOption('allowDefaults', false);
+		$result = $validator->validate(json_decode($response['body'], false, flags: JSON_THROW_ON_ERROR), $schema);
+		self::assertTrue($result->isValid(), "$path $status does not match LabelJobResult: " . $response['body']);
+	}
+
+	/** Exercise retries while each operation's real printer, artifact and grants are in place. */
+	private static function SendJobAndReplay(string $path, array $body): array
+	{
+		$headers = ['Idempotency-Key' => 'label._:-' . bin2hex(random_bytes(6))];
+		$first = self::Send('POST', $path, $body, self::$operatorKey, $headers);
+		self::assertSame(str_ends_with($path, '/cancel') ? 200 : 202, $first['status'], $first['body']);
+		$before = self::Counts();
+		$replay = self::Send('POST', $path, $body, self::$operatorKey, $headers);
+		self::assertSame(200, $replay['status'], $replay['body']);
+		self::assertEquals($first['json'], $replay['json'], "$path repeats the original result");
+
+		$changed = str_ends_with($path, '/cancel') ? ['reason' => 'Different reason'] : ['printer_id' => 999999];
+		$conflict = self::Send('POST', $path, $changed + $body, self::$operatorKey, $headers);
+		self::AssertRefusal($conflict, 409, 'idempotency_key', 'idempotency_conflict');
+		$invalid = self::Send('POST', $path, $body, self::$operatorKey, ['Idempotency-Key' => 'invalid!']);
+		self::AssertRefusal($invalid, 422, 'idempotency_key', 'invalid_value');
+		self::assertSame($before, self::Counts(), "$path retries and refusals create no additional rows");
+
+		return $first;
+	}
+
 	/** The rows a write must not leave behind when it is refused. */
 	private static function Counts(): array
 	{
@@ -1500,6 +1546,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 				['import_epoch' => 0, 'printer_id' => self::$printerId], self::$operatorKey);
 
 			self::assertSame(202, $response['status'], "$kind print: " . $response['body']);
+			self::AssertJobResponse('/labels/{kind}/{id}/print', $response);
 
 			$payload = $response['json'];
 			self::assertSame(['job_id', 'label_uid', 'operation', 'artifact_id', 'render_request_id', 'state'], array_keys($payload), "$kind response shape");
@@ -1545,10 +1592,11 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	public function testTheLocationSpecificPrintRouteIssuesTheSameIdentity(): void
 	{
 		// `/labels/locations/{id}/print` predates the generic pair and is the same operation.
-		$response = self::Send('POST', '/api/labels/locations/' . self::$targets['location'] . '/print',
-			['import_epoch' => 0, 'printer_id' => self::$printerId], self::$operatorKey);
+		$response = self::SendJobAndReplay('/api/labels/locations/' . self::$targets['location'] . '/print',
+			['import_epoch' => 0, 'printer_id' => self::$printerId]);
 
 		self::assertSame(202, $response['status'], $response['body']);
+		self::AssertJobResponse('/labels/locations/{locationId}/print', $response);
 		self::assertSame(self::$locationUid, $response['json']['label_uid'], 'a second print of the same target reuses its identity');
 		self::assertNotSame(self::$locationJobId, (int)$response['json']['job_id'], 'and is still its own job');
 	}
@@ -1587,7 +1635,8 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		self::assertSame(202, self::Send('POST', '/api/labels/locations/' . $shelf2 . '/print', $body, self::$adminKey)['status'], 'shelf 2 is labelled first');
 
 		$before = self::Counts();
-		$plan = self::Send('POST', $path, $body + ['dry_run' => true], self::$adminKey);
+		// Dry runs ignore the key, including a value the real print rejects.
+		$plan = self::Send('POST', $path, $body + ['dry_run' => true], self::$adminKey, ['Idempotency-Key' => 'short']);
 		self::assertSame(200, $plan['status'], $plan['body']);
 		self::assertSame(['Batch shelf 1', 'Batch bin', 'Batch shelf 3'], $names($plan['json']['queued']), 'the unlabelled active locations under the rack, by path, not the rack itself');
 		self::assertSame(['already_labelled', 'inactive'], array_column($plan['json']['skipped'], 'reason'));
@@ -1604,6 +1653,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		self::assertSame(200, $replay['status'], $replay['body']);
 		// assertEquals, not assertSame: the stored answer comes back from JSONB, which orders keys itself.
 		self::assertEquals($run['json'], $replay['json'], 'the same key answers the same batch');
+		$conflict = self::Send('POST', $path, $body + ['include_root' => true], self::$adminKey, ['Idempotency-Key' => 'batch-rack-1']);
+		self::AssertRefusal($conflict, 409, 'idempotency_key', 'idempotency_conflict');
+		$invalid = self::Send('POST', $path, $body, self::$adminKey, ['Idempotency-Key' => 'short']);
+		self::AssertRefusal($invalid, 422, 'idempotency_key', 'invalid_value');
 		self::assertSame($before['print_jobs'] + 3, self::Counts()['print_jobs'], 'and queues nothing again');
 
 		$again = self::Send('POST', $path, $body, self::$adminKey, ['Idempotency-Key' => 'batch-rack-2']);
@@ -1641,12 +1694,16 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	#[Depends('testPrintingEachKindCreatesTheLabelAndTheOutboxEventTogether')]
 	public function testARevisedPrintKeepsTheIdentityAndCapturesAgain(): void
 	{
-		$response = self::Send('POST', '/api/labels/locations/' . self::$targets['location'] . '/revised-print',
-			['import_epoch' => 0, 'printer_id' => self::$printerId], self::$operatorKey);
+		foreach (['locations' => '/labels/locations/{locationId}/revised-print', 'location' => '/labels/{kind}/{id}/revised-print'] as $segment => $path)
+		{
+			$response = self::SendJobAndReplay("/api/labels/$segment/" . self::$targets['location'] . '/revised-print',
+				['import_epoch' => 0, 'printer_id' => self::$printerId]);
 
-		self::assertSame(202, $response['status'], $response['body']);
-		self::assertSame('revised_print', $response['json']['operation']);
-		self::assertSame(self::$locationUid, $response['json']['label_uid']);
+			self::assertSame(202, $response['status'], $response['body']);
+			self::AssertJobResponse($path, $response);
+			self::assertSame('revised_print', $response['json']['operation']);
+			self::assertSame(self::$locationUid, $response['json']['label_uid']);
+		}
 	}
 
 	/**
@@ -1679,6 +1736,7 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		$before = self::Counts();
 		$replay = self::Send('POST', $path, $body, self::$operatorKey, ['Idempotency-Key' => $key]);
 		self::assertSame(200, $replay['status'], 'a replay is the stored resource, not a new one: ' . $replay['body']);
+		self::AssertJobResponse('/labels/{kind}/{id}/print', $replay);
 		self::assertSame($before['print_jobs'], self::Counts()['print_jobs'], 'a replay prints nothing a second time');
 
 		// The replay returns the same JSON object shape as the original 202 response
@@ -1688,6 +1746,12 @@ class LabelApiTest extends PgsqlSchemaTestCase
 
 		$changed = self::Send('POST', $path, $body + ['locale' => 'de'], self::$operatorKey, ['Idempotency-Key' => $key]);
 		self::AssertRefusal($changed, 409, 'idempotency_key', 'idempotency_conflict');
+
+		// A reserved key without a recorded resource must not create another physical label.
+		$pending = self::$db->prepare('UPDATE label_idempotency_keys SET resource_id = NULL, resource_kind = NULL, response = NULL WHERE idempotency_key = ?');
+		$pending->execute([$key]);
+		$unfinished = self::Send('POST', $path, $body, self::$operatorKey, ['Idempotency-Key' => $key]);
+		self::AssertRefusal($unfinished, 409, 'idempotency_key', 'idempotency_in_progress');
 		self::assertSame($before['print_jobs'], self::Counts()['print_jobs']);
 	}
 
@@ -2121,9 +2185,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 	{
 		self::Grant(self::OPERATOR_USER, ['LABEL_JOBS_REPRINT']);
 		$before = self::Counts();
-		$response = self::Send('POST', '/api/labels/jobs/' . self::$locationJobId . '/reprint', [], self::$operatorKey);
+		$response = self::SendJobAndReplay('/api/labels/jobs/' . self::$locationJobId . '/reprint', []);
 
 		self::assertSame(202, $response['status'], $response['body']);
+		self::AssertJobResponse('/labels/jobs/{jobId}/reprint', $response);
 		self::assertSame('reprint', $response['json']['operation']);
 		self::assertSame(self::$locationUid, $response['json']['label_uid']);
 		self::assertSame(self::$locationArtifactId, (int)$response['json']['artifact_id'], 'a reprint replays the artifact rather than rerendering');
@@ -2178,9 +2243,10 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		self::Grant(self::OPERATOR_USER, ['LABEL_JOBS_CANCEL']);
 		$jobId = (int)self::Row('SELECT id FROM print_jobs WHERE current_attempt_id IS NULL AND cancelled_at IS NULL AND outcome IS NULL ORDER BY id DESC LIMIT 1')['id'];
 
-		$response = self::Send('POST', "/api/labels/jobs/$jobId/cancel", ['reason' => 'The shelf was moved'], self::$operatorKey);
+		$response = self::SendJobAndReplay("/api/labels/jobs/$jobId/cancel", ['reason' => 'The shelf was moved']);
 
 		self::assertSame(200, $response['status'], 'a cancellation is finished when it answers, so it is 200 and not 202: ' . $response['body']);
+		self::AssertJobResponse('/labels/jobs/{jobId}/cancel', $response);
 		self::assertSame('cancelled', $response['json']['state']);
 
 		$job = self::Row('SELECT cancelled_at, cancelled_reason, outbox_id FROM print_jobs WHERE id = ?', [$jobId]);
@@ -2353,10 +2419,11 @@ class LabelApiTest extends PgsqlSchemaTestCase
 		$before = self::Counts();
 
 		self::Grant(self::OPERATOR_USER, ['LABEL_ARTIFACTS_PROMOTE']);
-		$promote = self::Send('POST', '/api/labels/artifacts/' . (int)$artifact['artifact_id'] . '/promote',
-			['printer_id' => self::$printerId], self::$operatorKey);
+		$promote = self::SendJobAndReplay('/api/labels/artifacts/' . (int)$artifact['artifact_id'] . '/promote',
+			['printer_id' => self::$printerId]);
 
 		self::assertSame(202, $promote['status'], $promote['body']);
+		self::AssertJobResponse('/labels/artifacts/{artifactId}/promote', $promote);
 		self::assertSame('promote_preview', $promote['json']['operation']);
 		self::assertSame(self::$locationUid, $promote['json']['label_uid']);
 		self::assertSame('queued', $promote['json']['state'], 'a promotion carries bytes already, so it is queued rather than awaiting one');

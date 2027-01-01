@@ -13174,7 +13174,7 @@
 					"Labels"
 				],
 				"summary": "Queue labels for everything under a location",
-				"description": "Requires LABELS_PRINT and LOCATIONS_READ. Issues location labels for every descendant of the location (and the location itself with include_root), in one transaction, at most 200 locations. A location that already has a valid active label - an unretired label with a print job that is neither cancelled nor dead-lettered - is skipped unless reprint_existing is true; inactive locations are skipped. dry_run answers 200 with the plan and queues nothing; a real run answers 202 and is replayed when its Idempotency-Key is reused.",
+				"description": "Requires LABELS_PRINT and LOCATIONS_READ. Issues location labels for every descendant of the location (and the location itself with include_root), in one transaction, at most 200 locations. A location that already has a valid active label - an unretired label with a print job that is neither cancelled nor dead-lettered - is skipped unless reprint_existing is true; inactive locations are skipped. A dry run ignores Idempotency-Key, answers 200 with the plan and queues nothing. A real run answers 202. Repeating it with the same key returns the saved result with 200.",
 				"parameters": [
 					{
 						"name": "locationId",
@@ -13184,6 +13184,9 @@
 							"type": "integer",
 							"minimum": 1
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13345,10 +13348,10 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
-						"description": "Invalid printer configuration or request",
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -13497,6 +13500,9 @@
 							"type": "integer",
 							"minimum": 1
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13524,8 +13530,25 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
-						"description": "Job queued, awaiting_artifact"
+						"description": "The print job is waiting for its artifact.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
 					},
 					"400": {
 						"$ref": "#/components/responses/InvalidPathParameter",
@@ -13537,10 +13560,10 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
-						"description": "Invalid printer configuration or request",
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -13577,6 +13600,9 @@
 						"schema": {
 							"type": "integer"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13591,12 +13617,22 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
 						"description": "Print a revised label",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"$ref": "#/components/schemas/LabelJobResult"
 								}
 							}
 						}
@@ -13611,11 +13647,11 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
-						"description": "A refusal carrying a field and a code"
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value."
 					},
 					"500": {
 						"$ref": "#/components/responses/ServerError"
@@ -13661,6 +13697,9 @@
 							"type": "integer",
 							"minimum": 1
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13688,8 +13727,25 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
-						"description": "Job queued, awaiting_artifact"
+						"description": "The print job is waiting for its artifact.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
 					},
 					"400": {
 						"$ref": "#/components/responses/InvalidPathParameter",
@@ -13701,10 +13757,10 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
-						"description": "Invalid printer configuration or request",
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value.",
 						"content": {
 							"application/json": {
 								"schema": {
@@ -13757,6 +13813,9 @@
 						"schema": {
 							"type": "integer"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13771,12 +13830,22 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
 						"description": "Print a revised label",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"$ref": "#/components/schemas/LabelJobResult"
 								}
 							}
 						}
@@ -13791,11 +13860,11 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
-						"description": "A refusal carrying a field and a code"
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value."
 					},
 					"500": {
 						"$ref": "#/components/responses/ServerError"
@@ -13825,6 +13894,9 @@
 						"schema": {
 							"type": "integer"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13839,12 +13911,22 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
 						"description": "Reprint a job exactly",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"$ref": "#/components/schemas/LabelJobResult"
 								}
 							}
 						}
@@ -13859,11 +13941,11 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
-						"description": "A refusal carrying a field and a code"
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value."
 					},
 					"500": {
 						"$ref": "#/components/responses/ServerError"
@@ -13893,6 +13975,9 @@
 						"schema": {
 							"type": "integer"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13908,11 +13993,11 @@
 				},
 				"responses": {
 					"200": {
-						"description": "Cancel an unclaimed job",
+						"description": "The unclaimed job was cancelled, or the Idempotency-Key matched a previous cancellation and returned its original result.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"$ref": "#/components/schemas/LabelJobResult"
 								}
 							}
 						}
@@ -13927,11 +14012,11 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request; already_claimed: an attempt has already been made, so the job can no longer be cancelled"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet. The code already_claimed means an attempt has already been made, so the job can no longer be cancelled."
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
-						"description": "A refusal carrying a field and a code"
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value."
 					},
 					"500": {
 						"$ref": "#/components/responses/ServerError"
@@ -13961,6 +14046,9 @@
 						"schema": {
 							"type": "integer"
 						}
+					},
+					{
+						"$ref": "#/components/parameters/LabelIdempotencyKey"
 					}
 				],
 				"requestBody": {
@@ -13975,12 +14063,22 @@
 					}
 				},
 				"responses": {
+					"200": {
+						"description": "The Idempotency-Key matched a previous request. The response repeats the original result without creating another job.",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/LabelJobResult"
+								}
+							}
+						}
+					},
 					"202": {
 						"description": "Print an authoritative preview",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object"
+									"$ref": "#/components/schemas/LabelJobResult"
 								}
 							}
 						}
@@ -13995,11 +14093,11 @@
 					},
 					"409": {
 						"$ref": "#/components/responses/LabelConflict",
-						"description": "idempotency_conflict: the Idempotency-Key was already used for a different request"
+						"description": "For field idempotency_key, idempotency_conflict means the key belongs to a different request and idempotency_in_progress means the original request has no recorded result yet."
 					},
 					"422": {
 						"$ref": "#/components/responses/LabelRefused",
-						"description": "A refusal carrying a field and a code"
+						"description": "Invalid request or configuration. A malformed Idempotency-Key returns field idempotency_key and code invalid_value."
 					},
 					"500": {
 						"$ref": "#/components/responses/ServerError"
@@ -21209,6 +21307,57 @@
 					"error_message": "The error message..."
 				}
 			},
+			"LabelJobResult": {
+				"type": "object",
+				"required": [
+					"job_id",
+					"label_uid",
+					"operation",
+					"artifact_id",
+					"render_request_id",
+					"state"
+				],
+				"properties": {
+					"job_id": {
+						"type": "integer"
+					},
+					"label_uid": {
+						"type": "string",
+						"pattern": "^[0-9A-F][0-9A-HJKMNP-TV-Z]{12}$"
+					},
+					"operation": {
+						"type": "string",
+						"description": "The operation that created the job, including when the response reports its cancellation.",
+						"enum": [
+							"issue",
+							"reprint",
+							"revised_print",
+							"promote_preview"
+						]
+					},
+					"artifact_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"render_request_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"state": {
+						"type": "string",
+						"enum": [
+							"awaiting_artifact",
+							"queued",
+							"cancelled"
+						]
+					}
+				},
+				"additionalProperties": false
+			},
 			"LabelRefusal": {
 				"type": "object",
 				"description": "A label route's refusal of a request, naming the field at fault and a stable code. Answered with 401 for an unknown or expired credential or pairing material, 403 for a worker acting on an attempt or printer it does not hold, 409 for a stale revision or a reused idempotency key, and 422 for everything else the request or its target cannot satisfy. The worker routes that can answer 401 with the plain ApiError body when no valid key is presented at all are documented as such on their own responses.",
@@ -24036,6 +24185,16 @@
 					"items": {
 						"type": "string"
 					}
+				}
+			},
+			"LabelIdempotencyKey": {
+				"in": "header",
+				"name": "Idempotency-Key",
+				"required": false,
+				"description": "An optional key for retrying the same request. Omit it or leave it empty to run without replay protection. For 24 hours the same user can repeat the same route, path arguments and body with this key to retrieve the original result. Reusing the key for a different request in the same operation returns 409. The location and generic routes share keys for the same operation. A retry after expiry can create a new job.",
+				"schema": {
+					"type": "string",
+					"pattern": "^(?:[A-Za-z0-9._:-]{8,128})?$"
 				}
 			}
 		}
