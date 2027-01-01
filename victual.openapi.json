@@ -10846,6 +10846,88 @@
 				}
 			}
 		},
+		"/roles/{roleId}/delete/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview custom role deletion",
+				"description": "Requires ROLES_DELETE, PERMISSIONS_READ, ROLE_PERMISSIONS_READ, USER_ACCOUNTS_READ and ROLES_READ. OAuth access tokens cannot use this operation. Shows the effect of removing all direct and group assignments of the role without deleting it. Built-in roles cannot be deleted. Counts include affected credentials even when the caller cannot see their IDs.",
+				"parameters": [
+					{
+						"name": "roleId",
+						"in": "path",
+						"required": true,
+						"schema": {
+							"type": "integer"
+						}
+					}
+				],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/PermissionImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			}
+		},
 		"/roles/{roleId}/permissions/preview": {
 			"post": {
 				"tags": [

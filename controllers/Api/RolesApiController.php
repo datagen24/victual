@@ -56,6 +56,16 @@ class RolesApiController extends BaseApiController
 		});
 	}
 
+	public function PreviewDelete(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_ROLES_DELETE);
+		GroupsService::CheckPreviewReads($request, true);
+		return $this->HandleApiCall($response, function () use ($request, $response, $args)
+		{
+			return $this->ApiResponse($response, GroupsService::GetInstance()->PreviewRoleDeletion($request, (int)$args['roleId']));
+		});
+	}
+
 	public function DeleteRole(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_ROLES_DELETE);

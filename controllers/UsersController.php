@@ -221,7 +221,8 @@ class UsersController extends BaseController
 		return $this->RenderPage($response, 'roles', [
 			'roles' => RolesService::GetInstance()->GetRoles(),
 			'canCreate' => User::HasPermissions(User::PERMISSION_ROLES_CREATE),
-			'canDelete' => User::HasPermissions(User::PERMISSION_ROLES_DELETE),
+			'canDelete' => User::HasPermissions(User::PERMISSION_ROLES_DELETE, User::PERMISSION_ROLE_PERMISSIONS_READ,
+				User::PERMISSION_USER_ACCOUNTS_READ, User::PERMISSION_PERMISSIONS_READ),
 			'canReadUsers' => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ)
 		]);
 	}

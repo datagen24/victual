@@ -4148,6 +4148,29 @@
             "notice_key": "string"
         }
     },
+    "POST /api/roles/{roleId}/delete/preview": {
+        "status": 200,
+        "shape": {
+            "users": [
+                {
+                    "added": {
+                        "__empty_list__": "object"
+                    },
+                    "api_key_count": "integer",
+                    "api_key_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "oauth_grant_count": "integer",
+                    "oauth_grant_ids": {
+                        "__empty_list__": "object"
+                    },
+                    "removed": "object",
+                    "user_id": "integer",
+                    "username": "string"
+                }
+            ]
+        }
+    },
     "POST /api/roles/{roleId}/permissions/preview": {
         "status": 200,
         "shape": {

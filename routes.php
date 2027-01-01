@@ -346,6 +346,7 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/groups/{groupId}/members/preview', [GroupsApiController::class, 'PreviewMembers']);
 	$group->post('/groups/{groupId}/roles/preview', [GroupsApiController::class, 'PreviewRoles']);
 	$group->post('/groups/{groupId}/delete/preview', [GroupsApiController::class, 'PreviewDelete']);
+	$group->post('/roles/{roleId}/delete/preview', [RolesApiController::class, 'PreviewDelete']);
 	$group->post('/roles/{roleId}/permissions/preview', [RolesApiController::class, 'PreviewPermissions']);
 	$group->post('/roles', [RolesApiController::class, 'CreateRole']);
 	$group->put('/roles/{roleId}', [RolesApiController::class, 'EditRole']);
