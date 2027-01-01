@@ -16,6 +16,7 @@ use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
 use Victual\Controllers\Api\GroupsApiController;
+use Victual\Controllers\Api\ServiceAccountsApiController;
 use Victual\Controllers\LabelTemplatesController;
 use Victual\Controllers\Api\LabelsApiController;
 use Victual\Controllers\Api\LabelTemplatesApiController;
@@ -91,6 +92,7 @@ $app->group('', function (RouteCollectorProxy $group)
 	$group->get('/connectedapps', [ConnectedAppsController::class, 'ConnectedAppsPage']);
 	$group->post('/oauth/register', [ConnectedAppsController::class, 'Register'])->setName('oauth-register');
 
+	$group->get('/services', [UsersController::class, 'Services']);
 	$group->get('/groups', [UsersController::class, 'GroupsList']);
 	$group->get('/group/{groupId}', [UsersController::class, 'GroupEditForm']);
 	$group->get('/roles', [UsersController::class, 'RolesList']);
@@ -253,6 +255,19 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	// Connected apps (404 while no OAuth issuer is configured)
 	$group->get('/user/connected-apps', [ConnectedAppsApiController::class, 'ListConnectedApps']);
 	$group->post('/user/connected-apps/{grantId}/revoke', [ConnectedAppsApiController::class, 'RevokeConnectedApp']);
+
+	// Service accounts and versioned packages
+	$group->get('/service-accounts', [ServiceAccountsApiController::class, 'Inventory']);
+	$group->post('/service-accounts', [ServiceAccountsApiController::class, 'CreateAccount']);
+	$group->post('/service-accounts/credentials', [ServiceAccountsApiController::class, 'IssueCredential']);
+	$group->post('/service-accounts/packages', [ServiceAccountsApiController::class, 'CreateVersion']);
+	$group->post('/service-accounts/credentials/move/preview', [ServiceAccountsApiController::class, 'PreviewMove']);
+	$group->post('/service-accounts/credentials/move', [ServiceAccountsApiController::class, 'MoveCredential']);
+	$group->post('/service-accounts/packages/narrow/preview', [ServiceAccountsApiController::class, 'PreviewReduction']);
+	$group->post('/service-accounts/packages/narrow', [ServiceAccountsApiController::class, 'NarrowVersion']);
+	$group->post('/service-accounts/credentials/revoke', [ServiceAccountsApiController::class, 'RevokeCredential']);
+	$group->post('/service-accounts/revoke', [ServiceAccountsApiController::class, 'RevokeAccount']);
+	$group->post('/service-accounts/packages/retire', [ServiceAccountsApiController::class, 'RetireVersion']);
 
 	// Household groups
 	$group->get('/groups', [GroupsApiController::class, 'ListGroups']);

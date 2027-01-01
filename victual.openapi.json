@@ -8724,6 +8724,1103 @@
 				"description": "Requires SHOPPING_LIST_ITEMS_READ and SHOPPING_LISTS_PRINT."
 			}
 		},
+		"/service-accounts": {
+			"get": {
+				"tags": [
+					"User management"
+				],
+				"summary": "List service accounts, credential bindings and package versions",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route.",
+				"parameters": [],
+				"responses": {
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ServiceInventory"
+								}
+							}
+						}
+					},
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				}
+			},
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Create a service account",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"created_object_id"
+									],
+									"properties": {
+										"created_object_id": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"name"
+								],
+								"properties": {
+									"name": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/credentials": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Bind a Keycloak workload client to a package version",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Supply the client ID and subject of an existing workload in the configured realm. Only label credentials require worker_id.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"created_object_id"
+									],
+									"properties": {
+										"created_object_id": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"service_account_id",
+									"client_id",
+									"package",
+									"version",
+									"subject"
+								],
+								"properties": {
+									"service_account_id": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"client_id": {
+										"type": "string",
+										"minLength": 1
+									},
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"subject": {
+										"type": "string",
+										"minLength": 1
+									},
+									"worker_id": {
+										"type": [
+											"integer",
+											"null"
+										],
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/packages": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Publish an immutable version of a permission package",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Supply permission names. The caller must hold the expanded set. A built-in package can only narrow its original rights.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": [
+										"version"
+									],
+									"properties": {
+										"version": {
+											"type": "integer",
+											"minimum": 1
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"package",
+									"permissions"
+								],
+								"properties": {
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"permissions": {
+										"type": "array",
+										"items": {
+											"type": "string",
+											"minLength": 1
+										}
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/credentials/move/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview moving one credential",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ServiceImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"credential_id",
+									"package",
+									"version"
+								],
+								"properties": {
+									"credential_id": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/credentials/move": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Move a credential after preview",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Return the confirmation from a matching preview. Preview again if the set of credentials or their versions changed.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ServiceImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"credential_id",
+									"package",
+									"version",
+									"confirmation"
+								],
+								"properties": {
+									"credential_id": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"confirmation": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/packages/narrow/preview": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Preview a reduction for all credentials on a version",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ServiceImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"package",
+									"from_version",
+									"to_version"
+								],
+								"properties": {
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"from_version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"to_version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/packages/narrow": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Reduce permissions for every credential on a version",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Return the confirmation from a matching preview. Preview again if the set of credentials or their versions changed.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"200": {
+						"description": "Success",
+						"content": {
+							"application/json": {
+								"schema": {
+									"$ref": "#/components/schemas/ServiceImpact"
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"package",
+									"from_version",
+									"to_version",
+									"confirmation"
+								],
+								"properties": {
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"from_version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"to_version": {
+										"type": "integer",
+										"minimum": 1
+									},
+									"confirmation": {
+										"type": "string",
+										"minLength": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/credentials/revoke": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Revoke one service credential",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Revocation at Victual applies to the next request.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					},
+					"204": {
+						"description": "Success"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"credential_id"
+								],
+								"properties": {
+									"credential_id": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/revoke": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Revoke a service account and its credentials",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route. Revocation at Victual applies to the next request.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					},
+					"204": {
+						"description": "Success"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"service_account_id"
+								],
+								"properties": {
+									"service_account_id": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
+		"/service-accounts/packages/retire": {
+			"post": {
+				"tags": [
+					"User management"
+				],
+				"summary": "Retire a package version with no active credentials",
+				"description": "Requires SERVICE_ACCOUNTS_MANAGE. The API refuses OAuth tokens on this route.",
+				"parameters": [],
+				"responses": {
+					"400": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"401": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"403": {
+						"description": "Request refused",
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"error_message": {
+											"type": "string"
+										}
+									}
+								}
+							}
+						}
+					},
+					"500": {
+						"$ref": "#/components/responses/ServerError"
+					},
+					"503": {
+						"$ref": "#/components/responses/SchemaUnavailable"
+					},
+					"204": {
+						"description": "Success"
+					}
+				},
+				"requestBody": {
+					"required": true,
+					"content": {
+						"application/json": {
+							"schema": {
+								"type": "object",
+								"required": [
+									"package",
+									"version"
+								],
+								"properties": {
+									"package": {
+										"type": "string",
+										"minLength": 1
+									},
+									"version": {
+										"type": "integer",
+										"minimum": 1
+									}
+								},
+								"additionalProperties": false
+							}
+						}
+					}
+				}
+			}
+		},
 		"/groups": {
 			"get": {
 				"tags": [
@@ -20696,6 +21793,202 @@
 				"enum": [
 					""
 				]
+			},
+			"ServiceAccount": {
+				"type": "object",
+				"required": [
+					"id",
+					"name",
+					"builtin_package",
+					"revoked"
+				],
+				"properties": {
+					"id": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"name": {
+						"type": "string",
+						"minLength": 1
+					},
+					"builtin_package": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"revoked": {
+						"type": "boolean"
+					}
+				}
+			},
+			"ServiceCredential": {
+				"type": "object",
+				"required": [
+					"id",
+					"service_account_id",
+					"api_key_id",
+					"issuer",
+					"subject",
+					"client_id",
+					"worker_id",
+					"maximum_package",
+					"package",
+					"version",
+					"revoked"
+				],
+				"properties": {
+					"id": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"service_account_id": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"api_key_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1
+					},
+					"issuer": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"subject": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"client_id": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"worker_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1
+					},
+					"maximum_package": {
+						"type": [
+							"string",
+							"null"
+						]
+					},
+					"package": {
+						"type": "string",
+						"minLength": 1
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"revoked": {
+						"type": "boolean"
+					}
+				}
+			},
+			"ServicePackage": {
+				"type": "object",
+				"required": [
+					"package",
+					"version",
+					"leaves",
+					"retired"
+				],
+				"properties": {
+					"package": {
+						"type": "string",
+						"minLength": 1
+					},
+					"version": {
+						"type": "integer",
+						"minimum": 1
+					},
+					"leaves": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"retired": {
+						"type": "boolean"
+					}
+				}
+			},
+			"ServiceInventory": {
+				"type": "object",
+				"required": [
+					"accounts",
+					"credentials",
+					"versions"
+				],
+				"properties": {
+					"accounts": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ServiceAccount"
+						}
+					},
+					"credentials": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ServiceCredential"
+						}
+					},
+					"versions": {
+						"type": "array",
+						"items": {
+							"$ref": "#/components/schemas/ServicePackage"
+						}
+					}
+				}
+			},
+			"ServiceImpact": {
+				"type": "object",
+				"required": [
+					"credential_ids",
+					"added",
+					"removed",
+					"confirmation"
+				],
+				"properties": {
+					"credential_ids": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"minimum": 1
+						}
+					},
+					"added": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"removed": {
+						"type": "array",
+						"items": {
+							"type": "string",
+							"minLength": 1
+						}
+					},
+					"confirmation": {
+						"type": "string",
+						"minLength": 1
+					}
+				}
 			},
 			"UserGroup": {
 				"type": "object",

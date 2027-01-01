@@ -68,7 +68,8 @@ Not in the first release:
   conditions, and phase 3 also needs question 6's answer.
 - Upstream sign-in, SCIM, group mapping and the session poller (gate G, ADR-0058).
 - Remote connectors such as claude.ai (gate H, ADR-0052 stage 3).
-- Service accounts for the label workers and the move of their keys (plan 42 piece 12).
+- Automatic Keycloak device pairing. [Plan 42 piece 12](42-permission-catalog.md#piece-12-implementation)
+  covers label service accounts, their existing keys and manually bound Keycloak clients.
 - Leaf scopes for interactive clients, which ADR-0055 decision 5 defers.
 
 ## Design
@@ -105,6 +106,9 @@ it, and a token's scopes narrow it further on each request.
 A request with `Authorization: Bearer` is decided by that token alone. A bad token is a `401`,
 never a fall back to a cookie or a key. A request carrying both a token and a key is refused.
 
+Delegated tokens follow all six steps. Workload tokens follow steps 1–3 and then
+use the [service credential checks](#scopes-and-the-permission-catalog).
+
 1. The algorithm is on a fixed list, and the signature verifies against the issuer's keys.
    The algorithm is never taken from the token.
 2. `iss` equals the pinned issuer, and `aud` contains `/api`'s canonical URI.
@@ -128,7 +132,7 @@ A missing or bad token gets the `401` challenge, and a scope failure gets `403` 
 served at the RFC 9728 path for the resource (`/.well-known/oauth-protected-resource/api`) and
 at the root path ADR-0055 names.
 
-A token with no write scope counts as read-only for `ReadOnlyKeyRefusal`, as decision 5
+A delegated token with no write scope counts as read-only for `ReadOnlyKeyRefusal`, as decision 5
 requires.
 
 ### Scopes and the permission catalog
@@ -139,7 +143,7 @@ the list with `permission_hierarchy`.
 
 Plan 42 piece 3 limits `victual:catalog` to the create and update permissions of the twelve
 resources in the object write table. The token cannot delete master data. The first release
-still issues `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
+issues delegated `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
 
 Plan 42 piece 4 gives `victual:shopping` the create, update and delete permissions for
 lists and items. `victual:stock` covers the five booking actions, entry edits and undo.
@@ -176,6 +180,20 @@ still intersects those permissions with the token's scopes. No scope allows grou
 reads, changes or access previews. The preview counts a grant when a changed permission
 falls within its used scopes and current ceiling, including file reads that apply only
 on file routes.
+
+Plan 42 piece 12 keeps service accounts separate from user grants. No delegated
+scope allows service administration or access to the credential inventory.
+A signed workload token must carry Boolean `victual_service: true`. After the common
+token checks, Victual matches the issuer, `azp` and `sub` to an active credential.
+It rejects a workload token with an `act` or `victual_client` claim or a scope
+beginning with `victual:` or `victual-grant:`. The assigned package supplies the
+permissions.
+
+Label credentials permit only the assigned worker's label operations.
+`OAuthScopes::AllowsServiceRead` limits other workloads to `GET` and `HEAD` on the
+collection and item routes for [ten object types](../manual/operator/roles-permissions.md#bind-a-keycloak-workload).
+The entity's read permission must also be in the package. A change of version
+or local revocation takes effect on the next request.
 
 ### The sidecar
 

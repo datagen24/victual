@@ -7,6 +7,7 @@ use Victual\Services\GroupsService;
 use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\UserfieldsService;
 use Victual\Services\RolesService;
+use Victual\Services\ServiceAccountsService;
 use Victual\Services\UsersService;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
@@ -186,6 +187,19 @@ class UsersController extends BaseController
 			'canEditRole' => $canEditRole,
 			'canEdit' => $canEdit,
 			'canPreviewPermissions' => $canEdit && $role !== null && User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ)
+		]);
+	}
+
+	public function Services(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_SERVICE_ACCOUNTS_MANAGE);
+		$inventory = ServiceAccountsService::GetInstance()->GetInventory($request);
+		$accounts = array_column($inventory['accounts'], null, 'id');
+		return $this->RenderPage($response, 'services', [
+			'accounts' => $accounts,
+			'credentials' => $inventory['credentials'],
+			'versions' => $inventory['versions'],
+			'canBind' => OAuthSettings::IsEnabled()
 		]);
 	}
 

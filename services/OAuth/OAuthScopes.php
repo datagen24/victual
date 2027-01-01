@@ -185,7 +185,7 @@ class OAuthScopes
 	 * apps, the sign-in requirement or the authentication audit (ADR-0055 decision 5, ADR-0067 decision 8).
 	 */
 	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit', '/api/users/{userId}/identities', '/api/user/connected-apps', '/api/oauth/login-requirement',
-		'/api/groups', '/api/groups/{groupId}'];
+		'/api/groups', '/api/groups/{groupId}', '/api/service-accounts'];
 	private const ENTITIES_REFUSED = ['api_keys'];
 
 	/**

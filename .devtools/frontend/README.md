@@ -167,7 +167,9 @@ sed -n '33,150p' ../../routes.php | grep -oE "\\\$group->get\('[^']*'" | sed "s/
 creates a custom role and a user, checks the role form and escaped delete confirmation,
 and assigns/removes Child and Guest through the user permissions page while preserving
 an overlapping direct grant. It also creates a group, assigns a role, cancels and
-confirms a membership change, previews a role edit and deletes the group.
+confirms a membership change, previews a role edit and deletes the group. It also
+creates and revokes a service account, narrows a calendar subscription, restores its
+original version and retires the unused version.
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` optionally selects an
 installed Chromium executable. CI runs it in `frontend-security`.
 

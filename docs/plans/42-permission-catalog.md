@@ -675,6 +675,29 @@ A provider mapping reserves membership for that provider. Victual assigns the ro
 This piece adds no provider synchronization, agent provisioning or service packages.
 See [Household groups](../manual/operator/roles-permissions.md#household-groups).
 
+### Piece 12 implementation
+
+Migration 0334 added service accounts, credentials and version retirement under
+`victual_auth`. The schema reconciler seeds `SERVICE_ACCOUNTS_MANAGE` under `ADMIN`.
+It copies the four original special-purpose packages to version 1 and checks each
+migrated key against its original permissions. A mismatch stops the upgrade.
+Label credentials survive deletion of the person who issued them. The calendar
+feed still needs its user for event visibility and settings.
+
+The [service accounts page](../manual/operator/roles-permissions.md#service-accounts)
+and `/api/service-accounts` manage credentials and immutable package versions.
+Publishing expands bundles once. Reassignment checks the current and proposed
+permissions under the grant lock. Confirmation must match the preview, including
+every affected credential ID. A bulk move can only reduce permissions within one
+package. Rotation preserves the assigned version of a label key.
+
+Operators can bind a client they configured in Keycloak. A workload token permits
+only the assigned label operations or the [object reads for services](47-oauth-implementation.md#scopes-and-the-permission-catalog).
+Victual checks the assignment and local revocation on every request. Disabling the
+client in Keycloak from Victual remains a separate integration (ADR-0057 answer 8).
+Device pairing through Keycloak remains a design until a device needs it
+(ADR-0057 answer 7).
+
 ### Found while building piece 1
 
 - Seven consumption writes sit under `STOCK_VIEW` (preset update and delete, the four share

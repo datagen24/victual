@@ -21,6 +21,7 @@ use Victual\Controllers\Api\PrintApiController;
 use Victual\Controllers\Api\RecipesApiController;
 use Victual\Controllers\Api\RolesApiController;
 use Victual\Controllers\Api\GroupsApiController;
+use Victual\Controllers\Api\ServiceAccountsApiController;
 use Victual\Controllers\Api\StockApiController;
 use Victual\Controllers\Api\SystemApiController;
 use Victual\Controllers\Api\TasksApiController;
@@ -904,6 +905,36 @@ class ContractTest extends PgsqlSchemaTestCase
 		self::invokeAdmin('PUT /api/oauth/login-requirement', fn() => $requirement->SetRequirement(self::request('PUT', ['required' => true, 'confirmed' => true]), new Response(), []));
 		self::invokeAdmin('GET /api/oauth/login-requirement', fn() => $requirement->GetRequirement(self::request(), new Response(), []));
 
+		$services = self::controller(ServiceAccountsApiController::class);
+		$operation = function (string $path, string $method, array $body) use ($services)
+		{
+			$key = 'POST /api/service-accounts' . $path;
+			$result = self::invokeAdmin($key, fn() => $services->$method(self::request('POST', $body), new Response(), []));
+			self::assertContains(self::$adminSnapshot[$key]['status'], [200, 204], $key . ' ' . json_encode($result));
+			return $result;
+		};
+		$account = $operation('', 'CreateAccount', ['name' => 'Contract service'])['created_object_id'];
+		$version = ['package' => 'inventory'];
+		$packages = '/packages';
+		$operation($packages, 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ', 'PRODUCTS_READ']]);
+		$credential = $operation('/credentials', 'IssueCredential', $version + [
+			'service_account_id' => $account, 'client_id' => 'contract-reader', 'subject' => 'contract-service', 'version' => 1
+		])['created_object_id'];
+		$operation($packages, 'CreateVersion', $version + ['permissions' => ['LOCATIONS_READ']]);
+		$move = $version + ['credential_id' => $credential, 'version' => 2];
+		$preview = $operation('/credentials/move/preview', 'PreviewMove', $move);
+		$operation('/credentials/move', 'MoveCredential', $move + ['confirmation' => $preview['confirmation']]);
+		$operation('/credentials', 'IssueCredential', $version + [
+			'service_account_id' => $account, 'client_id' => 'contract-second', 'subject' => 'contract-other', 'version' => 1
+		]);
+		$reduce = $version + ['from_version' => 1, 'to_version' => 2];
+		$preview = $operation($packages . '/narrow/preview', 'PreviewReduction', $reduce);
+		$operation($packages . '/narrow', 'NarrowVersion', $reduce + ['confirmation' => $preview['confirmation']]);
+		$operation($packages . '/retire', 'RetireVersion', $version + ['version' => 1]);
+		self::invokeAdmin('GET /api/service-accounts', fn() => $services->Inventory(self::request(), new Response(), []));
+		$operation('/credentials/revoke', 'RevokeCredential', ['credential_id' => $credential]);
+		$operation('/revoke', 'RevokeAccount', ['service_account_id' => $account]);
+
 		$created = self::invokeAdmin('POST /api/groups', fn() => $groups->CreateGroup(self::request('POST', ['name' => 'Contract group']), new Response(), []));
 		self::$ids['group'] = $created['created_object_id'];
 		$args = ['groupId' => self::$ids['group']];
@@ -1159,6 +1190,7 @@ class ContractTest extends PgsqlSchemaTestCase
 			$key === 'GET /api/users/{userId}/identities' => fn() => (new IdentitiesApiController(self::$container))->ListIdentities(self::request(), new Response(), ['userId' => self::$ids['user']]),
 			$key === 'GET /api/user/connected-apps' => fn() => (new ConnectedAppsApiController(self::$container))->ListConnectedApps(self::request(), new Response(), []),
 			$key === 'GET /api/oauth/login-requirement' => fn() => (new LoginRequirementApiController(self::$container))->GetRequirement(self::request(), new Response(), []),
+			$key === 'GET /api/service-accounts' => fn() => self::controller(ServiceAccountsApiController::class)->Inventory(self::request(), new Response(), []),
 			$key === 'GET /api/groups' => fn() => $groups->ListGroups(self::request(), new Response(), []),
 			$key === 'GET /api/groups/{groupId}' => fn() => $groups->GetGroup(self::request(), new Response(), ['groupId' => self::$ids['group']]),
 			$key === 'GET /api/roles' => fn() => $roles->ListRoles(self::request(), new Response(), []),
