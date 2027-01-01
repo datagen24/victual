@@ -71,6 +71,55 @@ async function logOut(page) {
   await settle(page);
 }
 
+// Exercise the binding form with a disposable identity. workload.mjs checks real
+// client credentials and the disabler separately, against the cluster.
+async function serviceBinding(page) {
+  const account = `sync-${RUN}`, pkg = `locations-${RUN}`;
+  const client = `browser-client-${RUN}`, subject = `browser-subject-${RUN}`;
+  const inventory = () => page.evaluate(async () => {
+    const response = await fetch("/api/service-accounts");
+    if (!response.ok) throw new Error(`Service inventory returned ${response.status}`);
+    return response.json();
+  });
+  const submit = (button) => Promise.all([page.waitForNavigation(), button.click()]);
+  async function confirm(button) {
+    await button.click();
+    await submit(page.locator(".bootbox .btn-danger"));
+  }
+
+  await page.goto(`${VICTUAL}/services`);
+  await page.fill("#service-name", account);
+  await submit(page.locator("#service-create button"));
+  await page.fill("#package-name", pkg);
+  await page.selectOption("#workload-read", "LOCATIONS_READ");
+  await page.click("#add-workload-read");
+  await submit(page.locator("#service-publish button[type=submit]"));
+
+  await page.locator("details").filter({ has: page.locator("#service-bind") }).locator("summary").click();
+  await page.selectOption("#service-account", { label: account });
+  await page.fill("#service-client", client);
+  await page.fill("#service-subject", subject);
+  await page.selectOption("#service-package", { label: `${pkg} · 1` });
+  await submit(page.locator("#service-bind button"));
+  const { accounts, credentials, versions } = await inventory();
+  const owner = accounts.find((a) => a.name === account);
+  const pin = credentials.find((c) => c.client_id === client);
+  const version = versions.find((v) => v.package === pkg && v.version === 1);
+  check("the browser binds a workload to its own location read package",
+    owner && pin && pin.service_account_id === owner.id && pin.subject === subject && !pin.revoked &&
+    pin.package === pkg && pin.version === 1 && version?.leaves.length === 1 && version.leaves[0] === "LOCATIONS_READ");
+
+  const row = page.locator("#service-credentials tr").filter({ hasText: client });
+  await confirm(row.locator(".revoke-credential"));
+  const after = await inventory();
+  check("revoking one credential leaves the service account active",
+    after.credentials.some((c) => c.client_id === client && c.revoked) &&
+    after.accounts.some((a) => a.name === account && !a.revoked) &&
+    await row.isVisible() && await row.locator(".revoke-credential").count() === 0);
+  await confirm(page.locator("#service-accounts tr").filter({ hasText: account }).locator(".revoke-account"));
+  await confirm(page.locator(`#service-versions tr[data-package="${pkg}"] .retire-version`));
+}
+
 let stopped = false;
 try {
   for (const username of [names.linked, names.unlinked]) {
@@ -104,9 +153,11 @@ try {
   check("logging out of that session does not involve Keycloak", !member.sent.some((url) => url.startsWith(L.KC)));
   await withPassword(member, names.linked);
 
-  // Required: turned on by the bootstrap administrator, with both confirmations
   const admin = await open();
   await withPassword(admin, bootstrap);
+  await serviceBinding(admin).catch((error) => check("binding and revoking a workload", false, error.stack));
+
+  // Required: turned on by the bootstrap administrator, with both confirmations
   await admin.goto(`${VICTUAL}/signinsettings`);
   await settle(admin);
   await shot(admin, "settings");
