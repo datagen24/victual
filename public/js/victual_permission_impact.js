@@ -1,8 +1,9 @@
-Victual.ConfirmPermissionImpact = function (path, changes, confirmLabel, confirm, cancel, failed)
+Victual.ConfirmPermissionImpact = function (path, changes, confirmLabel, confirm, cancel, failed, question)
 {
 	Victual.Api.Post(path, changes, function (impact)
 	{
 		var content = $('<div>');
+		if (question) content.append($('<p>').text(question));
 		if (impact.users.length === 0)
 		{
 			content.append($('<p>').text(__t('No effective permissions will change.')));

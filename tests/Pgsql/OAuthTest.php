@@ -1015,6 +1015,7 @@ class OAuthTest extends PgsqlSchemaTestCase
 			['POST', '/api/groups/1/members/preview', ['members' => []]],
 			['POST', '/api/groups/1/roles/preview', ['roles' => []]],
 			['POST', '/api/groups/1/delete/preview', null],
+			['POST', '/api/roles/1/delete/preview', null],
 			['POST', '/api/roles/1/permissions/preview', ['permissions' => []]],
 			['DELETE', '/api/objects/products/1', null]
 		] as [$method, $path, $body])

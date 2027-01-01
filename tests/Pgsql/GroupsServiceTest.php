@@ -142,11 +142,12 @@ class GroupsServiceTest extends PgsqlSchemaTestCase
 		GroupsService::CheckPreviewReads($request);
 		GroupsService::CheckPreviewReads($request, true);
 		// Losing a read after the route check must prevent a preview, even if the write is still allowed.
-		User::LimitCredentialTo(['GROUP_MEMBERS_UPDATE', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'ROLE_PERMISSIONS_UPDATE', 'PRODUCTS_READ']);
+		User::LimitCredentialTo(['GROUP_MEMBERS_UPDATE', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'ROLES_DELETE', 'ROLE_PERMISSIONS_UPDATE', 'PRODUCTS_READ']);
 		$this->Refuses(fn () => $this->groups->SetMembers($request, $this->id, [9001], true));
 		$this->Refuses(fn () => $this->groups->SetRoles($request, $this->id, [9101], true));
 		$this->Refuses(fn () => $this->groups->DeleteGroup($request, $this->id, true));
 		$this->Refuses(fn () => $this->groups->PreviewRolePermissions($request, 9101, []));
+		$this->Refuses(fn () => $this->groups->PreviewRoleDeletion($request, 9101));
 		$this->groups->SetMembers($request, $this->id, [9001]);
 		self::assertSame([9001], $this->groups->GetGroup($this->id)['members']);
 		$locks = self::Pdo()->query("SELECT relname FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
@@ -155,6 +156,25 @@ class GroupsServiceTest extends PgsqlSchemaTestCase
 		{
 			self::assertContains($table, $locks);
 		}
+	}
+
+	public function testRoleDeletionPreviewRemovesAllAssignmentsButKeepsOverlappingGrants(): void
+	{
+		$this->groups->SetRoles($this->request, $this->id, [9101]);
+		$this->groups->SetMembers($this->request, $this->id, [9001, 9002]);
+		self::Pdo()->exec("INSERT INTO user_roles (user_id, role_id) VALUES (9001, 9101);
+			INSERT INTO user_permissions (user_id, permission_id) SELECT 9002, id FROM permission_hierarchy WHERE name = 'PRODUCTS_READ';
+			INSERT INTO api_keys (id, user_id, api_key, expires) VALUES (9201, 9001, 'fixture-role', now() + interval '1 day')");
+		$impact = $this->groups->PreviewRoleDeletion($this->request, 9101);
+		self::assertSame([9001], array_column($impact['users'], 'user_id'));
+		self::assertSame([], $impact['users'][0]['added']);
+		self::assertSame(['PRODUCTS_READ'], $impact['users'][0]['removed']);
+		self::assertSame([9201], $impact['users'][0]['api_key_ids']);
+		self::assertSame([9101], $this->groups->GetGroup($this->id)['roles']);
+		self::assertSame(['PRODUCTS_READ'], User::HeldPermissionNames(9001));
+		self::assertSame(['PRODUCTS_READ'], User::HeldPermissionNames(9002));
+		$builtin = (int)self::Pdo()->query("SELECT id FROM roles WHERE code = 'GUEST'")->fetchColumn();
+		$this->Refuses(fn () => $this->groups->PreviewRoleDeletion($this->request, $builtin), EInvalidApiQuery::class);
 	}
 
 	public function testProviderControlsMembershipAndLocalEditorsControlRoles(): void

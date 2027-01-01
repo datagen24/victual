@@ -176,6 +176,22 @@ class GroupsService extends BaseService
 		});
 	}
 
+	/** Deleting a role removes it from direct assignments and every group at once. */
+	public function PreviewRoleDeletion($request, int $id): array
+	{
+		$roles = RolesService::GetInstance();
+		return $roles->Mutate($request, User::PERMISSION_ROLES_DELETE, function () use ($request, $id, $roles)
+		{
+			self::CheckPreviewReads($request, true);
+			$holders = $roles->CheckMayManage($request, $id);
+			if ($roles->RequireRole($id)->builtin)
+			{
+				throw new EInvalidApiQuery('Built-in roles cannot be deleted');
+			}
+			return $this->Impact($holders, [], [], null, $id);
+		});
+	}
+
 	public function PreviewRolePermissions($request, int $id, array $permissionIds): array
 	{
 		$roles = RolesService::GetInstance();

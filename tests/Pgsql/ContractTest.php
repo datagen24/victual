@@ -953,6 +953,8 @@ class ContractTest extends PgsqlSchemaTestCase
 		self::invokeAdmin('GET /api/groups/{groupId}', fn() => $groups->GetGroup(self::request(), new Response(), $args));
 		$preview = self::invokeAdmin('POST /api/roles/{roleId}/permissions/preview', fn() => $roles->PreviewPermissions(self::request('POST', ['permissions' => []]), new Response(), ['roleId' => $roleId]));
 		self::assertSame(['LOCATIONS_READ'], $preview['users'][0]['removed'] ?? null, json_encode($preview));
+		$deletion = self::invokeAdmin('POST /api/roles/{roleId}/delete/preview', fn() => $roles->PreviewDelete(self::request('POST'), new Response(), ['roleId' => $roleId]));
+		self::assertSame($preview, $deletion);
 		self::invokeAdmin('POST /api/groups/{groupId}/delete/preview', fn() => $groups->PreviewDelete(self::request('POST'), new Response(), $args));
 		// Keep the populated group for the restricted GET replay.
 		$other = (int)self::$db->query("INSERT INTO user_groups (name) VALUES ('Disposable') RETURNING id")->fetchColumn();

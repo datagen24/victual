@@ -741,6 +741,7 @@ CREATE TRIGGER rbac_fail_grant BEFORE INSERT ON role_permissions FOR EACH ROW EX
 		$id = json_decode((string)$result->getBody(), true)['created_object_id'];
 		$edit = fn () => self::$roleApi->EditRole(self::request('PUT', ['name' => 'Changed']), new Response(), ['roleId' => $id]);
 		$delete = fn () => self::$roleApi->DeleteRole(self::request('DELETE'), new Response(), ['roleId' => $id]);
+		$preview = fn () => self::$roleApi->PreviewDelete(self::request('POST'), new Response(), ['roleId' => $id]);
 		$set = fn (array $ids) => self::$roleApi->SetPermissions(self::request('PUT', ['permissions' => $ids]), new Response(), ['roleId' => $id]);
 		$this->expectStatus($edit, 403, 'Create does not edit');
 		self::grant(['ROLES_UPDATE']);
@@ -750,6 +751,19 @@ CREATE TRIGGER rbac_fail_grant BEFORE INSERT ON role_permissions FOR EACH ROW EX
 		self::grant(['ROLE_PERMISSIONS_UPDATE', 'PRODUCTS_READ']);
 		$this->expectStatus(fn () => $set([self::permissionId('ADMIN')]), 403, 'Cannot confer a stronger permission');
 		$this->expectStatus(fn () => $set([self::permissionId('PRODUCTS_READ')]), 204, 'Grant a held permission');
+		$reads = ['ROLE_PERMISSIONS_READ', 'ROLES_READ', 'USER_ACCOUNTS_READ', 'PERMISSIONS_READ'];
+		self::grant([...$reads, 'ROLE_PERMISSIONS_UPDATE', 'PRODUCTS_READ']);
+		$this->expectStatus($preview, 403, 'Editing grants does not permit a deletion preview');
+		self::grant([...$reads, 'ROLES_DELETE']);
+		$this->expectStatus($preview, 403, 'Cannot preview deleting a stronger role');
+		$controller = new UsersController(self::$container);
+		$list = fn () => (string)$controller->RolesList(self::request(), new Response(), [])->getBody();
+		self::grant(['ROLES_READ', 'ROLES_DELETE', 'PRODUCTS_READ']);
+		$this->expectStatus($preview, 403, 'Deletion alone cannot reveal affected accounts');
+		self::assertStringNotContainsString('role-delete-button', $list());
+		self::grant([...$reads, 'ROLES_DELETE', 'PRODUCTS_READ']);
+		$this->expectStatus($preview, 200, 'Deletion preview does not require editing grants');
+		self::assertStringContainsString('role-delete-button', $list());
 		self::grant(['ROLES_DELETE']);
 		$this->expectStatus($delete, 403, 'Cannot manage a stronger role');
 		self::grant(['ROLES_DELETE', 'PRODUCTS_READ']);

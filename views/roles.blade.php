@@ -1,6 +1,9 @@
 @php require_frontend_packages(['datatables']); @endphp
 @extends('layout.default')
 @section('title', $__t('Roles'))
+@push('pageScripts')
+<script src="{{ $U('/js/victual_permission_impact.js', true) }}"></script>
+@endpush
 @section('content')
 <h2>@yield('title')</h2>
 @if($canCreate)<a class="btn btn-primary" href="{{ $U('/role/new') }}">{{ $__t('Add') }}</a>@endif

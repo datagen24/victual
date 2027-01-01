@@ -78,6 +78,13 @@ administrative request.
 | List, create, rename or delete roles | `ROLES_READ`, `ROLES_CREATE`, `ROLES_UPDATE` or `ROLES_DELETE` respectively |
 | Inspect or change a role's grants | `ROLE_PERMISSIONS_READ` to inspect, `ROLE_PERMISSIONS_UPDATE` to change |
 
+Before deleting a custom role, open **Roles** and choose **Delete**. Review the
+accounts and credentials that would lose access. A direct grant or another
+role can preserve access. Cancel to leave all assignments in place.
+The preview requires `ROLES_DELETE`, `ROLES_READ`, `ROLE_PERMISSIONS_READ`,
+`USER_ACCOUNTS_READ` and `PERMISSIONS_READ`. The API exposes the same preview
+at `POST /api/roles/{roleId}/delete/preview`. Deletion checks authority again.
+
 The API route `GET /api/users/{userId}/permissions` checks the same five grant and
 role reads as the permission list. The browser also needs `USER_ACCOUNTS_READ` to
 display the account. To list one user's roles through the API, use `USER_ROLES_READ`

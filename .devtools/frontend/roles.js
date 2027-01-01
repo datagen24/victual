@@ -73,7 +73,8 @@ const assert = require('node:assert/strict');
 		await page.locator('.bootbox-body').waitFor();
 		assert.ok((await page.locator('.bootbox-body').innerText()).includes(payload));
 		assert.equal(await page.locator('.bootbox-body img').count(), 0);
-		await page.getByRole('button', { name: 'No', exact: true }).click();
+		assert.match(await page.locator('.bootbox-body').innerText(), /No effective permissions will change/);
+		await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await row.locator('a').click();
 		await page.locator('[data-permission-name=STOCK_VIEW]:checked').waitFor();
 		assert.equal(await page.locator('#role-code').isDisabled(), true);
@@ -191,6 +192,18 @@ const assert = require('node:assert/strict');
 		assert.equal((await api('roles')).find(role => role.id === id).description, roles.find(role => role.id === id).description);
 		assert.equal(await page.locator('#role-save').isEnabled(), true);
 
+		// A shared role can be deleted from the list without ever opening its grants.
+		await page.goto(base + '/roles');
+		await row.locator('.role-delete-button').click();
+		await impact.waitFor();
+		assert.ok((await impact.innerText()).includes(memberName));
+		assert.match(await impact.innerText(), /Permissions lost:/);
+		assert.equal(await impact.locator('img, staff').count(), 0);
+		await confirm('Cancel').click();
+		await impact.waitFor({ state: 'hidden' });
+		assert.equal(await row.locator('.role-delete-button').isEnabled(), true);
+		assert.deepEqual((await api('groups/' + group.id)).roles, [Number(id)]);
+
 		await page.goto(base + '/group/' + group.id);
 		await page.locator('#group-delete').click();
 		await impact.waitFor();
@@ -199,6 +212,17 @@ const assert = require('node:assert/strict');
 		await Promise.all([page.waitForURL('**/groups'), confirm('Delete group').click()]);
 		assert.ok(!(await api('groups')).some(row => row.id === group.id));
 		await api('users/' + member.id, 'DELETE');
+
+		await api('users/' + user.id + '/permissions', 'PUT', { permissions: [] });
+		await api('users/' + user.id + '/roles', 'PUT', { roles: [Number(id)] });
+		await page.goto(base + '/roles');
+		await row.locator('.role-delete-button').click();
+		await impact.waitFor();
+		assert.ok((await impact.innerText()).includes(user.username));
+		assert.match(await impact.innerText(), /Permissions lost:/);
+		await Promise.all([page.waitForNavigation(), confirm('Delete role').click()]);
+		assert.ok(!(await api('roles')).some(role => role.id === id));
+		assert.deepEqual(await api('users/' + user.id + '/roles'), []);
 
 		// An actual static pin exercises the same preview and confirmation as a Keycloak credential.
 		const services = () => api('service-accounts');
