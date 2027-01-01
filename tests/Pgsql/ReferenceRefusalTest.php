@@ -747,6 +747,56 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testConversionDeleteRollsBackABadResultAndADeferredBackstop(): void
+	{
+		$from = self::insertRow('quantity_units', ['name' => 'Rollback source']);
+		$to = self::insertRow('quantity_units', ['name' => 'Rollback target']);
+		$id = self::insertRow('quantity_unit_conversions', ['from_qu_id' => $from, 'to_qu_id' => $to, 'factor' => 4]);
+		$pair = "SELECT * FROM quantity_unit_conversions WHERE from_qu_id IN ($from, $to) ORDER BY id";
+		$before = self::$db->query($pair)->fetchAll(PDO::FETCH_ASSOC);
+		self::assertCount(2, $before);
+
+		$migrator = self::MigratorPdo();
+		$original = $migrator->query("SELECT pg_get_functiondef('public.delete_quantity_unit_conversion(integer)'::regprocedure)")->fetchColumn();
+		$migrator->exec("CREATE OR REPLACE FUNCTION public.delete_quantity_unit_conversion(p_id integer)
+			RETURNS victual_auth.domain_result LANGUAGE plpgsql AS \$\$
+			BEGIN
+				DELETE FROM public.quantity_unit_conversions WHERE id = p_id;
+				RETURN (true, NULL, '{}'::jsonb, 'false'::jsonb)::victual_auth.domain_result;
+			END;\$\$");
+		try
+		{
+			$response = self::delete('quantity_unit_conversions', $id, logErrors: true);
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database returned an invalid domain operation result', $response['stderr']);
+			self::assertSame($before, self::$db->query($pair)->fetchAll(PDO::FETCH_ASSOC));
+		}
+		finally
+		{
+			$migrator->exec($original);
+		}
+
+		$migrator->exec("CREATE FUNCTION fail_conversion_commit() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'Private diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+			CREATE CONSTRAINT TRIGGER fail_conversion_commit AFTER DELETE ON quantity_unit_conversions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_conversion_commit()");
+		try
+		{
+			$response = self::delete('quantity_unit_conversions', $id, logErrors: true);
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'],
+				json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertStringContainsString('quantity_unit_conversion.delete', $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertStringNotContainsString('Private diagnostic', $response['stderr']);
+			self::assertSame($before, self::$db->query($pair)->fetchAll(PDO::FETCH_ASSOC));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_conversion_commit ON quantity_unit_conversions; DROP FUNCTION fail_conversion_commit()');
+		}
+	}
+
 	public function testAUniqueViolationDuringDeletionKeepsItsServerError(): void
 	{
 		$class = self::insertRow('storage_classes', ['name' => 'Unexpected delete error', 'treats_as_freezer' => 0, 'sort_order' => 999]);
