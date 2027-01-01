@@ -147,7 +147,10 @@ const assert = require('node:assert/strict');
 		const member = (await api('users')).find(row => row.username === memberName);
 		assert.ok(member, 'the API stores the literal username');
 		await api('users/' + member.id + '/roles', 'PUT', { roles: [] });
-		await api('users/' + member.id + '/permissions', 'PUT', { permissions: [] });
+		// The group will cover this temporary grant through its STOCK_VIEW bundle.
+		const entryRead = permissions.find(p => p.permission_name === 'STOCK_ENTRIES_READ').permission_id;
+		const memberGrants = 'users/' + member.id + '/permissions';
+		await api(memberGrants, 'PUT', { permissions: [entryRead] });
 		await page.goto(base + '/group/new');
 		await page.locator('#group-name').fill(groupName);
 		await Promise.all([page.waitForURL('**/groups'), page.getByRole('button', { name: 'Save group details' }).click()]);
@@ -179,6 +182,23 @@ const assert = require('node:assert/strict');
 		await Promise.all([page.waitForNavigation(), confirm('Save').click()]);
 		assert.deepEqual((await api('groups/' + group.id)).members, [Number(member.id)]);
 
+		// Save the removal and check the persisted sources, not just the editor's ticks.
+		const memberEditor = base + '/user/' + member.id + '/permissions';
+		const entrySources = page.locator('#permission-sources tr').filter({ has: page.getByText('STOCK_ENTRIES_READ', { exact: true }) });
+		await page.goto(memberEditor);
+		await page.getByRole('link', { name: 'Explain user access' }).click();
+		assert.match(await entrySources.innerText(), /Direct grant/);
+		assert.ok((await entrySources.innerText()).includes(groupName));
+		await page.goto(memberEditor);
+		await item('STOCK_ENTRIES_READ').getByRole('button', { name: 'Remove direct grant' }).click();
+		await Promise.all([page.waitForNavigation(), page.locator('#permission-save').click()]);
+		assert.deepEqual(await direct(), []);
+		assert.ok(await covered.isChecked() && await covered.isDisabled());
+		await page.getByRole('link', { name: 'Explain user access' }).click();
+		assert.doesNotMatch(await entrySources.innerText(), /Direct grant/);
+		assert.ok((await entrySources.innerText()).includes(groupName));
+		assert.ok((await api(memberGrants)).find(p => p.permission_id === entryRead).has_permission);
+
 		await page.goto(base + '/role/' + id);
 		await page.locator('[data-permission-name=STOCK_VIEW]').uncheck();
 		await page.locator('#role-description').fill('Pending description ' + token);
@@ -198,6 +218,7 @@ const assert = require('node:assert/strict');
 		assert.match(await impact.innerText(), /Permissions lost:/);
 		await Promise.all([page.waitForURL('**/groups'), confirm('Delete group').click()]);
 		assert.ok(!(await api('groups')).some(row => row.id === group.id));
+		assert.ok(!(await api(memberGrants)).some(p => p.has_permission), 'deleting the last source removes the inherited access');
 		await api('users/' + member.id, 'DELETE');
 
 		// An actual static pin exercises the same preview and confirmation as a Keycloak credential.

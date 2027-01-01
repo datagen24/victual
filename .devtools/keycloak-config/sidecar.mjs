@@ -9,6 +9,7 @@ import { createHash, createHmac, generateKeyPairSync, randomBytes, sign } from "
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as L from "./lib.mjs";
@@ -321,6 +322,55 @@ try {
     writeFileSync(assertionFile, sa.mint(serviceAccount("victual-mcp")));
     const again = await call(token, "stock_overview");
     return [status === 502 && challenge === null && again.status === 200, `${status}; with its own ${again.status}`];
+  });
+
+  await kase("the user consents in Keycloak and disconnects just that app in Victual", async () => {
+    const { chromium } = createRequire(import.meta.url)("playwright");
+    const browser = await chromium.launch();
+    try {
+      const name = `Browser ${RUN}`, { client_id } = await register({ client_name: name });
+      const page = await browser.newPage();
+      page.setDefaultTimeout(10000);
+      await page.goto(`${VICTUAL}/login`);
+      await page.click("#provider-login-button");
+      await page.fill("#username", username);
+      await page.fill("#password", password);
+      await page.click("#kc-login");
+      await page.locator(".logout-button").first().waitFor({ state: "attached" });
+
+      // Intercept only this client's loopback callback. No listener receives the code.
+      const verifier = randomBytes(32).toString("base64url"), state = randomBytes(16).toString("hex");
+      const query = new URLSearchParams({
+        client_id, redirect_uri: L.REDIRECT, response_type: "code", scope: "openid victual:read.base", resource: SIDECAR,
+        state, code_challenge_method: "S256", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      });
+      await page.route(L.REDIRECT + "?**", route => route.fulfill({ status: 200, body: "Authorized" }));
+      await page.goto(`${L.ISSUER}/protocol/openid-connect/auth?${query}`);
+      await page.getByText(/View the household data .*but not your medication records/).first().waitFor();
+      await page.click('[name="accept"]');
+      await page.waitForURL(L.REDIRECT + "?**");
+      const answer = new URL(page.url()).searchParams;
+      if (answer.get("state") !== state || !answer.get("code")) throw new Error("Missing or unrelated authorization");
+      const { body: { access_token } } = await L.redeem({ verifier, code: answer.get("code") }, client_id);
+      const list = token => rpc("tools/list", {}, bearer(token));
+      const before = await list(access_token);
+      const grant = (await connected()).find(app => app.client_id === client_id);
+      await page.goto(`${VICTUAL}/connectedapps`);
+      const row = page.locator("#connected-apps-table tr").filter({ hasText: name });
+      const button = row.locator(`.revoke-app-button[data-grant-id="${grant.id}"]`);
+      await button.click();
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === "POST" && r.url() === `${L.ENV.VICTUAL_API_AUDIENCE}/user/connected-apps/${grant.id}/revoke`),
+        page.waitForNavigation(),
+        page.locator(".bootbox .btn-success").click(),
+      ]);
+      const after = await list(access_token), other = await list(read);
+      return [before.status === 200 && response.status() === 204 && await row.count() === 0 &&
+        after.status === 401 && other.status === 200 && !(await atKeycloak(client_id)),
+        `before ${before.status}, revoke ${response.status()}, after ${after.status}, other app ${other.status}`];
+    } finally {
+      await browser.close();
+    }
   });
 
   await kase("disconnecting an app ends it at Keycloak too, and no other app of the same sign-in", async () => {
