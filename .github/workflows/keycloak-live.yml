@@ -1,0 +1,105 @@
+name: Live Keycloak
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/keycloak-live.yml'
+      - '.devtools/keycloak-config/**'
+      - '!.devtools/keycloak-config/results/**'
+      - '!.devtools/keycloak-config/**/*.md'
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    uses: ./.github/workflows/nix.yml
+    with:
+      artifact-name: keycloak-live
+      runner: ubuntu-latest
+
+  realm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Upgrade, reconcile and import a disposable realm
+        working-directory: .devtools/keycloak-config
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          trap './run.sh down' EXIT
+          ./run.sh up
+          node test.mjs
+
+  integration:
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [application, cluster]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: keycloak-live*
+          merge-multiple: true
+          path: ${{ runner.temp }}/images
+      - name: Load the images built for this revision and record their IDs
+        run: |
+          set -euo pipefail
+          for image in "$RUNNER_TEMP"/images/*.tar; do
+            docker load --input "$image"
+          done
+          docker image ls --no-trunc --format '{{.Repository}}:{{.Tag}} {{.ID}}' | grep '^victual-'
+      - name: Install the browser and MCP test client
+        if: matrix.target == 'application'
+        working-directory: .devtools/frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm install --global @anthropic-ai/claude-code@2.1.358
+          claude --version
+      - name: Test registration, scope changes, token exchange, sign-in and recovery
+        if: matrix.target == 'application'
+        working-directory: .devtools/keycloak-config
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          export NODE_PATH="$GITHUB_WORKSPACE/.devtools/frontend/node_modules"
+          trap './images.sh down; ./run.sh down' EXIT
+          ./run.sh up
+          . ./env.sh
+          export VICTUAL_REDIRECT_URI=http://localhost:8080/oauth/callback
+          export VICTUAL_POST_LOGOUT_REDIRECT_URI=http://localhost:8080/
+          node ../../deploy/keycloak/reconcile.mjs
+          ./images.sh up
+          . .work/images/env.sh
+          failed=0
+          # A failed browser request can include a callback URL. Keep raw logs on the runner.
+          for probe in sidecar signin; do
+            log="$RUNNER_TEMP/$probe.log"
+            timeout 10m node "$probe.mjs" > "$log" 2>&1 || failed=1
+            sed -n -E 's/^((pass|FAIL)  [^:]+)(:.*)?$/\1/p' "$log"
+            if ! grep -q '^pass  ' "$log" || grep -q '^FAIL  ' "$log"; then
+              failed=1
+              grep -E ' at .*\.mjs:[0-9]+:[0-9]+' "$log" | cut -c1-160 | head -10 || true
+            fi
+          done
+          exit "$failed"
+      - name: Test the all-in-one deployment on disposable kind
+        if: matrix.target == 'cluster'
+        run: bash .devtools/keycloak-config/kind-ci.sh
