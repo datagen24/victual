@@ -152,8 +152,7 @@ class UsersController extends BaseController
 				'isAgent' => $isAgent,
 				'administrator' => $isAgent ? $this->DB->users($user->administrator_id) : null,
 				'administrators' => $isAgent && User::HasPermissions(User::PERMISSION_ADMIN)
-					? $this->DB->users()->where('kind', 'human')->where('disabled_at IS NULL')
-						->where('id', User::IdsOfUsersHolding(User::PERMISSION_ADMIN))->orderBy('username')
+					? UsersService::GetInstance()->GetAgentAdministrators()
 					: null,
 				// Offered only where the API would accept it, and never for the own account
 				'canChangeState' => $args['userId'] != VICTUAL_USER_ID && User::MayAdminister((int)$args['userId']),

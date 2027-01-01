@@ -11,13 +11,13 @@ use Victual\Services\UsersService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 
 /**
- * Issue 1111, ADR-0057 piece 2 (plan 42, "Later pieces"): every new user holds the self-service
+ * Issue 1111, ADR-0057 piece 2 (plan 42, "Later pieces"): every new human holds the self-service
  * reads USERFIELDS_READ and USERENTITIES_READ, so piece 3's definition-read checks refuse nobody
  * who could read before (plan 42 answer 4).
  *
  * The mechanism is a direct user_permissions grant, the same row migration 0320 wrote for every
- * user that existed then. UsersService::CreateUser() writes it for every account the application
- * creates. This class tests the paths that run in this process: a fresh install's bootstrap
+ * user that existed then. UsersService::CreateUser() grants these reads to humans.
+ * CreateAgent() grants neither. This class tests a fresh install's bootstrap
  * administrator, UsersService::CreateUser(), POST /api/users, and a user written outside both.
  * Paths that need another process or phase are tested where those already run:
  * VICTUAL_DEFAULT_ROLES in rbac-subprocess-helper.php (RbacTest), the reverse proxy in
@@ -33,7 +33,8 @@ class SelfServicePermissionsTest extends PgsqlSchemaTestCase
 	 */
 	private const USER_CREATION_SITES = [
 		// CreateUser(): POST /api/users, the reverse proxy backend, VICTUAL_DEFAULT_PERMISSIONS/_ROLES.
-		'services/UsersService.php' => 1,
+		// CreateAgent(): independent agents receive no implicit human grants.
+		'services/UsersService.php' => 2,
 		// SeedAdminUser(): the bootstrap administrator, before migration 0320 grants every user.
 		'services/Database/InitialDataSeeder.php' => 1,
 		// The demo users, followed by GrantSelfServicePermissions().
@@ -92,6 +93,14 @@ class SelfServicePermissionsTest extends PgsqlSchemaTestCase
 		$adminId = self::UserId('admin');
 		self::assertGreaterThan(0, $adminId, 'The bootstrap administrator exists');
 		self::assertSame([], array_values(array_diff(UsersService::SELF_SERVICE_PERMISSIONS, self::DirectGrants($adminId))), 'The bootstrap administrator holds both reads directly');
+	}
+
+	public function testIndependentAgentsStartWithoutHumanSelfServiceGrants(): void
+	{
+		UsersService::GetInstance()->CreateAgent('independent-agent', null, null, self::UserId('admin'), null);
+		$id = self::UserId('independent-agent');
+		self::assertGreaterThan(0, $id);
+		self::assertSame([], self::DirectGrants($id));
 	}
 
 	/**
@@ -197,6 +206,6 @@ class SelfServicePermissionsTest extends PgsqlSchemaTestCase
 		ksort($found);
 		$expected = self::USER_CREATION_SITES;
 		ksort($expected);
-		self::assertSame($expected, $found, 'A new statement writes users rows: make it grant UsersService::SELF_SERVICE_PERMISSIONS (CreateUser() or GrantSelfServicePermissions()), test it, and list it here');
+		self::assertSame($expected, $found, 'A new statement writes users rows. Grant SELF_SERVICE_PERMISSIONS only to humans, test the new path and list it here.');
 	}
 }

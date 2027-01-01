@@ -297,11 +297,24 @@ class UsersService extends BaseService
 		);
 	}
 
+	/** The same enabled human administrators appear in the form and qualify under the grant lock. */
+	public function GetAgentAdministrators(): array
+	{
+		$ids = User::IdsOfUsersHolding(User::PERMISSION_ADMIN);
+		if (empty($ids)) return [];
+
+		$admins = [];
+		foreach ($this->DB->users()->select('id, username')->where('id', $ids)
+			->where('kind', 'human')->where('disabled_at IS NULL')->orderBy('username') as $person)
+		{
+			$admins[$person->id] = $person;
+		}
+		return $admins;
+	}
+
 	public function AssignAgentAdministrator(int $agentId, int $administratorId): void
 	{
-		$owner = $this->FindUser($administratorId);
-		if ($owner === null || $owner->kind !== 'human' || $owner->disabled_at !== null
-			|| !User::UserHasPermission($administratorId, User::PERMISSION_ADMIN))
+		if (!isset($this->GetAgentAdministrators()[$administratorId]))
 		{
 			throw new EInvalidApiQuery('Choose an enabled human administrator');
 		}
@@ -314,12 +327,7 @@ class UsersService extends BaseService
 		$agents = $this->DB->users()->select('id, administrator_id')->where('kind', 'agent')->fetchAll();
 		if (empty($agents)) return;
 
-		$admins = User::IdsOfUsersHolding(User::PERMISSION_ADMIN);
-		$active = [];
-		foreach ($this->DB->users()->where('kind', 'human')->where('disabled_at IS NULL') as $person)
-		{
-			if (in_array((int)$person->id, $admins, true)) $active[$person->id] = true;
-		}
+		$active = $this->GetAgentAdministrators();
 		foreach ($agents as $agent)
 		{
 			if (!isset($active[$agent->administrator_id]))

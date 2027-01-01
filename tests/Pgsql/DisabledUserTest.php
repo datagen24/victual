@@ -234,6 +234,13 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 		self::assertFalse(self::IsMarkedDisabled(self::ADMIN));
 		self::assertSame(400, self::Send('PUT', "$path/permissions", $second + ['body' => ['permissions' => []]])['status']);
 		self::assertTrue(User::UserHasPermission(self::ADMIN, 'ADMIN'));
+		// An inherited ADMIN is sufficient, but removing its last source must roll back.
+		$group = (int)self::$db->query("INSERT INTO user_groups (name) VALUES ('agent-administrators') RETURNING id")->fetchColumn();
+		self::$db->exec("INSERT INTO group_roles SELECT $group, id FROM roles WHERE code = 'ADMIN';
+			INSERT INTO group_members VALUES ($group, " . self::ADMIN . ")");
+		self::assertSame(204, self::Send('PUT', "$path/permissions", $second + ['body' => ['permissions' => []]])['status']);
+		self::assertSame(400, self::Send('DELETE', "/api/groups/$group", $second)['status']);
+		self::assertTrue(User::UserHasPermission(self::ADMIN, 'ADMIN'));
 		foreach ([['kind' => 'human'], ['password' => 'x'], ['administrator_id' => 0], ['administrator_id' => $id], ['administrator_id' => self::EDITOR]] as $change)
 		{
 			self::assertSame(400, self::Send('PUT', "/api/users/$id", $admin + ['body' => $change + $agent])['status']);
@@ -242,6 +249,7 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 		$transfer = self::Send('PUT', "/api/users/$id", $admin + ['body' => $agent + ['administrator_id' => self::TARGET]]);
 		self::assertSame(204, $transfer['status'], $transfer['body']);
 		self::assertSame(self::TARGET, $owner());
+		self::assertSame(204, self::Send('DELETE', "/api/groups/$group", $second)['status']);
 		self::Grant($id, 'ADMIN');
 		self::assertSame(403, self::Send('POST', '/api/users', self::WithKey(self::Key($id), ['body' => ['username' => 'child-agent'] + $agent]))['status']);
 		self::assertSame(204, self::Send('POST', "$path/disable", $second)['status']);
