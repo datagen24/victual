@@ -240,7 +240,7 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 		@if($isAgent)
 		<p class="text-muted">{{ $__t('Disabling this agent stops its API keys from working.') }}</p>
 		@else
-		<p class="text-muted">{{ $__t('A disabled user cannot log in, and their API keys, calendar link and label workers stop working. Everything they recorded stays.') }}</p>
+		<p class="text-muted">{{ $__t('Disabling this user ends their sessions and blocks sign-in, API keys, delegated OAuth tokens and calendar links. Their records stay.') }}</p>
 		@endif
 		<button id="change-user-state-button"
 			type="button"
@@ -251,12 +251,15 @@ $mayDeletePicture = $mayEditOwnPicture || ($mayManagePicture && \Victual\Control
 		@if($isAgent)
 		<p class="text-muted">{{ $__t('Enabling this agent restores access through its valid API keys.') }}</p>
 		@else
-		<p class="text-muted">{{ $__t('This user is disabled. Enabling them lets them log in again, and their API keys, calendar link and label workers work again.') }}</p>
+		<p class="text-muted">{{ $__t('Enabling this user lets them sign in again and restores access through their valid API keys and calendar links.') }}</p>
 		@endif
 		<button id="change-user-state-button"
 			type="button"
 			class="btn btn-success"
 			data-action="enable">{{ $__t('Enable user') }}</button>
+		@endif
+		@if(!$isAgent)
+		<p class="text-muted mt-2">{{ $__t('Label workers keep running when you disable or enable this user. To stop a worker, revoke its credential or deactivate it.') }}</p>
 		@endif
 		@endif
 	</div>

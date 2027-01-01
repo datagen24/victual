@@ -502,14 +502,23 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 	{
 		$page = fn(int $caller, string $path) => self::Send('GET', $path, ['cookie' => self::Session($caller)]);
 
-		self::assertStringContainsString('data-action="disable"', $page(self::ADMIN, '/user/' . self::TARGET)['body']);
+		$workerNotice = 'Label workers keep running when you disable or enable this user. To stop a worker, revoke its credential or deactivate it.';
+		$enabled = $page(self::ADMIN, '/user/' . self::TARGET);
+		self::assertSame(200, $enabled['status']);
+		self::assertStringContainsString('data-action="disable"', $enabled['body']);
+		self::assertStringContainsString('blocks sign-in, API keys, delegated OAuth tokens and calendar links', $enabled['body']);
+		self::assertStringContainsString($workerNotice, $enabled['body']);
 		self::assertStringNotContainsString('change-user-state-button', $page(self::ADMIN, '/user/' . self::ADMIN)['body']);
 		self::assertStringNotContainsString('change-user-state-button', $page(self::ADMIN, '/user/new')['body']);
 		self::assertStringNotContainsString('change-user-state-button', $page(self::EDITOR, '/user/' . self::TARGET)['body']);
 		self::assertStringNotContainsString('>Disabled</span>', $page(self::ADMIN, '/users')['body']);
 
 		self::MarkDisabled(self::TARGET);
-		self::assertStringContainsString('data-action="enable"', $page(self::ADMIN, '/user/' . self::TARGET)['body']);
+		$disabled = $page(self::ADMIN, '/user/' . self::TARGET);
+		self::assertSame(200, $disabled['status']);
+		self::assertStringContainsString('data-action="enable"', $disabled['body']);
+		self::assertStringContainsString('restores access through their valid API keys and calendar links', $disabled['body']);
+		self::assertStringContainsString($workerNotice, $disabled['body']);
 		self::assertSame(1, substr_count($page(self::ADMIN, '/users')['body'], '>Disabled</span>'));
 	}
 }
