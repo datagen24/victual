@@ -1,10 +1,10 @@
 # ADR-0072: Managed constraint triggers can defer product defaults
 
-- **Status:** Proposed
+- **Status:** **Accepted 2027-01-01**
 - **Decider:** datagen24
 - **Recorded:** 2027-01-01 against `master` at `d55b6990`
 - **Referenced by:** [issue 1181](https://github.com/datagen24/victual/issues/1181) under [issue 1173](https://github.com/datagen24/victual/issues/1173)
-- **Relationship:** Would supersede the trigger file format in decision 1 of [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) only where a managed trigger needs deferral.
+- **Relationship:** Supersedes the trigger file format in decision 1 of [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) only where a managed trigger needs deferral.
 
 ## Context
 

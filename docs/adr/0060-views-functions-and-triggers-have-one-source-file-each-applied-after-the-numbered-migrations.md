@@ -5,6 +5,8 @@
   implements it, and its implementation does not merge until prerequisite 3's merge gate passes.
   The maintainer answered open questions 1 to 6 on 2026-12-02. The decisions below carry the
   answers, and "Answered questions" records each one.
+- **Superseded in part:** [ADR-0072](0072-managed-constraint-triggers-can-defer-product-defaults.md)
+  supersedes the trigger file format in decision 1 only where a managed trigger needs deferral.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,
