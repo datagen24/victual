@@ -163,13 +163,17 @@ sed -n '33,150p' ../../routes.php | grep -oE "\\\$group->get\('[^']*'" | sed "s/
 
 ## Role workflow
 
-`node roles.js <url>` runs against a disposable authenticated admin or demo instance. It
-creates a custom role and a user, checks the role form and escaped delete confirmation,
-and assigns/removes Child and Guest through the user permissions page while preserving
-an overlapping direct grant. It also creates a group, assigns a role, cancels and
-confirms a membership change, previews a role edit and deletes the group. It also
-creates and revokes a service account, narrows a calendar subscription, restores its
-original version and retires the unused version.
+`node roles.js <url>` runs against a disposable authenticated admin or demo instance.
+It filters permissions by name and by grant, checks bundle membership and verifies
+that a write adds no reads until the operator chooses them. It checks that the
+editor can remove a direct grant while a bundle or a role still supplies it.
+
+The probe creates a custom role and a user, checks the escaped delete confirmation
+and assigns and removes Child and Guest while preserving an overlapping direct
+grant. It creates a group, assigns a role, cancels and confirms a membership
+change, previews a role edit and deletes the group. It checks the workload read
+picker, creates and revokes a service account, narrows a calendar subscription,
+restores its original version and retires the unused version.
 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` optionally selects an
 installed Chromium executable. CI runs it in `frontend-security`.
 

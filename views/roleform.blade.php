@@ -15,7 +15,8 @@
 	<label for="role-description">{{ $__t('Description') }}</label>
 	<textarea id="role-description" class="form-control" @if(!$canEditRole) disabled @endif>{{ $role->description ?? '' }}</textarea>
 	@if($showGrants)
-	@include('components.permission_tree', ['parentId' => null])
+	<h3 class="mt-3">{{ $__t('Role permissions') }}</h3>
+	@include('components.permission_tree')
 	@endif
 	@if($canEditRole || $canEdit)<button id="role-save" type="button" class="btn btn-success">{{ $__t('Save') }}</button>@endif
 </form>

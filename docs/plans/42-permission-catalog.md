@@ -699,6 +699,17 @@ The operator lists the clients and grants the worker access to each one.
 Device pairing through Keycloak remains a design until a device needs it
 (ADR-0057 answer 7).
 
+### Piece 13 implementation
+
+The role and direct grant editors group permissions by feature and resource.
+They show translated labels alongside the names the API uses. Expanding a
+bundle shows its descendants. Each write with catalog prerequisites lists the
+reads its form needs. Adding missing reads takes an explicit choice. The
+[operator guide](../manual/operator/roles-permissions.md#choose-permissions)
+describes the controls. The service package editor lists the object reads a
+workload can use. The classic key dialog still offers full and read-only access.
+Choosing individual permissions for a key belongs to plan 37.
+
 ### Found while building piece 1
 
 - Seven consumption writes sit under `STOCK_VIEW` (preset update and delete, the four share

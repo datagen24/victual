@@ -43,7 +43,7 @@
 				<td>
 					<details><summary>{{ $__t('Show permissions') }} ({{ count($v['leaves']) }})</summary>
 					@foreach($v['leaves'] as $leaf)
-					<code class="d-block">{{ $leaf }}</code>
+					<div>{{ $catalog[$leaf]['label'] ?? '' }} <code>{{ $leaf }}</code></div>
 					@endforeach
 					</details>
 				</td>
@@ -64,6 +64,21 @@
 	<form id="service-publish" class="mb-4">
 		<label for="package-name">{{ $__t('Package name') }}</label>
 		<input id="package-name" required class="form-control mb-2">
+		@if($workloadReads)
+		<div id="workload-reads" class="mb-2">
+			<label for="workload-read">{{ $__t('Catalog reads available to a workload') }}</label>
+			<div class="input-group">
+				<select id="workload-read" class="custom-select">
+					@foreach($workloadReads as $name => $label)
+					<option value="{{ $name }}">{{ $label }} ({{ $name }})</option>
+					@endforeach
+				</select>
+				<div class="input-group-append">
+					<button type="button" id="add-workload-read" class="btn btn-outline-primary">{{ $__t('Add permission') }}</button>
+				</div>
+			</div>
+		</div>
+		@endif
 		<label for="package-permissions">{{ $__t('Permissions') }}</label>
 		<textarea id="package-permissions" required rows="3" class="form-control" aria-describedby="package-help" placeholder="LOCATIONS_READ, PRODUCTS_READ"></textarea>
 		<small class="form-text text-muted mb-2" id="package-help">{{ $__t('Enter permission names separated by commas or line breaks. A bundle includes its current permissions. Built-in packages can only use their original permissions.') }}</small>

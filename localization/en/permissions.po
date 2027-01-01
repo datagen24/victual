@@ -15,95 +15,713 @@ msgstr ""
 msgid "ADMIN"
 msgstr "All permissions"
 
-msgid "USERS_CREATE"
-msgstr "Create users"
-
-msgid "USERS_EDIT"
-msgstr "Edit users (including passwords)"
-
-msgid "USERS_READ"
-msgstr "Show users"
+msgid "SYSTEM_INFO_READ"
+msgstr "View PHP, database and kernel versions"
 
 msgid "AUTH_AUDIT_VIEW"
 msgstr "View the authentication audit"
 
+msgid "SERVICE_ACCOUNTS_MANAGE"
+msgstr "Manage service accounts and permission packages"
+
+msgid "API_KEYS_READ"
+msgstr "View all users’ API keys"
+
+msgid "API_KEYS_DELETE"
+msgstr "Revoke any user’s API key"
+
+msgid "USERS"
+msgstr "Manage users and access"
+
+msgid "USERS_CREATE"
+msgstr "Create and manage users"
+
+msgid "USERS_EDIT"
+msgstr "Manage users, roles and groups"
+
+msgid "USERS_READ"
+msgstr "View users, roles and groups"
+
 msgid "USERS_EDIT_SELF"
-msgstr "Edit own user data / change own password"
+msgstr "Edit own profile and change own password"
 
-msgid "BATTERIES_UNDO_CHARGE_CYCLE"
-msgstr "Undo charge cycle"
+msgid "USER_ACCOUNTS_READ"
+msgstr "View user accounts"
 
-msgid "BATTERIES_TRACK_CHARGE_CYCLE"
-msgstr "Track charge cycle"
+msgid "USER_ACCOUNTS_CREATE"
+msgstr "Create user accounts"
 
-msgid "CHORE_TRACK_EXECUTION"
-msgstr "Track execution"
+msgid "USER_ACCOUNTS_UPDATE"
+msgstr "Edit user accounts"
 
-msgid "CHORE_UNDO_EXECUTION"
-msgstr "Undo execution"
+msgid "USER_ACCOUNTS_DELETE"
+msgstr "Delete user accounts"
 
-msgid "MASTER_DATA_EDIT"
-msgstr "Edit master data"
+msgid "USER_PICTURES_READ"
+msgstr "View other users’ pictures"
+
+msgid "USER_PICTURES_CREATE"
+msgstr "Upload pictures for other users"
+
+msgid "USER_PICTURES_DELETE"
+msgstr "Delete other users’ pictures"
+
+msgid "USER_PERMISSIONS_READ"
+msgstr "View direct permissions"
+
+msgid "USER_PERMISSIONS_UPDATE"
+msgstr "Edit direct permissions"
+
+msgid "PERMISSIONS_READ"
+msgstr "View permission catalog"
+
+msgid "ROLES_READ"
+msgstr "View roles"
+
+msgid "ROLES_CREATE"
+msgstr "Create roles"
+
+msgid "ROLES_UPDATE"
+msgstr "Edit roles"
+
+msgid "ROLES_DELETE"
+msgstr "Delete roles"
+
+msgid "ROLE_PERMISSIONS_READ"
+msgstr "View role permissions"
+
+msgid "ROLE_PERMISSIONS_UPDATE"
+msgstr "Change permissions on roles"
+
+msgid "USER_ROLES_READ"
+msgstr "View role assignments"
+
+msgid "USER_ROLES_UPDATE"
+msgstr "Assign and remove user roles"
+
+msgid "GROUPS_READ"
+msgstr "View groups"
+
+msgid "GROUPS_CREATE"
+msgstr "Create groups"
+
+msgid "GROUPS_UPDATE"
+msgstr "Edit groups"
+
+msgid "GROUPS_DELETE"
+msgstr "Delete groups"
+
+msgid "GROUP_MEMBERS_UPDATE"
+msgstr "Add and remove group members"
 
 msgid "MASTER_DATA_ADD"
 msgstr "Add master data"
 
-msgid "TASKS_UNDO_EXECUTION"
-msgstr "Undo execution"
+msgid "MASTER_DATA_EDIT"
+msgstr "Edit master data"
 
-msgid "TASKS_MARK_COMPLETED"
-msgstr "Mark completed"
+msgid "PRODUCTS_READ"
+msgstr "View products"
+
+msgid "PRODUCTS_CREATE"
+msgstr "Create products"
+
+msgid "PRODUCTS_UPDATE"
+msgstr "Edit products"
+
+msgid "PRODUCTS_DELETE"
+msgstr "Delete products"
+
+msgid "PRODUCTS_MERGE"
+msgstr "Merge products"
+
+msgid "PRODUCT_PICTURES_READ"
+msgstr "View product pictures"
+
+msgid "PRODUCT_PICTURES_CREATE"
+msgstr "Upload product pictures"
+
+msgid "PRODUCT_PICTURES_DELETE"
+msgstr "Delete product pictures"
+
+msgid "PRODUCT_BARCODES_READ"
+msgstr "View product barcodes"
+
+msgid "PRODUCT_BARCODES_CREATE"
+msgstr "Create product barcodes"
+
+msgid "PRODUCT_BARCODES_UPDATE"
+msgstr "Edit product barcodes"
+
+msgid "PRODUCT_BARCODES_DELETE"
+msgstr "Delete product barcodes"
+
+msgid "PRODUCT_GROUPS_READ"
+msgstr "View product groups"
+
+msgid "PRODUCT_GROUPS_CREATE"
+msgstr "Create product groups"
+
+msgid "PRODUCT_GROUPS_UPDATE"
+msgstr "Edit product groups"
+
+msgid "PRODUCT_GROUPS_DELETE"
+msgstr "Delete product groups"
+
+msgid "LOCATIONS_READ"
+msgstr "View locations"
+
+msgid "LOCATIONS_CREATE"
+msgstr "Create locations"
+
+msgid "LOCATIONS_UPDATE"
+msgstr "Edit locations"
+
+msgid "LOCATIONS_DELETE"
+msgstr "Delete locations"
+
+msgid "QUANTITY_UNITS_READ"
+msgstr "View quantity units"
+
+msgid "QUANTITY_UNITS_CREATE"
+msgstr "Create quantity units"
+
+msgid "QUANTITY_UNITS_UPDATE"
+msgstr "Edit quantity units"
+
+msgid "QUANTITY_UNITS_DELETE"
+msgstr "Delete quantity units"
+
+msgid "QUANTITY_UNIT_CONVERSIONS_READ"
+msgstr "View unit conversions"
+
+msgid "QUANTITY_UNIT_CONVERSIONS_CREATE"
+msgstr "Create unit conversions"
+
+msgid "QUANTITY_UNIT_CONVERSIONS_UPDATE"
+msgstr "Edit unit conversions"
+
+msgid "QUANTITY_UNIT_CONVERSIONS_DELETE"
+msgstr "Delete unit conversions"
+
+msgid "STORES_READ"
+msgstr "View stores"
+
+msgid "STORES_CREATE"
+msgstr "Create stores"
+
+msgid "STORES_UPDATE"
+msgstr "Edit stores"
+
+msgid "STORES_DELETE"
+msgstr "Delete stores"
+
+msgid "STORAGE_CLASSES_READ"
+msgstr "View storage classes"
+
+msgid "STORAGE_CLASSES_CREATE"
+msgstr "Create storage classes"
+
+msgid "STORAGE_CLASSES_UPDATE"
+msgstr "Edit storage classes"
+
+msgid "STORAGE_CLASSES_DELETE"
+msgstr "Delete storage classes"
+
+msgid "PRODUCT_SUBSTITUTIONS_READ"
+msgstr "View product substitutions"
+
+msgid "PRODUCT_SUBSTITUTIONS_CREATE"
+msgstr "Create product substitutions"
+
+msgid "PRODUCT_SUBSTITUTIONS_UPDATE"
+msgstr "Edit product substitutions"
+
+msgid "PRODUCT_SUBSTITUTIONS_DELETE"
+msgstr "Delete product substitutions"
+
+msgid "PRODUCT_MINIMUM_STOCK_READ"
+msgstr "View minimum stock by location"
+
+msgid "PRODUCT_MINIMUM_STOCK_CREATE"
+msgstr "Create minimum stock by location"
+
+msgid "PRODUCT_MINIMUM_STOCK_UPDATE"
+msgstr "Edit minimum stock by location"
+
+msgid "PRODUCT_MINIMUM_STOCK_DELETE"
+msgstr "Delete minimum stock by location"
+
+msgid "MQTT_PRODUCT_ENTITIES_READ"
+msgstr "View MQTT product entities"
+
+msgid "MQTT_PRODUCT_ENTITIES_CREATE"
+msgstr "Create MQTT product entities"
+
+msgid "MQTT_PRODUCT_ENTITIES_UPDATE"
+msgstr "Edit MQTT product entities"
+
+msgid "MQTT_PRODUCT_ENTITIES_DELETE"
+msgstr "Delete MQTT product entities"
+
+msgid "STOCK"
+msgstr "Manage stock"
+
+msgid "STOCK_VIEW"
+msgstr "View stock and related records"
 
 msgid "STOCK_EDIT"
-msgstr "Edit stock entries"
+msgstr "Edit stock and undo bookings"
 
-msgid "STOCK_TRANSFER"
-msgstr "Transfer"
-
-msgid "STOCK_INVENTORY"
-msgstr "Inventory"
+msgid "STOCK_PURCHASE"
+msgstr "Record purchases"
 
 msgid "STOCK_CONSUME"
-msgstr "Consume"
+msgstr "Consume stock"
 
 msgid "STOCK_OPEN"
 msgstr "Open products"
 
-msgid "STOCK_PURCHASE"
-msgstr "Purchase"
+msgid "STOCK_TRANSFER"
+msgstr "Transfer stock"
 
-msgid "SHOPPINGLIST_ITEMS_ADD"
-msgstr "Add items"
+msgid "STOCK_INVENTORY"
+msgstr "Take inventory"
 
-msgid "SHOPPINGLIST_ITEMS_DELETE"
-msgstr "Remove items"
+msgid "STOCK_BOOKINGS_UNDO"
+msgstr "Undo stock bookings"
 
-msgid "USERS"
-msgstr "User management"
+msgid "STOCK_PRICES_VIEW"
+msgstr "View stock prices"
 
-msgid "STOCK"
-msgstr "Stock"
+msgid "STOCK_ENTRIES_READ"
+msgstr "View stock entries"
+
+msgid "STOCK_ENTRIES_UPDATE"
+msgstr "Edit stock entries"
+
+msgid "STOCK_JOURNAL_READ"
+msgstr "View stock journal"
 
 msgid "SHOPPINGLIST"
-msgstr "Shopping list"
+msgstr "Manage shopping lists"
 
-msgid "CHORES"
-msgstr "Chores"
+msgid "SHOPPINGLIST_VIEW"
+msgstr "View lists and their items"
 
-msgid "BATTERIES"
-msgstr "Batteries"
+msgid "SHOPPINGLIST_ITEMS_ADD"
+msgstr "Add or edit shopping lists and items"
 
-msgid "TASKS"
-msgstr "Tasks"
+msgid "SHOPPINGLIST_ITEMS_DELETE"
+msgstr "Delete shopping lists and items"
+
+msgid "SHOPPING_LISTS_READ"
+msgstr "View shopping lists"
+
+msgid "SHOPPING_LISTS_CREATE"
+msgstr "Create shopping lists"
+
+msgid "SHOPPING_LISTS_UPDATE"
+msgstr "Edit shopping lists"
+
+msgid "SHOPPING_LISTS_DELETE"
+msgstr "Delete shopping lists"
+
+msgid "SHOPPING_LISTS_PRINT"
+msgstr "Print shopping lists"
+
+msgid "SHOPPING_LIST_ITEMS_READ"
+msgstr "View shopping list items"
+
+msgid "SHOPPING_LIST_ITEMS_CREATE"
+msgstr "Create shopping list items"
+
+msgid "SHOPPING_LIST_ITEMS_UPDATE"
+msgstr "Edit shopping list items"
+
+msgid "SHOPPING_LIST_ITEMS_DELETE"
+msgstr "Delete shopping list items"
 
 msgid "RECIPES"
-msgstr "Recipes"
+msgstr "Manage recipes and the meal plan"
 
-msgid "EQUIPMENT"
-msgstr "Equipment"
+msgid "RECIPES_VIEW"
+msgstr "View recipes and related records"
 
-msgid "CALENDAR"
-msgstr "Calendar"
+msgid "RECIPES_READ"
+msgstr "View recipes"
+
+msgid "RECIPES_CREATE"
+msgstr "Create recipes"
+
+msgid "RECIPES_UPDATE"
+msgstr "Edit recipes"
+
+msgid "RECIPES_DELETE"
+msgstr "Delete recipes"
+
+msgid "RECIPE_INGREDIENTS_READ"
+msgstr "View recipe ingredients"
+
+msgid "RECIPE_INGREDIENTS_CREATE"
+msgstr "Create recipe ingredients"
+
+msgid "RECIPE_INGREDIENTS_UPDATE"
+msgstr "Edit recipe ingredients"
+
+msgid "RECIPE_INGREDIENTS_DELETE"
+msgstr "Delete recipe ingredients"
+
+msgid "RECIPE_NESTINGS_READ"
+msgstr "View nested recipes"
+
+msgid "RECIPE_NESTINGS_CREATE"
+msgstr "Create nested recipes"
+
+msgid "RECIPE_NESTINGS_UPDATE"
+msgstr "Edit nested recipes"
+
+msgid "RECIPE_NESTINGS_DELETE"
+msgstr "Delete nested recipes"
+
+msgid "RECIPE_PICTURES_READ"
+msgstr "View recipe pictures"
+
+msgid "RECIPE_PICTURES_CREATE"
+msgstr "Upload recipe pictures"
+
+msgid "RECIPE_PICTURES_DELETE"
+msgstr "Delete recipe pictures"
 
 msgid "RECIPES_MEALPLAN"
-msgstr "Meal plan"
+msgstr "Manage the meal plan"
+
+msgid "MEALPLAN_VIEW"
+msgstr "View the meal plan"
+
+msgid "MEAL_PLAN_ENTRIES_READ"
+msgstr "View meal plan entries"
+
+msgid "MEAL_PLAN_ENTRIES_CREATE"
+msgstr "Create meal plan entries"
+
+msgid "MEAL_PLAN_ENTRIES_UPDATE"
+msgstr "Edit meal plan entries"
+
+msgid "MEAL_PLAN_ENTRIES_DELETE"
+msgstr "Delete meal plan entries"
+
+msgid "MEAL_PLAN_SECTIONS_READ"
+msgstr "View meal plan sections"
+
+msgid "MEAL_PLAN_SECTIONS_CREATE"
+msgstr "Create meal plan sections"
+
+msgid "MEAL_PLAN_SECTIONS_UPDATE"
+msgstr "Edit meal plan sections"
+
+msgid "MEAL_PLAN_SECTIONS_DELETE"
+msgstr "Delete meal plan sections"
+
+msgid "CHORES"
+msgstr "Manage chores"
+
+msgid "CHORES_VIEW"
+msgstr "View chores and their history"
+
+msgid "CHORES_READ"
+msgstr "View chores"
+
+msgid "CHORES_CREATE"
+msgstr "Create chores"
+
+msgid "CHORES_UPDATE"
+msgstr "Edit chores"
+
+msgid "CHORES_DELETE"
+msgstr "Delete chores"
+
+msgid "CHORES_ASSIGN"
+msgstr "Recalculate chore assignments"
+
+msgid "CHORES_MERGE"
+msgstr "Merge chores"
+
+msgid "CHORE_LOG_READ"
+msgstr "View chore history"
+
+msgid "CHORE_TRACK_EXECUTION"
+msgstr "Record completed chores"
+
+msgid "CHORE_UNDO_EXECUTION"
+msgstr "Undo chore completions"
+
+msgid "TASKS"
+msgstr "Manage tasks"
+
+msgid "TASKS_VIEW"
+msgstr "View tasks and their categories"
+
+msgid "TASKS_READ"
+msgstr "View tasks"
+
+msgid "TASKS_CREATE"
+msgstr "Create tasks"
+
+msgid "TASKS_UPDATE"
+msgstr "Edit tasks"
+
+msgid "TASKS_DELETE"
+msgstr "Delete tasks"
+
+msgid "TASKS_MARK_COMPLETED"
+msgstr "Mark tasks complete"
+
+msgid "TASKS_UNDO_EXECUTION"
+msgstr "Undo task completions"
+
+msgid "TASK_CATEGORIES_READ"
+msgstr "View task categories"
+
+msgid "TASK_CATEGORIES_CREATE"
+msgstr "Create task categories"
+
+msgid "TASK_CATEGORIES_UPDATE"
+msgstr "Edit task categories"
+
+msgid "TASK_CATEGORIES_DELETE"
+msgstr "Delete task categories"
+
+msgid "CALENDAR"
+msgstr "Calendar access"
+
+msgid "CALENDAR_VIEW"
+msgstr "View the calendar and create sharing links"
+
+msgid "EQUIPMENT"
+msgstr "Manage equipment"
+
+msgid "EQUIPMENT_VIEW"
+msgstr "View equipment and manuals"
+
+msgid "EQUIPMENT_READ"
+msgstr "View equipment"
+
+msgid "EQUIPMENT_CREATE"
+msgstr "Create equipment"
+
+msgid "EQUIPMENT_UPDATE"
+msgstr "Edit equipment"
+
+msgid "EQUIPMENT_DELETE"
+msgstr "Delete equipment"
+
+msgid "EQUIPMENT_MANUALS_READ"
+msgstr "View equipment manuals"
+
+msgid "EQUIPMENT_MANUALS_CREATE"
+msgstr "Upload equipment manuals"
+
+msgid "EQUIPMENT_MANUALS_DELETE"
+msgstr "Delete equipment manuals"
+
+msgid "BATTERIES"
+msgstr "Manage battery charging"
+
+msgid "BATTERIES_VIEW"
+msgstr "View batteries and charge cycles"
+
+msgid "BATTERIES_READ"
+msgstr "View batteries"
+
+msgid "BATTERIES_CREATE"
+msgstr "Create batteries"
+
+msgid "BATTERIES_UPDATE"
+msgstr "Edit batteries"
+
+msgid "BATTERIES_DELETE"
+msgstr "Delete batteries"
+
+msgid "BATTERY_CHARGE_CYCLES_READ"
+msgstr "View battery charge cycles"
+
+msgid "BATTERIES_TRACK_CHARGE_CYCLE"
+msgstr "Record a battery charge"
+
+msgid "BATTERIES_UNDO_CHARGE_CYCLE"
+msgstr "Undo a battery charge"
+
+msgid "USERFIELDS_READ"
+msgstr "View custom field definitions"
+
+msgid "USERFIELDS_CREATE"
+msgstr "Create custom field definitions"
+
+msgid "USERFIELDS_UPDATE"
+msgstr "Edit custom field definitions"
+
+msgid "USERFIELDS_DELETE"
+msgstr "Delete custom field definitions"
+
+msgid "USERFIELD_VALUES_UPDATE"
+msgstr "Edit custom field values"
+
+msgid "USERFILES_CREATE"
+msgstr "Upload custom field files"
+
+msgid "USERFILES_DELETE"
+msgstr "Delete custom field files"
+
+msgid "USERENTITIES_READ"
+msgstr "View custom entity definitions"
+
+msgid "USERENTITIES_CREATE"
+msgstr "Create custom entity definitions"
+
+msgid "USERENTITIES_UPDATE"
+msgstr "Edit custom entity definitions"
+
+msgid "USERENTITIES_DELETE"
+msgstr "Delete custom entity definitions"
+
+msgid "USEROBJECTS_READ"
+msgstr "View custom entity records"
+
+msgid "USEROBJECTS_CREATE"
+msgstr "Create custom entity records"
+
+msgid "USEROBJECTS_UPDATE"
+msgstr "Edit custom entity records"
+
+msgid "USEROBJECTS_DELETE"
+msgstr "Delete custom entity records"
+
+msgid "CONSUMPTION_PRESETS_READ"
+msgstr "View consumption presets"
+
+msgid "CONSUMPTION_PRESETS_CREATE"
+msgstr "Create consumption presets"
+
+msgid "CONSUMPTION_PRESETS_UPDATE"
+msgstr "Edit consumption presets"
+
+msgid "CONSUMPTION_PRESETS_DELETE"
+msgstr "Delete consumption presets"
+
+msgid "CONSUMPTION_SHARES_READ"
+msgstr "View preset shares"
+
+msgid "CONSUMPTION_SHARES_CREATE"
+msgstr "Create preset shares"
+
+msgid "CONSUMPTION_SHARES_UPDATE"
+msgstr "Edit preset shares"
+
+msgid "CONSUMPTION_SHARES_DELETE"
+msgstr "Delete preset shares"
+
+msgid "CONSUMPTION_REFILLS_READ"
+msgstr "View refills"
+
+msgid "CONSUMPTION_REFILLS_CREATE"
+msgstr "Record refills"
+
+msgid "CONSUMPTION_REFILLS_UPDATE"
+msgstr "Edit refills"
+
+msgid "CONSUMPTION_EVENTS_READ"
+msgstr "View consumption events"
+
+msgid "CONSUMPTION_EVENTS_UPDATE"
+msgstr "Record and edit consumption events"
+
+msgid "CONSUMPTION_EVENTS_DELETE"
+msgstr "Delete consumption events"
+
+msgid "CONSUMPTION_MAPPINGS_READ"
+msgstr "View consumption mappings"
+
+msgid "CONSUMPTION_MAPPINGS_UPDATE"
+msgstr "Create and edit consumption mappings"
+
+msgid "CONSUMPTION_MAPPINGS_DELETE"
+msgstr "Delete consumption mappings"
+
+msgid "LABELS_ADMIN"
+msgstr "Manage label printing"
+
+msgid "LABELS_PRINT"
+msgstr "Print labels"
+
+msgid "LABEL_JOBS_CANCEL"
+msgstr "Cancel label print jobs"
+
+msgid "LABEL_JOBS_REPRINT"
+msgstr "Reprint label jobs"
+
+msgid "LABEL_ARTIFACTS_PROMOTE"
+msgstr "Promote rendered labels for printing"
+
+msgid "LABEL_PRINTERS_READ"
+msgstr "View label printers"
+
+msgid "LABEL_PRINTERS_CREATE"
+msgstr "Create label printers"
+
+msgid "LABEL_PRINTERS_UPDATE"
+msgstr "Edit label printers"
+
+msgid "LABEL_PRINTERS_DELETE"
+msgstr "Delete label printers"
+
+msgid "LABEL_PRINTER_STATUS_READ"
+msgstr "View printer status"
+
+msgid "LABEL_DRIVERS_READ"
+msgstr "View printer drivers"
+
+msgid "LABEL_WORKERS_READ"
+msgstr "View label workers"
+
+msgid "LABEL_WORKERS_CREATE"
+msgstr "Create label workers"
+
+msgid "LABEL_WORKERS_UPDATE"
+msgstr "Edit label workers"
+
+msgid "LABEL_WORKER_CAPABILITIES_READ"
+msgstr "View worker capabilities"
+
+msgid "LABEL_TEMPLATES_READ"
+msgstr "View label templates"
+
+msgid "LABEL_TEMPLATES_CREATE"
+msgstr "Create label templates"
+
+msgid "LABEL_TEMPLATES_UPDATE"
+msgstr "Edit label templates"
+
+msgid "LABEL_TEMPLATE_VERSIONS_READ"
+msgstr "View template versions"
+
+msgid "LABEL_ASSETS_READ"
+msgstr "View label assets"
+
+msgid "LABEL_ASSETS_CREATE"
+msgstr "Upload label assets"
+
+msgid "LABEL_MEDIA_PROFILES_READ"
+msgstr "View media profiles"
+
+msgid "LABEL_RENDER_REQUESTS_READ"
+msgstr "View render requests"
+
+msgid "PRINT_JOBS_READ"
+msgstr "View print jobs"
+
+msgid "PRINT_ATTEMPTS_READ"
+msgstr "View print attempts"
+
+msgid "PRINT_EVIDENCE_READ"
+msgstr "View print evidence"

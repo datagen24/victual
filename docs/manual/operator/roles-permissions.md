@@ -22,6 +22,22 @@ You can change a role's display name but not its code. Built-in roles cannot be 
 You must hold every permission you grant. To administer another user, you must also
 hold every permission they have.
 
+### Choose permissions
+
+On a role or a user's permissions page, search by feature, resource, label or
+permission name. **Show granted permissions only** includes inherited access.
+Expand **All of these** to check what a bundle grants before you select it.
+
+For example, select **Create products**. The editor lists the reads the product
+form needs, including locations and quantity units. Choose **Add missing reads**
+to select those permissions too. Review the selections before saving. You can
+save the create permission alone for a caller that already knows the IDs.
+
+Removing a direct grant leaves access from roles and bundles in place. To remove
+the direct grant while keeping inherited access, choose **Remove direct grant**.
+Save the change. The same permission stays checked until you remove the last
+source of access.
+
 ### Account and role permissions
 
 | Task | Permissions |

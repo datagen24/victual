@@ -1,0 +1,102 @@
+<?php
+
+namespace Victual\Tests\Pgsql;
+
+use Gettext\Translations;
+use Victual\Services\PermissionCatalog;
+use Victual\Tests\Support\PgsqlSchemaTestCase;
+
+/** Plan 42, piece 13. Check the editor against a migrated tree, including the later group and service grants. */
+final class PermissionCatalogTest extends PgsqlSchemaTestCase
+{
+	public function testAllPermissionsHaveLabelsAndResourceGroups(): void
+	{
+		$entries = PermissionCatalog::Entries();
+		$template = Translations::fromPoFile(VICTUAL_ROOT_PATH . '/localization/permissions.pot');
+		$translations = Translations::fromPoFile(VICTUAL_ROOT_PATH . '/localization/en/permissions.po');
+		$ids = self::Pdo()->query('SELECT name, id FROM permission_hierarchy')->fetchAll(\PDO::FETCH_KEY_PAIR);
+		self::assertCount(238, $entries);
+		self::assertCount(count($entries), $template);
+		self::assertCount(count($entries), $translations);
+		self::assertEqualsCanonicalizing(array_keys($ids), array_keys($entries));
+		foreach ($entries as $name => $entry)
+		{
+			self::assertSame((int)$ids[$name], $entry['id']);
+			self::assertNotFalse($template->find('', $name), $name);
+			self::assertNotEmpty($entry['label'], $name);
+			self::assertNotSame($name, $entry['label']);
+			self::assertSame($entry['label'], $translations->find('', $name)->getTranslation());
+			self::assertNotSame('Other permissions', $entry['feature'], $name);
+			self::assertNotEmpty($entry['resource'], $name);
+		}
+		self::assertSame('Master data', $entries['PRODUCTS_CREATE']['feature']);
+		self::assertSame('Products', $entries['PRODUCTS_CREATE']['resource']);
+		self::assertSame('Products', $entries['PRODUCTS_READ']['resource']);
+		self::assertSame('Product barcodes', $entries['PRODUCT_BARCODES_READ']['resource']);
+		self::assertSame('Users and access', $entries['GROUP_MEMBERS_UPDATE']['feature']);
+		self::assertSame('Service accounts', $entries['SERVICE_ACCOUNTS_MANAGE']['resource']);
+	}
+
+	public function testLocalizedPermissionsFallBackToEnglishForUntranslatedNames(): void
+	{
+		$entries = PermissionCatalog::Entries('de');
+		self::assertSame('Alle Berechtigungen', $entries['ADMIN']['label']);
+		self::assertSame('Create products', $entries['PRODUCTS_CREATE']['label']);
+		self::assertSame('All permissions', PermissionCatalog::Entries('en')['ADMIN']['label']);
+	}
+
+	public function testBundlesUseTheLiveHierarchyEvenAcrossResourceGroups(): void
+	{
+		$entries = PermissionCatalog::Entries();
+		self::assertNull($entries['ADMIN']['parent']);
+		self::assertCount(count($entries) - 1, $entries['ADMIN']['includes']);
+		self::assertNotContains('ADMIN', $entries['ADMIN']['includes']);
+		self::assertSame($entries['MASTER_DATA_ADD']['id'], $entries['PRODUCTS_CREATE']['parent']);
+		self::assertContains('MASTER_DATA_ADD', $entries['MASTER_DATA_EDIT']['includes']);
+		self::assertContains('PRODUCTS_CREATE', $entries['MASTER_DATA_EDIT']['includes']);
+		self::assertNotContains('PRODUCTS_READ', $entries['MASTER_DATA_EDIT']['includes']);
+		self::assertSame([], $entries['PRODUCTS_CREATE']['includes']);
+
+		// A database upgraded ahead of the app can have a name the catalog does not know yet.
+		self::MigratorPdo()->exec("INSERT INTO permission_hierarchy (name, parent)
+			SELECT 'EXTRA_READ', id FROM permission_hierarchy WHERE name = 'MASTER_DATA_ADD'");
+		try
+		{
+			$changed = PermissionCatalog::Entries();
+			self::assertContains('EXTRA_READ', $changed['MASTER_DATA_EDIT']['includes']);
+			self::assertSame('Other permissions', $changed['EXTRA_READ']['feature']);
+			self::assertSame('EXTRA_READ', $changed['EXTRA_READ']['label']);
+		}
+		finally
+		{
+			self::MigratorPdo()->exec("DELETE FROM permission_hierarchy WHERE name = 'EXTRA_READ'");
+		}
+	}
+
+	public function testReadOffersAreExplicitAndSeparateFromInheritedPermissions(): void
+	{
+		$entries = PermissionCatalog::Entries();
+		foreach ($entries as $name => $entry)
+		{
+			foreach ($entry['requires'] as $read)
+			{
+				self::assertStringEndsWith('_READ', $read, $name);
+				self::assertSame([], $entries[$read]['includes'], $name);
+				self::assertNotContains($read, $entry['includes'], $name);
+			}
+		}
+		self::assertSame([
+			'LOCATIONS_READ', 'PRODUCT_GROUPS_READ', 'STORES_READ', 'QUANTITY_UNITS_READ', 'PRODUCTS_READ', 'PRODUCT_BARCODES_READ'
+		], $entries['PRODUCTS_CREATE']['requires']);
+		self::assertSame($entries['PRODUCTS_CREATE']['requires'], $entries['PRODUCTS_UPDATE']['requires']);
+		self::assertSame(['PRODUCTS_READ'], $entries['PRODUCTS_DELETE']['requires']);
+		self::assertSame(['QUANTITY_UNITS_READ'], $entries['LOCATIONS_CREATE']['requires']);
+		self::assertSame(['PRODUCTS_READ', 'QUANTITY_UNITS_READ', 'PRODUCT_BARCODES_READ'], $entries['SHOPPING_LIST_ITEMS_UPDATE']['requires']);
+		self::assertSame(['TASK_CATEGORIES_READ', 'USER_ACCOUNTS_READ'], $entries['TASKS_CREATE']['requires']);
+		self::assertSame(['STOCK_ENTRIES_READ'], $entries['STOCK_CONSUME']['requires']);
+		self::assertSame(['CONSUMPTION_PRESETS_READ'], $entries['CONSUMPTION_SHARES_CREATE']['requires']);
+		self::assertSame(['LABEL_MEDIA_PROFILES_READ', 'LABEL_DRIVERS_READ', 'LABEL_ASSETS_READ'], $entries['LABEL_PRINTERS_UPDATE']['requires']);
+		self::assertSame([], $entries['ROLES_CREATE']['requires']);
+		self::assertSame([], $entries['PRODUCTS_READ']['requires']);
+	}
+}

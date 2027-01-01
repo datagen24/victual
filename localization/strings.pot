@@ -4102,3 +4102,267 @@ msgid "%s user without a linked Keycloak account cannot log in until an administ
 msgid_plural "%s users without a linked Keycloak account cannot log in until an administrator links one. Continue?"
 msgstr[0] ""
 msgstr[1] ""
+
+msgid "A bundle grants all the permissions it lists. You can grant a write without the reads its form needs. Select the write to see which reads are missing."
+msgstr ""
+
+msgid "Add missing reads"
+msgstr ""
+
+msgid "Add permission"
+msgstr ""
+
+msgid "Added missing reads for %s. Save to apply the change."
+msgstr ""
+
+msgid "Administration"
+msgstr ""
+
+msgid "All features"
+msgstr ""
+
+msgid "All of these"
+msgstr ""
+
+msgid "Authentication audit"
+msgstr ""
+
+msgid "Battery permissions"
+msgstr ""
+
+msgid "Bookings"
+msgstr ""
+
+msgid "Catalog reads available to a workload"
+msgstr ""
+
+msgid "Charge cycles"
+msgstr ""
+
+msgid "Chore history"
+msgstr ""
+
+msgid "Chore permissions"
+msgstr ""
+
+msgid "Chores and tasks"
+msgstr ""
+
+msgid "Consumption events"
+msgstr ""
+
+msgid "Consumption mappings"
+msgstr ""
+
+msgid "Consumption presets"
+msgstr ""
+
+msgid "Custom entity definitions"
+msgstr ""
+
+msgid "Custom entity records"
+msgstr ""
+
+msgid "Custom field definitions"
+msgstr ""
+
+msgid "Custom field files"
+msgstr ""
+
+msgid "Custom field values"
+msgstr ""
+
+msgid "Custom fields and entities"
+msgstr ""
+
+msgid "Direct"
+msgstr ""
+
+msgid "Direct grants"
+msgstr ""
+
+msgid "Direct permissions"
+msgstr ""
+
+msgid "Equipment and batteries"
+msgstr ""
+
+msgid "Equipment manuals"
+msgstr ""
+
+msgid "Equipment permissions"
+msgstr ""
+
+msgid "Find a feature, resource or permission"
+msgstr ""
+
+msgid "From roles: %s"
+msgstr ""
+
+msgid "Group members"
+msgstr ""
+
+msgid "Groups"
+msgstr ""
+
+msgid "Included in %s"
+msgstr ""
+
+msgid "Label administration"
+msgstr ""
+
+msgid "Label assets"
+msgstr ""
+
+msgid "Label workers"
+msgstr ""
+
+msgid "Labels"
+msgstr ""
+
+msgid "MQTT product entities"
+msgstr ""
+
+msgid "Master data"
+msgstr ""
+
+msgid "Master data permissions"
+msgstr ""
+
+msgid "Meal plan entries"
+msgstr ""
+
+msgid "Media profiles"
+msgstr ""
+
+msgid "Minimum stock by location"
+msgstr ""
+
+msgid "Missing: %s"
+msgstr ""
+
+msgid "Nested recipes"
+msgstr ""
+
+msgid "Other permissions"
+msgstr ""
+
+msgid "Permission catalog"
+msgstr ""
+
+msgid "Permissions shown: %s"
+msgstr ""
+
+msgid "Preset shares"
+msgstr ""
+
+msgid "Prices"
+msgstr ""
+
+msgid "Print attempts"
+msgstr ""
+
+msgid "Print evidence"
+msgstr ""
+
+msgid "Print jobs"
+msgstr ""
+
+msgid "Printer drivers"
+msgstr ""
+
+msgid "Printer status"
+msgstr ""
+
+msgid "Product barcodes"
+msgstr ""
+
+msgid "Product pictures"
+msgstr ""
+
+msgid "Product substitutions"
+msgstr ""
+
+msgid "Reads for this form"
+msgstr ""
+
+msgid "Recipe ingredients"
+msgstr ""
+
+msgid "Recipe permissions"
+msgstr ""
+
+msgid "Recipe pictures"
+msgstr ""
+
+msgid "Recipes and meal plan"
+msgstr ""
+
+msgid "Remove direct grant"
+msgstr ""
+
+msgid "Render requests"
+msgstr ""
+
+msgid "Restore direct grant"
+msgstr ""
+
+msgid "Role assignments"
+msgstr ""
+
+msgid "Role permissions"
+msgstr ""
+
+msgid "Service accounts"
+msgstr ""
+
+msgid "Shopping"
+msgstr ""
+
+msgid "Shopping list items"
+msgstr ""
+
+msgid "Shopping lists"
+msgstr ""
+
+msgid "Shopping permissions"
+msgstr ""
+
+msgid "Show granted permissions only"
+msgstr ""
+
+msgid "Stock"
+msgstr ""
+
+msgid "Stock permissions"
+msgstr ""
+
+msgid "Storage classes"
+msgstr ""
+
+msgid "System information"
+msgstr ""
+
+msgid "Task permissions"
+msgstr ""
+
+msgid "Template versions"
+msgstr ""
+
+msgid "Unit conversions"
+msgstr ""
+
+msgid "User accounts"
+msgstr ""
+
+msgid "User management"
+msgstr ""
+
+msgid "User pictures"
+msgstr ""
+
+msgid "Users and access"
+msgstr ""
+
+msgid "Worker capabilities"
+msgstr ""
