@@ -2,8 +2,11 @@
 
 - **Status:** Proposed
 - **Decider:** datagen24
-- **Recorded:** 2026-12-30 against `master` at `1cbef403`
+- **Recorded:** 2026-12-30 against `master` at `1cbef403`; revised 2027-01-01 against `b5f08cfe`
 - **Referenced by:** [issue 1163](https://github.com/datagen24/victual/issues/1163), [plan 18](../plans/18-mqtt-state-publication.md)
+- **Relationship:** Would supersede in part, for state publication only: [ADR-0010](0010-workload-standard.md) property 3,
+  [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) decisions 7 and 9, [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 6 and
+  [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decisions 6 and 7. Consequences states each change.
 
 ## Context
 
@@ -30,7 +33,9 @@ the standalone Job.
 
 Both paths use installation defaults without establishing a transaction principal or reading
 a user's settings. The due-soon horizon uses the configured `stock_due_soon_days` default,
-or five days if absent. Preserve the installation time zone, topic names, payloads, order
+or five days if absent. That default can be changed only in `config.php`, which the
+published images do not include, so their horizon is five days. The published counts can
+therefore differ from what a user with another setting sees in the application. Preserve the installation time zone, topic names, payloads, order
 and price guard. This answers [ADR-0059](0059-domain-logic-lives-in-postgresql-and-the-application-host-is-a-thin-layer.md)
 open question 1 and applies its decisions 3d, 4 and 8.
 
@@ -53,9 +58,26 @@ direct write access to opt-in flags or the changed-time table.
 
 A managed `SECURITY DEFINER` operation owned by `catalog_owner` locks the product if
 present, locks its flag and rechecks that the product is absent or inactive before deleting
-the flag. A concurrent reactivation that wins the product lock preserves the flag. Advance
-the installation's changed time only on removal, in the same transaction. Grant the owner
-only `SELECT` on the singleton key and `UPDATE` on the timestamp in that table.
+the flag. A concurrent reactivation that wins the product lock preserves the flag.
+
+The operation does not advance the installation's changed time. An application request that
+deactivates or deletes a product has already advanced it, and the request-end cleanup does not
+advance it again today. The state CLI does today and would stop.
+[Issue 1436](https://github.com/datagen24/victual/issues/1436) tracks a controlled operation
+that database functions could share for that row.
+
+`mqtt_product_entities` belongs to the catalog area of ADR-0063 decision 6. The cleanup
+operation needs the following owner grants. A migration creates them.
+
+| Table | Grants to `catalog_owner` for cleanup |
+|---|---|
+| `products` | `SELECT (id, active)`, and `UPDATE (row_created_timestamp)` for the row lock. |
+| `mqtt_product_entities` | `SELECT (product_id)`, `DELETE`, and `UPDATE (row_created_timestamp)` for the row lock. |
+
+PostgreSQL requires `UPDATE` on at least one column before a role can lock a row with
+`FOR SHARE` or `FOR UPDATE`. The operation never writes `row_created_timestamp`. Lock the
+product with at least `FOR SHARE`, which conflicts with an update of `active`.
+`FOR KEY SHARE` does not.
 
 Restrict execution to the publisher and use ADR-0063 decision 5's fixed search path.
 Grant the owner execution on the trace helpers. Qualify both helpers with `public` in
@@ -64,11 +86,24 @@ the cleanup operation and qualify the call to `public.victual_tracing()` inside
 
 Use a publisher connection initializer that checks the configured login against
 `session_user` before any publication query. Skip the application bootstrap that creates
-and seeds `system_db_changed_time`. Provision that table and row during migration.
+and seeds `system_db_changed_time`. The publisher never reads or writes that table.
 The login owns no objects, holds no role memberships and cannot create persistent objects,
-establish a principal, query price-bearing tables or access the outbox. Check effective
-privileges, including public grants, during provisioning and connection setup. Refuse an
+establish a principal, query price-bearing tables or access the outbox. Refuse an
 overprivileged login even when its name matches.
+
+Check the login in two parts:
+
+- Every publisher connection checks the login name.
+- The full check covers role attributes, memberships and effective privileges, including
+  public grants. It runs during provisioning, at the start of each CLI publish or retract,
+  and at the `/login` readiness request when MQTT is enabled.
+
+PHP-FPM keeps the full check's result in APCu for at most one minute, keyed by database and
+login. A readiness request with a current result does not repeat the check. A request-end
+publish uses a current result, and runs the full check itself when there is none. It publishes
+only after a passing result. Losing the cache costs one more check, as
+[ADR-0007](0007-auth-state-outlives-the-process.md) requires of process memory. A failed
+check stops publication and logs the cause. It does not make the pod unready or affect requests.
 
 Select the CLI mode before validating credentials. Publish and retract suppress both
 shutdown callbacks and update the [ledger](../../services/Mqtt/PublicationLedger.php)
@@ -91,7 +126,9 @@ CLI publish or retract reports failure with exit 1. A later full publish repairs
 
 ### Deployment and rotation
 
-Operators provision the role through `roles.sql` on every installation before upgrading.
+Operators provision the role through `roles.sql` on every installation before upgrading,
+including those without MQTT. The migration stops if the role is missing, so the release notes
+must name this step.
 When MQTT is disabled, the role needs no password and the chart omits both the Job and
 publisher Secret references. The state CLI exits 0 without connecting.
 
@@ -111,14 +148,62 @@ passwords are independent.
 
 ## Consequences
 
-Acceptance would amend these records for state publication.
+Acceptance would supersede parts of these records for state publication.
 
 - [ADR-0010](0010-workload-standard.md) property 3 gives each database workload its own credential. The Job and PHP-FPM app container share the one credential for the same publishing work.
 - [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) decision 9 assigns the app Secret to the Job. The publisher Secret replaces it. Decisions 7 and 10 would cover a third database credential. Their Secret modes and operator-run provisioning and rotation through `roles.sql` still apply.
 - [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 6 grants future view readers default execution on plain functions. This login receives named grants.
 - [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decision 7 provisions nine named roles.
-  The publisher adds a tenth purpose, a login with no principal. As a narrow exception to
-  decision 6, the catalog owner also advances the shared changed-time row during flag cleanup.
+  The publisher adds a tenth purpose, a login with no principal.
+  Decision 6's catalog area gains `mqtt_product_entities`.
+
+With MQTT enabled, each request that changes data opens a second PostgreSQL connection at
+request end. Today it reuses the request connection. The costs are:
+
+- **Connections.** PHP-FPM can hold up to two connections per worker, because the request
+  connection stays open until the process finishes the request. Requests waiting for the
+  publication lock hold both. Operators must size `max_connections` and any session-mode pool
+  for the peak. Requests that change nothing, and installations without MQTT, open no
+  publisher connection.
+- **Latency.** Each publish adds a connection, authentication and the login-name check. Some
+  also run the full check. Against a local PostgreSQL 16.16 on 2027-01-01, the medians of 200
+  new connections were 12.8 ms to connect, 1.2 ms for the name and 15.5 ms for an unoptimized
+  full check. PHP-FPM sends the response before it publishes, so the time occupies a worker and
+  does not delay the caller. Run the checks before taking the lock, because time spent inside
+  it delays other publishers.
+
+A privilege granted to the login after a passing check can go unnoticed in PHP-FPM for up to
+one minute.
+
+A flag cleanup by the state Job after a change made outside the application is not announced
+through the changed time. Clients that poll it learn of the removal after the next ordinary
+write.
+
+## Options considered
+
+**Who holds the credential.**
+
+- **One login shared by the Job and PHP-FPM (chosen).** Both paths do the same work with the
+  same grants. In PHP-FPM the restriction contains a fault in the publishing code. It does not
+  contain a compromised container, which also holds the request login.
+- **A login for the Job only.** It needs no exception to ADR-0010, but leaves publishing code
+  in PHP-FPM able to read prices and gives the two paths different privileges.
+- **A login for each.** It allows separate revocation, at the cost of an eleventh role and
+  another Secret with identical grants.
+- **A separate publishing worker.** PHP-FPM would hold no publisher credential. It adds a
+  continuously running workload and a wake-up mechanism, which need their own record.
+
+**Whose settings the published state uses.** Installation defaults (chosen) do not depend on
+any user. User 1's settings would let one person's preference change every subscriber's
+values. A dedicated MQTT setting would be explicit, but it is a new feature.
+
+**When the full privilege check runs.** Running it on every connection would detect a new
+grant at once, but would add its full cost to every publish. Running it only during
+provisioning would miss later grants.
+
+**Whether the role is optional.** Requiring it only with MQTT would spare other installations
+the `roles.sql` step. Enabling MQTT later would then need a way to reapply the grants, and
+releases would have two privilege states to test.
 
 ## Implementation verification
 
@@ -129,9 +214,14 @@ with tracing enabled. Verify denied access to stock prices, products, stock hist
 flag deletion, principal entry points and outbox operations. Change user 1's and the
 request user's settings and compare retained bytes with the system-default snapshot.
 
+Verify that the flag cleanup leaves the changed time alone. Grant the login a forbidden
+privilege and verify that the CLI exits 1, PHP-FPM stops publishing within one minute, and the
+pod stays ready. Repeat with APCu unavailable.
+
 Render all four Secret modes with MQTT enabled and disabled. Check each container's references.
 Exercise publish, full refresh, retraction and the separate outbox modes. With requests behind
 a transaction pool, race two publishers and inject connection, broker, ledger and unlock
 failures. Verify backend identity, lock release, retry behavior, request success and CLI exit
-codes. Exercise PostgreSQL 15 and 16. Give each PHPUnit class its own database under
+codes. Measure the added request-end time and peak connection count with concurrent writes,
+and record both in the operator guide. Exercise PostgreSQL 15 and 16. Give each PHPUnit class its own database under
 [ADR-0069](0069-each-test-class-has-its-own-database.md).
