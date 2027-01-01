@@ -5,6 +5,7 @@ namespace Victual\Tests\Pgsql;
 use Firebase\JWT\JWT;
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Services\ApiKeyService;
 use Victual\Services\OAuth\LoginAttempt;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
@@ -183,6 +184,40 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 		self::assertSame([$users, 1], [self::Number('SELECT count(*) FROM users'), self::sessions()]);
 		self::assertSame([['provider_login_refused', null, 'stranger', 'not_linked'], ['provider_login_refused', null, 'old-subject', 'not_linked']],
 			array_map(fn (array $row) => [$row['event'], $row['user_id'], $row['subject'], $row['reason']], self::events()));
+	}
+
+	public function testAgentsDoNotParticipateInHumanSignInOrDelegation(): void
+	{
+		self::makeAdministrator();
+		self::$db->exec("INSERT INTO users (id, username, password, password_unusable, kind, administrator_id)
+			VALUES (9602, 'automation', '', 1, 'agent', " . self::USER . ")");
+		try
+		{
+			$state = self::send('GET', self::REQUIREMENT, cookie: 'oauth-session');
+			self::assertSame(200, $state['status'], $state['body']);
+			self::assertNotContains(9602, array_column($state['json']['unlinked_users'], 'id'));
+			self::assertSame(404, self::send('GET', '/user/9602/identities', cookie: 'oauth-session')['status']);
+			self::assertSame(404, self::send('POST', '/api/users/9602/identities', body: ['subject' => 'agent-subject'], cookie: 'oauth-session')['status']);
+			self::$db->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9602, id FROM permission_hierarchy WHERE name = 'USERS_EDIT_SELF'");
+			$key = bin2hex(random_bytes(25));
+			self::$db->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type) VALUES (?, 'hint', 9602, now() + interval '1 day', 'default')")
+				->execute([ApiKeyService::HashKey($key)]);
+			self::assertSame(404, self::send('POST', '/api/user/identities/start-link', ['VICTUAL-API-KEY' => $key])['status']);
+			self::assertSame(0, self::Number('SELECT count(*) FROM user_identities WHERE user_id = 9602'));
+
+			// Even a stale link cannot turn an independent agent into a delegated user.
+			self::link('agent-subject', 9602);
+			self::assertSame('/login?signin=not_linked', self::signIn('agent-subject'));
+			self::assertSame(0, self::Number('SELECT count(*) FROM sessions WHERE user_id = 9602'));
+			self::assertSame(401, self::withToken(self::token(claims: ['sub' => 'agent-subject']))['status']);
+			self::assertSame(0, self::Number('SELECT count(*) FROM oauth_grants WHERE user_id = 9602'));
+			self::assertSame(200, self::withToken(self::token())['status']);
+		}
+		finally
+		{
+			self::$db->exec('DELETE FROM api_keys WHERE user_id = 9602; DELETE FROM user_permissions WHERE user_id = 9602;
+				DELETE FROM user_identities WHERE user_id = 9602; DELETE FROM users WHERE id = 9602');
+		}
 	}
 
 	/** Gate B: a disabled user is refused whatever the credential (decision 6). */

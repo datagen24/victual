@@ -114,11 +114,14 @@ $("#new-api-key-button").on("click", function (e)
 	var form = $("<form>").attr({ method: "post", action: U("/manageapikeys/new") });
 	form.append($("<input>").attr({ type: "hidden", name: "description" }).val($("#description").val()));
 	form.append($("<input>").attr({ type: "hidden", name: "expires_in_days" }).val($("#expires_in_days").val()));
-	// Issue #208: the key type, and - for an MCP key only - whether it is read-only. A
-	// regular key never sends the flag, so hiding the checkbox cannot leave it applied.
-	var keyType = $("#key_type").val();
+	var agent = $("#agent_id").val();
+	if (agent)
+	{
+		form.append($("<input>").attr({ type: "hidden", name: "agent_id" }).val(agent));
+	}
+	var keyType = agent ? "default" : $("#key_type").val();
 	form.append($("<input>").attr({ type: "hidden", name: "key_type" }).val(keyType));
-	if (keyType === "mcp" && $("#read_only").is(":checked"))
+	if ((agent || keyType === "mcp") && $("#read_only").is(":checked"))
 	{
 		form.append($("<input>").attr({ type: "hidden", name: "read_only" }).val("1"));
 	}
@@ -126,9 +129,14 @@ $("#new-api-key-button").on("click", function (e)
 	form.trigger("submit");
 });
 
-// The read-only option belongs to an MCP key (issue #208); shown only while that type is
-// selected.
+// Switching owners must not carry a previous owner's write access into the next key.
+$("#agent_id").on("change", function ()
+{
+	$("#read_only").prop("checked", true);
+	$("#key_type").val("default").prop("disabled", !!this.value).trigger("change");
+});
+
 $("#key_type").on("change", function ()
 {
-	$("#read_only_group").toggleClass("d-none", $(this).val() !== "mcp");
+	$("#read_only_group").toggleClass("d-none", !$("#agent_id").val() && this.value !== "mcp");
 });

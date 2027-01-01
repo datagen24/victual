@@ -282,6 +282,72 @@ class UsersService extends BaseService
 		return $this->DB->users($userId);
 	}
 
+	public function IsAgent(int $userId): bool
+	{
+		return $this->FindUser($userId)?->kind === 'agent';
+	}
+
+	/** An independent agent starts with no human defaults, password or delegated authority. */
+	public function CreateAgent(string $username, ?string $firstName, ?string $lastName, int $administratorId, ?string $pictureFileName): void
+	{
+		DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			"INSERT INTO users (username, first_name, last_name, kind, administrator_id, password, password_unusable, picture_file_name)
+			 VALUES (?, ?, ?, 'agent', ?, '', 1, ?)",
+			[$username, $firstName, $lastName, $administratorId, $pictureFileName]
+		);
+	}
+
+	public function AssignAgentAdministrator(int $agentId, int $administratorId): void
+	{
+		$owner = $this->FindUser($administratorId);
+		if ($owner === null || $owner->kind !== 'human' || $owner->disabled_at !== null
+			|| !User::UserHasPermission($administratorId, User::PERMISSION_ADMIN))
+		{
+			throw new EInvalidApiQuery('Choose an enabled human administrator');
+		}
+		$this->DB->users()->where('id', $agentId)->where('kind', 'agent')->update(['administrator_id' => $administratorId]);
+	}
+
+	/** Run under the grant lock, including after a group or role edit that can remove ADMIN. */
+	public function CheckAgentAdministrators(): void
+	{
+		$agents = $this->DB->users()->select('id, administrator_id')->where('kind', 'agent')->fetchAll();
+		if (empty($agents)) return;
+
+		$admins = User::IdsOfUsersHolding(User::PERMISSION_ADMIN);
+		$active = [];
+		foreach ($this->DB->users()->where('kind', 'human')->where('disabled_at IS NULL') as $person)
+		{
+			if (in_array((int)$person->id, $admins, true)) $active[$person->id] = true;
+		}
+		foreach ($agents as $agent)
+		{
+			if (!isset($active[$agent->administrator_id]))
+			{
+				throw new EInvalidApiQuery('Each agent needs an enabled human administrator. Reassign the agent first.');
+			}
+		}
+	}
+
+	/** Keep human responses unchanged and identify agents on both user endpoints. */
+	public function WithAgentDetails(array $rows): array
+	{
+		$admins = [];
+		foreach ($this->DB->users()->select('id, administrator_id')->where('kind', 'agent') as $agent)
+		{
+			$admins[$agent->id] = (int)$agent->administrator_id;
+		}
+		foreach ($rows as $row)
+		{
+			if (isset($admins[$row->id]))
+			{
+				$row->kind = 'agent';
+				$row->administrator_id = $admins[$row->id];
+			}
+		}
+		return $rows;
+	}
+
 	/**
 	 * Whether the user is disabled (ADR-0067 decision 6). Read from the database for every
 	 * request, so that disabling somebody takes effect on their next one. A user that does
@@ -377,6 +443,10 @@ class UsersService extends BaseService
 	 */
 	public function DeleteUser($userId)
 	{
+		if ($this->DB->users()->where('administrator_id', $userId)->fetch() !== null)
+		{
+			throw new EInvalidApiQuery('Reassign this user’s agents before deleting the administrator');
+		}
 		$row = $this->DB->users($userId);
 		$row->delete();
 	}

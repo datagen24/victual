@@ -82,6 +82,45 @@ const assert = require('node:assert/strict');
 		assert.ok(empty, 'the user with no roles was created');
 		assert.deepEqual(await api('users/' + empty.id + '/roles'), [], 'an empty selection leaves the user with no roles');
 
+		// An agent has no human login or default roles. The selected role belongs to the agent.
+		const agentName = 'agent-' + token;
+		const administratorId = await page.evaluate(() => Victual.UserId);
+		await Promise.all([page.waitForURL('**/user/new?kind=agent'), page.getByRole('link', { name: 'Add agent' }).click()]);
+		assert.equal(await page.locator('input[type=password]').count(), 0);
+		assert.equal(await select.locator('option:checked').count(), 0);
+		await page.locator('#username').fill(agentName);
+		await select.selectOption(idOf('GUEST'));
+		await Promise.all([page.waitForURL('**/users'), page.locator('#save-user-button').click()]);
+		const users = await api('users');
+		const agent = users.find(user => user.username === agentName);
+		const administrator = users.find(user => Number(user.id) === administratorId);
+		assert.equal(agent.kind, 'agent');
+		assert.equal(Number(agent.administrator_id), administratorId);
+		assert.deepEqual((await api('users/' + agent.id + '/roles')).map(r => String(r.id)), [idOf('GUEST')]);
+		await page.locator('#search').fill(agentName);
+		await page.locator('#search').press('Enter');
+		const agentRow = page.locator('#users-table tr').filter({ hasText: agentName });
+		assert.equal(await agentRow.locator('.badge').innerText(), 'Agent');
+		assert.ok((await agentRow.innerText()).includes(administrator.username));
+		await page.goto(base + '/user/' + agent.id);
+		assert.equal(await page.locator('#change_password, input[type=password], #user-identities-link').count(), 0);
+		assert.equal(await page.locator('#administrator_id option:checked').innerText(), administrator.username);
+		assert.equal(await page.locator('#administrator_id option[value="' + empty.id + '"]').count(), 0);
+
+		// Changing the owner resets the key type and defaults to read-only access.
+		await page.goto(base + '/manageapikeys');
+		await page.locator('#add-api-key-button').click();
+		await page.locator('#key_type').selectOption('mcp');
+		await page.getByLabel('Key owner').selectOption(String(agent.id));
+		assert.equal(await page.locator('#key_type').inputValue(), 'default');
+		assert.ok(await page.locator('#key_type').isDisabled());
+		assert.ok(await page.locator('#read_only').isChecked());
+		await Promise.all([page.waitForURL('**/manageapikeys/new'), page.locator('#new-api-key-button').click()]);
+		await page.locator('#new-api-key-value').waitFor();
+		const issued = page.locator('#apikeys-table tr.table-info');
+		assert.ok((await issued.innerText()).includes(agentName));
+		assert.equal(await issued.locator('td').last().innerText(), 'Yes');
+
 		// The PHP page test checks when the server omits the picker. Exercise the
 		// resulting save path here, including the 204 response without a user id.
 		await page.goto(base + '/user/new');

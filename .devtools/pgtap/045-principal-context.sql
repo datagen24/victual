@@ -9,7 +9,7 @@
 -- and real savepoints, so it is not inside one transaction, and a statement that must fail outside
 -- a savepoint turns ON_ERROR_STOP off around itself.
 
-SELECT plan(115);
+SELECT plan(118);
 
 CREATE FUNCTION pg_temp.credential(key_id INTEGER) RETURNS INTEGER LANGUAGE sql AS $$
 	SELECT id FROM victual_auth.service_credentials WHERE api_key_id = key_id
@@ -143,7 +143,8 @@ COMMIT;
 -- Credentials that are not valid --------------------------------------------------------------------
 
 SELECT throws_ok(format('SELECT victual_auth.establish_session(%s)', id), 'VC004', NULL, 'session: ' || why || ' is refused')
-FROM (VALUES ('9013', 'a disabled user''s'), ('9014', 'an expired one'), ('9015', 'one with no expiry'), ('9999', 'a missing one'), ('NULL', 'none')) AS v(id, why);
+FROM (VALUES ('9013', 'a disabled user''s'), ('9014', 'an expired one'), ('9015', 'one with no expiry'),
+	('9017', 'an agent''s'), ('9999', 'a missing one'), ('NULL', 'none')) AS v(id, why);
 SELECT throws_ok(format('SELECT victual_auth.establish_api_key(%s)', id), 'VC004', NULL, 'key: ' || why || ' is refused')
 FROM (VALUES (9024, 'an expired one'), (9025, 'a disabled user''s'), (9999, 'a missing one'), (9026, 'an unregistered type'),
 	(9031, 'a calendar key'), (9032, 'a label worker''s'), (9033, 'a label verifier''s'), (9034, 'a label renderer''s')) AS v(id, why);
@@ -176,6 +177,11 @@ COMMIT;
 
 -- What a credential takes away ----------------------------------------------------------------------
 
+BEGIN;
+SELECT victual_auth.establish_api_key(9027);
+SELECT is(pg_temp.actor(), 'user_api_key 9027 user=9005', 'agent: its key acts for the agent');
+SELECT is_empty('SELECT * FROM victual_auth.effective_leaves()', 'agent: its administrator grants it nothing');
+COMMIT;
 BEGIN;
 SELECT victual_auth.establish_api_key(9022);
 SELECT is(pg_temp.actor(), 'user_api_key 9022 user=9002', 'key: it acts for its owner');

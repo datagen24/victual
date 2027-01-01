@@ -162,6 +162,11 @@ $('#save-user-button').on('click', function (e)
 	}
 
 	var jsonData = $('#user-form').serializeJSON();
+	// A profile edit must not undo a reassignment another administrator just made.
+	if ($("#administrator_id").val())
+	{
+		jsonData.administrator_id = Number($("#administrator_id").val());
+	}
 	Victual.FrontendHelpers.BeginUiBusy("user-form");
 
 	if ($("#user-picture")[0].files.length > 0)
@@ -270,13 +275,9 @@ $('#save-user-button').on('click', function (e)
 $('#user-form input').keyup(function (event)
 {
 	var element = document.getElementById("password_confirm");
-	if ($("#password").val() !== $("#password_confirm").val())
+	if (element)
 	{
-		element.setCustomValidity("error");
-	}
-	else
-	{
-		element.setCustomValidity("");
+		element.setCustomValidity($("#password").val() !== element.value ? "error" : "");
 	}
 
 	Victual.FrontendHelpers.ValidateForm('user-form');

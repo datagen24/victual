@@ -150,14 +150,15 @@ class IdentitiesApiController extends BaseApiController
 		if ($userId === (int)VICTUAL_USER_ID)
 		{
 			User::CheckPermission($request, User::PERMISSION_USERS_EDIT_SELF);
-
-			return;
+		}
+		else
+		{
+			User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_UPDATE);
+			User::CheckMayAdminister($request, $userId);
 		}
 
-		User::CheckPermission($request, User::PERMISSION_USER_ACCOUNTS_UPDATE);
-		User::CheckMayAdminister($request, $userId);
-
-		if (UsersService::GetInstance()->GetUsersAsDto()->where('id', $userId)->fetch() === null)
+		// Agents have no browser identities, even if they hold USERS_EDIT_SELF.
+		if (UsersService::GetInstance()->FindUser($userId)?->kind !== 'human')
 		{
 			throw new HttpNotFoundException($request);
 		}

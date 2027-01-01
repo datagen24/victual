@@ -8,7 +8,7 @@ DECLARE
 BEGIN
 	SELECT s.user_id INTO v_user_id
 	FROM public.sessions s JOIN public.users u ON u.id = s.user_id
-	WHERE s.id = p_session_id AND s.expires > clock_timestamp() AND u.disabled_at IS NULL;
+	WHERE s.id = p_session_id AND s.expires > clock_timestamp() AND u.disabled_at IS NULL AND u.kind = 'human';
 
 	IF NOT FOUND THEN
 		RAISE EXCEPTION 'victual: no such valid session' USING ERRCODE = 'VC004';

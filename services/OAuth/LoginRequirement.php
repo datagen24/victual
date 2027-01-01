@@ -48,7 +48,7 @@ class LoginRequirement extends BaseService
 			// Verification ran outside the transaction. A disable or password change either
 			// wins here, or waits for the insert and removes the session with the others.
 			$hash = DatabaseService::GetInstance()->ExecuteCredentialStatement(
-				'SELECT password FROM users WHERE id = ? AND disabled_at IS NULL FOR SHARE', [$userId]
+				"SELECT password FROM users WHERE id = ? AND kind = 'human' AND disabled_at IS NULL FOR SHARE", [$userId]
 			)->fetchColumn();
 
 			if ($hash === false || !hash_equals($verifiedHash, $hash))
@@ -74,8 +74,8 @@ class LoginRequirement extends BaseService
 	public function State(): array
 	{
 		$keepers = self::PasswordKeepers();
-		$users = $this->Run('SELECT id, username FROM users u WHERE disabled_at IS NULL
-			AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.issuer = ?) ORDER BY lower(username), id', [VICTUAL_OAUTH_ISSUER])->fetchAll(\PDO::FETCH_ASSOC);
+		$users = $this->Run("SELECT id, username FROM users u WHERE kind = 'human' AND disabled_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM user_identities i WHERE i.user_id = u.id AND i.issuer = ?) ORDER BY lower(username), id", [VICTUAL_OAUTH_ISSUER])->fetchAll(\PDO::FETCH_ASSOC);
 
 		return $this->Setting() + [
 			'available' => OAuthSettings::OffersLogin(),

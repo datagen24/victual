@@ -60,6 +60,12 @@ class ReverseProxyAuthenticator extends Authenticator
 			$user = UsersService::GetInstance()->CreateUser($username, '', '', null);
 		}
 
+		// A proxy can name an existing agent. Never create a host session for it.
+		if ($user->kind === 'agent')
+		{
+			self::RefuseUnauthenticated($request, 'The proxy identity names an agent');
+		}
+
 		$this->Principal = PrincipalReference::Session(SessionService::GetInstance()->GetHostSessionId((int)$user->id, SessionService::ORIGIN_REVERSE_PROXY));
 
 		return $user;

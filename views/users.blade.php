@@ -24,6 +24,9 @@
 					{{ $__t('Add') }}
 				</a>
 				@endif
+				@if($canCreateAgent)
+				<a class="btn btn-outline-primary m-1 mt-md-0 mb-md-0" href="{{ $U('/user/new?kind=agent') }}">{{ $__t('Add agent') }}</a>
+				@endif
 				<a class="btn btn-outline-secondary m-1 mt-md-0 mb-md-0 float-right"
 					href="{{ $U('/userfields?entity=users') }}">
 					{{ $__t('Configure userfields') }}
@@ -96,6 +99,10 @@
 					</td>
 					<td>
 						{{ $user->username }}
+						@if($user->kind === 'agent')
+						<span class="badge badge-info">{{ $__t('Agent') }}</span>
+						<small class="d-block">{{ $__t('Accountable administrator: %s', $usernames[$user->administrator_id]) }}</small>
+						@endif
 						@if($user->disabled_at !== null)
 						<span class="badge badge-secondary">{{ $__t('Disabled') }}</span>
 						@endif

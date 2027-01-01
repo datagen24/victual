@@ -228,8 +228,22 @@
 				<h4 class="modal-title w-100">{{ $__t('Create new API key') }}</h4>
 			</div>
 			<div class="modal-body">
+				@if($canIssueForOthers)
 				<div class="form-group">
-					<label for="name">{{ $__t('Description') }}</label>
+					<label for="agent_id">{{ $__t('Key owner') }}</label>
+					<select class="custom-select" id="agent_id" aria-describedby="agent-key-help">
+						<option value="">{{ $__t('My account') }}</option>
+						@foreach($users as $candidate)
+						@if($candidate->kind === 'agent' && $candidate->disabled_at === null)
+						<option value="{{ $candidate->id }}">{{ $candidate->username }}</option>
+						@endif
+						@endforeach
+					</select>
+					<small id="agent-key-help" class="form-text text-muted">{{ $__t('An agent key uses the permissions of the selected agent.') }}</small>
+				</div>
+				@endif
+				<div class="form-group">
+					<label for="description">{{ $__t('Description') }}</label>
 					<input type="text"
 						class="form-control"
 						id="description"
@@ -244,10 +258,7 @@
 						<option value="mcp">{{ $__t('MCP (for an AI assistant)') }}</option>
 					</select>
 				</div>
-				{{-- Offered for an MCP key only, and on by default there (issue #208): the
-				     assistant's tools are read-only today, so a key that can do no more is the
-				     sensible default, and the restriction is enforced by Victual, not by the
-				     sidecar. --}}
+				{{-- MCP and agent keys start read-only. Victual enforces the restriction. --}}
 				<div class="form-group d-none"
 					id="read_only_group">
 					<div class="custom-control custom-checkbox">

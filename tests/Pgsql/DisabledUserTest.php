@@ -181,6 +181,111 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 		self::assertSame($enabledStatus, self::Send(...$arguments)['status']);
 	}
 
+	public function testAnAgentCanUseItsKeyButCannotSignIn(): void
+	{
+		self::$db->exec("INSERT INTO users (id, username, password, password_unusable, kind, administrator_id)
+			VALUES (9603, 'automation', '', 1, 'agent', " . self::ADMIN . ")");
+		$key = self::Key(9603);
+		$proxy = [
+			'server' => ['REMOTE_USER' => 'automation'],
+			'settings' => ['AUTH_CLASS' => 'Victual\\Middleware\\Auth\\ReverseProxyAuthMiddleware', 'REVERSE_PROXY_AUTH_USE_ENV' => 'true']
+		];
+		$login = self::Send('POST', '/login', ['body' => ['username' => 'automation', 'password' => self::PASSWORD]]);
+		self::assertStringEndsWith('/login?invalid=true', self::Location($login));
+		self::assertSame(1, (int)self::$db->query("SELECT count(*) FROM login_attempts WHERE username = 'automation'")->fetchColumn());
+		self::assertSame(401, self::Send('GET', '/api/user', $proxy)['status']);
+		self::assertSame(0, (int)self::$db->query('SELECT count(*) FROM sessions WHERE user_id = 9603')->fetchColumn());
+
+		$stale = ['cookie' => self::Session(9603)];
+		self::assertSame(401, self::Send('GET', '/api/user', $stale)['status']);
+		self::assertStringEndsWith('/login', self::Location(self::Send('GET', '/users', $stale)));
+		foreach ([[], $proxy] as $options)
+		{
+			$response = self::Send('GET', '/api/user', self::WithKey($key, $options));
+			self::assertSame(200, $response['status'], $response['body']);
+			self::assertSame('automation', json_decode($response['body'], true)[0]['username']);
+		}
+		self::MarkDisabled(9603);
+		self::assertSame(401, self::Send('GET', '/api/user', self::WithKey($key))['status']);
+	}
+
+	public function testOnlyHumanAdministratorsCanCreateAgentsAndTransferResponsibility(): void
+	{
+		$admin = self::WithKey(self::$adminKey);
+		$agent = ['username' => 'household-bot', 'kind' => 'agent'];
+		self::Grant(self::EDITOR, 'USER_ACCOUNTS_CREATE');
+		$editor = self::WithKey(self::Key(self::EDITOR));
+		self::assertSame(403, self::Send('POST', '/api/users', $editor + ['body' => $agent])['status']);
+		foreach ([['kind' => 'other'], ['administrator_id' => self::TARGET], ['password' => ''], ['password_base64' => 'YQ=='], ['first_name' => []]] as $invalid)
+		{
+			self::assertSame(400, self::Send('POST', '/api/users', $admin + ['body' => $invalid + $agent])['status']);
+		}
+		$created = self::Send('POST', '/api/users', $admin + ['body' => $agent]);
+		self::assertSame(204, $created['status'], $created['body']);
+		$id = (int)self::$db->query("SELECT id FROM users WHERE username = 'household-bot' AND password = '' AND password_unusable = 1")->fetchColumn();
+		self::assertGreaterThan(0, $id);
+		self::assertSame(0, (int)self::$db->query("SELECT count(*) FROM user_permissions_resolved WHERE user_id = $id")->fetchColumn());
+		$owner = fn () => (int)self::$db->query("SELECT administrator_id FROM users WHERE id = $id")->fetchColumn();
+		self::assertSame(self::ADMIN, $owner());
+		$second = self::WithKey(self::Key(self::TARGET));
+		$path = '/api/users/' . self::ADMIN;
+		self::assertSame(400, self::Send('DELETE', $path, $second)['status']);
+		self::assertSame(400, self::Send('POST', "$path/disable", $second)['status']);
+		self::assertFalse(self::IsMarkedDisabled(self::ADMIN));
+		self::assertSame(400, self::Send('PUT', "$path/permissions", $second + ['body' => ['permissions' => []]])['status']);
+		self::assertTrue(User::UserHasPermission(self::ADMIN, 'ADMIN'));
+		foreach ([['kind' => 'human'], ['password' => 'x'], ['administrator_id' => 0], ['administrator_id' => $id], ['administrator_id' => self::EDITOR]] as $change)
+		{
+			self::assertSame(400, self::Send('PUT', "/api/users/$id", $admin + ['body' => $change + $agent])['status']);
+			self::assertSame(self::ADMIN, $owner());
+		}
+		$transfer = self::Send('PUT', "/api/users/$id", $admin + ['body' => $agent + ['administrator_id' => self::TARGET]]);
+		self::assertSame(204, $transfer['status'], $transfer['body']);
+		self::assertSame(self::TARGET, $owner());
+		self::Grant($id, 'ADMIN');
+		self::assertSame(403, self::Send('POST', '/api/users', self::WithKey(self::Key($id), ['body' => ['username' => 'child-agent'] + $agent]))['status']);
+		self::assertSame(204, self::Send('POST', "$path/disable", $second)['status']);
+	}
+
+	public function testAgentKeyFollowsItsOwnRolesAndGroupsOnly(): void
+	{
+		$browser = ['cookie' => self::Session(self::ADMIN)];
+		self::$db->exec("INSERT INTO users (id, username, password, password_unusable, kind, administrator_id)
+			VALUES (9603, 'agent-key', '', 1, 'agent', " . self::ADMIN . ")");
+		foreach (['/user/new?kind=agent', '/user/9603', '/users', '/manageapikeys'] as $page)
+		{
+			self::assertSame(200, self::Send('GET', $page, $browser)['status'], $page);
+		}
+		$issue = fn ($fields, $session) => self::Send('POST', '/manageapikeys/new', $session + [
+			'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'], 'rawBody' => http_build_query($fields)]);
+		$form = ['agent_id' => 9603, 'read_only' => 'on'];
+		self::assertSame(403, $issue($form, ['cookie' => self::Session(self::EDITOR)])['status']);
+		foreach ([['agent_id' => self::TARGET], ['agent_id' => 'invalid'], ['key_type' => 'mcp'] + $form] as $bad)
+		{
+			self::assertSame(404, $issue($bad, $browser)['status']);
+		}
+		$issued = $issue($form, $browser);
+		self::assertSame(200, $issued['status']);
+		self::assertSame(1, preg_match('/id="new-api-key-value">([^<]+)/', $issued['body'], $matches));
+		$key = self::WithKey($matches[1]);
+		$read = fn () => self::Send('GET', '/api/objects/locations', $key)['status'];
+		self::assertSame(403, $read());
+		$role = (int)self::$db->query("SELECT id FROM roles WHERE code = 'ADULT'")->fetchColumn();
+		$assign = fn ($roles) => self::Send('PUT', '/api/users/9603/roles', $browser + ['body' => ['roles' => $roles]])['status'];
+		self::assertSame(204, $assign([$role]));
+		self::assertSame(200, $read());
+		$group = (int)self::$db->query("INSERT INTO user_groups (name) VALUES ('agent-readers') RETURNING id")->fetchColumn();
+		self::$db->exec("INSERT INTO group_roles VALUES ($group, $role); INSERT INTO group_members VALUES ($group, 9603)");
+		self::assertSame(204, $assign([]));
+		self::assertSame(200, $read());
+		self::assertSame(403, self::Send('POST', '/api/objects/tasks', $key + ['body' => ['name' => 'refused']])['status']);
+		self::$db->exec("DELETE FROM user_groups WHERE id = $group");
+		self::assertSame(403, $read());
+		self::MarkDisabled(9603);
+		self::assertSame(401, $read());
+		self::assertSame(404, $issue($form, $browser)['status']);
+	}
+
 	public function testAWorkerSurvivesDisablingAndDeletingItsProvisionerUntilTheCredentialIsRevoked(): void
 	{
 		$key = self::WorkerCredential(self::TARGET);

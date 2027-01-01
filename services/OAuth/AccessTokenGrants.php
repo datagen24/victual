@@ -5,7 +5,6 @@ namespace Victual\Services\OAuth;
 use Victual\Services\AuthAuditService;
 use Victual\Services\BaseService;
 use Victual\Services\DatabaseService;
-use Victual\Services\UsersService;
 
 /**
  * Finds the user, the client and the grant behind an accepted token (plan 47, "Token checks on
@@ -34,11 +33,12 @@ class AccessTokenGrants extends BaseService
 
 	private function ResolveInTransaction(AccessToken $token, ?string $remoteAddress): ActingGrant
 	{
-		$userId = $this->Value('SELECT user_id FROM user_identities i WHERE issuer = ? AND subject = ?
-			AND NOT EXISTS (SELECT FROM victual_auth.service_credentials c WHERE c.issuer = i.issuer AND c.subject = i.subject)', [VICTUAL_OAUTH_ISSUER, $token->Subject]);
+		$userId = $this->Value("SELECT i.user_id FROM user_identities i JOIN users u ON u.id = i.user_id
+			WHERE i.issuer = ? AND i.subject = ? AND u.kind = 'human' AND u.disabled_at IS NULL
+			AND NOT EXISTS (SELECT FROM victual_auth.service_credentials c WHERE c.issuer = i.issuer AND c.subject = i.subject)", [VICTUAL_OAUTH_ISSUER, $token->Subject]);
 
-		// One answer for both, so that a disabled account is not told apart from an unknown one
-		if ($userId === null || UsersService::GetInstance()->IsDisabled((int)$userId))
+		// One answer for any subject that cannot act for a human user.
+		if ($userId === null)
 		{
 			throw new InvalidAccessTokenException('The access token is for an account that is not linked to an enabled Victual user');
 		}
