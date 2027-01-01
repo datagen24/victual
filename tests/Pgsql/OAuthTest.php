@@ -6,6 +6,7 @@ use Firebase\JWT\JWT;
 use PDO;
 use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
+use Victual\Services\Database\PostgresDialect;
 use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\OAuth\SigningKeyFetcher;
 use Victual\Services\SessionService;
@@ -473,6 +474,38 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame([2.0, 3.0, 'corrected'], [(float)$after['amount'], (float)$after['price'], $after['note']]);
 		self::assertSame(403, self::withToken($token, 'PUT', $path, ['best_before_date' => '2032-05-03'] + $date)['status']);
 		self::assertSame($after, $state(), 'A stale sidecar read cannot undo an intervening correction');
+	}
+
+	public function testAQueuedOAuthDateEditCannotReverseAStockCorrection(): void
+	{
+		self::createStockProduct();
+		$key = ['VICTUAL-API-KEY' => self::$apiKey];
+		$add = self::send('POST', '/api/stock/products/9650/add', $key, ['amount' => 3, 'best_before_date' => '2032-06-01']);
+		self::assertSame(200, $add['status'], $add['body']);
+		$id = self::Number('SELECT max(id) FROM stock WHERE product_id = 9650');
+		$path = "/api/stock/entry/$id";
+		$headers = ['Authorization' => 'Bearer ' . self::token(['victual:stock', 'victual:read.base'])];
+
+		// Queue both real requests after their initial reads. Only the key may write the amount.
+		$pid = self::Number('SELECT pg_backend_pid()');
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->prepare('SELECT pg_advisory_xact_lock(?, ?)')->execute([PostgresDialect::STOCK_BOOKING_ADVISORY_LOCK_CLASS, 9650]);
+			$correction = self::start('PUT', $path, $key, ['amount' => 2]);
+			$first = self::waitForBlockedBy($pid);
+			$date = self::start('PUT', $path, $headers, ['amount' => 3, 'best_before_date' => '2032-06-02']);
+			self::waitForBlockedBy($first);
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+		$written = self::finish($correction);
+		$refused = self::finish($date);
+		self::assertSame(200, $written['status'], $written['body']);
+		self::assertSame([403, ''], [$refused['status'], $refused['challenge']]);
+		self::assertSame(1, self::Number("SELECT count(*) FROM stock WHERE id = $id AND amount = 2 AND best_before_date = '2032-06-01'"));
 	}
 
 	public function testStockAndShoppingScopesSeparateUndoEditsAndListHeaders(): void
