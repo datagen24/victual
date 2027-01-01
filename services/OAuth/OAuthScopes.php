@@ -181,11 +181,39 @@ class OAuthScopes
 
 	/**
 	 * Reads no token may make: the calendar link returns a key that outlives the token, the
-	 * thermal print drives a printer. Tokens cannot read permission sources, household groups, API keys, account links, connected
+	 * thermal print drives a printer. Tokens cannot read users, roles, permission sources, groups, API keys, account links, connected
 	 * apps, the sign-in requirement or the authentication audit (ADR-0055 decision 5, ADR-0067 decision 8).
 	 */
 	public const READS_REFUSED = ['/api/calendar/ical/sharing-link', '/api/print/shoppinglist/thermal', '/api/auth-audit', '/api/users/{userId}/identities', '/api/user/connected-apps', '/api/oauth/login-requirement',
+		'/api/users', '/api/users/{userId}/permissions', '/api/users/{userId}/roles', '/api/roles', '/api/roles/{roleId}/permissions',
 		'/api/groups', '/api/groups/{groupId}', '/api/service-accounts', '/api/permission-sources/{kind}/{id}'];
+
+	private const STOCK_OVERVIEW = [User::PERMISSION_STOCK_ENTRIES_READ, User::PERMISSION_PRODUCTS_READ];
+	private const FULFILLMENT = [User::PERMISSION_RECIPES_READ, User::PERMISSION_RECIPE_INGREDIENTS_READ, User::PERMISSION_RECIPE_NESTINGS_READ];
+
+	/** Required reads for scope challenges. The controllers still enforce these on every request. */
+	public const HOUSEHOLD_READS = [
+		'/api/stock' => self::STOCK_OVERVIEW,
+		'/api/stock/volatile' => self::STOCK_OVERVIEW,
+		'/api/stock/entry/{entryId}' => [User::PERMISSION_STOCK_ENTRIES_READ],
+		'/api/stock/products/{productId}' => EntityReadPolicy::PRODUCT_DETAILS_READS,
+		'/api/stock/products/by-barcode/{barcode}' => EntityReadPolicy::PRODUCT_DETAILS_READS,
+		'/api/stock/products/{productId}/entries' => [User::PERMISSION_STOCK_ENTRIES_READ],
+		'/api/stock/products/{productId}/locations' => [User::PERMISSION_STOCK_ENTRIES_READ],
+		'/api/stock/products/{productId}/price-history' => [User::PERMISSION_STOCK_JOURNAL_READ, User::PERMISSION_STORES_READ, User::PERMISSION_STOCK_PRICES_VIEW],
+		'/api/stock/locations/{locationId}/entries' => [User::PERMISSION_STOCK_ENTRIES_READ],
+		'/api/stock/bookings/{bookingId}' => [User::PERMISSION_STOCK_JOURNAL_READ],
+		'/api/stock/transactions/{transactionId}' => [User::PERMISSION_STOCK_JOURNAL_READ],
+		'/api/recipes/fulfillment' => self::FULFILLMENT,
+		'/api/recipes/{recipeId}/fulfillment' => self::FULFILLMENT,
+		'/api/chores' => [User::PERMISSION_CHORES_READ],
+		'/api/chores/{choreId}' => [User::PERMISSION_CHORES_READ],
+		'/api/tasks' => [User::PERMISSION_TASKS_READ, User::PERMISSION_TASK_CATEGORIES_READ],
+		'/api/batteries' => [User::PERMISSION_BATTERIES_READ],
+		'/api/batteries/{batteryId}' => [User::PERMISSION_BATTERIES_READ],
+		'/api/calendar/ical' => [User::PERMISSION_CALENDAR_VIEW],
+	];
+
 	private const ENTITIES_REFUSED = ['api_keys'];
 
 	/**
@@ -318,6 +346,6 @@ class OAuthScopes
 			return [[self::READ_BASE], $read === null || $entity === 'users' ? [] : [$read]];
 		}
 
-		return [[preg_match(self::MEDICATION_ROUTES, $pattern) === 1 ? self::READ_MEDICATIONS : self::READ_BASE], []];
+		return [[preg_match(self::MEDICATION_ROUTES, $pattern) === 1 ? self::READ_MEDICATIONS : self::READ_BASE], self::HOUSEHOLD_READS[$pattern] ?? []];
 	}
 }

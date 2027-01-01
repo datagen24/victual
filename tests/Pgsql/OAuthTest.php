@@ -650,6 +650,26 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertTrue(OAuthScopes::AreReadOnly([$base, $medications, $all]));
 	}
 
+	public function testAChallengeWaitsForTheLastRequiredRead(): void
+	{
+		self::$db->exec('DELETE FROM user_permissions WHERE user_id = ' . self::USER);
+		$token = self::token(['victual:shopping']);
+		foreach ([
+			'/api/stock' => ['PRODUCTS_READ', 'STOCK_ENTRIES_READ'],
+			'/api/tasks' => ['TASKS_READ', 'TASK_CATEGORIES_READ'],
+			'/api/recipes/fulfillment' => ['RECIPES_READ', 'RECIPE_INGREDIENTS_READ', 'RECIPE_NESTINGS_READ']
+		] as $path => $reads)
+		{
+			foreach ($reads as $read)
+			{
+				$denied = self::withToken($token, path: $path);
+				self::assertSame([403, ''], [$denied['status'], $denied['challenge']], "$path without $read");
+				self::grant($read);
+			}
+			self::assertStringContainsString('insufficient_scope', self::withToken($token, path: $path)['challenge'], $path);
+		}
+	}
+
 	/** No step-up is asked for when it could not help: the user lacks the permission, or the grant excludes the scope. */
 	public function testAStepUpThatCouldNotHelpIsNotAskedFor(): void
 	{
@@ -938,7 +958,11 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(0, self::Number("SELECT count(*) FROM api_keys WHERE key_type = 'special-purpose-calendar-ical'"));
 		foreach (['/api/users', '/api/roles', '/api/roles/1/permissions', '/api/users/9601/roles', '/api/users/9601/permissions'] as $path)
 		{
-			self::assertSame(403, self::withToken($token, path: $path)['status'], "An administrator token cannot read $path");
+			foreach ([$token, self::token(['victual:shopping'])] as $credential)
+			{
+				$refused = self::withToken($credential, path: $path);
+				self::assertSame([403, ''], [$refused['status'], $refused['challenge']], "No scope can grant $path");
+			}
 		}
 	}
 
@@ -997,6 +1021,15 @@ class OAuthTest extends PgsqlSchemaTestCase
 	public function testTheOperationTableMatchesTheRoutes(): void
 	{
 		$registered = array_map(fn ($operation) => $operation->Key(), RouteInventory::Api());
+		foreach (OAuthScopes::HOUSEHOLD_READS as $pattern => $permissions)
+		{
+			self::assertContains("GET $pattern", $registered);
+			self::assertSame([], array_diff($permissions, OAuthScopes::PermissionsOf([OAuthScopes::READ_BASE], $pattern)), $pattern);
+			foreach (['GET', 'HEAD'] as $method)
+			{
+				self::assertSame([[OAuthScopes::READ_BASE], $permissions], OAuthScopes::Requirements($method, $pattern, null));
+			}
+		}
 		$entries = OAuthScopes::OPERATIONS;
 		self::assertSame([], array_diff(array_keys($entries), $registered), 'the table names only routes that exist');
 		self::assertSame([], array_diff(array_map(fn ($path) => 'GET ' . $path, [...OAuthScopes::READS_WITHOUT_SCOPE, ...OAuthScopes::READS_REFUSED]), $registered));
