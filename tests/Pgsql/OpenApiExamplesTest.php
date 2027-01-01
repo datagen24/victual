@@ -29,11 +29,8 @@ use PHPUnit\Framework\TestCase;
 class OpenApiExamplesTest extends TestCase
 {
 	/**
-	 * How many example values the document carried on 2026-10-12: 43 Schema Object examples
-	 * (the 17 issue 800 corrected, 23 that were already valid, and the three on the schemas
-	 * of GET /files/{group}/{fileName}'s 200 response headers that issue 806 added) and no
-	 * Parameter, Header, MediaType or Example Object examples. A walker that quietly stops
-	 * finding some drops below it and fails here.
+	 * The migration from singular Schema Object examples to arrays in issue #796
+	 * preserved all 44 values, including examples on inline header schemas.
 	 *
 	 * A floor, not an exact count. The exact count failed master whenever two pull requests
 	 * that each added examples merged close together: each passed against its own base, and
@@ -42,7 +39,7 @@ class OpenApiExamplesTest extends TestCase
 	 * floor only has to catch the walker losing examples it used to find. Raise it when
 	 * examples are added, if you like; nothing fails if you do not.
 	 */
-	private const MINIMUM_EXAMPLE_COUNT = 43;
+	private const MINIMUM_EXAMPLE_COUNT = 44;
 
 	private const DOCUMENT_ID = 'https://victual.invalid/victual.openapi.json';
 
@@ -86,14 +83,14 @@ class OpenApiExamplesTest extends TestCase
 
 		$document = self::loadDocument();
 		// The negative control: the pre-fix Product example sent the id as a string.
-		$document->components->schemas->Product->example->id = '1';
+		$document->components->schemas->Product->examples[0]->id = '1';
 
 		[$checked, $failures] = self::validateExamples($document);
 
 		// Breaking an example must not change how many the walker finds.
 		self::assertSame($unchanged, $checked);
 		self::assertCount(1, $failures, implode("\n", $failures));
-		self::assertStringStartsWith('/components/schemas/Product/example:', $failures[0]);
+		self::assertStringStartsWith('/components/schemas/Product/examples/0:', $failures[0]);
 		self::assertStringContainsString('/id', $failures[0]);
 	}
 
@@ -102,7 +99,7 @@ class OpenApiExamplesTest extends TestCase
 		// Matches the property's `pattern` exactly (six fractional digits and `Z`) but is not
 		// a date, so only Opis enforcing `format: date-time` can reject it.
 		$document = self::loadDocument();
-		$document->components->schemas->Product->example->row_created_timestamp = '2019-13-45T00:00:00.000000Z';
+		$document->components->schemas->Product->examples[0]->row_created_timestamp = '2019-13-45T00:00:00.000000Z';
 
 		[, $failures] = self::validateExamples($document);
 
@@ -114,7 +111,7 @@ class OpenApiExamplesTest extends TestCase
 	public function testDateTimePatternIsEnforced(): void
 	{
 		$document = self::loadDocument();
-		$document->components->schemas->Product->example->row_created_timestamp = '2019-05-02 20:12:26';
+		$document->components->schemas->Product->examples[0]->row_created_timestamp = '2019-05-02 20:12:26';
 
 		[, $failures] = self::validateExamples($document);
 
@@ -125,34 +122,35 @@ class OpenApiExamplesTest extends TestCase
 	public function testAnExampleKeyTheSchemaDoesNotDeclareIsReported(): void
 	{
 		$document = self::loadDocument();
-		$document->components->schemas->StockLocation->example->name = 'Fridge';
+		$document->components->schemas->StockLocation->examples[0]->name = 'Fridge';
 
 		[, $failures] = self::validateExamples($document);
 
 		self::assertCount(1, $failures, implode("\n", $failures));
-		self::assertStringStartsWith('/components/schemas/StockLocation/example:', $failures[0]);
+		self::assertStringStartsWith('/components/schemas/StockLocation/examples/0:', $failures[0]);
 		self::assertStringContainsString('/name is not declared', $failures[0]);
 	}
 
 	/**
 	 * The document holds no Parameter, Header, MediaType, Example Object or allOf example
-	 * today, so the count of 43 does not exercise those branches. This synthetic document
-	 * carries one of each: valid, it must yield four examples and no failure; with every
+	 * today, so the example count does not exercise those branches. This synthetic document
+	 * carries one of each: valid, it must yield five examples and no failure; with every
 	 * value broken, each location must be reported by its own pointer.
 	 */
 	public function testWalkerReachesHeadersMediaTypesExampleObjectsAndAllOf(): void
 	{
 		[$checked, $failures] = self::validateExamples(self::syntheticDocument(false));
-		self::assertSame(4, $checked);
+		self::assertSame(5, $checked);
 		self::assertSame([], $failures);
 
 		[$checked, $failures] = self::validateExamples(self::syntheticDocument(true));
-		self::assertSame(4, $checked);
+		self::assertSame(5, $checked);
 		$expected = [
 			'/paths/~1things/get/responses/200/headers/X-Total/example:' => '/ The data (string) must match the type: integer',
 			'/paths/~1things/get/responses/200/content/application~1json/example:' => '/id The data (string) must match the type: integer',
 			'/paths/~1things/get/responses/200/content/application~1json/examples/one/value:' => '/id The data (string) must match the type: integer',
-			'/components/schemas/Both/example:' => '/id The data (string) must match the type: integer',
+			'/components/schemas/Both/examples/0:' => '/id The data (string) must match the type: integer',
+			'/components/schemas/Both/examples/1:' => '/id The data (string) must match the type: integer',
 		];
 		foreach ($expected as $prefix => $detail)
 		{
@@ -163,7 +161,7 @@ class OpenApiExamplesTest extends TestCase
 		// The allOf member's key set is the union of both members, so `extra` is the only stray.
 		self::assertStringContainsString('/extra is not declared', implode("\n", $failures));
 		self::assertStringNotContainsString('/name is not declared', implode("\n", $failures));
-		self::assertCount(4, $failures);
+		self::assertCount(5, $failures);
 	}
 
 	private static function syntheticDocument(bool $broken): object
@@ -186,7 +184,7 @@ class OpenApiExamplesTest extends TestCase
 				"Thing": {"type": "object", "properties": {"id": {"type": "integer"}}},
 				"Both": {
 					"allOf": [{"$ref": "#/components/schemas/Thing"}, {"type": "object", "properties": {"name": {"type": "string"}}}],
-					"example": ' . $both . '
+					"examples": [' . $both . ', ' . $both . ']
 				}
 			}}
 		}', false, flags: JSON_THROW_ON_ERROR);
@@ -380,8 +378,8 @@ class OpenApiExamplesTest extends TestCase
 	 *
 	 * A node with a `schema` is a Parameter, Header or MediaType: its `example`, and the
 	 * `value` of each of its Example Objects, are validated against that schema. Any other
-	 * node is a Schema Object, and its `example` and its `examples` array are validated
-	 * against the node itself.
+	 * node is a Schema Object. Validate every entry of its examples array against that
+	 * schema and reject the deprecated singular keyword.
 	 */
 	private static function collect(mixed $node, string $pointer, array &$found): void
 	{
@@ -423,7 +421,7 @@ class OpenApiExamplesTest extends TestCase
 		{
 			if (property_exists($node, 'example'))
 			{
-				$found[] = [$pointer . '/example', $node->example, $pointer];
+				self::fail("$pointer uses the deprecated Schema Object example keyword. Use an examples array.");
 			}
 			if (property_exists($node, 'examples'))
 			{

@@ -20,45 +20,56 @@
 			"description": "A limited set of entities are directly exposed for convenience"
 		},
 		{
-			"name": "System"
+			"name": "System",
+			"description": "Read server information, configuration, time and the API specification."
 		},
 		{
-			"name": "User management"
+			"name": "User management",
+			"description": "Manage users, groups, roles, permissions and credentials."
 		},
 		{
-			"name": "Current user"
+			"name": "Current user",
+			"description": "Read the current user’s profile and capabilities, link identities and manage settings."
 		},
 		{
-			"name": "Stock"
+			"name": "Stock",
+			"description": "Record purchases, consumption, transfers and measurements. Check stock levels and update shopping lists."
 		},
 		{
 			"name": "Stock \"by-barcode\"",
 			"description": "Some of the *Stock* routes, but access them by the products barcode instead of its id"
 		},
 		{
-			"name": "Recipes"
+			"name": "Recipes",
+			"description": "Check ingredient availability, consume ingredients and copy recipes."
 		},
 		{
 			"name": "Consumption recipes",
 			"description": "Private recipes of household-entered product quantities, shared only with named users"
 		},
 		{
-			"name": "Chores"
+			"name": "Chores",
+			"description": "Check assignments, record completed chores and undo executions."
 		},
 		{
-			"name": "Batteries"
+			"name": "Batteries",
+			"description": "Check charge dates, record charges and undo charge cycles."
 		},
 		{
-			"name": "Tasks"
+			"name": "Tasks",
+			"description": "List tasks, mark them complete and undo completion."
 		},
 		{
-			"name": "Calendar"
+			"name": "Calendar",
+			"description": "Download the iCalendar feed or create a sharing link."
 		},
 		{
-			"name": "Files"
+			"name": "Files",
+			"description": "Upload, download and delete files by group and file name."
 		},
 		{
-			"name": "Print"
+			"name": "Print",
+			"description": "Print a shopping list on a thermal printer."
 		},
 		{
 			"name": "Consumption events",
@@ -67,6 +78,22 @@
 		{
 			"name": "Consumption refills",
 			"description": "Refill history, reorder estimates, orders and notices of a private consumption recipe (ADR-0042). Private to the owner and the members the recipe is shared with. Estimates are approximate and say nothing about insurance eligibility."
+		},
+		{
+			"name": "Labels",
+			"description": "Resolve label codes and manage printers, workers and print jobs."
+		},
+		{
+			"name": "Label printing",
+			"description": "Request revised prints, reprint or cancel jobs and promote previews for printing."
+		},
+		{
+			"name": "Label templates",
+			"description": "Edit drafts, publish template versions and manage assets and media profiles."
+		},
+		{
+			"name": "Label rendering",
+			"description": "Claim render requests, fetch assets and report results or failures."
 		}
 	],
 	"paths": {
@@ -681,7 +708,9 @@
 											"type": "string",
 											"pattern": "^([A-Z]{2})?$",
 											"description": "The installation country as an upper-case ISO 3166-1 alpha-2 code (for example US), or an empty string when none is configured (issue #486)",
-											"example": "US"
+											"examples": [
+												"US"
+											]
 										}
 									}
 								}
@@ -1961,21 +1990,27 @@
 								"description": "`inline; filename*=UTF-8''<name>` when the file is served with one of the image or PDF media types above, `attachment; filename*=UTF-8''<name>` for every other file (served as `application/octet-stream`). The name is RFC 5987 percent-encoded; when `{fileName}` carries a second BASE64 name, that second name is used.",
 								"schema": {
 									"type": "string",
-									"example": "inline; filename*=UTF-8''photo.png"
+									"examples": [
+										"inline; filename*=UTF-8''photo.png"
+									]
 								}
 							},
 							"Cache-Control": {
 								"description": "Always `private, no-store`: the response is never cached by a shared cache or stored.",
 								"schema": {
 									"type": "string",
-									"example": "private, no-store"
+									"examples": [
+										"private, no-store"
+									]
 								}
 							},
 							"X-Content-Type-Options": {
 								"description": "Always `nosniff`, so a browser does not second-guess the declared media type.",
 								"schema": {
 									"type": "string",
-									"example": "nosniff"
+									"examples": [
+										"nosniff"
+									]
 								}
 							}
 						},
@@ -4103,14 +4138,16 @@
 								"required": [
 									"amount"
 								],
-								"example": {
-									"amount": 1,
-									"best_before_date": "2021-07-19",
-									"purchased_date": "2020-01-01",
-									"price": 22.03,
-									"open": false,
-									"location_id": 4
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"best_before_date": "2021-07-19",
+										"purchased_date": "2020-01-01",
+										"price": 22.03,
+										"open": false,
+										"location_id": 4
+									}
+								]
 							}
 						}
 					}
@@ -4237,12 +4274,14 @@
 										"tare"
 									]
 								},
-								"example": {
-									"amount": 1.2,
-									"qu_id": 2,
-									"gross": true,
-									"tare": 0.05
-								}
+								"examples": [
+									{
+										"amount": 1.2,
+										"qu_id": 2,
+										"gross": true,
+										"tare": 0.05
+									}
+								]
 							}
 						}
 					}
@@ -4755,12 +4794,14 @@
 										"description": "An optional note for the corresponding stock entry"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"best_before_date": "2019-01-19",
-									"transaction_type": "purchase",
-									"price": 1.99
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"best_before_date": "2019-01-19",
+										"transaction_type": "purchase",
+										"price": 1.99
+									}
+								]
 							}
 						}
 					}
@@ -4936,11 +4977,13 @@
 										"description": "`true` when any in stock sub product should be used when the given product is a parent product and currently not in stock"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"transaction_type": "consume",
-									"spoiled": false
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"transaction_type": "consume",
+										"spoiled": false
+									}
+								]
 							}
 						}
 					}
@@ -5103,11 +5146,13 @@
 										"description": "A specific stock entry id to transfer, if used, the amount has to be 1"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"location_id_from": 1,
-									"location_id_to": 2
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"location_id_from": 1,
+										"location_id_to": 2
+									}
+								]
 							}
 						}
 					}
@@ -5492,9 +5537,11 @@
 										}
 									}
 								},
-								"example": {
-									"amount": 1
-								}
+								"examples": [
+									{
+										"amount": 1
+									}
+								]
 							}
 						}
 					}
@@ -5804,12 +5851,14 @@
 										"description": "If omitted, the default location of the product is used"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"best_before_date": "2019-01-19",
-									"transaction_type": "purchase",
-									"price": 1.99
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"best_before_date": "2019-01-19",
+										"transaction_type": "purchase",
+										"price": 1.99
+									}
+								]
 							}
 						}
 					}
@@ -5978,11 +6027,13 @@
 										"description": "`rue` when any in stock sub product should be used when the given product is a parent product and currently not in stock"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"transaction_type": "consume",
-									"spoiled": false
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"transaction_type": "consume",
+										"spoiled": false
+									}
+								]
 							}
 						}
 					}
@@ -6138,11 +6189,13 @@
 										"description": "A specific stock entry id to transfer, if used, the amount has to be 1"
 									}
 								},
-								"example": {
-									"amount": 1,
-									"location_id_from": 1,
-									"location_id_to": 2
-								}
+								"examples": [
+									{
+										"amount": 1,
+										"location_id_from": 1,
+										"location_id_to": 2
+									}
+								]
 							}
 						}
 					}
@@ -6501,9 +6554,11 @@
 										}
 									}
 								},
-								"example": {
-									"amount": 1
-								}
+								"examples": [
+									{
+										"amount": 1
+									}
+								]
 							}
 						}
 					}
@@ -6717,9 +6772,11 @@
 										"description": "Required only when the reading is higher than the amount already on record at this location: a positive correction adds a new stock entry and cannot guess its due date. A malformed value or JSON null is refused with a 400 whatever the reading; omit the field entirely for it to have no bearing when the reading is lower or unchanged."
 									}
 								},
-								"example": {
-									"gross_amount": 3.4
-								}
+								"examples": [
+									{
+										"gross_amount": 3.4
+									}
+								]
 							}
 						}
 					}
@@ -6827,9 +6884,11 @@
 										"description": "Required only when the reading is higher than the amount already on record at this location: a positive correction adds a new stock entry and cannot guess its due date. A malformed value or JSON null is refused with a 400 whatever the reading; omit the field entirely for it to have no bearing when the reading is lower or unchanged."
 									}
 								},
-								"example": {
-									"gross_amount": 3.4
-								}
+								"examples": [
+									{
+										"gross_amount": 3.4
+									}
+								]
 							}
 						}
 					}
@@ -6906,9 +6965,11 @@
 										"description": "The shopping list to use; when omitted or null, the default shopping list (with id 1) is used"
 									}
 								},
-								"example": {
-									"list_id": 2
-								}
+								"examples": [
+									{
+										"list_id": 2
+									}
+								]
 							}
 						}
 					}
@@ -6976,9 +7037,11 @@
 										"description": "The shopping list to use; when omitted or null, the default shopping list (with id 1) is used"
 									}
 								},
-								"example": {
-									"list_id": 2
-								}
+								"examples": [
+									{
+										"list_id": 2
+									}
+								]
 							}
 						}
 					}
@@ -7045,9 +7108,11 @@
 										"description": "The shopping list to use; when omitted or null, the default shopping list (with id 1) is used"
 									}
 								},
-								"example": {
-									"list_id": 2
-								}
+								"examples": [
+									{
+										"list_id": 2
+									}
+								]
 							}
 						}
 					}
@@ -7118,10 +7183,12 @@
 										"description": "When `true`, only done items will be removed (defaults to `false` when ommited)"
 									}
 								},
-								"example": {
-									"list_id": 2,
-									"done_only": false
-								}
+								"examples": [
+									{
+										"list_id": 2,
+										"done_only": false
+									}
+								]
 							}
 						}
 					}
@@ -7207,12 +7274,14 @@
 										"description": "The note of the shopping list item"
 									}
 								},
-								"example": {
-									"product_id": 3,
-									"list_id": 2,
-									"product_amount": 5,
-									"note": "This is the note of the shopping list item..."
-								}
+								"examples": [
+									{
+										"product_id": 3,
+										"list_id": 2,
+										"product_amount": 5,
+										"note": "This is the note of the shopping list item..."
+									}
+								]
 							}
 						}
 					}
@@ -7290,11 +7359,13 @@
 										"description": "Amount in the product stock quantity unit. When omitted, defaults to 1. A supplied value must be numeric, finite and positive; otherwise the response is 400 and the shopping list is unchanged. Numeric strings accept signs, decimals, scientific notation and surrounding ASCII numeric whitespace. Markup, character references and embedded non-whitespace controls are refused before purification."
 									}
 								},
-								"example": {
-									"product_id": 3,
-									"list_id": 2,
-									"product_amount": 5
-								}
+								"examples": [
+									{
+										"product_id": 3,
+										"list_id": 2,
+										"product_amount": 5
+									}
+								]
 							}
 						}
 					}
@@ -7430,7 +7501,9 @@
 								"schema": {
 									"type": "string",
 									"pattern": "^restored=[0-9]+, retired=[0-9]+$",
-									"example": "restored=1, retired=0"
+									"examples": [
+										"restored=1, retired=0"
+									]
 								}
 							}
 						}
@@ -7565,7 +7638,9 @@
 								"schema": {
 									"type": "string",
 									"pattern": "^restored=[0-9]+, retired=[0-9]+$",
-									"example": "restored=1, retired=0"
+									"examples": [
+										"restored=1, retired=0"
+									]
 								}
 							}
 						}
@@ -8263,7 +8338,9 @@
 								"schema": {
 									"type": "string",
 									"pattern": "^restored=[0-9]+, retired=[0-9]+$",
-									"example": "restored=1, retired=0"
+									"examples": [
+										"restored=1, retired=0"
+									]
 								}
 							}
 						}
@@ -8326,9 +8403,11 @@
 										"description": "The chore id of the chore which next user assignment should be (re)calculated, when omitted, the next user assignments of all chores will (re)caluclated"
 									}
 								},
-								"example": {
-									"chore_id": 1
-								}
+								"examples": [
+									{
+										"chore_id": 1
+									}
+								]
 							}
 						}
 					}
@@ -16557,6 +16636,7 @@
 				]
 			},
 			"get": {
+				"summary": "Get a consumption event by source and event ID",
 				"operationId": "getConsumptionEvent",
 				"responses": {
 					"200": {
@@ -16734,6 +16814,7 @@
 		},
 		"/consumption/events/{source_system}/{source_event_id}/resolve": {
 			"post": {
+				"summary": "Resolve a consumption event",
 				"operationId": "resolveConsumptionEvent",
 				"requestBody": {
 					"required": true,
@@ -16839,6 +16920,7 @@
 		},
 		"/consumption/events": {
 			"get": {
+				"summary": "List the current user’s consumption events",
 				"operationId": "listConsumptionEvents",
 				"parameters": [
 					{
@@ -16904,6 +16986,7 @@
 		},
 		"/consumption/events/batch": {
 			"post": {
+				"summary": "Submit a batch of consumption events",
 				"operationId": "batchConsumptionEvents",
 				"requestBody": {
 					"required": true,
@@ -16993,6 +17076,7 @@
 		},
 		"/consumption/mappings": {
 			"get": {
+				"summary": "List the current user’s medication mappings",
 				"operationId": "listConsumptionMappings",
 				"responses": {
 					"200": {
@@ -17031,6 +17115,7 @@
 		},
 		"/consumption/mappings/{source_system}/{medication_ref}": {
 			"put": {
+				"summary": "Map a medication reference to a product or recipe",
 				"operationId": "putConsumptionMapping",
 				"requestBody": {
 					"required": true,
@@ -17134,6 +17219,7 @@
 				]
 			},
 			"get": {
+				"summary": "Get the mapping for a medication reference",
 				"operationId": "getConsumptionMapping",
 				"responses": {
 					"200": {
@@ -17197,6 +17283,7 @@
 				]
 			},
 			"delete": {
+				"summary": "Remove a medication mapping",
 				"operationId": "deleteConsumptionMapping",
 				"responses": {
 					"204": {
@@ -17255,6 +17342,7 @@
 		},
 		"/consumption/capabilities": {
 			"get": {
+				"summary": "Get the consumption API version and supported features",
 				"operationId": "getConsumptionCapabilities",
 				"responses": {
 					"200": {
@@ -17320,6 +17408,7 @@
 		},
 		"/consumption/events/resolve": {
 			"post": {
+				"summary": "Resolve up to 50 consumption events by ID or filter",
 				"operationId": "bulkResolveConsumptionEvents",
 				"requestBody": {
 					"required": true,
@@ -18898,32 +18987,34 @@
 						"description": "A server-owned generation: label_current_import_epoch() when the row was written, which a legacy import bumps (migrations/0283.pgsql.php). Label issuance refuses a print request composed for an epoch an import has since replaced."
 					}
 				},
-				"example": {
-					"id": 1,
-					"name": "Cookies",
-					"description": null,
-					"location_id": 4,
-					"qu_id_purchase": 3,
-					"qu_id_stock": 3,
-					"min_stock_amount": 8,
-					"default_best_before_days": 0,
-					"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
-					"product_group_id": 1,
-					"picture_file_name": "cookies.jpg",
-					"default_best_before_days_after_open": 0,
-					"enable_tare_weight_handling": 0,
-					"tare_weight": 0,
-					"not_check_stock_fulfillment_for_recipes": 0,
-					"shopping_location_id": null,
-					"userfields": {},
-					"should_not_be_frozen": 1,
-					"default_consume_location_id": 5,
-					"move_on_open": 1,
-					"quick_refill_amount": 1,
-					"default_refill_location_id_from": null,
-					"default_refill_location_id_to": null,
-					"default_shopping_list_id": null
-				}
+				"examples": [
+					{
+						"id": 1,
+						"name": "Cookies",
+						"description": null,
+						"location_id": 4,
+						"qu_id_purchase": 3,
+						"qu_id_stock": 3,
+						"min_stock_amount": 8,
+						"default_best_before_days": 0,
+						"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
+						"product_group_id": 1,
+						"picture_file_name": "cookies.jpg",
+						"default_best_before_days_after_open": 0,
+						"enable_tare_weight_handling": 0,
+						"tare_weight": 0,
+						"not_check_stock_fulfillment_for_recipes": 0,
+						"shopping_location_id": null,
+						"userfields": {},
+						"should_not_be_frozen": 1,
+						"default_consume_location_id": 5,
+						"move_on_open": 1,
+						"quick_refill_amount": 1,
+						"default_refill_location_id_from": null,
+						"default_refill_location_id_to": null,
+						"default_shopping_list_id": null
+					}
+				]
 			},
 			"ProductWithoutUserfields": {
 				"type": "object",
@@ -19150,31 +19241,33 @@
 						"description": "A server-owned generation: label_current_import_epoch() when the row was written, which a legacy import bumps (migrations/0283.pgsql.php). Label issuance refuses a print request composed for an epoch an import has since replaced."
 					}
 				},
-				"example": {
-					"id": 1,
-					"name": "Cookies",
-					"description": null,
-					"location_id": 4,
-					"qu_id_purchase": 3,
-					"qu_id_stock": 3,
-					"min_stock_amount": 8,
-					"default_best_before_days": 0,
-					"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
-					"product_group_id": 1,
-					"picture_file_name": "cookies.jpg",
-					"default_best_before_days_after_open": 0,
-					"enable_tare_weight_handling": 0,
-					"tare_weight": 0,
-					"not_check_stock_fulfillment_for_recipes": 0,
-					"shopping_location_id": null,
-					"should_not_be_frozen": 1,
-					"default_consume_location_id": 5,
-					"move_on_open": 1,
-					"quick_refill_amount": 1,
-					"default_refill_location_id_from": null,
-					"default_refill_location_id_to": null,
-					"default_shopping_list_id": null
-				}
+				"examples": [
+					{
+						"id": 1,
+						"name": "Cookies",
+						"description": null,
+						"location_id": 4,
+						"qu_id_purchase": 3,
+						"qu_id_stock": 3,
+						"min_stock_amount": 8,
+						"default_best_before_days": 0,
+						"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
+						"product_group_id": 1,
+						"picture_file_name": "cookies.jpg",
+						"default_best_before_days_after_open": 0,
+						"enable_tare_weight_handling": 0,
+						"tare_weight": 0,
+						"not_check_stock_fulfillment_for_recipes": 0,
+						"shopping_location_id": null,
+						"should_not_be_frozen": 1,
+						"default_consume_location_id": 5,
+						"move_on_open": 1,
+						"quick_refill_amount": 1,
+						"default_refill_location_id_from": null,
+						"default_refill_location_id_to": null,
+						"default_shopping_list_id": null
+					}
+				]
 			},
 			"QuantityUnit": {
 				"type": "object",
@@ -19225,15 +19318,17 @@
 						"description": "1 for an active quantity unit, 0 for an inactive one (quantity_units.active, CHECK 0 or 1)."
 					}
 				},
-				"example": {
-					"id": 2,
-					"name": "Piece",
-					"description": null,
-					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-					"name_plural": "Pieces",
-					"plural_forms": null,
-					"userfields": {}
-				}
+				"examples": [
+					{
+						"id": 2,
+						"name": "Piece",
+						"description": null,
+						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+						"name_plural": "Pieces",
+						"plural_forms": null,
+						"userfields": {}
+					}
+				]
 			},
 			"Location": {
 				"type": "object",
@@ -19304,17 +19399,19 @@
 						"description": "1 for an active location, 0 for an inactive one (locations.active, CHECK 0 or 1)."
 					}
 				},
-				"example": {
-					"id": 2,
-					"name": "0",
-					"description": null,
-					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-					"parent_location_id": null,
-					"storage_class_id": null,
-					"tare_weight": null,
-					"tare_qu_id": null,
-					"userfields": {}
-				}
+				"examples": [
+					{
+						"id": 2,
+						"name": "0",
+						"description": null,
+						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+						"parent_location_id": null,
+						"storage_class_id": null,
+						"tare_weight": null,
+						"tare_qu_id": null,
+						"userfields": {}
+					}
+				]
 			},
 			"StorageClass": {
 				"type": "object",
@@ -19370,21 +19467,23 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 3,
-					"name": "Freezer",
-					"min_temp_c": -18,
-					"max_temp_c": -12,
-					"treats_as_freezer": 1,
-					"sort_order": 1,
-					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-					"active": 1,
-					"userfields": {}
-				},
 				"required": [
 					"id",
 					"name",
 					"treats_as_freezer"
+				],
+				"examples": [
+					{
+						"id": 3,
+						"name": "Freezer",
+						"min_temp_c": -18,
+						"max_temp_c": -12,
+						"treats_as_freezer": 1,
+						"sort_order": 1,
+						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+						"active": 1,
+						"userfields": {}
+					}
 				]
 			},
 			"LocationResolved": {
@@ -19420,13 +19519,15 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 1,
-					"ancestor_location_id": 3,
-					"descendant_location_id": 11,
-					"depth": 3,
-					"path": "Basement / StorageRoom / UprightFreezer / Door"
-				}
+				"examples": [
+					{
+						"id": 1,
+						"ancestor_location_id": 3,
+						"descendant_location_id": 11,
+						"depth": 3,
+						"path": "Basement / StorageRoom / UprightFreezer / Door"
+					}
+				]
 			},
 			"ProductGroupResolved": {
 				"type": "object",
@@ -19454,19 +19555,21 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 1,
-					"ancestor_product_group_id": 1,
-					"descendant_product_group_id": 5,
-					"depth": 2,
-					"path": "Spices / Garlic / Fresh"
-				},
 				"required": [
 					"ancestor_product_group_id",
 					"descendant_product_group_id",
 					"depth",
 					"path",
 					"id"
+				],
+				"examples": [
+					{
+						"id": 1,
+						"ancestor_product_group_id": 1,
+						"descendant_product_group_id": 5,
+						"depth": 2,
+						"path": "Spices / Garlic / Fresh"
+					}
 				]
 			},
 			"ProductSubstitutionResolved": {
@@ -19509,19 +19612,21 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 1,
-					"to_product_id": 2,
-					"from_product_id": 5,
-					"direction": "directed",
-					"from_product_amount_in_stock": 3,
-					"from_product_best_before_date": "2026-10-01"
-				},
 				"required": [
 					"id",
 					"from_product_id",
 					"to_product_id",
 					"direction"
+				],
+				"examples": [
+					{
+						"id": 1,
+						"to_product_id": 2,
+						"from_product_id": 5,
+						"direction": "directed",
+						"from_product_amount_in_stock": 3,
+						"from_product_best_before_date": "2026-10-01"
+					}
 				]
 			},
 			"ShoppingLocation": {
@@ -19560,20 +19665,22 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 2,
-					"name": "0",
-					"description": null,
-					"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-					"userfields": {},
-					"active": 1
-				},
 				"required": [
 					"id",
 					"name",
 					"description",
 					"row_created_timestamp",
 					"active"
+				],
+				"examples": [
+					{
+						"id": 2,
+						"name": "0",
+						"description": null,
+						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+						"userfields": {},
+						"active": 1
+					}
 				]
 			},
 			"StockLocation": {
@@ -19601,19 +19708,21 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 1,
-					"product_id": 3,
-					"amount": 2,
-					"location_id": 1,
-					"location_name": "Fridge",
-					"location_is_freezer": 0
-				},
 				"required": [
 					"id",
 					"product_id",
 					"location_id",
 					"location_is_freezer"
+				],
+				"examples": [
+					{
+						"id": 1,
+						"product_id": 3,
+						"amount": 2,
+						"location_id": 1,
+						"location_name": "Fridge",
+						"location_is_freezer": 0
+					}
 				]
 			},
 			"StockEntry": {
@@ -19736,24 +19845,26 @@
 						"$ref": "#/components/schemas/UserfieldValues"
 					}
 				},
-				"example": {
-					"id": 77,
-					"product_id": 1,
-					"amount": 2,
-					"best_before_date": "2019-07-07",
-					"purchased_date": "2019-05-03",
-					"stock_id": "5ccc6b2421979",
-					"price": null,
-					"open": 0,
-					"opened_date": null,
-					"row_created_timestamp": "2019-05-03T18:24:04.000000Z",
-					"location_id": 4,
-					"shopping_location_id": null,
-					"opened_amount": null,
-					"opened_qu_id": null,
-					"opened_tare": null,
-					"opened_measured_at": null
-				}
+				"examples": [
+					{
+						"id": 77,
+						"product_id": 1,
+						"amount": 2,
+						"best_before_date": "2019-07-07",
+						"purchased_date": "2019-05-03",
+						"stock_id": "5ccc6b2421979",
+						"price": null,
+						"open": 0,
+						"opened_date": null,
+						"row_created_timestamp": "2019-05-03T18:24:04.000000Z",
+						"location_id": 4,
+						"shopping_location_id": null,
+						"opened_amount": null,
+						"opened_qu_id": null,
+						"opened_tare": null,
+						"opened_measured_at": null
+					}
+				]
 			},
 			"RecipeFulfillmentResponse": {
 				"type": "object",
@@ -19803,15 +19914,17 @@
 						"description": "The names of the recipe's ingredient products joined with commas, or null for a recipe with no ingredients."
 					}
 				},
-				"example": {
-					"recipe_id": 1,
-					"need_fulfilled": false,
-					"need_fulfilled_with_shopping_list": false,
-					"missing_products_count": 2,
-					"costs": 17.74,
-					"costs_per_serving": 4.44,
-					"prices_incomplete": false
-				}
+				"examples": [
+					{
+						"recipe_id": 1,
+						"need_fulfilled": false,
+						"need_fulfilled_with_shopping_list": false,
+						"missing_products_count": 2,
+						"costs": 17.74,
+						"costs_per_serving": 4.44,
+						"prices_incomplete": false
+					}
+				]
 			},
 			"ProductDetailsResponse": {
 				"type": "object",
@@ -19988,79 +20101,81 @@
 						"x-visibility": "STOCK_PRICES_VIEW"
 					}
 				},
-				"example": {
-					"product": {
-						"id": 1,
-						"name": "Cookies",
-						"description": null,
-						"location_id": 4,
-						"qu_id_purchase": 3,
-						"qu_id_stock": 3,
-						"min_stock_amount": 8,
-						"default_best_before_days": 0,
-						"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
-						"product_group_id": 1,
-						"picture_file_name": "cookies.jpg",
-						"default_best_before_days_after_open": 0,
-						"enable_tare_weight_handling": 0,
-						"tare_weight": 0,
-						"not_check_stock_fulfillment_for_recipes": 0
-					},
-					"product_barcodes": [
-						{
+				"examples": [
+					{
+						"product": {
 							"id": 1,
-							"product_id": 1,
-							"barcode": "01321230213",
-							"qu_id": 1,
-							"shopping_location_id": 2,
-							"amount": 10,
-							"row_created_timestamp": "2019-05-03T18:24:04.000000Z"
-						}
-					],
-					"last_purchased": null,
-					"last_used": null,
-					"stock_amount": 2,
-					"stock_amount_opened": 0,
-					"default_quantity_unit_purchase": {
-						"id": 3,
-						"name": "Pack",
-						"description": null,
-						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-						"name_plural": "Packs",
-						"plural_forms": null
-					},
-					"quantity_unit_stock": {
-						"id": 3,
-						"name": "Pack",
-						"description": null,
-						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-						"name_plural": "Packs",
-						"plural_forms": null
-					},
-					"quantity_unit_price": {
-						"id": 3,
-						"name": "Pack",
-						"description": null,
-						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-						"name_plural": "Packs",
-						"plural_forms": null
-					},
-					"last_price": null,
-					"avg_price": null,
-					"current_price": null,
-					"last_shopping_location_id": null,
-					"next_due_date": "2019-07-07",
-					"location": {
-						"id": 4,
-						"name": "Candy cupboard",
-						"description": null,
-						"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
-						"parent_location_id": null
-					},
-					"average_shelf_life_days": -1,
-					"spoil_rate_percent": 0,
-					"default_consume_location": null
-				}
+							"name": "Cookies",
+							"description": null,
+							"location_id": 4,
+							"qu_id_purchase": 3,
+							"qu_id_stock": 3,
+							"min_stock_amount": 8,
+							"default_best_before_days": 0,
+							"row_created_timestamp": "2019-05-02T20:12:26.000000Z",
+							"product_group_id": 1,
+							"picture_file_name": "cookies.jpg",
+							"default_best_before_days_after_open": 0,
+							"enable_tare_weight_handling": 0,
+							"tare_weight": 0,
+							"not_check_stock_fulfillment_for_recipes": 0
+						},
+						"product_barcodes": [
+							{
+								"id": 1,
+								"product_id": 1,
+								"barcode": "01321230213",
+								"qu_id": 1,
+								"shopping_location_id": 2,
+								"amount": 10,
+								"row_created_timestamp": "2019-05-03T18:24:04.000000Z"
+							}
+						],
+						"last_purchased": null,
+						"last_used": null,
+						"stock_amount": 2,
+						"stock_amount_opened": 0,
+						"default_quantity_unit_purchase": {
+							"id": 3,
+							"name": "Pack",
+							"description": null,
+							"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+							"name_plural": "Packs",
+							"plural_forms": null
+						},
+						"quantity_unit_stock": {
+							"id": 3,
+							"name": "Pack",
+							"description": null,
+							"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+							"name_plural": "Packs",
+							"plural_forms": null
+						},
+						"quantity_unit_price": {
+							"id": 3,
+							"name": "Pack",
+							"description": null,
+							"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+							"name_plural": "Packs",
+							"plural_forms": null
+						},
+						"last_price": null,
+						"avg_price": null,
+						"current_price": null,
+						"last_shopping_location_id": null,
+						"next_due_date": "2019-07-07",
+						"location": {
+							"id": 4,
+							"name": "Candy cupboard",
+							"description": null,
+							"row_created_timestamp": "2019-05-02T20:12:25.000000Z",
+							"parent_location_id": null
+						},
+						"average_shelf_life_days": -1,
+						"spoil_rate_percent": 0,
+						"default_consume_location": null
+					}
+				]
 			},
 			"ProductPriceHistory": {
 				"type": "object",
@@ -20377,29 +20492,31 @@
 						"description": "Contains the average past execution frequency in hours or `null`, when the chore was never executed before"
 					}
 				},
-				"example": {
-					"chore": {
-						"id": 1,
-						"name": "Take out the trash",
-						"description": "Bins go to the kerb on Thursday evening",
-						"period_type": "daily",
-						"period_days": 1,
-						"row_created_timestamp": "2019-05-02T20:12:26.000000Z"
-					},
-					"last_tracked": "2019-05-04T11:31:04.563000Z",
-					"tracked_count": 1,
-					"last_done_by": {
-						"id": 1,
-						"username": "admin",
-						"first_name": "Ada",
-						"last_name": "Lovelace",
-						"display_name": "Ada Lovelace",
-						"row_created_timestamp": "2019-05-02T20:12:25.000000Z"
-					},
-					"next_estimated_execution_time": "2019-05-05T11:31:04.563000Z",
-					"next_execution_assigned_user": null,
-					"average_execution_frequency_hours": null
-				}
+				"examples": [
+					{
+						"chore": {
+							"id": 1,
+							"name": "Take out the trash",
+							"description": "Bins go to the kerb on Thursday evening",
+							"period_type": "daily",
+							"period_days": 1,
+							"row_created_timestamp": "2019-05-02T20:12:26.000000Z"
+						},
+						"last_tracked": "2019-05-04T11:31:04.563000Z",
+						"tracked_count": 1,
+						"last_done_by": {
+							"id": 1,
+							"username": "admin",
+							"first_name": "Ada",
+							"last_name": "Lovelace",
+							"display_name": "Ada Lovelace",
+							"row_created_timestamp": "2019-05-02T20:12:25.000000Z"
+						},
+						"next_estimated_execution_time": "2019-05-05T11:31:04.563000Z",
+						"next_execution_assigned_user": null,
+						"average_execution_frequency_hours": null
+					}
+				]
 			},
 			"BatteryDetailsResponse": {
 				"type": "object",
@@ -20430,19 +20547,21 @@
 						"description": "An instant, sent as RFC 3339 in UTC with exactly six fractional digits, for example \"2026-10-04T18:30:00.000000Z\" (ADR-0027 decision 2). The fixed width makes text order chronological order, so two values may be compared as strings. Issue #650."
 					}
 				},
-				"example": {
-					"battery": {
-						"id": 1,
-						"name": "Battery1",
-						"description": "Warranty ends 2023",
-						"used_in": "TV remote control",
-						"charge_interval_days": 0,
-						"row_created_timestamp": "2019-05-02T20:12:26.000000Z"
-					},
-					"last_charged": "2019-05-10T18:12:28.000000Z",
-					"charge_cycles_count": 4,
-					"next_estimated_charge_time": "2999-12-31T23:59:59.000000Z"
-				}
+				"examples": [
+					{
+						"battery": {
+							"id": 1,
+							"name": "Battery1",
+							"description": "Warranty ends 2023",
+							"used_in": "TV remote control",
+							"charge_interval_days": 0,
+							"row_created_timestamp": "2019-05-02T20:12:26.000000Z"
+						},
+						"last_charged": "2019-05-10T18:12:28.000000Z",
+						"charge_cycles_count": 4,
+						"next_estimated_charge_time": "2999-12-31T23:59:59.000000Z"
+					}
+				]
 			},
 			"User": {
 				"type": "object",
@@ -21634,9 +21753,11 @@
 						"type": "string"
 					}
 				},
-				"example": {
-					"error_message": "The error message..."
-				}
+				"examples": [
+					{
+						"error_message": "The error message..."
+					}
+				]
 			},
 			"ApiError": {
 				"type": "object",
@@ -21649,9 +21770,11 @@
 						"type": "string"
 					}
 				},
-				"example": {
-					"error_message": "The error message..."
-				}
+				"examples": [
+					{
+						"error_message": "The error message..."
+					}
+				]
 			},
 			"LabelRefusal": {
 				"type": "object",
@@ -21715,10 +21838,12 @@
 						}
 					}
 				},
-				"example": {
-					"error_message": "The error message..."
-				},
-				"description": "Development-only API error body. Production 500 responses contain error_message alone, as ApiError; error_details is present only when development error details are enabled."
+				"description": "Development-only API error body. Production 500 responses contain error_message alone, as ApiError; error_details is present only when development error details are enabled.",
+				"examples": [
+					{
+						"error_message": "The error message..."
+					}
+				]
 			},
 			"CurrentStockResponse": {
 				"type": "object",
