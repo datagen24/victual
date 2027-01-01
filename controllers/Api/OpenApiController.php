@@ -6,6 +6,11 @@ use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\ApplicationService;
 use Victual\Services\RolesService;
+use Victual\Services\PermissionCatalog;
+use Victual\Services\DatabaseService;
+use Victual\Controllers\Users\PermissionSourcePolicy;
+use Slim\Exception\HttpBadRequestException;
+use Slim\Exception\HttpForbiddenException;
 use Victual\Services\UsersService;
 use Slim\Exception\HttpNotFoundException;
 use Victual\Services\UserfieldsService;
@@ -47,7 +52,7 @@ class OpenApiController extends BaseApiController
 	 *                                "add" (issue #130)
 	 * @param string $newApiKeyType That key's type, so the reveal can say it is an MCP key
 	 */
-	private function RenderApiKeysPage(Response $response, int $selectedKeyId, ?string $newApiKey = null, ?string $newApiKeyDescription = null, ?int $rotatedFromId = null, string $newApiKeyType = ApiKeyService::API_KEY_TYPE_DEFAULT)
+	private function RenderApiKeysPage(Response $response, int $selectedKeyId, ?string $newApiKey = null, ?string $newApiKeyDescription = null, ?int $rotatedFromId = null, string $newApiKeyType = ApiKeyService::API_KEY_TYPE_DEFAULT, bool $replacedKey = false)
 	{
 		$apiKeys = $this->DB->api_keys()->where('key_type', ApiKeyService::USER_MANAGED_KEY_TYPES);
 		if (!User::HasPermissions(User::PERMISSION_API_KEYS_READ))
@@ -55,12 +60,57 @@ class OpenApiController extends BaseApiController
 			$apiKeys = $apiKeys->where('user_id', VICTUAL_USER_ID);
 		}
 
+		$editor = PermissionCatalog::Editor();
+		$admin = User::HasPermissions(User::PERMISSION_ADMIN);
+		$users = $this->DB->users();
+		$owners = [(int)VICTUAL_USER_ID => User::ResolvedPermissionNames((int)VICTUAL_USER_ID)];
+		$canInspect = User::HasPermissions(...PermissionSourcePolicy::READS);
+		$keyPermissions = [];
+		$eligible = [];
+		foreach ($apiKeys as $key)
+		{
+			if (!in_array($key->key_type, ApiKeyService::USER_ISSUED_KEY_TYPES, true))
+			{
+				continue;
+			}
+			$eligible[$key->user_id] = true;
+			if ($key->scoped && ($key->user_id == VICTUAL_USER_ID || $canInspect))
+			{
+				$keyPermissions[$key->id] = ApiKeyService::GetInstance()->KeyPermissionIds($key->id);
+			}
+		}
+		if ($admin)
+		{
+			foreach ($users as $user)
+			{
+				if ($user->disabled_at === null && ($user->kind === 'agent' || isset($eligible[$user->id])))
+				{
+					$owners[$user->id] = User::ResolvedPermissionNames((int)$user->id);
+				}
+			}
+		}
+		$roles = [];
+		if (User::HasPermissions(User::PERMISSION_ROLES_READ, User::PERMISSION_ROLE_PERMISSIONS_READ))
+		{
+			$service = RolesService::GetInstance();
+			foreach ($service->GetRoles() as $role)
+			{
+				$roles[] = ['name' => $role->name, 'permissions' => $service->GetPermissionIds((int)$role->id)];
+			}
+		}
+
 		return $this->RenderPage($response, 'manageapikeys', [
+			'permissionCatalog' => $editor['catalog'],
+			'permissionGroups' => $editor['permissionGroups'],
+			'ownerPermissions' => $owners,
+			'keyPermissions' => $keyPermissions,
+			'scopeRoles' => $roles,
+			'replacedKey' => $replacedKey,
 			'apiKeys' => $apiKeys,
 			// Listing metadata or revoking a key cannot confer its owner's authority.
-			'canIssueForOthers' => User::HasPermissions(User::PERMISSION_ADMIN),
+			'canIssueForOthers' => $admin,
 			'canDeleteOthers' => User::HasPermissions(User::PERMISSION_API_KEYS_DELETE),
-			'users' => $this->DB->users(),
+			'users' => $users,
 			'selectedKeyId' => $selectedKeyId,
 			'newApiKey' => $newApiKey,
 			'newApiKeyDescription' => $newApiKeyDescription,
@@ -68,6 +118,46 @@ class OpenApiController extends BaseApiController
 			'newApiKeyType' => $newApiKeyType,
 			'maxLifetimeDays' => (int)VICTUAL_API_KEY_MAX_LIFETIME_DAYS
 		]);
+	}
+
+	/** Only the legacy create form may omit the scope choice. */
+	private function Selection(Request $request, int $owner, bool $replace = false): ?array
+	{
+		$form = $request->getParsedBody() ?? [];
+		$mode = array_key_exists('scoped', $form) ? $form['scoped'] : ($replace ? null : '0');
+		if ($mode === '0' && !array_key_exists('permissions', $form))
+		{
+			return null;
+		}
+
+		$values = $form['permissions'] ?? [];
+		if ($mode !== '1' || !is_array($values) || !array_is_list($values) || !$values)
+		{
+			throw new HttpBadRequestException($request);
+		}
+		$ids = [];
+		foreach ($values as $value)
+		{
+			if (!is_string($value) || (string)(int)$value !== $value || (int)$value < 1 || isset($ids[$value]))
+			{
+				throw new HttpBadRequestException($request);
+			}
+			$ids[$value] = (int)$value;
+		}
+		$ids = array_values($ids);
+		try
+		{
+			User::CheckMayGrant($request, $ids);
+		}
+		catch (EInvalidApiQuery $ex)
+		{
+			throw new HttpBadRequestException($request);
+		}
+		if ($owner != VICTUAL_USER_ID && array_diff(User::PermissionNamesGrantedBy($ids), User::ResolvedPermissionNames($owner)))
+		{
+			throw new HttpForbiddenException($request);
+		}
+		return $ids;
 	}
 
 	/**
@@ -115,7 +205,11 @@ class OpenApiController extends BaseApiController
 		$agent = is_array($postParams) && array_key_exists('agent_id', $postParams) ? $postParams['agent_id'] : '';
 		if ($agent === '')
 		{
-			$newApiKey = ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, null, $readOnly);
+			$newApiKey = RolesService::GetInstance()->WithGrantLock(function () use ($request, $keyType, $description, $lifetimeDays, $readOnly)
+			{
+				$ids = $this->Selection($request, (int)VICTUAL_USER_ID);
+				return ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, null, $readOnly, $ids);
+			});
 		}
 		else
 		{
@@ -128,7 +222,7 @@ class OpenApiController extends BaseApiController
 				{
 					throw new HttpNotFoundException($request);
 				}
-				return ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, $id, $readOnly);
+				return ApiKeyService::GetInstance()->CreateApiKey($keyType, $description, $lifetimeDays, null, $id, $readOnly, $this->Selection($request, $id));
 			});
 		}
 		$newApiKeyId = ApiKeyService::GetInstance()->GetApiKeyId($newApiKey, $keyType);
@@ -139,6 +233,41 @@ class OpenApiController extends BaseApiController
 		// it in the redirect URL - is the query-string key path sweep finding S11 exists to
 		// remove, in the one place it would be most durable: browser history.
 		return $this->RenderApiKeysPage($response, (int)$newApiKeyId, $newApiKey, $description, null, $keyType);
+	}
+
+	private function Predecessor(Request $request, array $args)
+	{
+		$id = filter_var($args['id'] ?? null, FILTER_VALIDATE_INT);
+		if ($id === false)
+		{
+			throw new HttpNotFoundException($request);
+		}
+		$key = DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			'SELECT k.id, k.user_id, k.key_type, k.description, u.disabled_at
+			 FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ? FOR UPDATE OF k', [$id])->fetchObject();
+		if (!$key || !in_array($key->key_type, ApiKeyService::USER_ISSUED_KEY_TYPES, true)
+			|| ($key->user_id != VICTUAL_USER_ID && !User::HasPermissions(User::PERMISSION_ADMIN)))
+		{
+			throw new HttpNotFoundException($request);
+		}
+		return $key;
+	}
+
+	/** Changing grants always revokes the predecessor in the same transaction. */
+	public function ReplaceApiKey(Request $request, Response $response, array $args)
+	{
+		[$old, [$plaintext, $id]] = RolesService::GetInstance()->WithGrantLock(function () use ($request, $args)
+		{
+			$old = $this->Predecessor($request, $args);
+			if ($old->disabled_at !== null)
+			{
+				throw new HttpNotFoundException($request);
+			}
+			$ids = $this->Selection($request, (int)$old->user_id, true);
+			$days = filter_var($request->getParsedBody()['expires_in_days'] ?? null, FILTER_VALIDATE_INT);
+			return [$old, ApiKeyService::GetInstance()->ReplaceApiKey((int)$old->id, $ids, $days === false ? null : $days)];
+		});
+		return $this->RenderApiKeysPage($response, $id, $plaintext, $old->description, $old->id, $old->key_type, true);
 	}
 
 	/**
@@ -156,24 +285,12 @@ class OpenApiController extends BaseApiController
 	 */
 	public function RotateApiKey(Request $request, Response $response, array $args)
 	{
-		if (!isset($args['id']) || filter_var($args['id'], FILTER_VALIDATE_INT) === false)
+		[$old, [$plaintext, $id]] = DatabaseService::GetInstance()->InTransaction(function () use ($request, $args)
 		{
-			throw new \Slim\Exception\HttpNotFoundException($request);
-		}
-
-		$apiKeyId = (int)$args['id'];
-		$predecessor = $this->DB->api_keys($apiKeyId);
-
-		if ($predecessor === null
-			|| !in_array($predecessor->key_type, ApiKeyService::USER_ISSUED_KEY_TYPES, true)
-			|| ($predecessor->user_id != VICTUAL_USER_ID && !User::HasPermissions(User::PERMISSION_ADMIN)))
-		{
-			throw new \Slim\Exception\HttpNotFoundException($request);
-		}
-
-		[$newApiKey, $newApiKeyId] = ApiKeyService::GetInstance()->RotateApiKey($apiKeyId);
-
-		return $this->RenderApiKeysPage($response, $newApiKeyId, $newApiKey, $predecessor->description, $apiKeyId, $predecessor->key_type);
+			$old = $this->Predecessor($request, $args);
+			return [$old, ApiKeyService::GetInstance()->RotateApiKey((int)$old->id)];
+		});
+		return $this->RenderApiKeysPage($response, $id, $plaintext, $old->description, $old->id, $old->key_type);
 	}
 
 	/**

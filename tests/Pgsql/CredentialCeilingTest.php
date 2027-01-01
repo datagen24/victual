@@ -20,8 +20,7 @@ use Slim\Psr7\Factory\ServerRequestFactory;
  * 37): what a request may do is the user's resolved permissions intersected with what its
  * credential was limited to (ADR-0044 decisions 2 and 3, ADR-0055 decision 5).
  *
- * Nothing in the application sets a ceiling yet, so these tests set one the way a scoped key
- * or a token will.
+ * These tests set the ceiling directly. AuthStackTest and OAuthTest exercise the authenticators.
  */
 class CredentialCeilingTest extends PgsqlSchemaTestCase
 {

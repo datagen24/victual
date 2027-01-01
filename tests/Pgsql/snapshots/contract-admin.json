@@ -3304,6 +3304,7 @@
                 "string"
             ],
             "read_only": "boolean",
+            "scoped": "boolean",
             "user_permissions": [
                 "string"
             ]

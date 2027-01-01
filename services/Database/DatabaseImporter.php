@@ -178,7 +178,7 @@ class DatabaseImporter
 	 * its views, functions and triggers, for the reason `migrations` is here.
 	 */
 	const NOT_COPIED_TABLES = ['migrations', 'labels', 'label_import_state', 'label_workers', 'label_drivers', 'label_worker_capabilities', 'label_printers', 'label_printer_status', 'print_jobs', 'print_attempts', 'print_evidence', 'label_worker_sessions', 'label_worker_credentials', 'outbox', 'mqtt_published_entities', 'stock_label_retirements', 'schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps', 'oauth_clients', 'oauth_signing_keys',
-		'user_groups', 'group_members', 'group_roles'];
+		'user_groups', 'group_members', 'group_roles', 'api_key_permissions'];
 
 	/**
 	 * Target tables that must not survive under a stale reference once the data they are
@@ -253,10 +253,11 @@ class DatabaseImporter
 	 *   the setting goes back to off.
 	 * - `user_groups`, `group_members` and `group_roles` (0333, plan 42) belong to the
 	 *   household being replaced. Clear them together, including groups with no members.
+	 * - api_key_permissions belongs to the replaced keys. Imported keys have no selection.
 	 */
 	const DERIVED_STATE_TABLES = ['mqtt_product_entities', 'login_attempts', 'stock_entry_origins', 'stock_row_lots', 'stock_booking_lots', 'consumption_recipes', 'consumption_recipe_lines', 'consumption_recipe_shares', 'consumption_events',
 		'stock_booking_idempotency_keys', 'consumption_event_lines', 'consumption_mappings', 'consumption_refill_settings', 'consumption_refill_fills', 'consumption_refill_dates', 'consumption_refill_orders', 'consumption_refill_acks',
-		'user_identities', 'oauth_grants', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings', 'user_groups', 'group_members', 'group_roles'];
+		'user_identities', 'oauth_grants', 'oauth_link_requests', 'oauth_sessions', 'oauth_login_settings', 'user_groups', 'group_members', 'group_roles', 'api_key_permissions'];
 
 	/**
 	 * The SQLite-dialect migration numbers above DatabaseMigrationService::BASELINE_MIGRATION_ID

@@ -68,7 +68,7 @@ SELECT is_empty($$
 SELECT is_empty($$
 	SELECT c.relname, a.grantee::regrole FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
 	WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' AND a.grantee NOT IN (c.relowner, pg_temp.bound('app')::regrole)
-		AND NOT (c.relname IN ('user_permissions_resolved', 'user_roles_resolved')
+		AND NOT (c.relname IN ('user_permissions_resolved', 'user_roles_resolved', 'api_key_permissions_resolved')
 			AND a.grantee = pg_temp.bound('auth_owner')::regrole AND a.privilege_type = 'SELECT')
 		AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')$$,
 	'views: nobody but the owner and the application holds anything, except what the principal is resolved from');

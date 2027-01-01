@@ -41,6 +41,8 @@
 //   9. The MCP key type (issue #208): hashed, finitely expiring, rotatable with its type and
 //      read-only flag kept, never shown as readable, and found by the header lookup only
 //      when the accepted types include it.
+//  10. Chosen permissions (ADR-0044): rotation copies them, changing them revokes the
+//      predecessor, and a scoped key with no remaining grants never becomes unscoped.
 //
 // Exit codes: 0 when every assertion holds, 1 otherwise.
 
@@ -365,6 +367,85 @@ check(str_contains($mcpCreateBody, 'Authorization: Bearer'), 'and the one-time r
 $api->CreateNewApiKey(request('POST', ['description' => 'Posted a special-purpose type', 'key_type' => ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL]), new Response(), []);
 $smuggledType = $pdo->query("SELECT key_type FROM api_keys WHERE description = 'Posted a special-purpose type'")->fetchColumn();
 check($smuggledType === ApiKeyService::API_KEY_TYPE_DEFAULT, 'a special-purpose type posted to the form is issued as a regular key, not as the type asked for');
+
+echo "\n10. Permission scopes\n";
+
+$stockView = (int)$pdo->query("SELECT id FROM permission_hierarchy WHERE name = 'STOCK_VIEW'")->fetchColumn();
+$productsRead = (int)$pdo->query("SELECT id FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'")->fetchColumn();
+$mcp = ApiKeyService::API_KEY_TYPE_MCP;
+$service->SetActingApiKey($service->FindValidApiKey($mcpSuccessorKey, [$mcp]));
+check(!$service->ActingKeyIsScoped() && $service->ActingKeyPermissions() === [], 'ordinary rotation preserves an unscoped MCP key');
+
+$scoped = $service->CreateApiKey($mcp, 'Scoped assistant', 5, null, 9801, true, [$stockView, $stockView]);
+$scopedId = $service->GetApiKeyId($scoped, $mcp);
+$service->SetActingApiKey($service->FindValidApiKey($scoped, [$mcp]));
+check($service->ActingKeyIsScoped() && $service->ActingKeyIsReadOnly(), 'read-only and a permission scope apply together');
+check($service->KeyPermissionIds($scopedId) === [$stockView], 'the key stores each direct grant once');
+$names = $service->ActingKeyPermissions();
+check(in_array('STOCK_VIEW', $names, true) && in_array('PRODUCTS_READ', $names, true)
+	&& !in_array('STOCK_PURCHASE', $names, true), 'the key ceiling includes descendants of the selection only');
+
+[$rotated, $rotatedId] = $service->RotateApiKey($scopedId, 2);
+$service->SetActingApiKey($service->FindValidApiKey($rotated, [$mcp]));
+check($service->IsValidApiKey($scoped, $mcp) && $rotated !== $scoped, 'rotating leaves the previous scoped key valid');
+check($service->ActingKeyIsScoped() && $service->ActingKeyIsReadOnly() && $service->KeyPermissionIds($rotatedId) === [$stockView],
+	'rotation copies the original selections and both restrictions');
+check((int)$service->GetActingApiKey()->user_id === 9801, 'the rotated key belongs to the original owner');
+
+foreach ([
+	'creating a scoped calendar key' => fn () => $service->CreateApiKey(ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL, permissionIds: [$stockView]),
+	'creating an empty scope' => fn () => $service->CreateApiKey(permissionIds: []),
+	'replacing with an empty scope' => fn () => $service->ReplaceApiKey($rotatedId, []),
+	'replacing a calendar key' => fn () => $service->ReplaceApiKey($calendarId, [$stockView])
+] as $operation => $perform)
+{
+	$refused = false;
+	try
+	{
+		$perform();
+	}
+	catch (InvalidArgumentException $exception)
+	{
+		$refused = true;
+	}
+	check($refused, "$operation is refused");
+}
+
+$countBefore = $pdo->query('SELECT count(*) FROM api_keys')->fetchColumn();
+$failed = false;
+try
+{
+	$service->ReplaceApiKey($rotatedId, [$stockView, -1]);
+}
+catch (PDOException $exception)
+{
+	$failed = $exception->getCode() === '23503';
+}
+check($failed && $service->IsValidApiKey($rotated, $mcp) && $pdo->query('SELECT count(*) FROM api_keys')->fetchColumn() === $countBefore,
+	'a missing permission rolls back the new key and leaves the previous key active');
+
+[$narrowed, $narrowedId] = $service->ReplaceApiKey($rotatedId, [$productsRead], 1);
+check(!$service->IsValidApiKey($rotated, $mcp) && $service->KeyPermissionIds($rotatedId) === [], 'replacement retires the old secret and its grants');
+$service->SetActingApiKey($service->FindValidApiKey($narrowed, [$mcp]));
+check($service->ActingKeyIsScoped() && $service->ActingKeyPermissions() === ['PRODUCTS_READ'], 'only the replacement selection applies');
+check($service->ActingKeyIsReadOnly() && (int)$service->GetActingApiKey()->user_id === 9801, 'replacement keeps read-only and the original owner');
+[$full, $fullId] = $service->ReplaceApiKey($narrowedId, null);
+$service->SetActingApiKey($service->FindValidApiKey($full, [$mcp]));
+check(!$service->IsValidApiKey($narrowed, $mcp) && !$service->ActingKeyIsScoped() && $service->ActingKeyIsReadOnly(),
+	'replacing with full permissions revokes the narrow key and keeps the read-only restriction');
+[$limited, $limitedId] = $service->ReplaceApiKey($fullId, [$productsRead]);
+check(!$service->IsValidApiKey($full, $mcp) && $service->KeyPermissionIds($limitedId) === [$productsRead], 'replacing a full key retires it immediately');
+BackdateExpiry($limitedId);
+check(!$service->IsValidApiKey($limited, $mcp), 'a scoped replacement stops authenticating at expiry');
+
+$pdo->prepare('DELETE FROM api_key_permissions WHERE api_key_id = ?')->execute([$scopedId]);
+$service->SetActingApiKey($service->FindValidApiKey($scoped, [$mcp]));
+check($service->ActingKeyIsScoped() && $service->ActingKeyPermissions() === [], 'the last deleted grant leaves an empty ceiling');
+[$empty] = $service->RotateApiKey($scopedId);
+$service->SetActingApiKey($service->FindValidApiKey($empty, [$mcp]));
+check($service->ActingKeyIsScoped() && $service->ActingKeyPermissions() === [], 'rotating an empty ceiling does not restore any permission');
+$service->SetActingApiKey(null);
+check(!$service->ActingKeyIsScoped() && $service->ActingKeyPermissions() === [], 'clearing the acting key discards its scope');
 
 echo "\n";
 

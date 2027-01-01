@@ -834,6 +834,8 @@ $target->exec("INSERT INTO victual_auth.service_accounts (name) VALUES ('Prior h
 	INSERT INTO victual_auth.package_versions (package,version,leaves) VALUES ('prior',1,ARRAY['LOCATIONS_READ'])");
 $target->exec("INSERT INTO group_members (group_id, user_id) SELECT 8100, id FROM users WHERE id = 1");
 $target->exec("INSERT INTO group_roles (group_id, role_id) SELECT 8100, id FROM roles WHERE code = 'ADMIN'");
+$target->exec("INSERT INTO api_keys (id, api_key, user_id, scoped) VALUES (8100, 'prior-scoped-key', 1, 1)");
+$target->exec("INSERT INTO api_key_permissions (api_key_id, permission_id) SELECT 8100, id FROM permission_hierarchy WHERE name = 'PRODUCTS_READ'");
 $target = null;
 $permissionSource = $scratch . '/permissions.db';
 copy($fixture, $permissionSource);
@@ -847,6 +849,9 @@ $source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8101
 $source->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 8102, id FROM permission_hierarchy WHERE name = 'USERS_EDIT'");
 $source->exec("CREATE TABLE user_groups (id INTEGER PRIMARY KEY, name TEXT)");
 $source->exec("INSERT INTO user_groups VALUES (8101, 'custom source group')");
+$source->exec('CREATE TABLE api_key_permissions (api_key_id INTEGER, permission_id INTEGER)');
+$source->exec("INSERT INTO api_key_permissions SELECT k.id, p.id FROM api_keys k CROSS JOIN permission_hierarchy p
+	WHERE k.key_type = 'default' AND p.name = 'ADMIN'");
 
 $source = null;
 [$code, $output] = RunImport($dataPath, $permissionSource, ['--force']);
@@ -862,6 +867,10 @@ foreach (['user_groups', 'group_members', 'group_roles'] as $table)
 	$count = (int)Scalar($target, "SELECT COUNT(*) FROM $table");
 	Check("no old or source group data remains in $table", $count === 0, '0 rows', "$count rows");
 }
+$keyGrants = (int)Scalar($target, 'SELECT count(*) FROM api_key_permissions');
+Check('an import clears prior key grants and ignores custom source grants', $keyGrants === 0, '0 rows', "$keyGrants rows");
+$scopedKeys = (int)Scalar($target, 'SELECT count(*) FROM api_keys WHERE scoped <> 0');
+Check('legacy keys keep the owner permissions after import', $scopedKeys === 0, '0 scoped keys', "$scopedKeys scoped keys");
 Check('the old household cannot retain workload access', (int)Scalar($target,
 	"SELECT (SELECT count(*) FROM victual_auth.service_accounts WHERE name = 'Prior household')
 	      + (SELECT count(*) FROM victual_auth.package_versions WHERE package = 'prior')") === 0, 'no prior accounts or packages', 'old household');

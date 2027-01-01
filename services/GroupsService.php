@@ -255,7 +255,7 @@ class GroupsService extends BaseService
 	}
 
 	/**
-	 * As in CurrentUserCapabilities, even a read-only key carries the owner's permission set.
+	 * As in CurrentUserCapabilities, a key can use only the grants it shares with the owner.
 	 * Its HTTP method restriction is separate. OAuth also limits the set to the scopes used.
 	 */
 	private function Credentials(int $userId, array $changed, bool $calendarAccess): array
@@ -263,8 +263,11 @@ class GroupsService extends BaseService
 		$db = DatabaseService::GetInstance();
 		$now = Instant::Now();
 		$keys = $db->ExecuteDbQuery(
-			'SELECT id FROM api_keys WHERE user_id = ? AND key_type IN (?, ?) AND expires > ? ORDER BY id',
-			[$userId, ...ApiKeyService::USER_ISSUED_KEY_TYPES, $now])->fetchAll(\PDO::FETCH_COLUMN);
+			'SELECT id FROM api_keys k WHERE user_id = ? AND key_type IN (?, ?) AND expires > ?
+				AND (k.scoped = 0 OR EXISTS (SELECT FROM api_key_permissions_resolved p
+					WHERE p.api_key_id = k.id AND p.permission_name IN (SELECT jsonb_array_elements_text(?::jsonb))))
+				ORDER BY id',
+			[$userId, ...ApiKeyService::USER_ISSUED_KEY_TYPES, $now, json_encode(array_values($changed))])->fetchAll(\PDO::FETCH_COLUMN);
 		// The link needs CALENDAR_VIEW before or after the change. Its pinned version
 		// controls which event reads the owner can exercise through this link.
 		if ($calendarAccess)

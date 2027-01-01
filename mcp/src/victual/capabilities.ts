@@ -3,11 +3,13 @@ import { VictualApiError, type VictualClient } from "./client.js";
 
 /** GET /api/user/capabilities (spec §4.2 item 5): what the acting credential may do. */
 export interface Capabilities {
-  key_type: string;
+  key_type: string | null;
   read_only: boolean;
-  /** What the credential may use. An access token's scopes narrow it. */
+  /** True for API keys issued with selected permissions. Absent before ADR-0044. */
+  scoped?: boolean;
+  /** The owner's current grants after applying any key or token restrictions. */
   permissions: string[];
-  /** What the user holds, whatever the credential is. Absent before Victual's OAuth support. */
+  /** Only OAuth callers may see grants beyond the credential for step-up. */
   user_permissions?: string[];
 }
 

@@ -92,7 +92,7 @@ class PermissionSourcesService extends BaseService
 		$row = match ($kind)
 		{
 			'user' => $this->Query('SELECT id AS user_id, disabled_at IS NOT NULL AS disabled FROM users WHERE id = ?', [$id]),
-			'key' => $this->Query('SELECT k.user_id, u.disabled_at IS NOT NULL AS disabled, k.key_type, k.read_only,
+			'key' => $this->Query('SELECT k.user_id, u.disabled_at IS NOT NULL AS disabled, k.key_type, k.read_only, k.scoped,
 				k.expires <= clock_timestamp() AS expired
 				FROM api_keys k JOIN users u ON u.id = k.user_id WHERE k.id = ? AND k.key_type IN (?, ?)',
 				[$id, ...ApiKeyService::USER_ISSUED_KEY_TYPES]),
@@ -132,6 +132,27 @@ class PermissionSourcesService extends BaseService
 				}
 			}
 			return [$owner, OAuthScopes::AreReadOnly($scopes), $leaves];
+		}
+
+		if ($principal['scoped'] ?? false)
+		{
+			$selected = $this->Query(<<<'SQL'
+				SELECT root.name AS granted, leaf.name
+				FROM api_key_permissions kp JOIN permission_hierarchy root ON root.id = kp.permission_id
+				JOIN permission_tree tree ON tree.id = root.id
+				JOIN permission_hierarchy leaf ON leaf.name = tree.name
+				WHERE kp.api_key_id = ? AND (leaf.name IN ('STOCK_PURCHASE', 'STOCK_CONSUME')
+					OR NOT EXISTS (SELECT FROM permission_hierarchy child WHERE child.parent = leaf.id))
+				ORDER BY leaf.name, root.name
+				SQL, [$id]);
+			foreach ($selected->fetchAll(PDO::FETCH_ASSOC) as $grant)
+			{
+				$name = $grant['name'];
+				$missing = isset($paths[$name]) ? null : 'The owner does not hold this permission';
+				$leaves[$name] ??= self::Leaf($name, $reason ?? $missing, $paths[$name] ?? []);
+				$leaves[$name]['sources'][] = self::Source('key', $principal['key_type'], $grant['granted']);
+			}
+			return [$owner, (bool)$principal['read_only'], $leaves];
 		}
 
 		// A read-only key refuses HTTP methods. It still carries the owner's grants.

@@ -9,7 +9,7 @@
 -- and real savepoints, so it is not inside one transaction, and a statement that must fail outside
 -- a savepoint turns ON_ERROR_STOP off around itself.
 
-SELECT plan(118);
+SELECT plan(123);
 
 CREATE FUNCTION pg_temp.credential(key_id INTEGER) RETURNS INTEGER LANGUAGE sql AS $$
 	SELECT id FROM victual_auth.service_credentials WHERE api_key_id = key_id
@@ -193,17 +193,32 @@ SELECT is(victual_auth.holds('STOCK_PURCHASE'), true, 'read-only key: it holds i
 SELECT throws_ok($$SELECT fixture_note_add('read-only')$$, '42501', 'victual: a read-only credential cannot write', 'read-only key: and still cannot write');
 COMMIT;
 BEGIN;
-SELECT fixture_establish('user_api_key', 9001, NULL, 9021, '{STOCK_VIEW}');
-SELECT is(pg_temp.leaves(), ARRAY['STOCK_VIEW'], 'scoped key: a key of the administrator''s holds its own leaf only');
+SELECT victual_auth.establish_api_key(9028);
+SELECT is(pg_temp.leaves(), (SELECT array_agg(permission_name ORDER BY permission_name COLLATE "C") FROM user_permissions_resolved WHERE user_id = 9002),
+	'scoped key: an administrator key with STOCK_VIEW can only read stock');
+SELECT ok(victual_auth.holds('STOCK_ENTRIES_READ') AND NOT victual_auth.holds('ADMIN'),
+	'scoped key: holds includes descendants but excludes the owner''s other permissions');
 SELECT is(fixture_read_policy(), true, 'scoped key: which a read policy sees');
 SELECT throws_ok($$SELECT fixture_note_add('scoped')$$, '42501', NULL, 'scoped key: and which lets no write through');
 SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, 'scoped key: its user''s session cannot widen it');
 COMMIT;
 BEGIN;
-SELECT fixture_establish('user_api_key', 9001, NULL, 9023, '{STOCK_PURCHASE}');
-SELECT is(pg_temp.leaves(), ARRAY['STOCK_PURCHASE'], 'scoped key: another of the same user''s holds the other leaf');
+SELECT victual_auth.establish_api_key(9029);
+SELECT is(pg_temp.leaves(), ARRAY['STOCK_PRICES_VIEW', 'STOCK_PURCHASE'], 'scoped MCP key: the same owner selected purchase and its price permission');
 SELECT is(fixture_read_policy(), false, 'scoped key: which a read policy refuses');
 SELECT lives_ok($$SELECT fixture_note_add('scoped')$$, 'scoped key: and which lets a write through');
+COMMIT;
+BEGIN;
+SELECT victual_auth.establish_api_key(9030);
+SELECT is_empty('SELECT FROM victual_auth.effective_leaves()', 'scoped key: zero grants mean zero permissions');
+SELECT is(victual_auth.holds('ADMIN'), false, 'scoped key: a missing grant never restores administrator authority');
+COMMIT;
+BEGIN;
+SELECT victual_auth.establish_api_key(9043);
+SELECT ok(victual_auth.holds('STOCK_VIEW') AND NOT victual_auth.holds('STOCK_PURCHASE'),
+	'scoped key: the owner must still hold a selected grant');
+SELECT throws_ok($$SELECT fixture_note_add('read-only')$$, '42501', 'victual: a read-only credential cannot write',
+	'scoped key: read-only still applies');
 COMMIT;
 BEGIN;
 SELECT fixture_establish('user_token', 9002, NULL, 1, '{STOCK_VIEW,STOCK_PURCHASE,ADMIN}');

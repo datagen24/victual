@@ -4,7 +4,7 @@
 -- row, with permission_name NULL, so a principal is never missing from a comparison.
 -- Users read user_permissions_resolved, the view every permission check reads. A role is
 -- its grants expanded through permission_tree. Only user-issued keys carry
--- their owner's set. The service cases compare fixed leaves, including
+-- their owner's set, subject to the key's permission ceiling. The service cases compare fixed leaves, including
 -- version zero before migration 0334 creates the first built-in accounts.
 CREATE OR REPLACE FUNCTION permission_principal_sets()
 RETURNS TABLE (principal_kind TEXT, principal_id INTEGER, principal_label TEXT, permission_name TEXT)
@@ -24,6 +24,10 @@ LANGUAGE sql STABLE AS $fn$
 	JOIN victual_auth.api_key_types t ON t.key_type = k.key_type AND t.class = 'user_issued'
 	LEFT JOIN users u ON u.id = k.user_id
 	LEFT JOIN user_permissions_resolved upr ON upr.user_id = k.user_id
+		AND (k.scoped = 0 OR EXISTS (
+			SELECT FROM api_key_permissions_resolved p
+			WHERE p.api_key_id = k.id AND p.permission_name = upr.permission_name
+		))
 	UNION ALL
 	SELECT 'service_key', k.id, k.key_type, grants.leaf
 	FROM api_keys k

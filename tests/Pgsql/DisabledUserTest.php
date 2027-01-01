@@ -255,6 +255,72 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 		self::assertSame(204, self::Send('POST', "$path/disable", $second)['status']);
 	}
 
+	private static function KeyForm(int $actor, array $fields, string $action = 'new'): array
+	{
+		return self::Send('POST', '/manageapikeys/' . $action, [
+			'cookie' => self::Session($actor),
+			'headers' => ['Content-Type' => 'application/x-www-form-urlencoded'],
+			'rawBody' => http_build_query($fields)
+		]);
+	}
+
+	public function testKeyFormsRefuseInvalidSelectionsAndPermissionsMissingFromEitherAccount(): void
+	{
+		$id = (int)self::$db->query("SELECT id FROM permission_hierarchy WHERE name = 'LOCATIONS_READ'")->fetchColumn();
+		foreach (['broken', [], [0], [$id, $id], [-1], ['1.0'], [['id' => $id]], [999999], ['bad' => $id]] as $bad)
+		{
+			self::assertSame(400, self::KeyForm(self::EDITOR, ['scoped' => 1, 'permissions' => $bad])['status']);
+		}
+		foreach ([['scoped' => 2], ['permissions' => [$id]], ['scoped' => 0, 'permissions' => [$id]]] as $bad)
+		{
+			self::assertSame(400, self::KeyForm(self::EDITOR, $bad)['status']);
+		}
+		$scope = ['scoped' => 1, 'permissions' => [$id]];
+		self::assertSame(403, self::KeyForm(self::EDITOR, $scope)['status']);
+		self::$db->exec("INSERT INTO users (id, username, password, password_unusable, kind, administrator_id)
+			VALUES (9603, 'agent-key', '', 1, 'agent', " . self::ADMIN . ")");
+		$agent = ['agent_id' => 9603] + $scope;
+		self::assertSame(403, self::KeyForm(self::ADMIN, $agent)['status']);
+		self::assertSame(0, (int)self::$db->query('SELECT count(*) FROM api_keys WHERE scoped = 1')->fetchColumn());
+		self::Grant(9603, 'LOCATIONS_READ');
+		self::assertSame(200, self::KeyForm(self::ADMIN, $agent)['status']);
+		self::assertSame(9603, (int)self::$db->query('SELECT user_id FROM api_keys WHERE scoped = 1')->fetchColumn());
+	}
+
+	public function testKeyReplacementChecksCurrentRightsAndRevokesOnlyOnSuccess(): void
+	{
+		self::Grant(self::EDITOR, 'LOCATIONS_READ');
+		$id = (int)self::$db->query("SELECT id FROM permission_hierarchy WHERE name = 'LOCATIONS_READ'")->fetchColumn();
+		$scope = ['scoped' => 1, 'permissions' => [$id]];
+		$issued = self::KeyForm(self::EDITOR, $scope + ['description' => 'locations', 'read_only' => 'on']);
+		self::assertSame(200, $issued['status']);
+		self::assertSame(1, preg_match('/id="new-api-key-value">([^<]+)/', $issued['body'], $matches));
+		$read = fn () => self::Send('GET', '/api/objects/locations', self::WithKey($matches[1]))['status'];
+		self::assertSame(200, $read());
+		$keyId = (int)self::$db->query('SELECT id FROM api_keys WHERE scoped = 1')->fetchColumn();
+		$replace = "$keyId/replace";
+		self::assertSame(400, self::KeyForm(self::EDITOR, ['description' => 'oops'], $replace)['status']);
+		self::assertSame(404, self::KeyForm(self::EDITOR, $scope, 'bogus/replace')['status']);
+		$other = (int)self::$db->query('SELECT id FROM api_keys WHERE user_id = ' . self::ADMIN)->fetchColumn();
+		self::assertSame(404, self::KeyForm(self::EDITOR, $scope, "$other/replace")['status']);
+		self::$db->exec("DELETE FROM user_permissions WHERE permission_id = $id");
+		self::assertSame(403, self::KeyForm(self::EDITOR, $scope, $replace)['status']);
+		self::assertSame(403, self::KeyForm(self::ADMIN, $scope, $replace)['status']);
+		self::assertSame(403, $read());
+		self::assertSame(200, self::KeyForm(self::EDITOR, [], "$keyId/rotate")['status']);
+		self::assertSame(2, (int)self::$db->query('SELECT count(*) FROM api_key_permissions')->fetchColumn());
+		self::MarkDisabled(self::EDITOR);
+		self::assertSame(404, self::KeyForm(self::ADMIN, ['scoped' => 0], $replace)['status']);
+		self::MarkDisabled(self::EDITOR, false);
+		self::Grant(self::EDITOR, 'LOCATIONS_READ');
+		self::assertSame(200, $read());
+		self::assertSame(200, self::KeyForm(self::EDITOR, ['scoped' => 0, 'expires_in_days' => 1], $replace)['status']);
+		self::assertSame(401, $read());
+		self::assertSame(1, (int)self::$db->query("SELECT count(*) FROM api_keys WHERE user_id = 9602 AND scoped = 0
+			AND read_only = 1 AND description = 'locations' AND expires < now() + interval '2 days'")->fetchColumn());
+		self::assertSame(1, (int)self::$db->query('SELECT count(*) FROM api_key_permissions')->fetchColumn());
+	}
+
 	public function testAgentKeyFollowsItsOwnRolesAndGroupsOnly(): void
 	{
 		$browser = ['cookie' => self::Session(self::ADMIN)];

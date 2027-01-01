@@ -31,7 +31,7 @@ controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController:
 controllers/Api/LoginRequirementApiController.php	LoginRequirementApiController::SetRequirement	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::CreateNewApiKey	ADMIN	1
 controllers/Api/OpenApiController.php	OpenApiController::RenderApiKeysPage	ADMIN	1
-controllers/Api/OpenApiController.php	OpenApiController::RotateApiKey	ADMIN	1
+controllers/Api/OpenApiController.php	OpenApiController::Predecessor	ADMIN	1
 controllers/Api/RecipesApiController.php	RecipesApiController::ConsumeRecipe	STOCK_CONSUME	1
 controllers/Api/StockApiController.php	StockApiController::AddProduct	STOCK_PURCHASE	1
 controllers/Api/StockApiController.php	StockApiController::AddProductByBarcode	STOCK_PURCHASE	1

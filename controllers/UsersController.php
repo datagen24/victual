@@ -43,18 +43,6 @@ class UsersController extends BaseController
 		]);
 	}
 
-	/** Group the catalog without changing the parent links used to resolve grants. */
-	private static function PermissionEditor(): array
-	{
-		$catalog = PermissionCatalog::Entries();
-		$groups = [];
-		foreach ($catalog as $name => $entry)
-		{
-			$groups[$entry['feature']][$entry['resource']][] = $name;
-		}
-		return ['catalog' => $catalog, 'permissionGroups' => $groups];
-	}
-
 	/**
 	 * Serves the permission list view for one user (route GET /user/{userId}/permissions).
 	 * Requires the user account and grant reads.
@@ -79,7 +67,7 @@ class UsersController extends BaseController
 		{
 			$viaRoles[$row->permission_name] = $row->via_roles;
 		}
-		return $this->RenderPage($response, 'userpermissions', self::PermissionEditor() + [
+		return $this->RenderPage($response, 'userpermissions', PermissionCatalog::Editor() + [
 			'user' => $this->DB->users($args['userId']),
 			'viaRoles' => $viaRoles,
 			'sourceIds' => User::HasPermissions(...PermissionSourcePolicy::READS)
@@ -240,7 +228,7 @@ class UsersController extends BaseController
 		$showGrants = User::HasPermissions(User::PERMISSION_PERMISSIONS_READ)
 			&& ($role === null || User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_READ));
 		$canEdit = $showGrants && ($role !== null || $canEditRole) && User::HasPermissions(User::PERMISSION_ROLE_PERMISSIONS_UPDATE);
-		return $this->RenderPage($response, 'roleform', ($showGrants ? self::PermissionEditor() : []) + [
+		return $this->RenderPage($response, 'roleform', ($showGrants ? PermissionCatalog::Editor() : []) + [
 			'role' => $role,
 			'directIds' => !$showGrants || $role === null ? [] : RolesService::GetInstance()->GetPermissionIds((int)$id),
 			'showGrants' => $showGrants,

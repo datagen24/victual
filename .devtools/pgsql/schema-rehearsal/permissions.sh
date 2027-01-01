@@ -43,6 +43,7 @@ for pass in 1 2; do
 	cmp "$OUT/initial" "$OUT/current"
 	q "$db" 'SELECT id, api_key_id, service_account_id, package, version, maximum_package, revoked_at
 		FROM victual_auth.service_credentials ORDER BY id' > "$OUT/pins-$pass"
+	check "all existing keys remain unscoped" 13 "$(q "$db" 'SELECT count(*) FROM api_keys WHERE scoped = 0')"
 	check "special key pins" 6 "$(q "$db" "SELECT count(*) FROM api_keys k
 		JOIN victual_auth.api_key_types t ON t.key_type = k.key_type
 		JOIN victual_auth.service_credentials c ON c.api_key_id = k.id AND c.package = t.package
