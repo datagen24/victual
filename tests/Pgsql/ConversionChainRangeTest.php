@@ -1748,6 +1748,59 @@ PLUGIN);
 		self::assertSame($conversions, self::touching([$purchase, $stock, $far]), 'the conversions, their inverses and the cache are unchanged');
 	}
 
+	/** With a 1:1 purchase default, X -> purchase -> stock [-> consume] -> Y reaches 2^1023. */
+	private static function lookupDefaultChain(bool $distinctConsume): array
+	{
+		[$x, $purchase, $stock, $y] = array_map(self::unit(...), ['X {to_unit}', 'purchase', 'stock', 'Y {product_id}']);
+		$consume = $distinctConsume ? self::unit('consume') : $stock;
+		self::productStockedIn($x);
+		self::conversion($x, $purchase, 2.0 ** 511);
+		self::conversion($consume, $y, 2.0 ** 512);
+		return [$x, $purchase, $stock, $consume, $y];
+	}
+
+	public function testLookupRollsBackWhenItsFinalFactorLeavesTheDefaultChainOutOfRange(): void
+	{
+		$units = self::lookupDefaultChain(true);
+		[$x, $purchase, $stock, $consume, $y] = $units;
+		$before = self::touching($units);
+		$lastId = (int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		self::assertNotEmpty($before['cache']);
+
+		$response = self::addLookupProduct($purchase, $stock, $consume, 0.75);
+
+		$product = (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+		self::assertRangeRefusal($response, 'a final chain at 1.5 times the upper limit', self::namedConversionSubject($x, $y, $product));
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = $product")->fetchColumn());
+		self::assertFalse(self::$db->query("SELECT id FROM product_barcodes WHERE barcode = '952952952$purchase'")->fetchColumn());
+		self::assertSame($before, self::touching($units));
+		self::assertSame($lastId + 4, (int)self::$db->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn(),
+			'the refused purchase and consume pairs each reserve their two IDs once');
+	}
+
+	public function testAnEarlyProductRefusalDoesNotExposeADatabaseDiagnostic(): void
+	{
+		[$purchase, $stock] = array_map(self::unit(...), ['purchase', 'stock']);
+		$before = self::touching([$purchase, $stock]);
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION fail_default() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'Private default diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+			CREATE TRIGGER fail_default BEFORE INSERT ON quantity_unit_conversions
+			FOR EACH ROW EXECUTE FUNCTION fail_default()");
+		try
+		{
+			$response = self::addLookupProduct($purchase, $stock, $stock, 3);
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+			self::assertFalse(self::$db->query("SELECT id FROM products WHERE name = 'CCR lookup product 952952952$purchase'")->fetchColumn());
+			self::assertSame($before, self::touching([$purchase, $stock]));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_default ON quantity_unit_conversions; DROP FUNCTION fail_default()');
+		}
+	}
+
 	public static function lookupChainRefusals(): array
 	{
 		return [
