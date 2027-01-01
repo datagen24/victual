@@ -550,6 +550,7 @@ that is new or changed since 0322 names the issue instead.
 | `insert_preferred_stock_at_default` | function | #1181 | `079-preferred-stock.sql`, `scaling/026-preferred-stock.sql` |
 | `delete_location` | function | managed file | `064-delete-location.sql`, `scaling/013-delete-location.sql` |
 | `raise_quantity_unit_conversion_out_of_range` | function | 0318 | `040-conversion-chain-range.sql` |
+| `delete_quantity_unit_conversion`, `conversion_range_refusal`, `lock_conversion_delete_paths` | function | #1181 | `084-conversion-delete.sql` |
 | `refresh_conversion_paths` | function | #1181 | `040-conversion-chain-range.sql` |
 | `refresh_quantity_unit_conversion_cache` | function | 0318 | `040-conversion-chain-range.sql` |
 | `trg_quantity_unit_conversions_INS`, `trg_quantity_unit_conversions_UPD`, `trg_quantity_unit_conversions_DEL` (refuse an out-of-range factor) | function | redefined 0318 | `040-conversion-chain-range.sql` |

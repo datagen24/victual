@@ -7,7 +7,6 @@ use Victual\Controllers\Users\UserfileOwnerPolicy;
 use Victual\Controllers\Users\EntityReadPolicy;
 use Victual\Controllers\Users\EntityWritePolicy;
 use Victual\Services\ApiKeyService;
-use Victual\Services\Database\ConversionChainRange;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
@@ -243,11 +242,23 @@ class GenericEntityApiController extends BaseApiController
 
 			$database = DatabaseService::GetInstance();
 			$mapping = NativeOperationBackstop::ForObjectDelete($database->GetDbConnectionRaw());
+			$conversion = $args['entity'] === 'quantity_unit_conversions'
+				? DomainResult::ForConversionDelete($database->GetDbConnectionRaw())
+				: null;
 			try
 			{
 				if ($args['entity'] === 'locations')
 				{
 					$this->DeleteLocation($database, $row->id, fn () => User::HasPermissions(User::PERMISSION_USER_ACCOUNTS_READ));
+				}
+				elseif ($conversion !== null)
+				{
+					$database->InTransaction(function () use ($database, $conversion, $row) {
+						$write = $database->GetDbConnectionRaw()->prepare('SELECT ok, code, context, payload FROM public.delete_quantity_unit_conversion(?)');
+						$write->execute([(int)$row->id]);
+						$conversion->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
+						self::MarkEntityWritten($database);
+					});
 				}
 				elseif (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
 				{
@@ -270,12 +281,7 @@ class GenericEntityApiController extends BaseApiController
 			}
 			catch (\PDOException $ex)
 			{
-				if ($args['entity'] === 'quantity_unit_conversions' && ($ex->errorInfo[0] ?? $ex->getCode()) === ConversionChainRange::SQLSTATE)
-				{
-					return $this->GenericErrorResponse($response, $ex->getMessage(), 400);
-				}
-
-				$backstop = $mapping->ForException($ex);
+				$backstop = $conversion?->ForException($ex) ?? $mapping->ForException($ex);
 				if ($backstop !== null)
 				{
 					return $this->GenericErrorResponse($response, $backstop['message'], $backstop['status']);

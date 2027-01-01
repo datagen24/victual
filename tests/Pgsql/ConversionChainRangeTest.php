@@ -633,11 +633,58 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::touching($units));
 	}
 
-	public function testDeletingAnIsolatedPairDoesNotWaitForAnUnrelatedFactorEdit(): void
+	public function testDeleteWaitsForTheFirstAdjacentGlobalConversionsWithoutACachedPath(): void
+	{
+		[$a, $b, $c] = array_map(self::unit(...), range('A', 'C'));
+		$id = self::conversion($a, $c, 1);
+		self::assertSame([], self::touching([$a, $b, $c])['cache']);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($b, $c, 2.0 ** 511);
+			self::conversion($a, $b, 2.0 ** 512);
+			$before = self::touching([$a, $b, $c]);
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertRangeRefusal($response, 'a newly connected global path', self::namedConversionSubject($a, $c));
+		self::assertSame($before, self::touching([$a, $b, $c]));
+	}
+
+	public static function isolatedPairs(): array
+	{
+		return [
+			'cached product' => [false, true],
+			'uncached product' => [false, false],
+			'cached global' => [true, true],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('isolatedPairs')]
+	public function testDeletingAnIsolatedPairDoesNotWaitForAnUnrelatedFactorEdit(bool $global, bool $cached): void
 	{
 		[$a, $b, $c, $d] = array_map(self::unit(...), range('A', 'D'));
 		$product = self::productStockedIn($a);
-		$id = self::conversion($a, $b, 2, $product);
+		$id = self::conversion($a, $b, 2, $global ? null : $product);
+		if (!$cached)
+		{
+			// Exercise a product-specific pair with no rows available to prelock.
+			self::$db->exec("DELETE FROM cache__quantity_unit_conversions_resolved WHERE product_id = $product");
+		}
+		self::assertSame($cached, (bool)self::$db->query("SELECT EXISTS (SELECT FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $product AND from_qu_id = $a AND to_qu_id = $b)")->fetchColumn());
 		$edit = self::conversion($c, $d, 3, $product);
 
 		self::$db->beginTransaction();
@@ -1152,6 +1199,141 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 
 		self::assertRangeRefusal($response, 'an edit that puts the named chain out of range', self::namedConversionSubject($a, $c, $scope));
 		self::assertSame($before, self::touching([$a, $b, $c]), 'the conversions, their inverses and the cache are unchanged');
+	}
+
+	public static function deleteChainCases(): array
+	{
+		return [
+			'global chain without a stocked product' => [false, 511],
+			'product override' => [true, 511],
+			'global arithmetic overflow' => [false, 512],
+			'product arithmetic overflow' => [true, 512],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('deleteChainCases')]
+	public function testDeleteRangeRefusalPreservesNamesAndBothStoredDirections(bool $specific, int $power): void
+	{
+		$a = self::unit("Cup {to_unit}\n\"small\"");
+		$b = self::unit('Box');
+		$c = self::unit('Crate {from_unit} {product_id}');
+		$product = $specific ? self::productStockedIn($c) : null;
+		$id = self::conversion($a, $c, 1, $product);
+		self::conversion($b, $c, 2.0 ** $power, $product);
+		self::conversion($a, $b, 2.0 ** 512, $product);
+		$before = self::touching([$a, $b, $c]);
+
+		$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id");
+
+		$names = self::$db->query("SELECT name FROM quantity_units WHERE id IN ($a, $c) ORDER BY id")->fetchAll(PDO::FETCH_COLUMN);
+		$source = json_encode($names[0], JSON_THROW_ON_ERROR);
+		$subject = $power === 512 ? 'a conversion it is chained with'
+			: "the conversion from $source to " . $names[1] . ($specific ? " for product $product" : '');
+		self::assertRangeRefusal($response, 'the route exposed by deletion', $subject);
+		self::assertSame($before, self::touching([$a, $b, $c]));
+	}
+
+	public function testDeleteRangeCheckSeesTheFactorCommittedDuringTheMergeLockWait(): void
+	{
+		$a = self::unit('Small spoon');
+		$b = self::unit('Box');
+		$c = self::unit('Big crate');
+		$id = self::conversion($a, $c, 1);
+		self::conversion($b, $c, 2.0 ** 511);
+		$changed = self::conversion($a, $b, 2);
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec('LOCK TABLE quantity_unit_conversions IN SHARE MODE');
+			self::$db->exec("UPDATE quantity_unit_conversions SET factor = power(2::double precision, 512) WHERE id = $changed");
+			$before = self::touching([$a, $b, $c]);
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$id", whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertRangeRefusal($response, 'the committed factor', self::namedConversionSubject($a, $c));
+		self::assertSame($before, self::touching([$a, $b, $c]));
+	}
+
+	public static function deleteDirections(): array
+	{
+		return ['inverse' => [true], 'forward' => [false]];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('deleteDirections')]
+	public function testDeleteWaitsForAnInverseEditWithoutHoldingTheForwardRow(bool $inverse): void
+	{
+		$a = self::unit('Edited source');
+		$b = self::unit('Edited target');
+		$forward = self::conversion($a, $b, 3);
+		$id = (int)self::$db->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = $b AND to_qu_id = $a")->fetchColumn();
+		self::assertGreaterThan($forward, $id);
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->query("SELECT id FROM quantity_unit_conversions WHERE id = $id FOR UPDATE");
+			$target = $inverse ? $id : $forward;
+			$response = self::send('DELETE', "/api/objects/quantity_unit_conversions/$target", whileRunning: function () use ($id)
+			{
+				self::waitForBlockedConversionWrite();
+				// The update trigger needs the forward row while we hold the inverse.
+				self::$db->exec("UPDATE quantity_unit_conversions SET factor = 4 WHERE id = $id");
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status'], json_encode($response['body']));
+		self::assertSame([], self::touching([$a, $b])['conversions']);
+	}
+
+	public function testDeleteAfterAnotherRequestDeletesTheSamePairKeepsTheEmptySuccess(): void
+	{
+		$a = self::unit('Vanishing source');
+		$b = self::unit('Vanishing target');
+		$id = self::conversion($a, $b, 3);
+		$path = "/api/objects/quantity_unit_conversions/$id";
+		self::$db->beginTransaction();
+		try
+		{
+			self::$db->exec("DELETE FROM quantity_unit_conversions WHERE id = $id");
+			$response = self::send('DELETE', $path, whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(204, $response['status']);
+		self::assertSame('', $response['body']);
+		self::assertSame([], self::touching([$a, $b])['conversions']);
+		$missing = self::send('DELETE', $path);
+		self::assertSame(404, $missing['status']);
+		self::assertSame(['error_message' => 'Object not found'], $missing['body']);
 	}
 
 	public function testRefusedDeletePreservesTheDirectConversionAndItsInverse(): void

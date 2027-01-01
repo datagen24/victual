@@ -477,12 +477,37 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testRefusedConversionDeleteTracesNoMutationOrUnitNames(): void
+	{
+		$pdo = self::Pdo();
+		$ids = [];
+		foreach (['first', 'second', 'third'] as $name)
+		{
+			$ids[] = (int)$pdo->query("INSERT INTO quantity_units (name) VALUES ('unlogged tray $name') RETURNING id")->fetchColumn();
+		}
+		[$a, $b, $c] = $ids;
+		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($a, $c, 1) RETURNING id")->fetchColumn();
+		$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor)
+			VALUES ($b, $c, power(2::float8, 511)), ($a, $b, power(2::float8, 512))");
+		$spec = ['cookie' => $this->secrets['first session of ' . self::ADMIN]];
+		[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'DELETE', "/api/objects/quantity_unit_conversions/$id", $spec, false));
+		$this->assertSame(400, $response['status'], $response['body']);
+		$this->AssertHoldsNoCredential($log);
+		$this->assertStringNotContainsString('unlogged tray', $log);
+		$operation = 'delete_quantity_unit_conversion';
+		$this->assertSame([
+			[$operation, 'enter', ['id' => $id]],
+			[$operation, 'exit', ['id' => $id, 'ok' => false]],
+		], self::ConversionEvents($response, $log, $operation, 'quantity_unit_conversions_del'));
+	}
+
 	public function testConversionDeleteTracesThePairOnlyAfterAuthorization(): void
 	{
 		$pdo = self::Pdo();
 		$unit = (int)$pdo->query("INSERT INTO quantity_units (name, name_plural) VALUES ('trace tray', 'trace trays') RETURNING id")->fetchColumn();
 		$id = (int)$pdo->query("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($unit, 9811, 2) RETURNING id")->fetchColumn();
 		$inverse = (int)$pdo->query("SELECT id FROM quantity_unit_conversions WHERE from_qu_id = 9811 AND to_qu_id = $unit")->fetchColumn();
+		$operation = 'delete_quantity_unit_conversion';
 		$trigger = 'quantity_unit_conversions_del';
 
 		foreach ([[self::OTHER, 403, []], [self::ADMIN, 204, [$id, $inverse]]] as [$user, $status, $ids])
@@ -491,12 +516,16 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 			[$response, $log] = ServerLog::During(fn () => self::Send('all', false, 'DELETE', "/api/objects/quantity_unit_conversions/$id", $spec, false));
 			$this->assertSame($status, $response['status'], $response['body']);
 			$this->AssertHoldsNoCredential($log);
-			$expected = [];
+			$expected = $ids ? [[$operation, 'enter', ['id' => $id]]] : [];
 			foreach ($ids as $rowId)
 			{
 				$expected[] = [$trigger, 'enter', ['id' => $rowId, 'op' => 'DELETE', 'table' => 'quantity_unit_conversions']];
 			}
-			$this->assertSame($expected, self::ConversionEvents($response, $log, $trigger));
+			if ($ids)
+			{
+				$expected[] = [$operation, 'exit', ['id' => $id, 'ok' => true]];
+			}
+			$this->assertSame($expected, self::ConversionEvents($response, $log, $operation, $trigger));
 		}
 	}
 
