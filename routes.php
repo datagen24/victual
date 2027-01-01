@@ -371,6 +371,14 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->put('/stock/entry/{entryId}', [StockApiController::class, 'EditStockEntry']);
 	$group->post('/stock/entry/{entryId}/measure', [StockApiController::class, 'MeasureStockEntry']);
 	$group->get('/stock/volatile', [StockApiController::class, 'CurrentVolatileStock']);
+	// FastRoute selects the first match before the middleware checks numeric ids.
+	// Barcodes can be "entries", "locations", "price-history" or "merge".
+	$group->get('/stock/products/by-barcode/{barcode}', [StockApiController::class, 'ProductDetailsByBarcode']);
+	$group->post('/stock/products/by-barcode/{barcode}/add', [StockApiController::class, 'AddProductByBarcode']);
+	$group->post('/stock/products/by-barcode/{barcode}/consume', [StockApiController::class, 'ConsumeProductByBarcode']);
+	$group->post('/stock/products/by-barcode/{barcode}/transfer', [StockApiController::class, 'TransferProductByBarcode']);
+	$group->post('/stock/products/by-barcode/{barcode}/inventory', [StockApiController::class, 'InventoryProductByBarcode']);
+	$group->post('/stock/products/by-barcode/{barcode}/open', [StockApiController::class, 'OpenProductByBarcode']);
 	$group->get('/stock/products/{productId}', [StockApiController::class, 'ProductDetails']);
 	$group->get('/stock/products/{productId}/entries', [StockApiController::class, 'ProductStockEntries']);
 	$group->get('/stock/products/{productId}/locations', [StockApiController::class, 'ProductStockLocations']);
@@ -381,12 +389,6 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/stock/products/{productId}/inventory', [StockApiController::class, 'InventoryProduct']);
 	$group->post('/stock/products/{productId}/open', [StockApiController::class, 'OpenProduct']);
 	$group->post('/stock/products/{productIdToKeep}/merge/{productIdToRemove}', [StockApiController::class, 'MergeProducts']);
-	$group->get('/stock/products/by-barcode/{barcode}', [StockApiController::class, 'ProductDetailsByBarcode']);
-	$group->post('/stock/products/by-barcode/{barcode}/add', [StockApiController::class, 'AddProductByBarcode']);
-	$group->post('/stock/products/by-barcode/{barcode}/consume', [StockApiController::class, 'ConsumeProductByBarcode']);
-	$group->post('/stock/products/by-barcode/{barcode}/transfer', [StockApiController::class, 'TransferProductByBarcode']);
-	$group->post('/stock/products/by-barcode/{barcode}/inventory', [StockApiController::class, 'InventoryProductByBarcode']);
-	$group->post('/stock/products/by-barcode/{barcode}/open', [StockApiController::class, 'OpenProductByBarcode']);
 	$group->get('/stock/locations/{locationId}/entries', [StockApiController::class, 'LocationStockEntries']);
 	$group->post('/stock/locations/{locationId}/weigh', [StockApiController::class, 'WeighLocation']);
 	$group->post('/stock/locations/by-label/{code}/weigh', [StockApiController::class, 'WeighLocationByLabel']);

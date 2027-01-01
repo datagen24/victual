@@ -114,6 +114,36 @@ class StockBookingIdempotencyTest extends PgsqlSchemaTestCase
 	/** The five bookings, by route name. */
 	public static function operations(): array { return array_map(fn($op)=>[$op],['add','consume','transfer','open','inventory']); }
 
+	public function testBarcodeReadsTakePrecedenceOverProductIdSuffixes(): void
+	{
+		$product = self::product();
+		foreach (['entries', 'locations', 'price-history'] as $barcode)
+		{
+			self::insert('product_barcodes', ['product_id' => $product, 'barcode' => $barcode]);
+			$response = self::send("/api/stock/products/by-barcode/$barcode", [], null, method: 'GET');
+			self::ok($response);
+			self::assertSame($product, $response['body']['product']['id']);
+			self::ok(self::send("/api/stock/products/$product/$barcode", [], null, method: 'GET'));
+		}
+	}
+
+	public function testMergeIsAValidBarcodeForAllFiveBookings(): void
+	{
+		$product = self::product();
+		self::insert('product_barcodes', ['product_id' => $product, 'barcode' => 'merge']);
+		foreach (self::operations() as [$operation])
+		{
+			$key = bin2hex(random_bytes(16));
+			$body = self::body($operation);
+			$first = self::send("/api/stock/products/by-barcode/merge/$operation", $body, $key);
+			self::ok($first);
+			$replay = self::send(self::path($product, $operation), $body, $key);
+			self::ok($replay);
+			self::header($replay, 'true');
+			self::assertSame($first['body'], $replay['body']);
+		}
+	}
+
 	/** Each booking books once, and the same key and body replays the same rows with Idempotent-Replayed: true, without extending the key or moving the changed time. */
 	#[DataProvider('operations')]
 	public function testEachOperationBooksOnceAndReplays(string $operation): void
