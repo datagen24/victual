@@ -441,9 +441,9 @@ Each row gives the issue, pull request and commit used for the check.
 | A3, [#1423](https://github.com/datagen24/victual/issues/1423) | Preserve empty objects and arrays as distinct snapshot shapes. | [#1426](https://github.com/datagen24/victual/pull/1426) `ff4bb7db` |
 | A1 and A2, [#1421](https://github.com/datagen24/victual/issues/1421) and [#1422](https://github.com/datagen24/victual/issues/1422) | Separate mapping inputs from nullable results and describe all userfield representations. | [#1427](https://github.com/datagen24/victual/pull/1427) `e16aacc8` |
 | Schema validation and UI, [#796](https://github.com/datagen24/victual/issues/796) | Check Draft 2020-12 keywords, including `itemSchema`, and compare Swagger UI with the served operations. | [#1431](https://github.com/datagen24/victual/pull/1431) `a1700e61` |
-| A4, [#1424](https://github.com/datagen24/victual/issues/1424) and [#1430](https://github.com/datagen24/victual/issues/1430) | Map all 57 entities on both reads. Tell LessQL that printer status uses `printer_id`. | [#1432](https://github.com/datagen24/victual/pull/1432) `475ccf1c` |
+| A4, [#1424](https://github.com/datagen24/victual/issues/1424) and [#1430](https://github.com/datagen24/victual/issues/1430) | Map all 57 entities on both reads. Tell LessQL that printer status uses `printer_id`. | [#1432](https://github.com/datagen24/victual/pull/1432) `7e5fdef8` |
 | Credentials, [#1428](https://github.com/datagen24/victual/issues/1428) | Document session, key and token eligibility, bearer challenges and retry responses. | [#1433](https://github.com/datagen24/victual/pull/1433) `a6b3c825` |
-| A6 through A8 and A10, [#796](https://github.com/datagen24/victual/issues/796) | Complete summaries and tags. Move 44 examples into arrays. | [#1434](https://github.com/datagen24/victual/pull/1434) `a76b9320` |
+| A6 through A8 and A10, [#796](https://github.com/datagen24/victual/issues/796) | Complete summaries and tags. Move 44 examples into arrays. | [#1434](https://github.com/datagen24/victual/pull/1434) `0e2693d7` |
 | Label jobs, [#1429](https://github.com/datagen24/victual/issues/1429) | Describe creation, replay, cancellation and the eight operations that accept an idempotency key. | [#1435](https://github.com/datagen24/victual/pull/1435) `70badd23` |
 
 On the original server, three barcode reads and five bookings returned 400 when
@@ -517,8 +517,7 @@ reported zero errors and 221 warnings on the candidate source. The warnings
 cover 205 missing identifiers, eight property names in conditional schemas,
 seven components without direct references and the barcode path overlap.
 The route regression checks which handler receives each ambiguous request.
-Swagger UI
-5.32.10 rendered all 217 operations in Chromium and displayed the 200 response
+Swagger UI 5.32.10 rendered all 217 operations in Chromium and displayed the 200 response
 for system information.
 
 The following command writes one JSON record per operation and status.
@@ -596,3 +595,19 @@ Against the candidate, the compiler also requires switches to handle the new
 compatibility. Running the nine generated binding tests in a separate Swift
 package exposed an outdated capabilities fixture. It omitted `scoped` and
 `user_permissions`. All nine passed after adding those fields to the test copy.
+
+
+[VictualKit PR 56](https://github.com/datagen24/victual-kit/pull/56) at
+`174a0bb2` keeps the 0.5.3 pin. The client now handles the five new 400 cases
+and distinguishes a JSON signing key failure from the plain text database
+error. Its normalizer allows earlier servers to omit fields on system
+information and capabilities responses.
+
+On 2027-01-01, `swift test -j 4` passed all 430 tests on the pinned input.
+`python3 Scripts/test_client_compatibility.py` passed both normalization tests.
+`Scripts/update-openapi.py --check` confirmed the upstream checksum.
+In separate checkouts of that client revision, repeat the copy and offline
+normalization above with each server document. Run
+`swift test -j 4 --skip matchesSpecification`. All 429 applicable tests passed
+with each input. The excluded test compares the generated version to 0.5.3.
+It passed with the pinned document.
