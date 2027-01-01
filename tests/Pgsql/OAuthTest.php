@@ -438,6 +438,43 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(200, self::withToken($token, 'GET', '/api/recipes/fulfillment')['status']);
 	}
 
+	public function testAnAccessTokenCanEditOnlyTheDueDate(): void
+	{
+		self::createStockProduct();
+		$key = ['VICTUAL-API-KEY' => self::$apiKey];
+		$add = self::send('POST', '/api/stock/products/9650/add', $key, ['amount' => 4.75, 'price' => 2, 'best_before_date' => '2032-05-01']);
+		self::assertSame(200, $add['status'], $add['body']);
+		$id = self::Number('SELECT max(id) FROM stock WHERE product_id = 9650');
+		$path = "/api/stock/entry/$id";
+		$token = self::token(self::ALL_SCOPES);
+		$date = ['amount' => 4.75, 'best_before_date' => '2032-05-02'];
+		$state = fn () => self::$db->query("SELECT amount, best_before_date, price, note, (SELECT count(*) FROM stock_log) AS bookings FROM stock WHERE id = $id")->fetch(PDO::FETCH_ASSOC);
+		$before = $state();
+		foreach ([
+			['amount' => 4.75], ['amount' => 0] + $date, ['amount' => 5] + $date,
+			$date + ['price' => null], $date + ['note' => 'hidden'], $date + ['open' => true],
+			$date + ['location_id' => 9650], $date + ['shopping_location_id' => null],
+			$date + ['purchased_date' => '2026-01-01']
+		] as $body)
+		{
+			$refused = self::withToken($token, 'PUT', $path, $body);
+			self::assertSame([403, ''], [$refused['status'], $refused['challenge']], json_encode($body));
+			self::assertSame($before, $state(), 'A refusal must leave the entry and journal alone');
+		}
+		// The sidecar echoes the amount from its preceding GET.
+		$changed = self::withToken($token, 'PUT', $path, $date);
+		self::assertSame(200, $changed['status'], $changed['body']);
+		self::assertSame($date['best_before_date'], $state()['best_before_date']);
+		self::assertSame($before['price'], $state()['price']);
+
+		$edit = self::send('PUT', $path, $key, ['amount' => 2, 'price' => 3, 'note' => 'corrected']);
+		self::assertSame(200, $edit['status'], $edit['body']);
+		$after = $state();
+		self::assertSame([2.0, 3.0, 'corrected'], [(float)$after['amount'], (float)$after['price'], $after['note']]);
+		self::assertSame(403, self::withToken($token, 'PUT', $path, ['best_before_date' => '2032-05-03'] + $date)['status']);
+		self::assertSame($after, $state(), 'A stale sidecar read cannot undo an intervening correction');
+	}
+
 	public function testStockAndShoppingScopesSeparateUndoEditsAndListHeaders(): void
 	{
 		self::assertEqualsCanonicalizing([

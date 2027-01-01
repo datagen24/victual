@@ -184,7 +184,7 @@ The bundles are shown:
 | `victual:read.base` | View the household data you can see in Victual, such as stock, lists and recipes, but not your medication records |
 | `victual:read.medications` | View the medication records you can see in Victual, such as presets and refill dates |
 | `victual:read.all` | View all the household data you can see in Victual, including your medication records |
-| `victual:shopping` | Add, change and remove shopping list items |
+| `victual:shopping` | Add, change and remove shopping lists and their items |
 | `victual:stock` | Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates |
 | `victual:catalog` | Create and edit master data, such as products and locations |
 

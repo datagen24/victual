@@ -59,7 +59,7 @@ to](roles-permissions.md#keycloak-accounts), narrowed by its scopes:
 | `victual:read.medications` | Reading the medication records the user can see: the `GET` routes under `/api/consumption` and `/api/refills` |
 | `victual:read.all` | Both of these |
 | `victual:shopping` | Adding, changing and removing shopping lists and their items |
-| `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and editing a stock entry |
+| `victual:stock` | Purchase, consume, transfer, inventory and open bookings, undoing them, and changing due dates. A stock entry edit must send only `best_before_date` and the unchanged `amount`. |
 | `victual:catalog` | Creating and editing master data, and the external barcode lookup |
 
 These operations also require `victual:read.base` or `victual:read.all`.

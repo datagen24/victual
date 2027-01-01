@@ -146,7 +146,12 @@ resources in the object write table. The token cannot delete master data. The fi
 issues delegated `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
 
 Plan 42 piece 4 gives `victual:shopping` the create, update and delete permissions for
-lists and items. `victual:stock` covers the five booking actions, entry edits and undo.
+lists and items. `victual:stock` covers the five booking actions, due dates and undo.
+
+For `PUT /api/stock/entry/{entryId}`, a token may supply only `best_before_date` and
+the unchanged `amount`. Victual checks the amount after locking the entry. An intervening
+booking that changed the amount causes a refusal, so the client must read the entry again.
+
 A booking or correction needs `victual:read.base` to return its rows. Undo needs only
 `victual:stock`. Neither scope permits thermal printing or product merges.
 `STOCK_PURCHASE` and `STOCK_CONSUME` remain the booking actions even though the hierarchy
