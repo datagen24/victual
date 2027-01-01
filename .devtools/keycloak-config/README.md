@@ -52,8 +52,9 @@ place of its model. It takes about two minutes, one of them waiting until the si
 realm's keys again. For the tokens Keycloak would not issue, it adds a signing key to the realm and
 removes it at the end. It needs:
 
-- Keycloak up, with the realm applied: `. ./env.sh && node ../../deploy/keycloak/reconcile.mjs`.
-  `run.sh` turns on its access log, where the script counts how often the keys are read.
+- Keycloak up, with the realm and browser redirects from
+  [Signing in with a browser](#signing-in-with-a-browser). The script uses
+  `run.sh`'s access log to count how often clients read the keys.
 - A throwaway Victual on `localhost:8080` with `OAUTH_ISSUER` set to
   `http://localhost:8180/realms/victual`, `OAUTH_API_AUDIENCE` to `http://localhost:8080/api`,
   `OAUTH_REGISTRATION_KEY` to any 32 characters and `OAUTH_ASSERTION_FILE` to a file the script
@@ -62,6 +63,9 @@ removes it at the end. It needs:
 - `psql` able to write that Victual's database through the usual `PG*` variables. The script adds
   a linked account and two API keys there, disconnects every app and makes registrations look older.
 - `claude` (Claude Code) on the `PATH`, and `script` from util-linux.
+- Playwright with Chromium and the Victual sign-in settings below. The browser
+  approves a read in Keycloak and disconnects the app in Victual. Its next tool
+  list request must fail while another app can still list tools.
 - The sidecar built (`npm run build` in `mcp/`), or `SIDECAR_COMMAND` set to another way to start it.
 
 ```sh
