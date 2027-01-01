@@ -8,7 +8,10 @@ use Victual\Middleware\BaseMiddleware;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
+use Victual\Services\Labels\LabelWorkerAuthorization;
 use Victual\Services\OAuth\LoginFlow;
+use Victual\Services\OAuth\ServiceAccessTokens;
+use Victual\Services\OAuth\SigningKeysUnavailableException;
 use Victual\Services\OAuth\OAuthSettings;
 use Victual\Services\SessionService;
 use Victual\Services\UsersService;
@@ -65,7 +68,8 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		$this->IsApiRoute = IsApiRoutePath($request->getUri()->getPath());
 		$accessToken = $this->IsApiRoute ? AccessTokenAuthentication::TokenOf($request) : null;
 
-		if ($accessToken !== null && $request->hasHeader($this->AppContainer->get('ApiKeyHeaderName')))
+		$calendarSecret = $routeName === 'calendar-ical' && isset($request->getQueryParams()['secret']);
+		if ($accessToken !== null && ($calendarSecret || $request->hasHeader($this->AppContainer->get('ApiKeyHeaderName'))))
 		{
 			return AccessTokenAuthentication::TwoCredentials($this->ResponseFactory);
 		}
@@ -73,20 +77,28 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 		// Worker routes never inherit browser/admin authentication or development bypasses.
 		if ($routeName !== null && isset(ApiKeyAuthenticator::LABEL_ROUTE_KEY_TYPES[$routeName]) && $routeName !== 'labels-pair')
 		{
-			$authenticator = new ApiKeyAuthenticator($this->AppContainer);
-			$worker = $authenticator->AuthenticateLabelWorker($request);
-			if ($worker === null || UsersService::GetInstance()->IsDisabled((int)$worker['user_id']))
+			$rotation = $routeName === 'labels-rotate';
+			try
 			{
-				$response = $this->ResponseFactory->createResponse(401);
-				$response->getBody()->write(json_encode(['error_message' => 'Unauthorized']));
-				return $response;
+				$worker = $accessToken === null
+					? (new ApiKeyAuthenticator($this->AppContainer))->AuthenticateLabelWorker($request)
+					: ($rotation ? null : ServiceAccessTokens::LabelWorker($accessToken));
 			}
+			catch (SigningKeysUnavailableException $ex)
+			{
+				return JsonBody::WriteRefusal($this->ResponseFactory->createResponse(503), ['error_message' => $ex->getMessage()])
+					->withHeader('Retry-After', '60');
+			}
+
+			if ($worker === null || (!$rotation && !LabelWorkerAuthorization::Allows($routeName, $worker['leaves'])))
+			{
+				$response = JsonBody::WriteRefusal($this->ResponseFactory->createResponse(401), ['error_message' => 'Unauthorized']);
+				return $accessToken === null ? $response : $response->withHeader('WWW-Authenticate', OAuthSettings::Challenge());
+			}
+
+			// Rotation can recover an expired static key. It grants no authority to perform work.
 			define('VICTUAL_AUTHENTICATED', true);
-			if (!defined('VICTUAL_USER_ID'))
-			{
-				define('VICTUAL_USER_ID', (int)$worker['user_id']);
-			}
-			DatabaseService::GetInstance()->SetPrincipal($authenticator->GetPrincipal());
+			DatabaseService::GetInstance()->SetPrincipal($rotation ? null : PrincipalReference::Service((int)$worker['service_credential_id']));
 			return $handler->handle($request->withAttribute('label_worker_id', (int)$worker['worker_id']));
 		}
 
@@ -166,6 +178,12 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 					define('VICTUAL_AUTHENTICATED', false);
 
 					return $authentication->Refusal();
+				}
+
+				if ($user instanceof ServiceAccessTokens)
+				{
+					define('VICTUAL_AUTHENTICATED', true);
+					return $authentication->AuthorizeService($user, $request, $route) ?? $handler->handle($request);
 				}
 
 				// Nobody, not the user: no entry point takes a token yet (ADR-0063 decision 2,

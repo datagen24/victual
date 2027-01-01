@@ -99,7 +99,7 @@ These three carry the line
 `-- @runs-as: application`. `run-tests.sh` runs such a file as the application's own login, against a
 database that [`fixtures/principal.sql`](fixtures/principal.sql) has filled and committed, because a
 superuser passes every check they make. The `usercontext` phase runs them again through a
-transaction-mode PgBouncer. Their fixtures stand in for writers, tokens and service credentials that
+transaction-mode PgBouncer. Their fixtures stand in for writers and delegated tokens that
 do not exist yet, and say so. What needs a second connection or the host's own rules is PHP, in
 `tests/Pgsql/PrincipalTest.php` and `tests/Pgsql/PrincipalPgBouncerTest.php`.
 
@@ -140,6 +140,11 @@ that a custom role holding the household manager's name is left alone.
 The [group tests](group-permissions.sql) check the five leaves in plan 42 piece 11,
 the upgrade comparison for users, roles and keys, and the permissions a member keeps
 when a group or role is removed.
+
+The [service tests](service-packages.sql) check the move from package version
+zero to version one, the new management permission and key rotation. The
+[principal tests](045-principal-context.sql) also exercise service credentials
+and group grants under the application login.
 
 The last block reads `pg_proc` for `IMMUTABLE`
 and `PARALLEL SAFE`, and counts this transaction's table scans in `pg_stat_xact_user_tables` around a
@@ -563,7 +568,10 @@ that is new or changed since 0322 names the issue instead.
 | `victual_auth.record` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_session` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_api_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
-| `victual_auth.establish_special_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `permission_service_seed`, `service_account_seed` | functions | 0334, issue #1111 | `service-packages.sql` |
+| `victual_auth.establish_service`, `victual_auth.add_package_version` | functions | 0334, issue #1111 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `trg_delete_calendar_keys` (trigger `delete_calendar_keys`) | function + trigger | 0334, issue #1111 | `service-packages.sql` |
+| `victual_auth.pin_service_key` (trigger `pin_service_key`) | function + trigger | 0334, issue #1111 | `service-packages.sql`, `045-principal-context.sql` |
 | `victual_auth.current_principal` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.user_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.effective_leaves` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |

@@ -2,6 +2,7 @@
 
 namespace Victual\Services;
 
+use Victual\Controllers\Api\EInvalidApiQuery;
 use Victual\Services\Time\Instant;
 
 /**
@@ -43,12 +44,24 @@ class ApiKeyService extends BaseService
 	const API_KEY_TYPE_LABEL_RENDERER = 'label-renderer';
 	const API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL = 'special-purpose-calendar-ical';
 
+	/** All static service keys use their pinned version. Rotation can still accept an expired backing key. */
+	public const ACTIVE_SERVICE_PIN = "
+		JOIN victual_auth.service_credentials sc ON sc.api_key_id = k.id AND sc.revoked_at IS NULL
+		JOIN victual_auth.service_accounts sa ON sa.id = sc.service_account_id AND sa.revoked_at IS NULL
+		JOIN victual_auth.api_key_types t ON t.key_type = k.key_type AND t.class = 'special' AND t.package = sc.package
+		JOIN victual_auth.package_versions p ON p.package = sc.package AND p.version = sc.version
+			AND NOT EXISTS (SELECT FROM victual_auth.retired_package_versions r WHERE r.package = p.package AND r.version = p.version)
+	";
+
 	/**
 	 * The types a person issues for themselves from the manage-keys screen, and so the types
 	 * accepted in the API key header on ordinary API routes. Each gets a finite expiry and
 	 * can be rotated; none can be read back once created.
 	 */
 	const USER_ISSUED_KEY_TYPES = [self::API_KEY_TYPE_DEFAULT, self::API_KEY_TYPE_MCP];
+
+	/** For a label key, user_id records the provisioner and grants no control over the key. */
+	const USER_MANAGED_KEY_TYPES = [...self::USER_ISSUED_KEY_TYPES, self::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL];
 
 	/**
 	 * A request header naming the one key type the caller's key must have. Optional: a
@@ -247,11 +260,21 @@ class ApiKeyService extends BaseService
 			return null;
 		}
 
-		$apiKeyRow = $this->DB->api_keys()->where('key_type = :1 AND user_id = :2 AND expires > :3', $keyType, VICTUAL_USER_ID, Instant::Now())->fetch();
-
-		if ($apiKeyRow !== null)
+		$active = DatabaseService::GetInstance()->ExecuteCredentialStatement(
+			"SELECT k.api_key FROM api_keys k " . self::ACTIVE_SERVICE_PIN . "
+			 WHERE k.key_type = ? AND k.user_id = ? AND k.expires > ? AND 'CALENDAR_VIEW' = ANY(p.leaves)
+			 ORDER BY k.id LIMIT 1",
+			[$keyType, VICTUAL_USER_ID, Instant::Now()]
+		)->fetchColumn();
+		if ($active !== false)
 		{
-			return $apiKeyRow->api_key;
+			return $active;
+		}
+
+		// Never replace a revoked or narrowed subscription with a full version 1 key.
+		if ($this->DB->api_keys()->where('key_type = :1 AND user_id = :2', $keyType, VICTUAL_USER_ID)->fetch() !== null)
+		{
+			throw new EInvalidApiQuery('The calendar sharing credential is no longer available');
 		}
 
 		return $this->CreateApiKey($keyType);
@@ -290,10 +313,37 @@ class ApiKeyService extends BaseService
 			return null;
 		}
 
+		$calendar = $keyTypes === [self::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL];
+		// Only LabelWorkerCredentialService can validate a worker session.
+		if (!$calendar && array_diff($keyTypes, self::USER_ISSUED_KEY_TYPES) !== [])
+		{
+			return null;
+		}
+
+		// The calendar's six frozen operations predate the individual event reads.
+		// Translate the original names to those exact reads at the credential boundary.
+		// A new permission under the same catalog parent cannot widen a live feed.
+		$sql = $calendar
+			? "SELECT k.*, sc.id AS service_credential_id, array_to_json(ARRAY(
+					SELECT event_read FROM (VALUES
+						('CALENDAR_VIEW', 'CALENDAR_VIEW'),
+						('STOCK_VIEW', 'STOCK_ENTRIES_READ'),
+						('STOCK_VIEW', 'PRODUCTS_READ'),
+						('MEALPLAN_VIEW', 'MEAL_PLAN_ENTRIES_READ'),
+						('MEALPLAN_VIEW', 'MEAL_PLAN_SECTIONS_READ'),
+						('MEALPLAN_VIEW', 'RECIPES_READ'),
+						('BATTERIES_VIEW', 'BATTERIES_READ'),
+						('CHORES_VIEW', 'CHORES_READ'),
+						('TASKS_VIEW', 'TASKS_READ')
+					) AS calendar(operation, event_read)
+					WHERE operation = ANY(p.leaves)
+				)) AS calendar_reads
+				FROM api_keys k " . self::ACTIVE_SERVICE_PIN . "
+				JOIN users u ON u.id = k.user_id AND u.disabled_at IS NULL
+				WHERE k.api_key = ? AND k.expires > ? AND k.key_type = ? AND 'CALENDAR_VIEW' = ANY(p.leaves)"
+			: 'SELECT * FROM api_keys WHERE api_key = ? AND expires > ? AND key_type IN (' . implode(', ', array_fill(0, count($keyTypes), '?')) . ')';
 		$apiKeyRow = DatabaseService::GetInstance()->FetchCredentialRow(
-			'api_keys',
-			'SELECT * FROM api_keys WHERE api_key = ? AND expires > ? AND key_type IN (' . implode(', ', array_fill(0, count($keyTypes), '?')) . ')',
-			[self::StoredValueOf($apiKey, $keyTypes[0]), Instant::Now(), ...array_values($keyTypes)]
+			'api_keys', $sql, [self::StoredValueOf($apiKey, $keyTypes[0]), Instant::Now(), ...array_values($keyTypes)]
 		);
 
 		if ($apiKeyRow === null)

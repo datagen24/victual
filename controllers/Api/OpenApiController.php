@@ -46,7 +46,7 @@ class OpenApiController extends BaseApiController
 	 */
 	private function RenderApiKeysPage(Response $response, int $selectedKeyId, ?string $newApiKey = null, ?string $newApiKeyDescription = null, ?int $rotatedFromId = null, string $newApiKeyType = ApiKeyService::API_KEY_TYPE_DEFAULT)
 	{
-		$apiKeys = $this->DB->api_keys();
+		$apiKeys = $this->DB->api_keys()->where('key_type', ApiKeyService::USER_MANAGED_KEY_TYPES);
 		if (!User::HasPermissions(User::PERMISSION_API_KEYS_READ))
 		{
 			$apiKeys = $apiKeys->where('user_id', VICTUAL_USER_ID);

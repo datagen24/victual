@@ -163,6 +163,19 @@ class OAuthScopes
 		'meal_plan_sections' => self::CATALOG_WRITES,
 	];
 
+	/** Workload reads require an explicit route and a resource with a catalog read gate.
+	 * Keep user-owned records, booking actions and every administration operation out.
+	 * The label routes check their dedicated machine permissions separately.
+	 */
+	public static function AllowsServiceRead(string $method, string $pattern, ?string $entity): bool
+	{
+		return in_array($method, ['GET', 'HEAD'], true)
+			&& in_array($pattern, ['/api/objects/{entity}', '/api/objects/{entity}/{objectId}'], true)
+			&& in_array($entity, ['locations', 'products', 'product_groups', 'product_barcodes', 'quantity_units',
+				'shopping_locations', 'storage_classes', 'quantity_unit_conversions', 'product_substitutions', 'product_location_min_stock'], true)
+			&& isset(EntityReadPolicy::PERMISSIONS[$entity]);
+	}
+
 	/** Reads a token may make whatever its scopes are: they tell the caller about itself. */
 	public const READS_WITHOUT_SCOPE = ['/api/user', '/api/user/capabilities'];
 

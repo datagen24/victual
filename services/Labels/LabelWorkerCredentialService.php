@@ -83,18 +83,21 @@ class LabelWorkerCredentialService extends LabelService
         return $this->Issue($workerId, $ownerId, null, null, ApiKeyService::API_KEY_TYPE_LABEL_RENDERER);
     }
 
-    private function Issue(int $workerId, int $ownerId, ?int $sessionId, ?string $key = null, string $keyType = ApiKeyService::API_KEY_TYPE_LABEL_WORKER): array
+    private function Issue(int $workerId, int $ownerId, ?int $sessionId, ?string $key = null, string $keyType = ApiKeyService::API_KEY_TYPE_LABEL_WORKER, ?int $predecessor = null): array
     {
         $key ??= bin2hex(random_bytes(32));
         $expires = $sessionId === null ? Instant::NEVER : $this->Query('SELECT LEAST(expires_at,CURRENT_TIMESTAMP+make_interval(secs=>?)) FROM label_worker_sessions WHERE id=?', [$this->credentialSeconds,$sessionId])->fetchColumn();
-        $id = (int)$this->Query('INSERT INTO api_keys(api_key,key_hint,user_id,expires,key_type,description) VALUES (?,?,?,?,?,?) RETURNING id', [ApiKeyService::HashKey($key),ApiKeyService::HintFor($key),$ownerId,$expires,$keyType,($keyType===ApiKeyService::API_KEY_TYPE_LABEL_RENDERER?'Label renderer ':'Label worker ').$workerId])->fetchColumn();
+        $id = (int)$this->Query('INSERT INTO api_keys(api_key,key_hint,user_id,expires,key_type,description,rotated_from_id) VALUES (?,?,?,?,?,?,?) RETURNING id', [ApiKeyService::HashKey($key),ApiKeyService::HintFor($key),$ownerId,$expires,$keyType,($keyType===ApiKeyService::API_KEY_TYPE_LABEL_RENDERER?'Label renderer ':'Label worker ').$workerId,$predecessor])->fetchColumn();
         $this->Query('INSERT INTO label_worker_credentials(api_key_id,worker_id,session_id) VALUES (?,?,?)', [$id,$workerId,$sessionId]);
         return ['credential_id' => $id,'credential' => $key,'expires_at' => Instant::ToWire(Instant::ParseStored($expires)),'worker_id' => $workerId];
     }
     public function Authenticate(string $key, bool $rotation = false, string $keyType = ApiKeyService::API_KEY_TYPE_LABEL_WORKER): ?array
     {
-        $sql = "SELECT c.*,k.user_id,k.expires,s.expires_at AS session_expires_at FROM label_worker_credentials c
+        $sql = "SELECT c.*,k.user_id,k.expires,s.expires_at AS session_expires_at,
+          sc.id AS service_credential_id, array_to_json(p.leaves) AS leaves
+   FROM label_worker_credentials c
    JOIN api_keys k ON k.id=c.api_key_id JOIN label_workers w ON w.id=c.worker_id
+   " . ApiKeyService::ACTIVE_SERVICE_PIN . "
    LEFT JOIN label_worker_sessions s ON s.id=c.session_id
    WHERE k.api_key=? AND k.key_type=? AND w.active=1
    AND (c.session_id IS NULL OR (s.revoked_at IS NULL AND s.expires_at>clock_timestamp()))";
@@ -103,7 +106,11 @@ class LabelWorkerCredentialService extends LabelService
             $sql .= ' AND c.consumed_at IS NULL AND k.expires>clock_timestamp()';
         }
         $row = $this->Query($sql, [ApiKeyService::HashKey($key), $keyType])->fetch(\PDO::FETCH_ASSOC);
-        return $row ?: null;
+        if (!$row) {
+            return null;
+        }
+        $row['leaves'] = json_decode($row['leaves'], true, flags: JSON_THROW_ON_ERROR);
+        return $row;
     }
     public function Rotate(string $credential, string $requestId, string $material): array
     {
@@ -134,14 +141,15 @@ class LabelWorkerCredentialService extends LabelService
                 $this->Refuse('material', 'replay_mismatch', 'Replay material differs');
             }
             $key = self::Derive((int)$c['api_key_id'], $requestId, $material);
-            $next = $this->Query('SELECT id,expires FROM api_keys WHERE id=? AND api_key=?', [$c['successor_api_key_id'],ApiKeyService::HashKey($key)])->fetch(\PDO::FETCH_ASSOC);
+            $next = $this->Query('SELECT k.id,k.expires FROM api_keys k ' . ApiKeyService::ACTIVE_SERVICE_PIN . ' WHERE k.id=? AND k.api_key=?', [$c['successor_api_key_id'],ApiKeyService::HashKey($key)])->fetch(\PDO::FETCH_ASSOC);
             if (!$next) {
                 $this->Refuse('credential', 'unauthorized', 'Successor was revoked');
             }
             return ['credential_id' => (int)$next['id'],'credential' => $key,'expires_at' => Instant::ToWire(Instant::ParseStored($next['expires'])),'worker_id' => (int)$c['worker_id']];
         }
         $key = self::Derive((int)$c['api_key_id'], $requestId, $material);
-        $next = $this->Issue((int)$c['worker_id'], (int)$c['user_id'], (int)$c['session_id'], $key);
+        // The insert trigger copies the exact package pin under lock, including reductions.
+        $next = $this->Issue((int)$c['worker_id'], (int)$c['user_id'], (int)$c['session_id'], $key, predecessor: (int)$c['api_key_id']);
         $this->Query('UPDATE label_worker_credentials SET consumed_at=CURRENT_TIMESTAMP,rotation_request_id=?,rotation_material_hash=?,successor_api_key_id=? WHERE api_key_id=?', [$requestId,hash('sha256', hex2bin($material)),$next['credential_id'],$c['api_key_id']]);
         return $next;
     }

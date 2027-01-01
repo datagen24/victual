@@ -236,23 +236,27 @@ echo "\n8. OpenApiController::RotateApiKey()\n";
 
 $pdo->exec("DELETE FROM users WHERE id = 9801");
 $pdo->exec("INSERT INTO users (id, username, password) VALUES (9801, 'apikey-other-user', 'fixture')");
-$otherUsersKey = $service->CreateApiKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'A key owned by another user');
-$otherUsersKeyId = $service->GetApiKeyId($otherUsersKey);
-$pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$otherUsersKeyId]);
+// A key's type and owner are fixed when it is issued.
+$otherKey = static function (string $type, string $description) use ($pdo): array
+{
+	$key = bin2hex(random_bytes(25));
+	$insert = $pdo->prepare("INSERT INTO api_keys (api_key, key_hint, user_id, expires, key_type, description)
+		VALUES (?, ?, 9801, now() + interval '1 day', ?, ?) RETURNING id");
+	$insert->execute([ApiKeyService::StoredValueOf($key, $type), ApiKeyService::HintFor($key), $type, $description]);
+	return [(int)$insert->fetchColumn(), $key];
+};
+[$otherUsersKeyId, $otherUsersKey] = $otherKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'A key owned by another user');
 
 $api = new OpenApiController($container);
 
 $page = static fn () => (string)$api->ApiKeysList(request('GET'), new Response(), [])->getBody();
 check(!str_contains($page(), 'A key owned by another user'), 'a key owner sees only their own keys');
-$pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$calendarId]);
+[, $foreignCalendar] = $otherKey(ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL, 'Other calendar');
 $pdo->exec("INSERT INTO user_permissions (user_id, permission_id) SELECT 9800, id FROM permission_hierarchy WHERE name = 'API_KEYS_READ'");
 $listed = $page();
 check(str_contains($listed, 'A key owned by another user'), 'API_KEYS_READ lists another owner');
-check(!str_contains($listed, $calendarKey), 'metadata access never displays a foreign calendar credential');
-$pdo->prepare('UPDATE api_keys SET user_id = 9800 WHERE id = ?')->execute([$calendarId]);
-$testKey = $service->CreateApiKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'Delegated revocation');
-$testId = $service->GetApiKeyId($testKey);
-$pdo->prepare('UPDATE api_keys SET user_id = 9801 WHERE id = ?')->execute([$testId]);
+check(!str_contains($listed, $foreignCalendar), 'metadata access never displays a foreign calendar credential');
+[$testId] = $otherKey(ApiKeyService::API_KEY_TYPE_DEFAULT, 'Delegated revocation');
 $objects = new \Victual\Controllers\Api\GenericEntityApiController($container);
 $delete = static fn () => $objects->DeleteObject(request('DELETE'), new Response(), ['entity' => 'api_keys', 'objectId' => $testId])->getStatusCode();
 check($delete() === 404, 'listing keys cannot revoke another user key');

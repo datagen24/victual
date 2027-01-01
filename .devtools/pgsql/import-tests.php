@@ -830,6 +830,8 @@ echo PHP_EOL . 'I. Permission comparison on import (ADR-0057 decision 2, migrati
 
 $target = Target($dbName);
 $target->exec("INSERT INTO user_groups (id, name) VALUES (8100, 'prior group')");
+$target->exec("INSERT INTO victual_auth.service_accounts (name) VALUES ('Prior household');
+	INSERT INTO victual_auth.package_versions (package,version,leaves) VALUES ('prior',1,ARRAY['LOCATIONS_READ'])");
 $target->exec("INSERT INTO group_members (group_id, user_id) SELECT 8100, id FROM users WHERE id = 1");
 $target->exec("INSERT INTO group_roles (group_id, role_id) SELECT 8100, id FROM roles WHERE code = 'ADMIN'");
 $target = null;
@@ -860,6 +862,15 @@ foreach (['user_groups', 'group_members', 'group_roles'] as $table)
 	$count = (int)Scalar($target, "SELECT COUNT(*) FROM $table");
 	Check("no old or source group data remains in $table", $count === 0, '0 rows', "$count rows");
 }
+Check('the old household cannot retain workload access', (int)Scalar($target,
+	"SELECT (SELECT count(*) FROM victual_auth.service_accounts WHERE name = 'Prior household')
+	      + (SELECT count(*) FROM victual_auth.package_versions WHERE package = 'prior')") === 0, 'no prior accounts or packages', 'old household');
+Check('the import restores service account management under ADMIN', $resolves(1, 'SERVICE_ACCOUNTS_MANAGE') === 1
+	&& $resolves(8102, 'SERVICE_ACCOUNTS_MANAGE') === 0, 'admin only', 'incorrect service management permission');
+Check('imported calendar keys are pinned to the original service package', (int)Scalar($target,
+	"SELECT count(*) FROM api_keys k LEFT JOIN victual_auth.service_credentials c ON k.id = c.api_key_id
+	WHERE k.key_type = 'special-purpose-calendar-ical' AND (c.version IS DISTINCT FROM 1 OR c.package <> 'special-key/calendar-sharing')") === 0,
+	'no missing or incorrect pins', 'bad pin');
 Check('USERS_READ gives read-only access to groups', $resolves(8101, 'GROUPS_READ') === 1 && $resolves(8101, 'GROUP_MEMBERS_UPDATE') === 0,
 	'1 and 0', $resolves(8101, 'GROUPS_READ') . ' and ' . $resolves(8101, 'GROUP_MEMBERS_UPDATE'));
 foreach (['GROUPS_CREATE', 'GROUPS_READ', 'GROUPS_UPDATE', 'GROUPS_DELETE', 'GROUP_MEMBERS_UPDATE'] as $leaf)

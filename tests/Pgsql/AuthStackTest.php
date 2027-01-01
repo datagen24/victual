@@ -682,6 +682,58 @@ class AuthStackTest extends PgsqlSchemaTestCase
 		self::assertSame(401, $wrongRoute['status'], 'the calendar secret is scoped to the calendar route');
 	}
 
+	public function testCalendarPinsLimitTheFeedAndDoNotElevateAnotherCredential(): void
+	{
+		$subject = 9661;
+		self::createUser($subject, 'calendar-service-subject');
+		self::grantAdmin($subject);
+		$key = self::issueKey($subject, ApiKeyService::API_KEY_TYPE_DEFAULT, '+30 days');
+		$secret = self::issueKey($subject, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL, '+30 days');
+		$feed = '/api/calendar/ical?secret=' . $secret;
+		$header = ['headers' => ['VICTUAL-API-KEY' => $key]];
+		$share = fn () => self::send('GET', '/api/calendar/ical/sharing-link', $header);
+		self::$db->exec("INSERT INTO tasks (name, due_date) VALUES ('calendar-pin-task', CURRENT_DATE)");
+		$all = self::send('GET', $feed);
+		self::assertSame(200, $all['status'], $all['body']);
+		self::assertStringContainsString('calendar-pin-task', $all['body']);
+
+		self::$db->exec("SELECT victual_auth.add_package_version('special-key/calendar-sharing', 2, ARRAY['CALENDAR_VIEW']);
+			UPDATE victual_auth.service_credentials SET version = 2
+			WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = $subject AND key_type = 'special-purpose-calendar-ical')");
+		$narrow = self::send('GET', $feed);
+		self::assertSame(200, $narrow['status'], $narrow['body']);
+		self::assertStringNotContainsString('calendar-pin-task', $narrow['body']);
+		self::assertStringEndsWith($feed, json_decode($share()['body'], true)['url']);
+		self::$db->exec("UPDATE victual_auth.service_credentials SET revoked_at = now()
+			WHERE api_key_id IN (SELECT id FROM api_keys WHERE user_id = $subject AND key_type = 'special-purpose-calendar-ical')");
+		self::assertSame(401, self::send('GET', $feed)['status']);
+		self::assertSame(400, $share()['status'], 'Sharing does not replace a revoked subscription with version 1');
+
+		self::$db->exec("DELETE FROM user_permissions WHERE user_id = $subject");
+		self::assertSame(403, self::send('GET', '/api/calendar/ical?secret=' . self::$calendarKey, $header)['status'],
+			'A valid calendar credential cannot supply a missing grant to the API key in the header');
+	}
+
+	public function testAWorkerNeedsTheRouteLeafEvenWithAValidStaticKey(): void
+	{
+		$credentials = new \Victual\Services\Labels\LabelWorkerCredentialService(self::$db);
+		self::$db->beginTransaction();
+		$key = $credentials->IssueDeclared(self::WORKER_ID, self::ADMIN_USER_ID);
+		self::$db->commit();
+		$apiKeyId = (int)$key['credential_id'];
+		$claim = fn () => self::send('POST', '/api/labels/jobs/claim', [
+			'headers' => ['VICTUAL-API-KEY' => $key['credential']], 'body' => ['limit' => 1]
+		])['status'];
+		self::assertSame(200, $claim());
+		self::$db->exec("SELECT victual_auth.add_package_version('special-key/label-worker', 2, ARRAY['LABEL_WORKER_REGISTER']);
+			UPDATE victual_auth.service_credentials SET version = 2 WHERE api_key_id = $apiKeyId");
+		self::assertSame(401, $claim());
+		self::$db->exec("UPDATE victual_auth.service_credentials SET version = 1 WHERE api_key_id = $apiKeyId");
+		self::assertSame(200, $claim());
+		self::$db->exec("UPDATE victual_auth.service_credentials SET revoked_at = now() WHERE api_key_id = $apiKeyId");
+		self::assertSame(401, $claim());
+	}
+
 	/**
 	 * Issue #803: the calendar secret is read on GET /calendar/ical only. The sibling route
 	 * that hands out the sharing link is an ordinary user operation, so a valid calendar key

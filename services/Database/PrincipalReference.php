@@ -17,10 +17,10 @@ final class PrincipalReference
 	{
 	}
 
-	/** Whether a transaction acts for a user through it. A special-purpose key acts for nobody. */
+	/** Whether a transaction acts for a user through it. A service credential acts for its service account. */
 	public function ActsForAUser(): bool
 	{
-		return $this->EntryPoint !== 'establish_special_key';
+		return $this->EntryPoint !== 'establish_service';
 	}
 
 	/** A row of sessions. */
@@ -35,9 +35,9 @@ final class PrincipalReference
 		return new self('establish_api_key', $id);
 	}
 
-	/** A row of api_keys with a special-purpose type: a calendar feed's or a label workload's. */
-	public static function SpecialKey(int $id): self
+	/** A row of victual_auth.service_credentials, independent of any backing API key id. */
+	public static function Service(int $id): self
 	{
-		return new self('establish_special_key', $id);
+		return new self('establish_service', $id);
 	}
 }

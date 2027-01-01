@@ -10,7 +10,7 @@
 -- one (the rule migration 0304 states). The caller keeps the value and hands it to
 -- permission_upgrade_assert(); both run inside one transaction, so a refusal still rolls
 -- back the whole change.
-CREATE OR REPLACE FUNCTION permission_snapshot_record(kinds TEXT[] DEFAULT ARRAY['user', 'role', 'api_key'])
+CREATE OR REPLACE FUNCTION permission_snapshot_record(kinds TEXT[] DEFAULT ARRAY['user', 'role', 'api_key', 'service_key', 'service_credential'])
 RETURNS JSONB
 LANGUAGE sql STABLE AS $fn$
 	WITH s AS (SELECT * FROM permission_principal_sets() WHERE principal_kind = ANY (kinds))

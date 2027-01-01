@@ -4,6 +4,7 @@ namespace Victual\Tests\Pgsql;
 
 use PDO;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\BatteriesService;
 use Victual\Services\CalendarService;
@@ -63,7 +64,7 @@ class PrincipalTest extends PgsqlSchemaTestCase
 
 	private static function Leaves(string $keyType): array
 	{
-		$read = self::MigratorPdo()->prepare('SELECT unnest(p.leaves) FROM victual_auth.api_key_types t JOIN victual_auth.package_versions p ON p.package = t.package AND p.version = 0 WHERE t.key_type = ? ORDER BY 1');
+		$read = self::MigratorPdo()->prepare('SELECT unnest(p.leaves) FROM victual_auth.api_key_types t JOIN victual_auth.package_versions p ON p.package = t.package AND p.version = 1 WHERE t.key_type = ? ORDER BY 1');
 		$read->execute([$keyType]);
 
 		return $read->fetchAll(PDO::FETCH_COLUMN);
@@ -98,6 +99,7 @@ class PrincipalTest extends PgsqlSchemaTestCase
 
 	public function testALabelKeysPackageIsWhatItsRoutesAllow(): void
 	{
+		$this->assertSame(self::LABEL_ROUTE_LEAVES, LabelWorkerAuthorization::ROUTE_LEAVES);
 		$expected = [];
 
 		foreach (LabelWorkerAuthorization::ROUTE_KEY_TYPES as $route => $keyTypes)
@@ -119,6 +121,9 @@ class PrincipalTest extends PgsqlSchemaTestCase
 
 		foreach ($expected as $keyType => $leaves)
 		{
+			$keys = ApiKeyService::GetInstance();
+			$key = $keys->CreateApiKey($keyType);
+			$this->assertFalse($keys->IsValidApiKey($key, $keyType), 'Worker keys are accepted only with their worker binding');
 			$this->assertEqualsCanonicalizing(array_keys($leaves), self::Leaves($keyType), $keyType);
 		}
 	}
@@ -151,6 +156,25 @@ class PrincipalTest extends PgsqlSchemaTestCase
 		}
 
 		$this->assertContains('CALENDAR_VIEW', $package, 'what the feed\'s route itself asks for');
+
+		$keyType = ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL;
+		$keys = ApiKeyService::GetInstance();
+		$key = $keys->FindValidApiKey($keys->GetOrCreateApiKey($keyType), [$keyType]);
+		$reads = json_decode($key->calendar_reads, true, flags: JSON_THROW_ON_ERROR);
+		$this->assertEqualsCanonicalizing([
+			'CALENDAR_VIEW', 'STOCK_ENTRIES_READ', 'PRODUCTS_READ', 'TASKS_READ', 'BATTERIES_READ',
+			'CHORES_READ', 'MEAL_PLAN_ENTRIES_READ', 'MEAL_PLAN_SECTIONS_READ', 'RECIPES_READ'
+		], $reads);
+		try
+		{
+			$this->assertSame($everything, self::EventTypesFor(['ADMIN'], $reads));
+			$this->assertSame(['task'], self::EventTypesFor(['TASKS_READ'], $reads), 'A feed cannot expose more than its subject can read');
+			$this->assertSame([], self::EventTypesFor(['ADMIN'], ['CALENDAR_VIEW']), 'An administrator cannot widen the package');
+		}
+		finally
+		{
+			User::ResetCredentialCeilingForTest();
+		}
 	}
 
 	private static function SeedCalendar(): void
@@ -169,12 +193,16 @@ class PrincipalTest extends PgsqlSchemaTestCase
 	}
 
 	/** @return string[] The kinds of event user 9000 is shown while holding exactly $permissions */
-	private static function EventTypesFor(array $permissions): array
+	private static function EventTypesFor(array $permissions, ?array $reads = null): array
 	{
 		self::Pdo()->exec('DELETE FROM user_permissions WHERE user_id = 9000');
 		$grant = self::Pdo()->prepare('INSERT INTO user_permissions (user_id, permission_id) SELECT 9000, id FROM permission_hierarchy WHERE name = ?');
 		array_walk($permissions, fn ($permission) => $grant->execute([$permission]));
 		self::ResetSchemaBoundState();
+		if ($reads !== null)
+		{
+			User::LimitCredentialTo($reads, false);
+		}
 
 		$types = array_values(array_unique(array_column(CalendarService::GetInstance()->GetEvents(), 'event_type')));
 		sort($types);

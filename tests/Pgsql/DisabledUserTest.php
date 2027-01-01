@@ -158,7 +158,6 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 			'session' => [fn() => ['GET', '/api/user', ['cookie' => self::Session(self::TARGET)]], 200],
 			'API key' => [fn() => ['GET', '/api/user', self::WithKey(self::Key(self::TARGET))], 200],
 			'calendar key' => [fn() => ['GET', '/api/calendar/ical?secret=' . self::Key(self::TARGET, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL), []], 200],
-			'label worker credential' => [fn() => ['POST', '/api/labels/jobs/claim', self::WithKey(self::WorkerCredential(self::TARGET), ['body' => ['limit' => 1]])], 200],
 			'proxy identity' => [fn() => ['GET', '/api/user', ['server' => ['REMOTE_USER' => 'disable-target'], 'settings' => $proxy]], 200],
 			'API key behind the proxy' => [fn() => ['GET', '/api/user', self::WithKey(self::Key(self::TARGET), ['server' => ['REMOTE_USER' => 'disable-target'], 'settings' => $proxy])], 200],
 		];
@@ -180,6 +179,38 @@ class DisabledUserTest extends PgsqlSchemaTestCase
 
 		self::MarkDisabled(self::TARGET, false);
 		self::assertSame($enabledStatus, self::Send(...$arguments)['status']);
+	}
+
+	public function testAWorkerSurvivesDisablingAndDeletingItsProvisionerUntilTheCredentialIsRevoked(): void
+	{
+		$key = self::WorkerCredential(self::TARGET);
+		$call = fn () => self::Send('POST', '/api/labels/jobs/claim', self::WithKey($key, ['body' => ['limit' => 1]]))['status'];
+		self::assertSame(200, $call());
+		self::MarkDisabled(self::TARGET);
+		self::assertSame(200, $call());
+		self::$db->exec('DELETE FROM users WHERE id = ' . self::TARGET);
+		self::assertSame(200, $call());
+		// A new person with the same id cannot even list or delete the service key.
+		self::$db->exec("INSERT INTO users (id, username, password) VALUES (" . self::TARGET . ", 'new-user', 'fixture')");
+		$id = self::$db->query("SELECT id FROM api_keys WHERE key_type = 'label-worker'")->fetchColumn();
+		$page = self::Send('GET', '/manageapikeys', ['cookie' => self::Session(self::TARGET)]);
+		self::assertSame(200, $page['status']);
+		self::assertStringNotContainsString('data-apikey-id="' . $id . '"', $page['body']);
+		self::assertSame(404, self::Send('DELETE', '/api/objects/api_keys/' . $id, self::WithKey(self::Key(self::TARGET)))['status']);
+		self::assertSame(200, $call());
+
+		self::$db->prepare('UPDATE victual_auth.service_credentials SET revoked_at = now() WHERE api_key_id = ?')->execute([$id]);
+		self::assertSame(401, $call());
+	}
+
+	public function testReusingADeletedCalendarSubjectIdCannotReviveTheFeed(): void
+	{
+		$path = '/api/calendar/ical?secret=' . self::Key(self::TARGET, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL);
+		self::assertSame(200, self::Send('GET', $path)['status']);
+		self::$db->exec('DELETE FROM users WHERE id = ' . self::TARGET);
+		self::$db->exec("INSERT INTO users (id, username, password) VALUES (" . self::TARGET . ", 'new-user', 'fixture')");
+		self::assertSame(401, self::Send('GET', $path)['status']);
+		self::assertSame(0, (int)self::$db->query('SELECT count(*) FROM api_keys WHERE user_id = ' . self::TARGET)->fetchColumn());
 	}
 
 	/** A right password is answered and counted exactly as a wrong one, and opens no session. */

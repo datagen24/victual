@@ -9,7 +9,11 @@
 -- and real savepoints, so it is not inside one transaction, and a statement that must fail outside
 -- a savepoint turns ON_ERROR_STOP off around itself.
 
-SELECT plan(104);
+SELECT plan(115);
+
+CREATE FUNCTION pg_temp.credential(key_id INTEGER) RETURNS INTEGER LANGUAGE sql AS $$
+	SELECT id FROM victual_auth.service_credentials WHERE api_key_id = key_id
+$$;
 
 CREATE FUNCTION pg_temp.actor() RETURNS TEXT LANGUAGE sql AS $$
 	SELECT concat_ws(' ', principal_type, credential_id, 'user=' || user_id, 'subject=' || subject_user_id, 'service=' || service_account_id)
@@ -45,8 +49,8 @@ SELECT is(pg_temp.actor(), 'user_session 9011 user=9001', 'once: a session estab
 SELECT throws_ok('SELECT victual_auth.establish_session(9012)', 'VC002', NULL, 'once: another user is refused');
 SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, 'once: the same session is refused');
 SELECT throws_ok('SELECT victual_auth.establish_api_key(9021)', 'VC002', NULL, 'once: a key is refused');
-SELECT throws_ok('SELECT victual_auth.establish_special_key(9034)', 'VC002', NULL, 'once: a special-purpose key is refused');
-SELECT throws_ok($$SELECT fixture_establish('service', NULL, 7, 1, '{STOCK_VIEW}')$$, 'VC002', NULL, 'once: a service is refused');
+SELECT throws_ok('SELECT victual_auth.establish_service(pg_temp.credential(9034))', 'VC002', NULL, 'once: a special-purpose key is refused');
+SELECT throws_ok('SELECT victual_auth.establish_service(pg_temp.credential(9032))', 'VC002', NULL, 'once: a service is refused');
 SELECT throws_ok($$SELECT fixture_establish('user_token', 9001, NULL, 1, NULL)$$, 'VC002', NULL, 'once: a token is refused');
 SELECT is(pg_temp.actor(), 'user_session 9011 user=9001', 'once: the principal is still the first one');
 COMMIT;
@@ -143,7 +147,7 @@ FROM (VALUES ('9013', 'a disabled user''s'), ('9014', 'an expired one'), ('9015'
 SELECT throws_ok(format('SELECT victual_auth.establish_api_key(%s)', id), 'VC004', NULL, 'key: ' || why || ' is refused')
 FROM (VALUES (9024, 'an expired one'), (9025, 'a disabled user''s'), (9999, 'a missing one'), (9026, 'an unregistered type'),
 	(9031, 'a calendar key'), (9032, 'a label worker''s'), (9033, 'a label verifier''s'), (9034, 'a label renderer''s')) AS v(id, why);
-SELECT throws_ok(format('SELECT victual_auth.establish_special_key(%s)', id), 'VC004', NULL, 'special-purpose key: ' || why || ' is refused')
+SELECT throws_ok(format('SELECT victual_auth.establish_service(pg_temp.credential(%s))', id), 'VC004', NULL, 'special-purpose key: ' || why || ' is refused')
 FROM (VALUES (9035, 'an expired one'), (9036, 'a disabled user''s'), (9999, 'a missing one'), (9026, 'an unregistered type'),
 	(9021, 'a user''s regular key'), (9022, 'a user''s MCP key'), (9037, 'one rotated away'), (9038, 'one whose pairing was revoked'),
 	(9039, 'one whose pairing ran out'), (9040, 'an inactive worker''s')) AS v(id, why);
@@ -201,20 +205,60 @@ SELECT is(pg_temp.leaves(), ARRAY['STOCK_VIEW'], 'token: a leaf its user lacks i
 SELECT is(victual_auth.holds('STOCK_PURCHASE'), false, 'token: nor for holds()');
 COMMIT;
 BEGIN;
-SELECT fixture_establish('service', NULL, 7, 1, '{STOCK_PURCHASE}');
-SELECT is(pg_temp.actor(), 'service 1 service=7', 'service: it has no user');
+SELECT throws_ok($$SELECT victual_auth.add_package_version('p42', 1, '{SERVICE_ACCOUNTS_MANAGE}')$$,
+	'23514', NULL, 'service: the version writer rejects management');
+SELECT throws_ok($$SELECT victual_auth.add_package_version('p42', 1, '{STOCK_VIEW}')$$,
+	'23514', NULL, 'service: a bundle must first be expanded');
+SELECT throws_ok($$SELECT victual_auth.add_package_version('special-key/label-worker', 2, '{STOCK_PURCHASE}')$$,
+	'23514', NULL, 'service: a typed package cannot acquire another operation');
+SELECT throws_ok($$SELECT victual_auth.add_package_version('special-key/calendar-sharing', 2, '{STOCK_VIEW}')$$,
+	'23514', NULL, 'service: a calendar package must still authorize the feed');
+SELECT victual_auth.add_package_version('p42', 1, '{STOCK_PURCHASE}');
+SELECT throws_ok($$SELECT victual_auth.add_package_version('p42', 1, '{PRODUCTS_READ}')$$,
+	'23505', NULL, 'service: an existing version cannot be replaced');
+INSERT INTO victual_auth.service_accounts (name) VALUES ('principal-client') RETURNING id AS account_id \gset
+INSERT INTO victual_auth.service_credentials (service_account_id, issuer, client_id, subject, package, version)
+	VALUES (:account_id, 'https://issuer.example', 'test-client', 'test-subject', 'p42', 1)
+	RETURNING id AS credential_id \gset
+SELECT victual_auth.establish_service(:credential_id);
+SELECT is(pg_temp.actor(), 'service ' || :credential_id || ' service=' || :account_id, 'service: it has no user');
 SELECT is(pg_temp.leaves(), ARRAY['STOCK_PURCHASE'], 'service: it holds its package''s leaves and no administrator''s');
 SELECT ok(victual_auth.holds('STOCK_PURCHASE') AND NOT victual_auth.holds('ADMIN') AND NOT victual_auth.holds('STOCK_VIEW'), 'service: holds() agrees');
 SELECT lives_ok($$SELECT fixture_note_add('service')$$, 'service: it can write what its package allows');
 SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, 'service: it cannot become a user');
 COMMIT;
-SELECT is((SELECT array_agg(DISTINCT service_account_id || coalesce(' ' || user_id, '')) FROM fixture_notes WHERE body = 'service'), ARRAY['7'], 'service: its write names the service account and no user');
+SELECT is((SELECT array_agg(DISTINCT service_account_id || coalesce(' ' || user_id, '')) FROM fixture_notes WHERE body = 'service'), ARRAY[:'account_id'], 'service: its write names the service account and no user');
+BEGIN;
+UPDATE victual_auth.service_credentials SET revoked_at = now() WHERE id = :credential_id;
+SELECT throws_ok(format('SELECT victual_auth.establish_service(%s)', :credential_id),
+	'VC004', NULL, 'service: a revoked credential cannot act');
+ROLLBACK;
+UPDATE victual_auth.service_accounts SET revoked_at = now() WHERE id = :account_id;
+SELECT throws_ok(format('SELECT victual_auth.establish_service(%s)', :credential_id),
+	'VC004', NULL, 'service: a revoked account cannot act');
+
+-- A management leaf may reach a user through a group. The fast and full
+-- SQL permission checks must agree before and after removal.
+BEGIN;
+INSERT INTO user_groups (name) VALUES ('service managers') RETURNING id AS group_id \gset
+INSERT INTO group_roles (group_id, role_id) SELECT :group_id, id FROM roles WHERE code = 'ADMIN';
+INSERT INTO group_members (group_id, user_id) VALUES (:group_id, 9002);
+SELECT victual_auth.establish_session(9012);
+SELECT ok(victual_auth.holds('SERVICE_ACCOUNTS_MANAGE') AND 'SERVICE_ACCOUNTS_MANAGE' = ANY(pg_temp.leaves()),
+	'group: both grant checks grant service management');
+DELETE FROM group_members WHERE group_id = :group_id;
+SELECT ok(NOT victual_auth.holds('SERVICE_ACCOUNTS_MANAGE') AND NOT 'SERVICE_ACCOUNTS_MANAGE' = ANY(pg_temp.leaves()),
+	'group: both revoke it when membership ends');
+ROLLBACK;
 
 -- Special-purpose keys ------------------------------------------------------------------------------
 
 BEGIN;
-SELECT victual_auth.establish_special_key(9031);
-SELECT is(pg_temp.actor(), 'special_key 9031 subject=9001', 'calendar key: nobody is acting, and its owner is the subject');
+SELECT victual_auth.establish_service(pg_temp.credential(9031));
+SELECT is(pg_temp.actor(), (SELECT 'service ' || id || ' service=' || service_account_id FROM victual_auth.service_credentials WHERE api_key_id = 9031),
+	'calendar key: only the service acts');
+SELECT is(to_regprocedure('victual_auth.establish_special_key(integer)'), NULL::regprocedure, 'the version zero entry point is retired');
+SELECT throws_ok('SELECT victual_auth.establish_service(-1)', 'VC004', NULL, 'a missing service credential is refused');
 SELECT is(pg_temp.leaves(), ARRAY['BATTERIES_VIEW', 'CALENDAR_VIEW', 'CHORES_VIEW', 'MEALPLAN_VIEW', 'STOCK_VIEW', 'TASKS_VIEW'], 'calendar key: it reads what a feed shows');
 SELECT is_empty($$SELECT name FROM permission_hierarchy WHERE victual_auth.holds(name) IS DISTINCT FROM (name = ANY ((SELECT pg_temp.leaves())::TEXT[]))$$,
 	'calendar key: and nothing else its owner, an administrator, holds');
@@ -222,17 +266,17 @@ SELECT throws_ok($$SELECT fixture_note_add('calendar')$$, '42501', NULL, 'calend
 SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, 'calendar key: it cannot become its owner');
 COMMIT;
 BEGIN;
-SELECT victual_auth.establish_special_key(9032);
+SELECT victual_auth.establish_service(pg_temp.credential(9032));
 SELECT is(pg_temp.leaves(), ARRAY['LABEL_ARTIFACT_BYTES_READ', 'LABEL_ATTEMPTS_CLAIM', 'LABEL_ATTEMPTS_HEARTBEAT', 'LABEL_ATTEMPTS_REPORT',
 	'LABEL_ATTEMPT_EVIDENCE_REPORT', 'LABEL_PRINTER_STATUS_REPORT', 'LABEL_WORKER_REGISTER'], 'worker key: its package');
 SELECT is_empty('SELECT name FROM permission_hierarchy WHERE victual_auth.holds(name)', 'worker key: nothing a user could hold');
 COMMIT;
 BEGIN;
-SELECT victual_auth.establish_special_key(9033);
+SELECT victual_auth.establish_service(pg_temp.credential(9033));
 SELECT is(pg_temp.leaves(), ARRAY['LABEL_ATTEMPT_EVIDENCE_REPORT'], 'verifier key: its package');
 COMMIT;
 BEGIN;
-SELECT victual_auth.establish_special_key(9034);
+SELECT victual_auth.establish_service(pg_temp.credential(9034));
 SELECT is(pg_temp.leaves(), ARRAY['LABEL_ASSET_BYTES_READ', 'LABEL_RENDER_FAILURES_REPORT', 'LABEL_RENDER_REQUESTS_CLAIM', 'LABEL_RENDER_RESULTS_ATTACH'], 'renderer key: its package');
 SELECT is_empty('SELECT name FROM permission_hierarchy WHERE victual_auth.holds(name)', 'renderer key: nothing a user could hold');
 COMMIT;

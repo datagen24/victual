@@ -67,7 +67,7 @@ the custom-format dump contains the schema, so pre-created tables cause "relatio
 exists" errors.
 
 ```
-pg_restore -l victual.dump | grep -Ev ' DEFAULT ACL | victual_(auth|access|stock|household|catalog|labels|events)_owner$' > restore-list.txt
+pg_restore -l victual.dump | grep -Ev ' DEFAULT ACL | victual_(auth|access|stock|household|catalog|labels|events)_owner$| TRIGGER public api_keys pin_service_key ' > restore-list.txt
 pg_restore --exit-on-error -L restore-list.txt -h <DB_HOST> -p <DB_PORT> -U victual_migrate -d <DB_NAME> victual.dump
 ```
 
@@ -82,6 +82,10 @@ From migration 324 on it also leaves out the functions that belong to the seven 
 not create anything outside a migration, so the restore would stop with "permission denied for schema
 victual_auth". The migrator, which you run next, creates them from its own files. If the deployment
 uses other role names, use those in the expression.
+
+From migration 334 on, the list also omits the `pin_service_key` trigger on `api_keys`.
+The trigger calls `victual_auth.pin_service_key()`, one of the omitted functions.
+The migrator recreates the function and then the trigger.
 
 Without `roles.sql`, the restore stops with "must be owner of schema
 public". As `victual_app`, it stops with "permission denied for schema public". The

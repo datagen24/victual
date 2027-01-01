@@ -38,7 +38,7 @@ class LocaleMiddleware extends BaseMiddleware
 		}
 
 		// Prefer user setting
-		if (defined('VICTUAL_AUTHENTICATED') && VICTUAL_AUTHENTICATED)
+		if (defined('VICTUAL_AUTHENTICATED') && VICTUAL_AUTHENTICATED && defined('VICTUAL_USER_ID'))
 		{
 			$locale = UsersService::GetInstance()->GetUserSetting(VICTUAL_USER_ID, 'locale');
 			if (isset($locale) && !empty($locale))

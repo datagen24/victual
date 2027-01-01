@@ -6,3 +6,4 @@
 # The release that deletes an object's file adds its line here, and the migrate step then drops the
 # object. A file deleted without a line stops the build and the migrate step. A line may go
 # once its release is older than the oldest one the upgrade path supports.
+function:victual_auth.establish_special_key 0334

@@ -9,6 +9,9 @@ use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PrincipalNotEstablishedError;
 use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
+use Victual\Services\Labels\LabelValidationException;
+use Victual\Services\Labels\LabelWorkerAuthorization;
+use Victual\Services\Labels\LabelWorkerCredentialService;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\ProvisionedDatabase;
@@ -92,25 +95,47 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 		$this->assertSame([['principal_type' => 'user_api_key', 'user_id' => self::ADMIN, 'subject_user_id' => null, 'credential_id' => self::KEY]], self::Principals());
 	}
 
-	/** The key acts for nobody, and rotating it, which an expired one may also do, establishes nothing. */
-	public function testALabelWorkersKeyIsASpecialKeyExceptWhereItIsRotated(): void
+	/** Rotation accepts an expired key, so it never establishes a service principal. */
+	public function testALabelWorkersKeyActsForTheServiceExceptWhereItIsRotated(): void
 	{
 		self::Pdo()->exec('INSERT INTO label_workers (id, name, configuration_mode, active) VALUES (' . self::WORKER . ", 'request-worker', 'declared', 1)");
 		self::Pdo()->beginTransaction();
-		$issued = (new \Victual\Services\Labels\LabelWorkerCredentialService(self::Pdo()))->IssueDeclared(self::WORKER, self::ADMIN);
+		$issued = (new LabelWorkerCredentialService(self::Pdo()))->IssueDeclared(self::WORKER, self::ADMIN);
 		self::Pdo()->commit();
 		$headers = ['headers' => ['VICTUAL-API-KEY' => $issued['credential']]];
 
 		$response = self::Send('POST', '/api/labels/jobs/claim', $headers + ['body' => ['worker_id' => self::WORKER]]);
 		$this->assertSame(200, $response['status'], $response['body']);
 		[$principal] = self::Principals();
-		$this->assertSame(['special_key', null, self::ADMIN], [$principal['principal_type'], $principal['user_id'], $principal['subject_user_id']]);
+		$binding = self::Pdo()->query('SELECT id, service_account_id FROM victual_auth.service_credentials WHERE api_key_id = ' . (int)$issued['credential_id'])->fetch(PDO::FETCH_ASSOC);
+		$this->assertSame(['principal_type' => 'service', 'user_id' => null, 'subject_user_id' => null, 'credential_id' => $binding['id']], $principal);
+		$this->assertSame($binding['service_account_id'], self::MigratorPdo()->query('SELECT service_account_id FROM victual_auth.principal_context')->fetchColumn());
 		$this->tearDown();
 
 		$response = self::Send('POST', '/api/labels/credentials/rotate', $headers + ['body' => (object)[]]);
 		$this->assertLessThan(500, $response['status'], $response['body']);
 		$this->assertNotSame(401, $response['status'], $response['body']);
 		$this->assertSame([], self::Principals());
+	}
+
+	public function testAWorkerLosesAPermissionBetweenAuthenticationAndItsTransaction(): void
+	{
+		$pdo = self::Pdo();
+		$worker = (int)$pdo->query("INSERT INTO label_workers (name, configuration_mode) VALUES ('race-worker', 'declared') RETURNING id")->fetchColumn();
+		$keys = new LabelWorkerCredentialService($pdo);
+		$pdo->beginTransaction();
+		$issued = $keys->IssueDeclared($worker, self::ADMIN);
+		$pdo->commit();
+		$identity = $keys->Authenticate($issued['credential']);
+		$this->assertTrue(LabelWorkerAuthorization::Allows('labels-claim', $identity['leaves']));
+
+		$database = DatabaseService::GetInstance();
+		$database->SetPrincipal(PrincipalReference::Service((int)$identity['service_credential_id']));
+		$pdo->exec("SELECT victual_auth.add_package_version('special-key/label-worker', 2, ARRAY['LABEL_WORKER_REGISTER'])");
+		$pdo->prepare('UPDATE victual_auth.service_credentials SET version = 2 WHERE id = ?')->execute([$identity['service_credential_id']]);
+		$this->expectException(LabelValidationException::class);
+		$this->expectExceptionMessage('The service package does not allow this operation');
+		$database->InTransaction(fn () => (new LabelWorkerAuthorization($pdo))->Authorize('labels-claim', $worker));
 	}
 
 	/** Neither presents a credential of its own, so the host keeps a session for the user, one of each kind. */
@@ -345,7 +370,7 @@ class RequestPrincipalTest extends PgsqlSchemaTestCase
 	{
 		return [
 			'a session that is gone' => [PrincipalReference::Session(999999), 401],
-			'an API key given as a special key' => [PrincipalReference::SpecialKey(self::KEY), 401],
+			'a service credential that is gone' => [PrincipalReference::Service(999999), 401],
 			'an API key that is gone' => [PrincipalReference::ApiKey(999999), 401]
 		];
 	}
