@@ -942,7 +942,7 @@ class AuthStackTest extends PgsqlSchemaTestCase
 			self::assertSame(400, self::send('POST', $objects, $key + ['body' => ['user_id' => self::ADMIN_USER_ID]])['status'], $entity);
 			self::assertSame(400, self::send('PUT', "$objects/$id", $key + ['body' => ['scoped' => 0]])['status'], $entity);
 		}
-		foreach (['/manageapikeys/new', "/manageapikeys/$sibling/rotate"] as $page)
+		foreach (['/manageapikeys/new', "/manageapikeys/$sibling/rotate", "/manageapikeys/$sibling/replace"] as $page)
 		{
 			$response = self::send('POST', $page, $key);
 			self::assertSame(302, $response['status'], $page);
