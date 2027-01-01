@@ -111,6 +111,10 @@ and OAuth grants. You can see your own credential IDs. For other accounts,
 `API_KEYS_READ` shows key IDs and `AUTH_AUDIT_VIEW` shows grant IDs.
 The preview omits users whose access stays the same. You can also preview
 changes to an existing role's permissions if you can read the affected accounts.
+
+The key count includes active calendar links when the change affects
+`CALENDAR_VIEW` or an event read allowed by the link's package version.
+The OAuth count excludes grants for clients without an active registration.
 OAuth tokens only gain access within their scopes. They cannot manage or read groups.
 
 | Task | Permissions |
