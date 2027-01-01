@@ -512,6 +512,32 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		$mapping->RequireBooleanPayload([['ok' => false, 'code' => $code, 'context' => $context, 'payload' => null]], true);
 	}
 
+	#[DataProvider('conversionCreateAndUpdateRefusals')]
+	public function testBarcodeConversionRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
+	{
+		$mapping = DomainResult::ForBarcodeConversion(self::$db);
+		try
+		{
+			$mapping->RequireBooleanPayload([['ok' => false, 'code' => $code, 'context' => json_encode((object)$context, JSON_THROW_ON_ERROR), 'payload' => null]], true);
+			self::fail('The database refused the barcode conversion');
+		}
+		catch (DomainRefusal $refusal)
+		{
+			self::assertConversionRefusal($refusal, $subject);
+		}
+	}
+
+	#[TestWith(['VQ954', '{"from_unit":"Cup"}'])]
+	#[TestWith(['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":"0"}'])]
+	#[TestWith(['VQ001', '{}'])]
+	public function testBarcodeConversionRejectsAnInvalidRefusal(string $code, string $context): void
+	{
+		$mapping = DomainResult::ForBarcodeConversion(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireEntityId([['ok' => false, 'code' => $code, 'context' => $context, 'payload' => null]]);
+	}
+
 	public static function invalidConversionDeleteResults(): array
 	{
 		return [
@@ -590,7 +616,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 	#[TestWith(['VQ953'])]
 	#[TestWith(['VQ954'])]
 	#[TestWith(['VQ955'])]
-	public function testConversionCreateAndUpdateRequireEveryVersionOneEntry(string $code): void
+	public function testConversionWritesWithAFactorRequireEveryVersionOneEntry(string $code): void
 	{
 		$db = self::MigratorPdo();
 		$db->beginTransaction();
@@ -602,6 +628,8 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 					FROM victual_auth.error_registry WHERE version = 1 AND code IN ('VQ952', 'VQ953', 'VQ954', 'VQ955')");
 			$create = DomainResult::ForConversionCreate($db);
 			$update = DomainResult::ForConversionUpdate($db);
+			$barcode = DomainResult::ForBarcodeConversion($db);
+			self::assertSame(0, $barcode->RequireEntityId([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '0']]));
 			self::assertSame(0, $create->RequireEntityId([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '0']]));
 			$update->RequireBooleanPayload([['ok' => true, 'code' => null, 'context' => '{}', 'payload' => 'true']], true);
 			$db->prepare('DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = ?')->execute([$code]);
@@ -609,7 +637,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			{
 				DomainResult::ForConversionDelete($db);
 			}
-			foreach ([DomainResult::ForConversionCreate(...), DomainResult::ForConversionUpdate(...)] as $loadMapping)
+			foreach ([DomainResult::ForConversionCreate(...), DomainResult::ForConversionUpdate(...), DomainResult::ForBarcodeConversion(...)] as $loadMapping)
 			{
 				try
 				{
@@ -647,6 +675,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			$delete = DomainResult::ForConversionDelete($db);
 			$create = DomainResult::ForConversionCreate($db);
 			$update = DomainResult::ForConversionUpdate($db);
+			$barcode = DomainResult::ForBarcodeConversion($db);
 			$db->exec("DO \$\$ BEGIN RAISE EXCEPTION 'Conversion diagnostic' USING ERRCODE = '$sqlstate'; END \$\$");
 			self::fail('The statement should raise a database error');
 		}
@@ -656,6 +685,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 			self::assertSame($expected, $delete->ForException($exception));
 			self::assertSame($expected, $create->ForException($exception));
 			self::assertSame($expected, $update->ForException($exception));
+			self::assertSame($expected, $barcode->ForException($exception));
 		}
 		finally
 		{

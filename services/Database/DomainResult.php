@@ -65,6 +65,12 @@ final class DomainResult
 			backstopOperation: 'quantity_unit_conversion.update');
 	}
 
+	public static function ForBarcodeConversion(PDO $database): self
+	{
+		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR + self::CONVERSION_CHAIN_ERRORS, 400, null,
+			backstopOperation: 'barcode_lookup.conversion');
+	}
+
 	public static function ForConversionDelete(PDO $database): self
 	{
 		return self::ForValidation($database, self::CONVERSION_CHAIN_ERRORS, 400, null,
