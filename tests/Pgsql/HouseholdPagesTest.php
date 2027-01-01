@@ -11,6 +11,7 @@ use Slim\Psr7\Factory\StreamFactory;
 use Victual\Services\ApplicationService;
 use Victual\Services\TasksService;
 use Victual\Services\Time\Instant;
+use Victual\Services\UsersService;
 use Victual\Controllers\BatteriesController;
 use Victual\Controllers\Api\RolesApiController;
 use Victual\Controllers\Api\UsersApiController;
@@ -26,6 +27,7 @@ use Victual\Controllers\LoginController;
 use Victual\Controllers\SystemController;
 use Victual\Controllers\TasksController;
 use Victual\Controllers\UsersController;
+use Victual\Tests\Support\AssertsPagePermissions;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
@@ -67,6 +69,8 @@ use Victual\Tests\Support\Subprocess;
  */
 class HouseholdPagesTest extends PgsqlSchemaTestCase
 {
+	use AssertsPagePermissions;
+
 	/** Far enough in the past that no "due soon" window and no journal cut-off can reach it. */
 	private const LONG_AGO = '2020-01-01 09:00:00';
 
@@ -491,6 +495,76 @@ class HouseholdPagesTest extends PgsqlSchemaTestCase
 		}
 
 		return $counts;
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('seededPageRoles')]
+	public function testSeededRoleHouseholdPages(string $role): void
+	{
+		$admin = $role === 'ADMIN';
+		$manager = $admin || $role === 'HOUSEHOLD_MANAGER';
+		$adult = $manager || $role === 'ADULT';
+		$participant = $adult || $role === 'CHILD';
+
+		self::$db->beginTransaction();
+		try
+		{
+			self::grantRole($role);
+			// New users also get the definition reads as direct grants.
+			UsersService::GetInstance()->GrantSelfServicePermissions(9000);
+			foreach ([
+				[self::$users, 'UsersList', $adult, []],
+				[self::$users, 'RolesList', $adult, []],
+				[self::$users, 'GroupsList', $adult, []],
+				[self::$users, 'UserEditForm', $admin, ['userId' => 'new']],
+				[self::$users, 'GroupEditForm', $admin, ['groupId' => 'new']],
+				[self::$users, 'Services', $admin, []],
+				[self::$labelPrintJobs, 'Printers', $admin, []],
+				[self::$generic, 'UserfieldsList', true, []],
+				[self::$generic, 'UserentitiesList', true, []],
+				[self::$generic, 'UserfieldEditForm', $admin, ['userfieldId' => 'new']],
+				[self::$generic, 'UserentityEditForm', $admin, ['userentityId' => 'new']],
+				[self::$chores, 'ChoreEditForm', $adult, ['choreId' => 'new']],
+				[self::$calendar, 'Overview', $participant, []],
+				[self::$equipment, 'Overview', $adult, []],
+			] as [$controller, $method, $allowed, $args])
+			{
+				$page = fn () => $controller->$method(self::request(), self::response(), $args);
+				$this->expectStatus($page, $allowed ? 200 : 403, $role . ' ' . get_class($controller) . "::$method");
+			}
+
+			$about = self::render(fn () => self::$system->About(self::request(), self::response(), []), 'About');
+			self::assertSame($admin, str_contains($about, '<code>PostgreSQL '), 'Environment details');
+			$editRole = fn () => self::$users->RoleEditForm(self::request(), self::response(), ['roleId' => 'new']);
+			$editor = $this->expectStatus($editRole, $adult ? 200 : 403, 'Role editor');
+			if ($adult)
+			{
+				self::assertSame($admin, str_contains((string)$editor->getBody(), 'id="role-save"'), 'Create roles');
+			}
+
+			foreach ([
+				[self::$tasks, 'Overview', $participant, ['TASKS_MARK_COMPLETED' => true, 'TASKS_CREATE' => $adult]],
+				[self::$chores, 'TrackChoreExecution', $participant, ['CHORE_TRACK_EXECUTION' => true]],
+				[self::$chores, 'ChoresList', $participant, ['CHORES_UPDATE' => $adult, 'CHORES_DELETE' => $manager]],
+				[self::$batteries, 'TrackChargeCycle', $adult, ['BATTERIES_TRACK_CHARGE_CYCLE' => true]],
+			] as [$controller, $method, $allowed, $controls])
+			{
+				$page = fn () => $controller->$method(self::request(), self::response(), []);
+				$response = $this->expectStatus($page, $allowed ? 200 : 403, "$role $method");
+				if ($allowed)
+				{
+					$html = (string)$response->getBody();
+					self::assertPagePermissions($html, $controls);
+					if ($controller === self::$tasks)
+					{
+						self::assertSame($adult, str_contains($html, 'delete-task-button'), 'Delete tasks');
+					}
+				}
+			}
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
 	}
 
 	// ---------------------------------------------------------------------- chores

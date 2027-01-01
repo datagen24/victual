@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Depends;
 use Slim\Exception\HttpException;
 use Slim\Psr7\Factory\ServerRequestFactory;
@@ -10,6 +11,7 @@ use Slim\Psr7\Response;
 use Victual\Controllers\RecipesController;
 use Victual\Controllers\StockController;
 use Victual\Services\StockService;
+use Victual\Tests\Support\AssertsPagePermissions;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\Subprocess;
 
@@ -43,6 +45,8 @@ use Victual\Tests\Support\Subprocess;
  */
 class StockPagesTest extends PgsqlSchemaTestCase
 {
+	use AssertsPagePermissions;
+
 	/** Fixture ids, all in one block so nothing collides with the migration seed. */
 	private const LOCATION_PARENT = 9600;
 	private const LOCATION_CHILD = 9601;
@@ -1464,6 +1468,73 @@ class StockPagesTest extends PgsqlSchemaTestCase
 	}
 
 	// --- Phase 7: permission refusal ------------------------------------------------------
+
+	#[Depends('testFixturesAreCreated')]
+	#[DataProvider('seededPageRoles')]
+	public function testSeededRoleStockAndMealPages(string $role): void
+	{
+		$manager = in_array($role, ['ADMIN', 'HOUSEHOLD_MANAGER'], true);
+		$adult = $manager || $role === 'ADULT';
+		$participant = $adult || $role === 'CHILD';
+
+		// The label-enabled subprocess needs to see the caller's committed grants.
+		try
+		{
+			self::assumeRole($role);
+			$overview = self::stockPage('Overview');
+			self::assertStringContainsString(self::NAME_PRODUCT_STOCKED, $overview);
+			self::assertSame($adult, str_contains($overview, 'locale-number-currency'), 'Stock prices');
+			self::assertPagePermissions($overview, [
+				'STOCK_PURCHASE' => $adult,
+				'STOCK_CONSUME' => $participant,
+				'STOCK_OPEN' => $participant,
+			]);
+			self::assertPagePermissions(self::stockPage('ProductsList'), [
+				'PRODUCTS_CREATE' => $manager,
+				'PRODUCTS_UPDATE' => $manager,
+				'PRODUCTS_MERGE' => $manager,
+			]);
+			self::assertPagePermissions(self::stockPage('LocationsList'), ['LOCATIONS_CREATE' => $manager]);
+			self::assertPagePermissions(self::stockPage('ShoppingLocationsList'), ['STORES_CREATE' => $manager]);
+
+			$labels = self::subprocess([
+				'labels' => true,
+				'pages' => [['controller' => 'stock', 'method' => 'LocationsList', 'args' => []]],
+				'needles' => [self::NAME_PRINTER, 'location-print-button'],
+			])['pages'][0];
+			self::assertSame(200, $labels['status']);
+			self::assertSame($manager, $labels['hits'][self::NAME_PRINTER], 'Printer picker');
+			self::assertSame($manager, $labels['hits']['location-print-button'], 'Print location labels');
+
+			$recipes = self::recipesPage('Overview');
+			self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, $recipes);
+			self::assertPagePermissions($recipes, ['RECIPES_CREATE' => $adult, 'RECIPES_UPDATE' => $adult]);
+			$plan = self::recipesPage('MealPlan');
+			self::assertStringContainsString(self::NAME_RECIPE_FULFILLED, $plan);
+			self::assertPagePermissions($plan, ['MEAL_PLAN_ENTRIES_CREATE' => $adult]);
+
+			if ($participant)
+			{
+				$list = self::stockPage('ShoppingList');
+				self::assertStringContainsString(self::NAME_PRODUCT_STOCKED, $list);
+				self::assertSame($adult, str_contains($list, 'locale-number-currency'), 'Shopping prices');
+				self::assertPagePermissions($list, [
+					'SHOPPING_LIST_ITEMS_CREATE' => true,
+					'SHOPPING_LISTS_CREATE' => true,
+					'SHOPPING_LISTS_UPDATE' => true,
+					'SHOPPING_LISTS_DELETE' => $adult,
+				]);
+			}
+			else
+			{
+				self::expectStatus(fn () => self::$stock->ShoppingList(self::request(), new Response(), []), 403, 'Guest shopping list');
+			}
+		}
+		finally
+		{
+			self::assumeRole('ADMIN');
+		}
+	}
 
 	#[Depends('testFixturesAreCreated')]
 	public function testCatalogPagesAndNavigationUseDirectReads(): void

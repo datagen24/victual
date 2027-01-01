@@ -131,6 +131,68 @@ class McpAuthTest extends PgsqlSchemaTestCase
 		self::assertSame(401, self::send('GET', '/api/user/capabilities')['status']);
 	}
 
+	/** Plan 42. The sidecar tests use these same capabilities to exercise tools/list and tools/call. */
+	public function testHouseholdRolesThroughMcpKeys(): void
+	{
+		$matrix = json_decode(file_get_contents(VICTUAL_ROOT_PATH . '/mcp/tests/fixtures/role-tools.json'), true, flags: JSON_THROW_ON_ERROR);
+		$all = array_merge(...array_column($matrix, 'permissions'));
+		$type = ['VICTUAL-API-KEY-TYPE' => ApiKeyService::API_KEY_TYPE_MCP];
+		$user = self::$db->prepare("INSERT INTO users (id, username, password) VALUES (?, ?, 'fixture')");
+		$assign = self::$db->prepare('INSERT INTO user_roles (user_id, role_id) SELECT ?, id FROM roles WHERE code = ? AND builtin = 1');
+		self::$db->exec("INSERT INTO locations (id, name) VALUES (9410, 'MCP shelf')");
+		self::$db->exec("INSERT INTO quantity_units (id, name, name_plural) VALUES (9410, 'MCP piece', 'MCP pieces')");
+		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price)
+			VALUES (9410, 'MCP rice', 9410, 9410, 9410, 9410, 9410)");
+
+		foreach (['ADMIN', 'HOUSEHOLD_MANAGER', 'ADULT', 'CHILD', 'GUEST'] as $index => $role)
+		{
+			$id = 9410 + $index;
+			$user->execute([$id, 'mcp-' . strtolower($role)]);
+			$assign->execute([$id, $role]);
+			self::assertSame(1, $assign->rowCount(), $role);
+			self::$keys[$role] = self::issueKey($id, ApiKeyService::API_KEY_TYPE_MCP, false);
+			$headers = self::withKey($role, $type);
+			$grants = self::capabilities($role, $type)['permissions'];
+			$groups = array_filter($matrix, fn ($group) => in_array($role, $group['roles'], true));
+			$expected = array_merge(...array_column($groups, 'permissions'));
+			self::assertEqualsCanonicalizing($expected, array_intersect($grants, $all), $role);
+
+			$shop = $role !== 'GUEST';
+			$purchase = in_array($role, ['ADMIN', 'HOUSEHOLD_MANAGER', 'ADULT'], true);
+			$catalog = in_array($role, ['ADMIN', 'HOUSEHOLD_MANAGER'], true);
+			$probe = static function (int $status, string $method, string $path, ?array $body = null) use ($role, $headers): array {
+				$response = self::send($method, $path, $headers, $body);
+				self::assertSame($status, $response['status'], "$role $method $path " . $response['body']);
+
+				return $response;
+			};
+
+			$probe(200, 'GET', '/api/recipes/fulfillment');
+			$probe($catalog ? 200 : 403, 'POST', '/api/objects/locations', ['name' => "MCP $role"]);
+			$probe($shop ? 200 : 403, 'GET', '/api/objects/shopping_list');
+			$shopping = '/api/stock/shoppinglist/add-product';
+			$item = ['product_id' => 9410, 'product_amount' => 1, 'list_id' => 1];
+			$probe($shop ? 204 : 403, 'POST', $shopping, $item);
+			$readOnly = ['VICTUAL-API-KEY' => self::issueKey($id, ApiKeyService::API_KEY_TYPE_MCP, true)] + $type;
+			$denied = self::send('POST', $shopping, $readOnly, $item);
+			self::assertSame(403, $denied['status'], $role);
+			self::assertStringContainsString('read-only', $denied['body'], $role);
+
+			// The first purchase leaves enough stock for every later role to try consuming it.
+			$probe($purchase ? 200 : 403, 'POST', '/api/stock/products/9410/add', ['amount' => 10, 'price' => 3]);
+			$probe($shop ? 200 : 403, 'POST', '/api/stock/products/9410/consume', ['amount' => 1, 'spoiled' => false]);
+			$journal = $probe(200, 'GET', '/api/objects/stock_log');
+			$rows = json_decode($journal['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertNotEmpty($rows, $role);
+			foreach ($rows as $row)
+			{
+				self::assertSame($purchase, array_key_exists('price', $row), $role);
+			}
+		}
+		self::assertSame(26, (int)self::$db->query('SELECT sum(amount) FROM stock WHERE product_id = 9410')->fetchColumn());
+		self::assertSame(4, (int)self::$db->query('SELECT sum(amount) FROM shopping_list WHERE product_id = 9410')->fetchColumn());
+	}
+
 	/** An MCP key sent in the API key header is accepted on a read route. */
 	public function testAnMcpKeyIsAcceptedInTheHeader(): void
 	{
