@@ -2156,6 +2156,51 @@ PLUGIN);
 		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = $product")->fetchColumn());
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'named default refusal')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'unexpected trigger refusal')]
+	public function testOrdinaryProductStillUsesTheImmediateConversionBackstop(bool $unexpected): void
+	{
+		$units = self::lookupDefaultChain(false);
+		[$x, $purchase, $stock, , $y] = $units;
+		$before = self::touching($units);
+		$name = "CCR ordinary default $purchase";
+		if ($unexpected)
+		{
+			$migrator = self::MigratorPdo();
+			$migrator->exec("CREATE FUNCTION fail_ordinary_default() RETURNS trigger LANGUAGE plpgsql AS \$\$
+				BEGIN RAISE EXCEPTION 'Private conversion diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+				CREATE TRIGGER fail_ordinary_default BEFORE INSERT ON quantity_unit_conversions
+				FOR EACH ROW EXECUTE FUNCTION fail_ordinary_default()");
+		}
+		try
+		{
+			$response = self::send('POST', '/api/objects/products', [
+				'name' => $name, 'location_id' => self::$locationId,
+				'qu_id_purchase' => $purchase, 'qu_id_stock' => $stock,
+			]);
+		}
+		finally
+		{
+			if ($unexpected)
+			{
+				$migrator->exec('DROP TRIGGER fail_ordinary_default ON quantity_unit_conversions; DROP FUNCTION fail_ordinary_default()');
+			}
+		}
+
+		if ($unexpected)
+		{
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+		}
+		else
+		{
+			$product = (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+			self::assertRangeRefusal($response, 'the ordinary product default', self::namedConversionSubject($x, $y, $product));
+		}
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE name = '$name'")->fetchColumn());
+		self::assertSame($before, self::touching($units));
+	}
+
 	public function testOrdinaryProductWithAGlobalPairDoesNotWaitForAnEditor(): void
 	{
 		[$a, $b] = array_map(self::unit(...), ['purchase', 'stock']);
