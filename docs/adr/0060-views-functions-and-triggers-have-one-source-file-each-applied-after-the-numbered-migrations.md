@@ -7,6 +7,9 @@
   answers, and "Answered questions" records each one.
 - **Superseded in part:** [ADR-0072](0072-managed-constraint-triggers-can-defer-product-defaults.md)
   supersedes the trigger file format in decision 1 only where a managed trigger needs deferral.
+- **Superseded in part:** [ADR-0071](0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md)
+  gives the state publisher's login named function grants instead of decision 6's default grant
+  for later login roles that read views.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `d997942`. Design only: it changes no code,

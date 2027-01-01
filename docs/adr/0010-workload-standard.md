@@ -12,6 +12,9 @@
 - **Partly superseded:** [ADR-0066](0066-supporting-services-are-deployed-beside-the-victual-chart.md),
   2026-12-28, limits this standard to the repository's own workloads. Third-party software the
   repository deploys is a supporting service under that record.
+- **Partly superseded:** [ADR-0071](0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md),
+  2027-01-01, lets the state Job and the PHP-FPM app container share one publisher login under
+  decision item 3.
 
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request — see the
   lifecycle rule in [the index](README.md).
