@@ -696,6 +696,11 @@ A provider mapping reserves membership for that provider. Victual assigns the ro
 This piece adds no provider synchronization, agent provisioning or service packages.
 See [Household groups](../../manual/operator/roles-permissions.md#household-groups).
 
+[PR 1399](https://github.com/datagen24/victual/pull/1399) added
+[independent agents](../../manual/operator/roles-permissions.md#independent-agents)
+after piece 11. Migration 0335 kept existing users human. Each agent has
+its own grants and an enabled human administrator.
+
 ### Piece 12 implementation
 
 Migration 0334 added service accounts, credentials and version retirement under

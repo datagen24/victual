@@ -24,6 +24,11 @@ list, not a record: the `lint` job's `release_version.py --check` fails until it
 is deleted. Write the effect of each change and the checks that ran, delete the comment,
 and commit the result as the release pull request.
 
+## Preparing 0.6.0
+
+Before tagging the first OAuth release, check
+[permissions and revocation](0.6.0-permissions.md) on the candidate.
+
 ## Placing a tag
 
 The maintainer places the tag, signed, from the workstation, on the `master` commit that
