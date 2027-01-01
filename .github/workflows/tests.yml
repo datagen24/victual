@@ -447,6 +447,13 @@ jobs:
           fi
           php .devtools/pgsql/check-schema-files.php "${args[@]}"
 
+      - name: Rehearse permission and credential upgrades from v0.5.5
+        run: |
+          git fetch --depth 1 origin tag v0.5.5
+          git worktree add --detach "$RUNNER_TEMP/v055" v0.5.5
+          composer install --working-dir="$RUNNER_TEMP/v055" --no-interaction --no-progress --no-scripts
+          bash .devtools/pgsql/schema-rehearsal/permissions.sh "$RUNNER_TEMP/v055" "$RUNNER_TEMP/permissions"
+
       - name: The v0.2.0-MVP tree
         run: |
           git fetch --depth 1 origin tag v0.2.0-MVP
