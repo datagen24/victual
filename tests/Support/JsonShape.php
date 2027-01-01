@@ -53,7 +53,7 @@ class JsonShape
 		return '';
 	}
 
-	/** @param mixed $value A value already run through json_decode(..., true). */
+	/** Decode JSON objects as stdClass so {} and numeric property names survive. */
 	public static function Of($value, int $depth = 0)
 	{
 		if ($depth > 10)
@@ -88,29 +88,28 @@ class JsonShape
 
 		if (is_array($value))
 		{
-			if (self::IsList($value))
+			if ($value === [])
 			{
-				if (count($value) === 0)
-				{
-					return ['__empty_list__' => true];
-				}
-
-				$itemShapes = [];
-				foreach ($value as $item)
-				{
-					$itemShapes[] = self::Of($item, $depth + 1);
-				}
-
-				return [self::MergeShapes($itemShapes)];
+				return ['__empty_list__' => true];
 			}
 
+			$itemShapes = [];
+			foreach ($value as $item)
+			{
+				$itemShapes[] = self::Of($item, $depth + 1);
+			}
+			return [self::MergeShapes($itemShapes)];
+		}
+
+		if ($value instanceof \stdClass)
+		{
 			$out = [];
 			foreach ($value as $key => $v)
 			{
 				$out[$key] = self::Of($v, $depth + 1);
 			}
 			ksort($out);
-			return $out;
+			return (object)$out;
 		}
 
 		return 'unknown';
@@ -131,9 +130,8 @@ class JsonShape
 	 * Scalars merge into a sorted "type1|type2" union string; objects merge key by key,
 	 * a key missing from some items keeps only the types the items that had it produced
 	 * plus "missing" so an inconsistently-present key is visible rather than silently
-	 * dropped; a mix of scalar and object shapes for the same array (which the API never
-	 * does deliberately) is reported as a union string naming both kinds, since there is
-	 * no better representation for output that is not internally consistent.
+	 * dropped. Optional containers retain both their child shapes and the fact that some
+	 * rows omitted the list. Mixed kinds are reported as a union of their names.
 	 *
 	 * @param array $shapes
 	 * @return mixed
@@ -142,15 +140,20 @@ class JsonShape
 	{
 		$allScalar = true;
 		$allObject = true;
+		$allList = true;
 		foreach ($shapes as $s)
 		{
 			if (!is_string($s))
 			{
 				$allScalar = false;
 			}
-			if (!is_array($s) || (count($s) === 1 && array_key_exists(0, $s)))
+			if (!$s instanceof \stdClass)
 			{
 				$allObject = false;
+			}
+			if (!is_array($s))
+			{
+				$allList = false;
 			}
 		}
 
@@ -169,13 +172,31 @@ class JsonShape
 			return implode('|', $types);
 		}
 
+		if ($allList)
+		{
+			// Each non-empty list already has one representative item. An empty
+			// list contributes no item type to the union.
+			$items = array_column($shapes, 0);
+			return $items === [] ? ['__empty_list__' => true] : [self::MergeShapes($items)];
+		}
+
 		if ($allObject)
 		{
+			$shapes = array_map('get_object_vars', $shapes);
 			$keys = [];
-			foreach ($shapes as $s)
+			$optional = [];
+			foreach ($shapes as $i => $s)
 			{
-				foreach (array_keys($s) as $k)
+				foreach ($s as $k => $child)
 				{
+					// Only snapshot metadata uses ArrayObject. A wire field with
+					// the same name remains a regular object, list or scalar.
+					if ($child instanceof \ArrayObject)
+					{
+						$optional += $child->getArrayCopy();
+						unset($shapes[$i][$k]);
+						continue;
+					}
 					$keys[$k] = true;
 				}
 			}
@@ -204,10 +225,25 @@ class JsonShape
 					sort($types);
 					$sub = implode('|', $types);
 				}
+				elseif ($missing)
+				{
+					// A type union such as "array|missing" would lose the child shapes.
+					$optional[$key] = true;
+				}
 				$merged[$key] = $sub;
 			}
+			if ($optional !== [])
+			{
+				ksort($optional);
+				$marker = '__optional__';
+				while (array_key_exists($marker, $merged))
+				{
+					$marker .= '_';
+				}
+				$merged[$marker] = new \ArrayObject($optional);
+			}
 			ksort($merged);
-			return $merged;
+			return (object)$merged;
 		}
 
 		// Mixed scalar/object items in the same array - report the distinct kinds seen
@@ -215,7 +251,7 @@ class JsonShape
 		$labels = [];
 		foreach ($shapes as $s)
 		{
-			$labels[] = is_string($s) ? $s : 'object';
+			$labels[] = is_string($s) ? $s : (is_array($s) ? 'array' : 'object');
 		}
 		$labels = array_values(array_unique($labels));
 		sort($labels);

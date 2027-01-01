@@ -229,11 +229,21 @@
         "status": 200,
         "shape": [
             {
-                "lines": "object",
+                "__optional__": {
+                    "possible_duplicates": true
+                },
+                "lines": [
+                    {
+                        "amount": "integer",
+                        "location_id": "integer",
+                        "product_id": "integer",
+                        "used_date": "string(date)"
+                    }
+                ],
                 "medication_ref": "string",
                 "occurred_at": "string(date-time)",
                 "possible_duplicates": {
-                    "__empty_list__": "object"
+                    "__empty_list__": true
                 },
                 "reason": "null",
                 "revision": "integer",
@@ -284,7 +294,9 @@
                 "quantity_factor": "integer",
                 "recipe_id": "null",
                 "source_system": "string",
-                "unit_labels": "object"
+                "unit_labels": [
+                    "string"
+                ]
             }
         ]
     },
@@ -363,7 +375,14 @@
         "shape": [
             {
                 "id": "integer",
-                "lines": "object",
+                "lines": [
+                    {
+                        "amount": "integer",
+                        "location_id": "integer",
+                        "product_id": "integer",
+                        "stock_log_id": "integer"
+                    }
+                ],
                 "occurred_at": "string(date-time)",
                 "reason": "null",
                 "recipe_id": "integer",
@@ -1149,9 +1168,7 @@
             "name": "string",
             "row_created_timestamp": "string(date-time)",
             "used_in": "null",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (chores)": {
@@ -1178,9 +1195,7 @@
             "row_created_timestamp": "string(date-time)",
             "start_date": "string(date-time)",
             "track_date_only": "boolean",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (equipment)": {
@@ -1191,9 +1206,7 @@
             "instruction_manual_file_name": "null",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (locations)": {
@@ -1209,9 +1222,7 @@
             "storage_class_id": "null",
             "tare_qu_id": "null",
             "tare_weight": "null",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (locations_resolved)": {
@@ -1232,9 +1243,7 @@
             "qu_id": "integer",
             "row_created_timestamp": "string(date-time)",
             "shopping_location_id": "null",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (product_groups)": {
@@ -1247,9 +1256,7 @@
             "name": "string",
             "parent_product_group_id": "null",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (product_groups_resolved)": {
@@ -1260,9 +1267,7 @@
             "descendant_product_group_id": "integer",
             "id": "integer",
             "path": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (products)": {
@@ -1310,9 +1315,7 @@
             "should_not_be_frozen": "integer",
             "tare_weight": "integer",
             "treat_opened_as_out_of_stock": "integer",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (recipes)": {
@@ -1330,9 +1333,7 @@
             "product_id": "null",
             "row_created_timestamp": "string(date-time)",
             "type": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (recipes_pos)": {
@@ -1350,9 +1351,7 @@
             "recipe_id": "integer",
             "round_up": "integer",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            },
+            "userfields": {},
             "variable_amount": "null"
         }
     },
@@ -1384,9 +1383,7 @@
             "recipe_type": "string",
             "recipe_variable_amount": "null",
             "stock_amount": "integer",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (roles)": {
@@ -1398,9 +1395,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (shopping_locations)": {
@@ -1411,9 +1406,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (stock)": {
@@ -1437,9 +1430,7 @@
             "row_created_timestamp": "string(date-time)",
             "shopping_location_id": "null",
             "stock_id": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (task_categories)": {
@@ -1450,9 +1441,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (tasks)": {
@@ -1467,9 +1456,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/permission-sources/{kind}/{id}": {
@@ -1482,7 +1469,14 @@
                     "effective": "boolean",
                     "permission": "string",
                     "reason": "null",
-                    "sources": "object"
+                    "sources": [
+                        {
+                            "grant": "string",
+                            "group": "null",
+                            "name": "string",
+                            "type": "string"
+                        }
+                    ]
                 }
             ],
             "owner_id": "integer",
@@ -1629,7 +1623,9 @@
             ],
             "versions": [
                 {
-                    "leaves": "object",
+                    "leaves": [
+                        "string"
+                    ],
                     "package": "string",
                     "retired": "boolean",
                     "version": "integer"
@@ -3319,8 +3315,12 @@
                 "id": "integer",
                 "last_used_at": "string(date-time)",
                 "name": "string",
-                "redirect_uris": "object",
-                "used_scopes": "object"
+                "redirect_uris": [
+                    "string"
+                ],
+                "used_scopes": [
+                    "string"
+                ]
             }
         ]
     },
@@ -3516,11 +3516,22 @@
         "shape": [
             {
                 "event": {
-                    "lines": "missing|object",
+                    "__optional__": {
+                        "lines": true,
+                        "possible_duplicates": true
+                    },
+                    "lines": [
+                        {
+                            "amount": "integer",
+                            "location_id": "integer",
+                            "product_id": "integer",
+                            "used_date": "string(date)"
+                        }
+                    ],
                     "medication_ref": "missing|string",
                     "occurred_at": "missing|string(date-time)",
                     "possible_duplicates": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "reason": "null",
                     "replayed": "boolean|missing",
@@ -3974,17 +3985,19 @@
             "users": [
                 {
                     "added": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "api_key_count": "integer",
                     "api_key_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "oauth_grant_count": "integer",
                     "oauth_grant_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
-                    "removed": "object",
+                    "removed": [
+                        "string"
+                    ],
                     "user_id": "integer",
                     "username": "string"
                 }
@@ -3996,17 +4009,19 @@
         "shape": {
             "users": [
                 {
-                    "added": "object",
+                    "added": [
+                        "string"
+                    ],
                     "api_key_count": "integer",
                     "api_key_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "oauth_grant_count": "integer",
                     "oauth_grant_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "removed": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "user_id": "integer",
                     "username": "string"
@@ -4155,17 +4170,19 @@
             "users": [
                 {
                     "added": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "api_key_count": "integer",
                     "api_key_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "oauth_grant_count": "integer",
                     "oauth_grant_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
-                    "removed": "object",
+                    "removed": [
+                        "string"
+                    ],
                     "user_id": "integer",
                     "username": "string"
                 }
@@ -4178,17 +4195,19 @@
             "users": [
                 {
                     "added": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "api_key_count": "integer",
                     "api_key_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
                     "oauth_grant_count": "integer",
                     "oauth_grant_ids": {
-                        "__empty_list__": "object"
+                        "__empty_list__": true
                     },
-                    "removed": "object",
+                    "removed": [
+                        "string"
+                    ],
                     "user_id": "integer",
                     "username": "string"
                 }
