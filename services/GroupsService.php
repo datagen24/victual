@@ -232,7 +232,8 @@ class GroupsService extends BaseService
 			$users[] = [
 				'user_id' => $userId, 'username' => $this->DB->users($userId)->username,
 				'added' => $added, 'removed' => $removed
-			] + $this->Credentials($userId, array_merge($added, $removed));
+			] + $this->Credentials($userId, array_merge($added, $removed),
+				in_array(User::PERMISSION_CALENDAR_VIEW, $current, true) || in_array(User::PERMISSION_CALENDAR_VIEW, $next, true));
 		}
 		return ['users' => $users];
 	}
@@ -241,20 +242,34 @@ class GroupsService extends BaseService
 	 * As in CurrentUserCapabilities, even a read-only key carries the owner's permission set.
 	 * Its HTTP method restriction is separate. OAuth also limits the set to the scopes used.
 	 */
-	private function Credentials(int $userId, array $changed): array
+	private function Credentials(int $userId, array $changed, bool $calendarAccess): array
 	{
-		$keys = [];
-		foreach ($this->DB->api_keys()->select('id')->where('user_id', $userId)->where('key_type', ApiKeyService::USER_ISSUED_KEY_TYPES)
-			->where('expires > ?', Instant::Now())->orderBy('id') as $key)
+		$db = DatabaseService::GetInstance();
+		$now = Instant::Now();
+		$keys = $db->ExecuteDbQuery(
+			'SELECT id FROM api_keys WHERE user_id = ? AND key_type IN (?, ?) AND expires > ? ORDER BY id',
+			[$userId, ...ApiKeyService::USER_ISSUED_KEY_TYPES, $now])->fetchAll(\PDO::FETCH_COLUMN);
+		// The link needs CALENDAR_VIEW before or after the change. Its pinned version
+		// controls which event reads the owner can exercise through this link.
+		if ($calendarAccess)
 		{
-			$keys[] = (int)$key->id;
+			$feeds = $db->ExecuteDbQuery(
+				"SELECT k.id FROM api_keys k " . ApiKeyService::ACTIVE_SERVICE_PIN . "
+				 WHERE k.user_id = ? AND k.key_type = ? AND k.expires > ? AND 'CALENDAR_VIEW' = ANY(p.leaves)
+				 AND EXISTS (SELECT FROM " . ApiKeyService::CALENDAR_EVENT_READS . " AS calendar(operation, event_read)
+					WHERE operation = ANY(p.leaves) AND event_read IN (SELECT jsonb_array_elements_text(?::jsonb)))",
+				[$userId, ApiKeyService::API_KEY_TYPE_SPECIAL_PURPOSE_CALENDAR_ICAL, $now, json_encode($changed)]);
+			$keys = array_merge($keys, $feeds->fetchAll(\PDO::FETCH_COLUMN));
+			sort($keys, SORT_NUMERIC);
 		}
+		$keys = array_map('intval', $keys);
 
 		$grants = [];
-		$rows = DatabaseService::GetInstance()->ExecuteDbQuery(
+		$rows = $db->ExecuteDbQuery(
 			'SELECT g.id, array_to_json(g.used_scopes) AS scopes, array_to_json(g.scope_ceiling) AS ceiling
 			 FROM oauth_grants g JOIN oauth_clients c ON c.id = g.oauth_client_id
-			 WHERE g.user_id = ? AND g.revoked_at IS NULL AND c.freed_at IS NULL ORDER BY g.id', [$userId]);
+			 WHERE g.user_id = ? AND g.revoked_at IS NULL AND c.freed_at IS NULL
+				AND c.registration_token IS NOT NULL ORDER BY g.id', [$userId]);
 		foreach ($rows->fetchAll(\PDO::FETCH_ASSOC) as $row)
 		{
 			$scopes = OAuthScopes::Within(json_decode($row['scopes'], true), json_decode($row['ceiling'], true));
