@@ -192,6 +192,7 @@ nav:
           - 0069 Each test class has its own database: development/adr/0069-each-test-class-has-its-own-database.md
           - 0070 The read scope is split: development/adr/0070-the-read-scope-is-split-and-medication-records-have-their-own.md
           - 0071 Dedicated MQTT state publisher login: development/adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md
+          - 0072 Managed constraint triggers for product defaults: development/adr/0072-managed-constraint-triggers-can-defer-product-defaults.md
       - Build and deployment:
           - Container images: development/images.md
           - Deployment: development/deployment.md
