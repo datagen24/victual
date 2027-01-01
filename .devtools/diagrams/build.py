@@ -327,11 +327,11 @@ def schema_map():
     b.append(label(310, 440, "PRODUCT_ID"))
     b.append(node(80, 80, 280, 88, "5 TABLES", "Recipes & meal plan", "recipes · recipes_pos · meal_plan"))
     b.append(node(460, 80, 280, 88, "7 TABLES", "Household", "chores · tasks · batteries · equipment"))
-    b.append(node(840, 80, 280, 88, "19 TABLES", "Identity & access", "users · roles · permissions · sessions"))
+    b.append(node(840, 80, 280, 88, "20 TABLES", "Identity & access", "users · roles · permissions · API keys · sessions"))
     b.append(node(80, 288, 200, 104, "4 TABLES", "Extensibility", "userfields · userentities", kind="optional"))
     b.append(node(340, 288, 400, 104, "17 TABLES", "Stock & products", "products · stock · stock_log · locations · storage_classes", kind="focal"))
     b.append(node(840, 288, 280, 104, "7 TABLES", "Caches & infrastructure", "cache__* · outbox · files · mqtt_*", kind="store"))
-    b.append(node(340, 496, 400, 88, "DERIVED", "Read layer", "50 views · 3 of them materialised as cache__*", kind="store"))
+    b.append(node(340, 496, 400, 88, "DERIVED", "Read layer", "views · resolved permissions · cache__* tables", kind="store"))
     b.append(node(840, 496, 280, 104, "22 TABLES", "Labels & printing", "labels · label_templates · print_jobs"))
     b.append(node(80, 496, 200, 104, "11 TABLES", "Consumption", "recipes · events · refills"))
     b.append(legend(624, 1200, [
@@ -342,12 +342,12 @@ def schema_map():
         ("line", ("solid", "Column named for its target")),
     ]))
     write("schema-map.html", page(
-        "schema-map", "ARCHITECTURE · VICTUAL", "Schema map · 92 tables in eight clusters",
+        "schema-map", "ARCHITECTURE · VICTUAL", "Schema map · 93 selected tables in eight clusters",
         "0 0 1200 700",
         "Victual schema map",
         "Eight table clusters around a stock and products hub: recipes, household chores and tasks, "
         "identity and access, extensibility, label printing, caches, and consumption recipes. Arrows are the columns that "
-        "name another cluster's rows; a read layer of 50 views sits below the hub.",
+        "name another cluster's rows. Views below the hub include the resolved permissions for users and API keys.",
         "\n".join(b), min_width=1100))
 
 
@@ -530,7 +530,7 @@ def erd_identity():
     b.append(entity(880, 96, 280, "api_keys", [
         ("# id", "int"), ("api_key", "text uq"), ("→ user_id", "int"),
         ("key_type", "text"), ("→ rotated_from_id", "int"), ("read_only", "0/1"),
-        ("expires", "timestamp")]))
+        ("scoped", "0/1"), ("expires", "timestamp")]))
     # the tables of migrations 0325, 0328 and 0331; all their foreign keys are declared
     b.append(rel("M 600,320 V 380", dashed=False))
     b.append(card(612, 340, "1"))
@@ -584,8 +584,8 @@ def erd_identity():
         "erd-identity", "ER · VICTUAL", "Identity · users, sessions, API keys, OAuth",
         "0 0 1200 1150",
         "Victual identity data model",
-        "Users hold sessions, API keys and per-user settings by convention; an API key can record the "
-        "key it was rotated from, through a declared self-referencing foreign key. The OAuth tables link "
+        "Users hold sessions, API keys and per-user settings by convention. An API key can name the "
+        "key it replaced. The access diagram shows the grants for scoped keys. The OAuth tables link "
         "an identity provider's subjects to users, and record what each user lets a client do. A session that is linking "
         "an account holds one attempt, and one that Keycloak opened says with which account. Which permissions a user holds is a separate diagram.",
         "\n".join(b), min_width=1100))
@@ -623,6 +623,13 @@ def erd_access():
     b.append(rel("M 860,650 H 740", dashed=False))
     b.append(card(844, 630, "N"))
     b.append(card(756, 630, "1"))
+    # api_keys -< api_key_permissions >- permission_hierarchy (declared)
+    b.append(rel("M 300,836 H 420", dashed=False))
+    b.append(card(316, 816, "1"))
+    b.append(card(404, 816, "N"))
+    b.append(rel("M 580,684 V 784", dashed=False))
+    b.append(card(596, 704, "1"))
+    b.append(card(596, 764, "N"))
     b.append(entity(40, 96, 260, "users", [
         ("# id", "int"), ("username", "text uq"), ("…", "see erd-identity")],
         tag="REFERENCE", ref=True))
@@ -642,20 +649,30 @@ def erd_access():
     b.append(entity(860, 560, 300, "permission_fields", [
         ("# id", "smallint"), ("→ permission_name", "text"), ("entity", "text"),
         ("field", "text")], tag="FIELD POLICY"))
-    b.append(legend(752, 1200, [
+    b.append(entity(40, 784, 260, "api_keys", [
+        ("# id", "int"), ("scoped", "0/1"), ("read_only", "0/1")],
+        tag="REFERENCE", ref=True))
+    b.append(entity(420, 784, 320, "api_key_permissions", [
+        ("→ api_key_id", "int pk"), ("→ permission_id", "int pk")], tag="JOIN · FK"))
+    for y, text in [(808, "A scoped key can use a permission"),
+                    (832, "only if the key and its owner both"),
+                    (856, "hold it after inheritance.")]:
+        b.append(f'    <text x="860" y="{y}" font-size="16" fill="{INK}" font-family="{SANS}">{text}</text>')
+    b.append(legend(948, 1200, [
         ("swatch", (ACC_04, ACCENT, "Hub entity")),
         ("swatch-dashed", ("rgba(23,75,58,0.03)", "rgba(23,75,58,0.30)", "Entity owned by another diagram")),
-        ("line", ("solid", "Declared FOREIGN KEY (five, all in this diagram)")),
+        ("line", ("solid", "Declared FOREIGN KEY")),
         ("line", ("dashed", "Convention only — no constraint")),
         ("glyph", ("#", "Primary key")),
     ]))
     write("erd-access.html", page(
-        "erd-access", "ER · VICTUAL", "Access · roles, permissions, field policy",
-        "0 0 1200 830",
+        "erd-access", "ER · VICTUAL", "Access · roles, permissions, API keys and field policy",
+        "0 0 1200 1028",
         "Victual roles and permissions data model",
         "A user holds permissions directly through user_permissions or through roles, and both routes "
-        "end at the permission_hierarchy tree that user_permissions_resolved walks. Five foreign "
-        "keys are declared here, on the two role join tables and on permission_fields, which "
+        "end at the permission_hierarchy tree that user_permissions_resolved walks. "
+        "The api_key_permissions table links a key to selected grants in the same tree. "
+        "A scoped key uses only permissions the owner also holds. The permission_fields table "
         "names the columns a permission unlocks.",
         "\n".join(b), min_width=1100))
 
@@ -1144,9 +1161,10 @@ def permission_tree():
         add(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}"/>')
 
     leaves = len(parents) - len(sections)
-    text(32, 36, f"{len(parents)} permissions    /    {len(sections)} parents    /    {leaves} leaves", 16, INK, 600)
-    text(32, 68, "A grant includes every permission below it. Select a green parent to see its direct children.", 17, font=SANS)
-    text(32, 94, "A leaf grants no siblings or ancestors. An operation can require several permissions.", 16, MUTED, font=SANS)
+    text(32, 24, f"{len(parents)} permissions    /    {len(sections)} parents    /    {leaves} leaves", 16, INK, 600)
+    text(32, 54, "A grant includes every permission below it. Select a green parent to see its direct children.", 17, font=SANS)
+    text(32, 80, "A leaf grants no siblings or ancestors. An operation can require several permissions.", 16, MUTED, font=SANS)
+    text(32, 106, "A scoped API key can use only the permissions that both it and its owner hold after inheritance.", 16, MUTED, font=SANS)
     y = 128
     for name in sections:
         entries = ordered(name)
