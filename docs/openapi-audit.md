@@ -1,5 +1,8 @@
 # OpenAPI 3.2 audit — 2026-10-24
 
+See [the 2027-01-01 verification](#verification-on-2027-01-01) for the
+0.6.0 candidate and the results of running the server and Swift client.
+
 Re-audit of `victual.openapi.json` and the document served by `GET /api/openapi/specification`
 against [OpenAPI 3.2.0](https://spec.openapis.org/oas/v3.2.0.html), run on `master` at
 `d40f5afb` (committed 2026-10-24) for [issue 796](https://github.com/datagen24/victual/issues/796).
@@ -424,3 +427,172 @@ for k, f in fails.items():
 ```
 
 </details>
+
+## Verification on 2027-01-01
+
+The document at `b5f08cfe` already declared OpenAPI 3.2.0. The audit found two
+runtime failures and several differences between the document and the responses.
+The candidate combines the following changes against that revision.
+Each row gives the issue, pull request and commit used for the check.
+
+| Finding | Change | Revision |
+|---|---|---|
+| A5, [#1420](https://github.com/datagen24/victual/issues/1420) | Give barcode routes precedence over numeric product routes. | [#1425](https://github.com/datagen24/victual/pull/1425) `9c602ee4` |
+| A3, [#1423](https://github.com/datagen24/victual/issues/1423) | Preserve empty objects and arrays as distinct snapshot shapes. | [#1426](https://github.com/datagen24/victual/pull/1426) `ff4bb7db` |
+| A1 and A2, [#1421](https://github.com/datagen24/victual/issues/1421) and [#1422](https://github.com/datagen24/victual/issues/1422) | Separate mapping inputs from nullable results and describe all userfield representations. | [#1427](https://github.com/datagen24/victual/pull/1427) `e16aacc8` |
+| Schema validation and UI, [#796](https://github.com/datagen24/victual/issues/796) | Check Draft 2020-12 keywords, including `itemSchema`, and compare Swagger UI with the served operations. | [#1431](https://github.com/datagen24/victual/pull/1431) `a1700e61` |
+| A4, [#1424](https://github.com/datagen24/victual/issues/1424) and [#1430](https://github.com/datagen24/victual/issues/1430) | Map all 57 entities on both reads. Tell LessQL that printer status uses `printer_id`. | [#1432](https://github.com/datagen24/victual/pull/1432) `475ccf1c` |
+| Credentials, [#1428](https://github.com/datagen24/victual/issues/1428) | Document session, key and token eligibility, bearer challenges and retry responses. | [#1433](https://github.com/datagen24/victual/pull/1433) `a6b3c825` |
+| A6 through A8 and A10, [#796](https://github.com/datagen24/victual/issues/796) | Complete summaries and tags. Move 44 examples into arrays. | [#1434](https://github.com/datagen24/victual/pull/1434) `a76b9320` |
+| Label jobs, [#1429](https://github.com/datagen24/victual/issues/1429) | Describe creation, replay, cancellation and the eight operations that accept an idempotency key. | [#1435](https://github.com/datagen24/victual/pull/1435) `70badd23` |
+
+On the original server, three barcode reads and five bookings returned 400 when
+a literal path segment matched another route. For example, a product with barcode
+`locations` could be read by ID, but `GET /api/stock/products/by-barcode/locations`
+returned 400. A populated `label_printer_status` returned 500 on both generic
+reads because the mapper looked for `id`. The fixes preserve the response formats.
+Neither changes the database schema.
+
+### Document and runtime evidence
+
+The source and served documents agreed on 179 paths and 217 operations before
+and after the changes. `OpenApiController::DocumentationSpec` stamps the version,
+the key management link and the API base URL. It derives five entity lists from
+the exposed entities, exclusions and user entities. `OpenApiDocumentTest` checks
+these changes. The candidate has 158 component schemas, 112 request bodies and
+1,439 operation and status pairs. All 54 responses without a body use 204.
+Every declared response media type has a schema.
+
+`ContractTest::testRouteTableMatchesSpecification` checks the Slim routes against
+the document. All 243 administrator cases and 110 restricted cases matched a
+declared status. The cases cover 172 distinct operation and status pairs across 151
+operations. The other 66 operations have no case in those two snapshots.
+The snapshots record shapes. They cannot establish that each conditional header
+or error path occurred. `OpenApiErrorBodiesTest`, `OAuthTest` and
+`OpenApiSecurityContractTest` check specific error bodies, challenges, retry
+headers and credential choices. `ApiInputShapesTest` checks missing, malformed
+and optional request bodies.
+
+These workflows exercise changes to stored state.
+
+| Phase | Sequence and expected result |
+|---|---|
+| `wirecontract` | Create a mapping, change the target from a product to a recipe, then delete the recipe. The stored mapping can have two null IDs. A new request must identify one target. |
+| `wirecontract` | Read userfields without definitions, then add a numeric field name. The empty array becomes a list. Named fields produce an object. |
+| `bookingidempotency` | Book stock and replay the key. The second call returns the existing booking. A conflicting request cannot book again. |
+| `labelapi` | Queue a job and repeat the request. Creation returns 202 and replay returns 200. Changing the request with the same key returns 409. Cancelling an unclaimed job stops delivery. |
+
+The external report, its counting rules and the TDS scenario definitions remain
+unavailable. The workflows above are independent checks. The 45% score, 208
+reported gaps and 12 scenarios remain unverified.
+
+### Repeat the checks
+
+Use a disposable checkout at `b5f08cfe`. Merge the listed revisions in order
+or use a checkout containing all of them. Run the PostgreSQL phases with the
+[phase runner](../.devtools/pgsql/run-tests.sh). The checks used PostgreSQL 15 and
+16, PHP 8.5.12 and PHPUnit 11.5.56. The contract phase reported four deprecations
+from the receipt printer dependency. Run the browser check against a demo server
+with its frontend dependencies installed.
+
+```sh
+for phase in contract wirecontract openapidocument storagefiles labelapi \
+    bookingidempotency openapisecurity oauth httpboot
+do
+    .devtools/pgsql/run-tests.sh "$phase" || exit 1
+done
+curl -fsS "$BASE/api/openapi/specification" > served.json
+node .devtools/frontend/openapi.js "$BASE"
+python3 -m unittest discover -s .devtools/ci -p test_check_openapi_document.py
+python3 .devtools/ci/check_openapi_document.py victual.openapi.json served.json
+printf 'extends: [spec]\n' > spec.yaml
+npx --yes @redocly/cli@2.11.1 lint --config spec.yaml victual.openapi.json served.json
+npx --yes @redocly/cli@2.11.1 lint --extends recommended victual.openapi.json
+```
+
+Both documents passed the pinned structural schema, local reference checks,
+Draft 2020-12 keyword validation and Redocly's spec profile. The 13 Python tests
+passed with Python 3.11.8 and jsonschema 4.25.1. Redocly's recommended profile
+reported zero errors and 221 warnings on the candidate source. The warnings
+cover 205 missing identifiers, eight property names in conditional schemas,
+seven components without direct references and the barcode path overlap.
+The route regression checks which handler receives each ambiguous request.
+Swagger UI
+5.32.10 rendered all 217 operations in Chromium and displayed the 200 response
+for system information.
+
+The following command writes one JSON record per operation and status.
+It resolves shared responses and retains schema references into the input.
+An empty `snapshots` array means neither snapshot observed that outcome.
+
+```sh
+python3 - served.json > outcomes.jsonl <<'PY'
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+spec = json.loads(Path(sys.argv[1]).read_text())
+observed = defaultdict(list)
+for role in ("admin", "restricted"):
+    path = Path(f"tests/Pgsql/snapshots/contract-{role}.json")
+    for case, result in json.loads(path.read_text()).items():
+        verb, url, *_ = case.split()
+        key = verb, url.removeprefix("/api"), str(result["status"])
+        observed[key].append({"role": role, "case": case})
+
+def resolve(obj):
+    if "$ref" not in obj:
+        return obj
+    _, _, group, name = obj["$ref"].split("/")
+    return spec["components"][group][name]
+
+for path, item in spec["paths"].items():
+    for method, op in item.items():
+        if "responses" not in op:
+            continue
+        for code, response in op["responses"].items():
+            key = method.upper(), path, code
+            response = resolve(response)
+            content = response.get("content", {})
+            assert content or code == "204", key
+            print(json.dumps({
+                "operation": key,
+                "parameters": [resolve(p) for p in item.get("parameters", []) + op.get("parameters", [])],
+                "request": resolve(op.get("requestBody", {})),
+                "security": op.get("security", spec.get("security", [])),
+                "headers": {k: resolve(v) for k, v in response.get("headers", {}).items()},
+                "schemas": {k: v["schema"] for k, v in content.items()},
+                "snapshots": observed.pop(key, []),
+            }))
+assert not observed, sorted(observed)
+PY
+```
+
+### Swift client
+
+For A9 the candidate keeps the 12 operation identifiers. Changing generated
+method names would require coordinating a client release.
+[VictualKit at 8915504](https://github.com/datagen24/victual-kit/tree/8915504357477dbf2f9f67793aae396e2f44e588)
+assigned the remaining 205 identifiers. Use a disposable client checkout.
+The offline command rewrites its local lock file. The release pin remains
+`v0.5.3` in the client repository.
+
+```sh
+cp "$VICTUAL_ROOT/victual.openapi.json" openapi/upstream/
+python3 Scripts/update-openapi.py --offline
+swift build --target VictualAPI -j 4
+swift test --filter VictualAPITests -j 4
+```
+
+Swift 6.4.4 with swift-openapi-generator 1.13.1 built the generated target
+against both the original and candidate source documents.
+The test command also compiles `VictualCore`. Against
+`b5f08cfe`, the wrapper calls `map` on the required stock booking capability.
+Against the candidate, the compiler also requires switches to handle the new
+400 cases. The released client uses its own pinned document.
+
+[Issue 1438](https://github.com/datagen24/victual/issues/1438) tracks client
+compatibility. Running the nine generated binding tests in a separate Swift
+package exposed an outdated capabilities fixture. It omitted `scoped` and
+`user_permissions`. All nine passed after adding those fields to the test copy.
