@@ -11,11 +11,13 @@ use Victual\Services\FieldPolicy;
 use Victual\Services\WireBooleans;
 use Victual\Services\Labels\LabelIdentityService;
 use Victual\Services\LocalizationService;
+use Victual\Services\OAuth\AccessTokenGrants;
 use Victual\Services\StockService;
 use Victual\Services\StockBookingIdempotencyService;
 use Victual\Services\StockBookingIdempotencyException;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
+use Slim\Exception\HttpForbiddenException;
 
 /**
  * Serves the /api/stock endpoints: current/volatile stock, stock entries,
@@ -790,6 +792,7 @@ class StockApiController extends BaseApiController
 
 	/**
 	 * PUT /api/stock/entry/{entryId} - edits a single stock entry.
+	 * An OAuth token can set only best_before_date and must echo the current amount.
 	 * Requires the STOCK_ENTRIES_UPDATE and STOCK_ENTRIES_READ permissions (403 otherwise).
 	 * Body fields: amount (required; a negative amount is refused). best_before_date,
 	 * price, location_id, shopping_location_id, open, purchased_date and note are all
@@ -832,6 +835,17 @@ class StockApiController extends BaseApiController
 			}
 
 			$this->RequireNumericAmount($requestBody, 'amount');
+
+			$authorizeAmountChange = null;
+			if (AccessTokenGrants::GetInstance()->GetActing() !== null)
+			{
+				// ADR-0055 decision 5. The amount that set_due_date echoes can already be stale.
+				$authorizeAmountChange = static fn () => throw new HttpForbiddenException($request, 'An access token can only change the due date of a stock entry');
+				if (!array_key_exists('best_before_date', $requestBody) || array_diff(array_keys($requestBody), ['amount', 'best_before_date']) !== [])
+				{
+					$authorizeAmountChange();
+				}
+			}
 
 			$bestBeforeDate = StockService::KeepStoredValue();
 			if (array_key_exists('best_before_date', $requestBody))
@@ -914,7 +928,7 @@ class StockApiController extends BaseApiController
 				}
 			}
 
-			$transactionId = StockService::GetInstance()->EditStockEntry($args['entryId'], $requestBody['amount'], $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note);
+			$transactionId = StockService::GetInstance()->EditStockEntry($args['entryId'], $requestBody['amount'], $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note, $authorizeAmountChange);
 			$args['transactionId'] = $transactionId;
 			return $this->TransactionResponse($response, $args);
 		});

@@ -1127,10 +1127,11 @@ class StockService extends BaseService
 	 * @param bool $open New open state; opening sets opened_date to today (kept when already opened), un-opening clears it
 	 * @param string|null $purchasedDate New purchased date as Y-m-d
 	 * @param string|null $note
+	 * @param callable|null $authorizeAmountChange Throws if the submitted amount may not replace the locked amount.
 	 * @return string The transaction id of the booking pair
 	 * @throws \Exception When the stock entry does not exist
 	 */
-	public function EditStockEntry(int $stockRowId, float $amount, $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note = null)
+	public function EditStockEntry(int $stockRowId, float $amount, $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note = null, ?callable $authorizeAmountChange = null)
 	{
 		if (!is_finite($amount) || $amount < 0)
 		{
@@ -1156,7 +1157,7 @@ class StockService extends BaseService
 		// rest or not at all.
 		DatabaseService::GetInstance()->InTransaction(function () use (
 			$stockRowId, $productId, $correlationId, $transactionId, $amount, $bestBeforeDate, $locationId,
-			$shoppingLocationId, $price, $open, $purchasedDate, $note
+			$shoppingLocationId, $price, $open, $purchasedDate, $note, $authorizeAmountChange
 		)
 		{
 			// Locked, then re-read (issue #458): the row fetched above this transaction can
@@ -1179,6 +1180,12 @@ class StockService extends BaseService
 			if ($stockRow === null)
 			{
 				throw new \Exception('Stock does not exist');
+			}
+
+			// Compare after the lock. An intervening booking must not be overwritten by a due-date edit.
+			if ($authorizeAmountChange !== null && (float)$stockRow->amount !== $amount)
+			{
+				$authorizeAmountChange();
 			}
 
 			// ADR-0036: the old booking snapshots the row's contributions before the edit.

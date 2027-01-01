@@ -8,14 +8,12 @@ acceptance prerequisite 8 on Keycloak, and for
 [ADR-0058](../adr/0058-upstream-identity-providers-federate-into-keycloak-and-provision-through-scim.md)
 decision 11.
 
-Status: draft, 2026-11-27; built, and at configuration version 7 since 2026-12-31. The
-configuration, the reconciler and the harness are in the tree (`deploy/keycloak/`,
-`.devtools/keycloak-config/`). Victual's Helm chart runs the reconciler as an opt-in hook Job from
-its own image. Keycloak has its own chart, and both ran on kind on 2026-12-30
-([plan 47 piece 6](47-oauth-implementation.md#piece-6-progress)). The plan stays open for the session
-poller and an Entra ID tenant, which ADR-0058 needs. ADR-0055 was accepted 2026-12-28, and ADR-0058 stays
-Proposed. Nothing here accepts or amends a record. All five open questions are answered
-(2026-11-27 and 2026-12-01).
+Victual's Helm chart runs the reconciler as an optional hook Job. Keycloak has
+[its own chart](../../deploy/keycloak/README.md#run-keycloak-in-the-cluster).
+[Plan 47](47-oauth-implementation.md#piece-6-progress) records the two-replica installation
+on kind and the backup and restore test. See [Executed](#executed) for the realm changes.
+ADR-0055 was accepted on 2026-12-28. ADR-0058 remains proposed. The maintainer answered
+all five open questions on 2026-11-27 and 2026-12-01.
 
 ## Problem and outcome
 
@@ -274,8 +272,7 @@ cd .devtools/keycloak-config && ./run.sh up && node test.mjs
 
 The recorded run started at 20:25 UTC from commit `41fd416`: all 53 pass or fail cases passed,
 and five cases are observations. Phases U to F then ran three more times on the same instance
-with no FAIL. The full table is
-[`results.md`](../../.devtools/keycloak-config/results/results.md).
+with no FAIL. Commit `997978b` contains the full table.
 
 An earlier run failed case F5 once: the export digest moved although nothing was written. The
 moved field was a client's `defaultClientScopes`, which Keycloak exported in two orders over 30
@@ -408,8 +405,7 @@ container:
   `KeycloakSetupTest` cases, the matrix entries in `ci/inline-all-features.yaml` and
   `ci/existing-secrets.yaml`, and `render_k3s.py --check`.
 
-Remaining, as of 2027-01-01. Keycloak's own chart and the first run of the Job in a cluster were on
-this list, and [plan 47 piece 6](47-oauth-implementation.md#piece-6-progress) delivered both.
+Work outstanding when the setup Job shipped on 2026-11-27:
 
 - An install with published images. The kind runs used images Nix built, and no release has
   published these yet.
@@ -441,8 +437,7 @@ What shipped:
 Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
 26.8.1 on PostgreSQL 16. From commit `1c07d2e`, all 60 pass or fail
 cases passed and five cases are observations.
-[`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run; the
-2026-11-27 table that [Measurements](#measurements) describes is in commit `997978b`. A separate
+Commit `cb7f29a` contains the version 3 results. A separate
 run applied version 2 with the reconciler from `2793afa`, then version 3 over it: the four bundles
 gained the flag and text, and a second apply made no change.
 
@@ -473,8 +468,7 @@ exists outside the harness, because Victual's adapter is not built.
 Verification: the harness ran on 2026-12-28 in a Linux x86-64 cloud container, against Keycloak
 26.8.1 on PostgreSQL 16. From commit `fec5afe`, all 73
 pass or fail cases passed and six cases are observations; only READMEs were uncommitted.
-[`results.md`](../../.devtools/keycloak-config/results/results.md) now holds this run. The
-version 3 results are in commit `cb7f29a`. Claude Code 2.1.358 also connected, stepped up and
+Commit `e6f49bdf` contains the version 4 results. Claude Code 2.1.358 also connected, stepped up and
 called a write tool against version 4.
 
 ### Configuration version 5: the password form without an upstream, 2026-12-28
@@ -526,26 +520,41 @@ text. Adapter recipe 5 gives them to every registered client, and the discovery 
   for it has to ask again. No release has offered OAuth, so no installation is affected.
 - N11g and N11h show the two new consent texts on a step-up. The harness has 91 cases, and none fails.
 
-Verification: plan 47 records [the harness run](47-oauth-implementation.md#the-split-read-scope) of 2026-12-30.
-`results.md` still holds the version 5 run.
+The [version 6 results](https://github.com/datagen24/victual/blob/7d29816a/.devtools/keycloak-config/results/results.json)
+record the run from `868ca325` on 2026-12-30. All 84 checks passed. Seven other cases
+recorded observations.
 
-### Configuration version 7: workload tokens and their disabler, 2026-12-31
+### Configuration version 7 and workload revocation
 
-Version 7 is the realm's part of [plan 42 piece 12](landed/42-permission-catalog.md#piece-12-implementation).
+Version 7 added the `victual-workload-disabler` client. Operators
+[grant it access to selected clients](../../deploy/keycloak/README.md#disable-revoked-workloads).
+The reconciler preserves the disabled state of the label worker and renderer.
+Both clients receive the signed `victual_service` claim in their access tokens.
 
-- Access tokens of `victual-label-worker` and `victual-label-renderer` carry the Boolean claim
-  `victual_service`. Victual requires it on a workload token.
-- The new client `victual-workload-disabler` signs in with its own Kubernetes service account. It
-  has no realm management role and no `/api` audience. An administrator grants it each workload client
-  through Keycloak's fine-grained admin permissions, as
-  [`deploy/keycloak/README.md`](https://github.com/datagen24/victual/blob/master/deploy/keycloak/README.md#disable-revoked-workloads)
-  describes. The reconciler does not configure those permissions.
-- The reconciler keeps a disabled label client disabled. Other declared clients are still enabled again.
-- The adapter recipe stays at version 5.
+On 2027-01-01, the [realm harness](../../.devtools/keycloak-config/README.md#run)
+at `5276921e` passed all 84 checks and recorded seven observations. The run used
+Keycloak 26.8.1, OpenJDK 21 and Node.js 26.14.0 on macOS arm64 with PostgreSQL 16
+in Podman on port 55432. To reproduce the checks with the harness's own database,
+run `./run.sh up` and `node test.mjs` in `.devtools/keycloak-config/`.
 
-Verification: the realm harness ran in GitHub Actions on 2027-01-01 against Keycloak 26.8.1, from
-`5276921e` with the workflow of [PR 1380](https://github.com/datagen24/victual/pull/1380)
-([job](https://github.com/datagen24/victual/actions/runs/53149606356/job/164585575556)). Of its 91 cases,
-7 are observations and the other 84 passed. They include the upgrade from version 1 to version 7 and
-the workload claim (N10a). No case covers the disabler client. `config.test.mjs` checks its
-configuration offline.
+The upgrade created the disabler client and both claim mappers. A second apply
+made no changes. N10a checked the worker token's audience and service claim.
+N10b confirmed that a renderer assertion could not obtain a worker token.
+Both cases used a simulated Kubernetes issuer.
+
+### Configuration version 8 and consent for shopping lists
+
+Version 8 tells users that `victual:shopping` allows an app to add, change and
+remove shopping lists and their items. The previous text mentioned only items.
+The scope name and the permissions it grants stayed the same.
+
+Victual also restricted edits through `PUT /api/stock/entry/{entryId}` to match
+the `victual:stock` consent text. An OAuth client can change the due date and
+must supply the unchanged amount. [Plan 47](47-oauth-implementation.md#scopes-and-the-permission-catalog)
+describes how Victual checks the amount.
+
+On 2027-01-01, the same harness and environment at `e096c3a2` passed all 84
+checks and recorded seven observations. The [results](../../.devtools/keycloak-config/results/results.md)
+cover an upgrade from version 1 to version 8. In N11e, Keycloak displayed the
+new shopping text and issued the same scopes as in the version 7 run.
+N11e requested fresh consent. It did not test an existing grant from version 7.

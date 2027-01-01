@@ -120,7 +120,8 @@ class GenericEntityApiController extends BaseApiController
 				// than a throw, and would commit it; that is precisely the failure mode audit
 				// correction 8 describes ("an outer transaction that sees a normal return can
 				// still commit").
-				$newObjectId = $this->InRequestTransaction($request, function () use ($args, $requestBody)
+				$conversion = null;
+				$create = function () use ($args, $requestBody, &$conversion)
 				{
 					if ($args['entity'] === 'locations')
 					{
@@ -152,7 +153,8 @@ class GenericEntityApiController extends BaseApiController
 							if (isset($fields['from_qu_id'], $fields['to_qu_id'], $fields['factor'])
 								&& array_diff(array_keys($fields), self::CONVERSION_WRITE_COLUMNS) === [])
 							{
-								return $this->CreateQuantityUnitConversion($fields);
+								$conversion = DomainResult::ForConversionCreate(DatabaseService::GetInstance()->GetDbConnectionRaw());
+								return $this->CreateQuantityUnitConversion($fields, $conversion);
 							}
 						}
 						$newRow->save();
@@ -167,7 +169,22 @@ class GenericEntityApiController extends BaseApiController
 
 					// LessQL returns the sequence value as a string. The API returns an integer.
 					return $newObjectId === null ? null : (int)$newObjectId;
-				});
+				};
+
+				try
+				{
+					$newObjectId = $this->InRequestTransaction($request, $create);
+				}
+				catch (\PDOException $ex)
+				{
+					// A deferred trigger can fail at commit. Use the registry held before the write.
+					$backstop = $conversion?->ForException($ex);
+					if ($backstop === null)
+					{
+						throw $ex;
+					}
+					return $this->GenericErrorResponse($response, $backstop['message'], $backstop['status']);
+				}
 
 				return $this->ApiResponse($response, ['created_object_id' => $newObjectId]);
 			});
@@ -757,7 +774,7 @@ class GenericEntityApiController extends BaseApiController
 
 	private const CONVERSION_WRITE_COLUMNS = ['from_qu_id', 'to_qu_id', 'factor', 'product_id'];
 
-	private function CreateQuantityUnitConversion(array $fields): int
+	private function CreateQuantityUnitConversion(array $fields, DomainResult $mapping): int
 	{
 		$values = [];
 		foreach (self::CONVERSION_WRITE_COLUMNS as $column)
@@ -768,7 +785,6 @@ class GenericEntityApiController extends BaseApiController
 
 		$database = DatabaseService::GetInstance();
 		$pdo = $database->GetDbConnectionRaw();
-		$mapping = DomainResult::ForConversionFactor($pdo);
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_quantity_unit_conversion(?, ?, ?, ?)');
 		$write->execute($values);
 		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));

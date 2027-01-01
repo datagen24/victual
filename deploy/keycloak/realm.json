@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 7,
+  "configVersion": 8,
   "keycloakVersion": "26.8.1",
 
   "realm": {
@@ -70,7 +70,7 @@
     { "name": "victual:read.all", "includeInTokenScope": true, "displayOnConsentScreen": true,
       "consentScreenText": "View all the household data you can see in Victual, including your medication records" },
     { "name": "victual:shopping", "includeInTokenScope": true, "displayOnConsentScreen": true,
-      "consentScreenText": "Add, change and remove shopping list items" },
+      "consentScreenText": "Add, change and remove shopping lists and their items" },
     { "name": "victual:stock", "includeInTokenScope": true, "displayOnConsentScreen": true,
       "consentScreenText": "Record stock purchases, consumption, openings, transfers and counts, undo them, and change due dates" },
     { "name": "victual:catalog", "includeInTokenScope": true, "displayOnConsentScreen": true,

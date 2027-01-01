@@ -10,6 +10,20 @@ the results establish.
 The harness deletes and rebuilds the realms `victual` and `upstream` on the instance it runs
 against. It must not point at a Keycloak that holds real data.
 
+## Release checks
+
+The [Live Keycloak workflow](../../.github/workflows/keycloak-live.yml) runs on
+changes to this harness. You can also run it from GitHub Actions for the branch
+you want to verify. It builds the Nix images from that revision. It uses the
+Keycloak image for the core probe and the kind deployment. The other jobs
+run the pinned Keycloak distribution.
+
+Each test gets disposable data. The realm job runs the upgrade, drift and
+import cases. The application job checks the MCP sidecar and Chromium sign-in
+against a fresh realm. The cluster job creates its own kubeconfig, exercises
+failover and restore, then tests workload revocation before deleting the cluster.
+The jobs use generated credentials. They do not publish images.
+
 ## Run
 
 Needs Java 21, Node.js 22, PostgreSQL 16's server binaries (`PGBIN`, default
@@ -127,6 +141,21 @@ NodePort while it runs. Requests go through that Service, except where a case na
 A pod is lost in two ways. In the H cases its process is killed and its connections close. In N1
 its network goes first, as when a node loses power, and the other pod has to notice the silence.
 
+## Workload revocation on kind
+
+Run this once after `cluster.mjs` on the same disposable cluster. It permanently
+revokes the test label worker. Keep the generated files in `deploy/kind/.secrets`
+until the test finishes. Ports 8080 and 8180 must be free.
+
+```sh
+KIND_CLUSTER=<name> node workload.mjs
+```
+
+The test gives the disabler access to one client and checks that it cannot
+change the renderer. It binds the worker to a package that can read locations,
+revokes it in Victual and checks both existing and newly issued tokens. It runs
+the chart's Job twice and checks that only the renderer can still obtain a token.
+
 ## What stands in for what
 
 | Real component | Stand-in |
@@ -148,6 +177,8 @@ its network goes first, as when a node loses power, and the other pod has to not
 | `images.sh` | Victual and the sidecar from their images, for `sidecar.mjs` and `signin.mjs` |
 | `sidecar.mjs`, `claude.mjs` | The MCP sidecar end to end, and Claude Code for it |
 | `cluster.mjs` | Two replicas on kind, and the restore of a backup |
+| `workload.mjs` | Local revocation and targeted client disablement using the chart's Job |
+| `kind-ci.sh` | Creates the disposable Actions cluster and runs both kind suites |
 | `discovery.json` | What `run.sh` has Keycloak's discovery documents say, so that clients find Victual's registration endpoint |
 | `config.test.mjs` | Offline checks of the committed configuration, run by CI's `lint` job |
 | `fixtures/realm-v1.json`, `fixtures/adapter-recipe-v2.json` | A synthetic configuration version 1, which hides every scope from the consent screen, and the adapter recipe it pinned, for the upgrade cases |

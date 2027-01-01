@@ -442,23 +442,6 @@ class OAuthLoginTest extends PgsqlSchemaTestCase
 		self::assertSame(401, self::send('GET', '/api/user', cookie: 'late-session')['status']);
 	}
 
-	/** @return int The backend that waits for $pid */
-	private static function waitForBlockedBy(int $pid): int
-	{
-		$waiting = self::$db->prepare('SELECT max(pid) FROM pg_locks WHERE NOT granted AND ? = ANY(pg_blocking_pids(pid))');
-		for ($i = 0; $i < 500; $i++)
-		{
-			$waiting->execute([$pid]);
-			$blocked = (int)$waiting->fetchColumn();
-			if ($blocked > 0)
-			{
-				return $blocked;
-			}
-			usleep(20000);
-		}
-		self::fail('the request did not wait for the open transaction');
-	}
-
 	/** The setting has no effect without a provider to sign in through, or nobody could log in. */
 	public function testItHasNoEffectWithoutAProvider(): void
 	{

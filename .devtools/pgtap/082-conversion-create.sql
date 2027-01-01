@@ -1,13 +1,22 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(23);
+SELECT plan(35);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'conversion creation returns one invoker result')
 FROM pg_proc WHERE oid = 'public.create_quantity_unit_conversion(integer,integer,double precision,integer)'::regprocedure;
+SELECT ok(NOT prosecdef AND provolatile = 'v'
+	AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE'),
+	'only authorized callers can take conversion insert locks through the volatile invoker')
+FROM pg_proc WHERE oid = 'public.lock_conversion_insert_paths(integer,integer)'::regprocedure;
 SELECT ok(NOT has_function_privilege(:'second_login', 'public.create_quantity_unit_conversion'::regproc, 'EXECUTE')
 	AND NOT has_function_privilege(:'second_login', 'public.assert_conversion_insert_unique'::regproc, 'EXECUTE'),
 	'an unrelated login cannot execute the conversion operations');
+
+SELECT is((SELECT count(*) FROM pg_proc
+	WHERE oid IN ('public.conversion_insert_units'::regproc, 'public.check_conversion_ranges'::regproc, 'public.conversion_create_refusal'::regproc)
+		AND NOT prosecdef AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE')), 3::bigint,
+	'all preflight helpers are invokers closed to an unrelated login');
 
 INSERT INTO locations (name) VALUES ('conversion creation shelf') RETURNING id AS location_id \gset
 INSERT INTO quantity_units (name) VALUES ('conversion creation source') RETURNING id AS source_id \gset
@@ -73,9 +82,53 @@ SELECT throws_ok(format('SELECT public.create_quantity_unit_conversion(%s, %s, %
 	'22P02', NULL, 'malformed text fails the cast');
 SELECT throws_ok(format('INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (%s, %s, %L)',
 	:source_id, :third_id, '1e308'), 'VQ952', NULL, 'a direct insert retains the native own-factor backstop');
+SELECT throws_ok(format('INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (%s, %s, %L)',
+	:target_id, :third_id, '4e307'), 'VQ952', NULL, 'direct SQL retains the native chain backstop');
+-- Four times 1.5e307 is outside the bound. Extending through the
+-- fourth unit at factor two remains finite, so the named error wins.
+SELECT results_eq(format('SELECT * FROM public.create_quantity_unit_conversion(%s, %s, %L, NULL)', :target_id, :third_id, '1.5e307'),
+	$$VALUES (false, 'VQ952'::text, '{"from_unit":"conversion creation source","to_unit":"conversion creation third unit"}'::jsonb, NULL::jsonb)$$,
+	'the named global refusal precedes the product refusal');
+SELECT results_eq(format('SELECT * FROM public.create_quantity_unit_conversion(%s, %s, %L, %s)', :target_id, :third_id, '1.5e307', :product_id),
+	format($$VALUES (false, 'VQ953'::text, jsonb_build_object('from_unit', 'conversion creation source',
+		'to_unit', 'conversion creation third unit', 'product_id', %s), NULL::jsonb)$$, :product_id),
+	'a proposed product edge identifies the affected product and both units');
+SELECT results_eq(format('SELECT * FROM public.create_quantity_unit_conversion(%s, %s, power(2::float8, 1022), NULL)', :target_id, :third_id),
+	$$VALUES (false, 'VQ955'::text, '{}'::jsonb, NULL::jsonb)$$, 'an arithmetic overflow precedes the named refusal');
+SELECT throws_ok(format('SELECT public.create_quantity_unit_conversion(%s, %s, 1, NULL)', :source_id, :source_id),
+	'P0001', 'QU conversion already exists', 'a self-edge still reaches the inverse duplicate check');
+SELECT throws_ok(format('SELECT public.create_quantity_unit_conversion(%s, %s, 1, NULL)', :target_id, :source_id),
+	'P0001', 'QU conversion already exists', 'the existing inverse wins before projection');
+
+-- Force a collision first on the forward id and then on the generated inverse id.
+SAVEPOINT stale_sequence;
+SELECT currval(:'conversion_seq') AS last_used \gset
+INSERT INTO quantity_unit_conversions (id, from_qu_id, to_qu_id, factor, product_id)
+VALUES (:last_used + 2, :source_id, :fourth_id, 1, :product_id);
 SELECT throws_ok(format('SELECT public.create_quantity_unit_conversion(%s, %s, %L, NULL)', :target_id, :third_id, '4e307'),
-	'VQ952', NULL, 'an in-range factor in an out-of-range chain retains its native refusal');
+	'23505', NULL, 'a forward id collision precedes a named refusal');
+ROLLBACK TO stale_sequence;
+SELECT currval(:'conversion_seq') AS last_used \gset
+INSERT INTO quantity_unit_conversions (id, from_qu_id, to_qu_id, factor, product_id)
+VALUES (:last_used + 3, :source_id, :fourth_id, 1, :product_id);
+SELECT throws_ok(format('SELECT public.create_quantity_unit_conversion(%s, %s, %L, NULL)', :target_id, :third_id, '4e307'),
+	'23505', NULL, 'a generated inverse id collision precedes a named refusal');
+SELECT is(currval(:'conversion_seq'), :last_used::bigint + 3, 'the collision consumed both ids in order');
+ROLLBACK TO stale_sequence;
 SELECT is(state, :'before_refusals'::jsonb, 'all conversion and cache rows survive the refusals unchanged') FROM conversion_create_state;
+
+-- A pair moved into a proposed chain must serialize with its creator.
+INSERT INTO quantity_units (name) VALUES ('conversion move source') RETURNING id AS new_source \gset
+INSERT INTO quantity_units (name) VALUES ('conversion move target') RETURNING id AS new_target \gset
+CREATE TEMP VIEW move_locks AS
+SELECT objid::integer AS unit FROM pg_locks
+WHERE pid = pg_backend_pid() AND granted AND locktype = 'advisory' AND mode = 'ExclusiveLock'
+	AND classid = 1181 AND objsubid = 2 AND objid IN (:new_source, :new_target);
+SELECT is_empty('SELECT unit FROM move_locks', 'the new endpoints have no insert locks');
+UPDATE quantity_unit_conversions SET from_qu_id = :new_source, to_qu_id = :new_target
+WHERE from_qu_id = :source_id AND to_qu_id = :target_id AND product_id IS NULL;
+SELECT results_eq('SELECT unit FROM move_locks ORDER BY unit', format('VALUES (%s), (%s)', :new_source, :new_target),
+	'the update holds both destination locks through commit');
 
 SELECT * FROM finish();
 ROLLBACK;

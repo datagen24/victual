@@ -91,9 +91,9 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 	}
 
 	/** One request through the real middleware as the ADMIN caller, in its own process. */
-	private static function send(string $method, string $path, ?array $body = null, array $environment = [], ?callable $whileRunning = null): array
+	private static function send(string $method, string $path, ?array $body = null, array $environment = [], ?callable $whileRunning = null, bool $logErrors = false): array
 	{
-		$spec = ['method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
+		$spec = ['logErrors' => $logErrors, 'method' => $method, 'path' => $path, 'headers' => ['VICTUAL-API-KEY' => self::$apiKey]];
 		if ($body !== null)
 		{
 			$spec['body'] = $body;
@@ -126,6 +126,10 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 			$result['body'] = json_decode($result['body'], true, flags: JSON_THROW_ON_ERROR);
 		}
 
+		if ($logErrors)
+		{
+			$result['stderr'] = $errors;
+		}
 		return $result;
 	}
 
@@ -411,6 +415,191 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertSame($before, self::touching([$from, $to]));
 	}
 
+	public function testCreateRollsBackAnInvalidResultAndADeferredRangeBackstop(): void
+	{
+		[$a, $b] = array_map(self::unit(...), ['A', 'B']);
+		$product = self::productStockedIn($b);
+		$before = self::touching([$a, $b]);
+		$send = static fn () => self::send('POST', '/api/objects/quantity_unit_conversions', [
+			'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2, 'product_id' => $product,
+		], logErrors: true);
+
+		$migrator = self::MigratorPdo();
+		$original = $migrator->query("SELECT pg_get_functiondef('public.create_quantity_unit_conversion'::regproc)")->fetchColumn();
+		try
+		{
+			$migrator->exec(str_replace('to_jsonb(created_id)', 'to_jsonb(false)', $original, $count));
+			self::assertSame(1, $count);
+			$response = $send();
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database returned an invalid domain operation result', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec($original);
+		}
+
+		$migrator->exec("CREATE FUNCTION fail_conversion_create() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'Private diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+			CREATE CONSTRAINT TRIGGER fail_conversion_create AFTER INSERT ON quantity_unit_conversions
+			DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_conversion_create()");
+		try
+		{
+			$response = $send();
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+			self::assertStringContainsString('quantity_unit_conversion.create', $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertStringNotContainsString('Private diagnostic', $response['stderr']);
+			self::assertSame($before, self::touching([$a, $b]));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_conversion_create ON quantity_unit_conversions; DROP FUNCTION fail_conversion_create()');
+		}
+	}
+
+	public static function overlappingInserts(): array
+	{
+		return [
+			'first adjacent global' => [false, false],
+			'product meets global' => [true, false],
+			'global meets product through a stored pair' => [false, true],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('overlappingInserts')]
+	public function testPostChainWaitsForAnOverlappingInsert(bool $productFirst, bool $bridge): void
+	{
+		[$a, $b, $c, $d] = array_map(self::unit(...), range('A', 'D'));
+		$product = $productFirst || $bridge ? self::productStockedIn($d) : null;
+		if ($bridge)
+		{
+			self::conversion($b, $c, 1);
+		}
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($bridge ? $c : $b, $d, 2.0 ** 511, $productFirst ? $product : null);
+			$before = self::touching([$a, $b, $c, $d]);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $bridge ? $product : null,
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertRangeRefusal($response, 'overlapping inserts', self::namedConversionSubject($a, $d, $product));
+		self::assertSame($before, self::touching([$a, $b, $c, $d]));
+	}
+
+	public function testPostChainKeepsBothDirectionsOfAThirdProductsCacheExactlyOnce(): void
+	{
+		[$a, $b, $c, $d] = array_map(self::unit(...), range('A', 'D'));
+		$first = self::productStockedIn($b);
+		$second = self::productStockedIn($c);
+		$third = self::productStockedIn($a);
+		self::conversion($a, $c, 4, $third);
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($a, $b, 2, $first);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $c, 'to_qu_id' => $d, 'factor' => 3, 'product_id' => $second,
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(200, $response['status'], json_encode($response['body']));
+		self::assertSame(["/$a/$c/", "/$c/$a/"], self::$db->query("SELECT path FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $third AND from_qu_id <> to_qu_id ORDER BY from_qu_id")->fetchAll(PDO::FETCH_COLUMN));
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith(['merge'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['factor'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['move'])]
+	#[\PHPUnit\Framework\Attributes\TestWith(['shared'])]
+	public function testPostChainSeesTheFactorCommittedDuringTheWriteWait(string $change): void
+	{
+		[$a, $b, $c, $d, $e] = array_map(self::unit(...), range('A', 'E'));
+		$product = self::productStockedIn($change === 'shared' ? $b : $c);
+		$edge = match ($change)
+		{
+			'move' => self::conversion($d, $e, 1, $product),
+			'shared' => self::conversion($d, $c, 1, $product),
+			default => self::conversion($b, $c, 1, $product),
+		};
+
+		self::$db->beginTransaction();
+		try
+		{
+			if ($change === 'merge')
+			{
+				self::$db->exec('LOCK TABLE quantity_unit_conversions IN SHARE MODE');
+			}
+			self::$db->exec("UPDATE quantity_unit_conversions SET from_qu_id = $b, to_qu_id = $c, factor = power(2::float8, 511) WHERE id = $edge");
+			$before = self::touching([$a, $b, $c]);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512, 'product_id' => $product,
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertRangeRefusal($response, 'a newly committed product chain', self::namedConversionSubject($a, $c, $product));
+		self::assertSame($before, self::touching([$a, $b, $c]));
+		// Both the successful edge and the refused chain reserve two conversion ids.
+		self::assertSame($edge + 4, self::conversion($a, $b, 1, $product));
+	}
+
+	public function testPostChainDoesNotWaitOnADisconnectedWrite(): void
+	{
+		[$a, $b, $c, $d, $e] = array_map(self::unit(...), range('A', 'E'));
+		self::conversion($b, $c, 2.0 ** 511);
+		$before = self::touching([$a, $b, $c]);
+		self::$db->beginTransaction();
+		try
+		{
+			self::conversion($d, $e, 3);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $a, 'to_qu_id' => $b, 'factor' => 2.0 ** 512,
+			], ['PGOPTIONS' => '-c lock_timeout=3000']);
+			self::assertRangeRefusal($response, 'an independent global chain', self::namedConversionSubject($a, $c));
+			self::assertSame($before, self::touching([$a, $b, $c]));
+		}
+		finally
+		{
+			self::$db->rollBack();
+		}
+	}
+
 	private static function waitForBlockedConversionWrite(): void
 	{
 		$deadline = microtime(true) + 10;
@@ -440,25 +629,54 @@ class ConversionChainRangeTest extends PgsqlSchemaTestCase
 		self::assertNull(self::refusal($a, $b, 1e290), 'a chain that stays in range, 1e300, is accepted');
 	}
 
-	/** Two inserts can each pass the BEFORE trigger before the other commits. */
-	public function testDuplicateConversionPrecedesTheDirectFactorRefusal(): void
+	public function testPostChainRechecksADuplicateAfterTheInsertWait(): void
 	{
-		$a = self::unit('Duplicate source');
-		$b = self::unit('Duplicate target');
-		$other = \Victual\Tests\Support\SuiteConnection::AsApplication();
-		$other->exec("SET lock_timeout = '2s'");
+		[$a, $b] = array_map(self::unit(...), ['A', 'B']);
 		self::$db->beginTransaction();
 		try
 		{
-			$id = self::conversion($a, $b, 2.0);
-			$other->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($a, $b, 3)");
-			self::$db->commit();
+			self::conversion($a, $b, 2);
+			$before = self::touching([$a, $b]);
+			$response = self::send('POST', '/api/objects/quantity_unit_conversions', [
+				'from_qu_id' => $b, 'to_qu_id' => $a, 'factor' => 3,
+			], whileRunning: function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
 		}
 		finally
 		{
 			if (self::$db->inTransaction())
 			{
 				self::$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertSame($before, self::touching([$a, $b]));
+	}
+
+	/** Reproduce duplicate rows left by earlier versions using a snapshot from before the first insert. */
+	public function testDuplicateConversionPrecedesTheDirectFactorRefusal(): void
+	{
+		$a = self::unit('Duplicate source');
+		$b = self::unit('Duplicate target');
+		$other = \Victual\Tests\Support\SuiteConnection::AsApplication();
+		$other->beginTransaction();
+		try
+		{
+			$other->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+			$other->query('SELECT count(*) FROM quantity_unit_conversions')->fetchColumn();
+			$id = self::conversion($a, $b, 2.0);
+			$other->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($a, $b, 3)");
+			$other->commit();
+		}
+		finally
+		{
+			if ($other->inTransaction())
+			{
+				$other->rollBack();
 			}
 		}
 

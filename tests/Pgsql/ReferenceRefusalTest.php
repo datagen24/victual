@@ -5,6 +5,7 @@ namespace Victual\Tests\Pgsql;
 use PDO;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
@@ -417,7 +418,14 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public static function conversionDeleteRefusals(): array
+	private static function assertConversionRefusal(DomainRefusal $refusal, string $subject): void
+	{
+		self::assertSame(400, $refusal->getCode());
+		self::assertNull($refusal->wireError);
+		self::assertSame("This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022", $refusal->getMessage());
+	}
+
+	public static function conversionChainRefusals(): array
 	{
 		return [
 			'unit names supplied for display' => ['VQ952', ['from_unit' => '"Cuillère\n{to_unit}"', 'to_unit' => 'Crate {from_unit}'],
@@ -432,7 +440,7 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		];
 	}
 
-	#[DataProvider('conversionDeleteRefusals')]
+	#[DataProvider('conversionChainRefusals')]
 	public function testConversionDeleteRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
 	{
 		$mapping = DomainResult::ForConversionDelete(self::$db);
@@ -443,10 +451,39 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 		catch (DomainRefusal $refusal)
 		{
-			self::assertSame(400, $refusal->getCode());
-			self::assertNull($refusal->wireError);
-			self::assertSame("This quantity unit conversion would make $subject too large or too small to use: every conversion factor, including one reached through other conversions, and its inverse must be between 2^-1022 and 2^1022", $refusal->getMessage());
+			self::assertConversionRefusal($refusal, $subject);
 		}
+	}
+
+	public static function conversionCreateRefusals(): array
+	{
+		return self::conversionChainRefusals() + ['direct factor' => ['VQ954', [], 'its own factor']];
+	}
+
+	#[DataProvider('conversionCreateRefusals')]
+	public function testConversionCreateRendersItsRegisteredRefusal(string $code, array $context, string $subject): void
+	{
+		$mapping = DomainResult::ForConversionCreate(self::$db);
+		try
+		{
+			$mapping->RequireEntityId([['ok' => false, 'code' => $code, 'context' => json_encode((object)$context, JSON_THROW_ON_ERROR), 'payload' => null]]);
+			self::fail('The database refused the creation');
+		}
+		catch (DomainRefusal $refusal)
+		{
+			self::assertConversionRefusal($refusal, $subject);
+		}
+	}
+
+	#[TestWith(['VQ954', '{"from_unit":"Cup"}'])]
+	#[TestWith(['VQ953', '{"from_unit":"Cup","to_unit":"Tray","product_id":"0"}'])]
+	#[TestWith(['VQ001', '{}'])]
+	public function testConversionCreateRejectsAnInvalidRefusal(string $code, string $context): void
+	{
+		$mapping = DomainResult::ForConversionCreate(self::$db);
+		$this->expectException(\Error::class);
+		$this->expectExceptionMessage('The database returned an invalid domain operation result');
+		$mapping->RequireEntityId([['ok' => false, 'code' => $code, 'context' => $context, 'payload' => null]]);
 	}
 
 	public static function invalidConversionDeleteResults(): array
@@ -523,7 +560,43 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	public static function conversionDeleteBackstops(): array
+	#[TestWith(['VQ952'])]
+	#[TestWith(['VQ953'])]
+	#[TestWith(['VQ954'])]
+	#[TestWith(['VQ955'])]
+	public function testConversionCreateRequiresEveryVersionOneEntry(string $code): void
+	{
+		$db = self::MigratorPdo();
+		$db->beginTransaction();
+		try
+		{
+			$db->exec("INSERT INTO victual_auth.error_registry_versions VALUES (2);
+				INSERT INTO victual_auth.error_registry
+					SELECT 2, code, error_key, category, http_status, wire_error, message_template, context_schema, backstop_message
+					FROM victual_auth.error_registry WHERE version = 1 AND code IN ('VQ952', 'VQ953', 'VQ954', 'VQ955')");
+			$mapping = DomainResult::ForConversionCreate($db);
+			$row = [['ok' => true, 'code' => null, 'context' => '{}', 'payload' => '0']];
+			self::assertSame(0, $mapping->RequireEntityId($row));
+			$db->prepare('DELETE FROM victual_auth.error_registry WHERE version = 1 AND code = ?')->execute([$code]);
+			if ($code === 'VQ954')
+			{
+				DomainResult::ForConversionDelete($db);
+			}
+			else
+			{
+				DomainResult::ForConversionFactor($db);
+			}
+			$this->expectException(\Error::class);
+			$this->expectExceptionMessage('The database error registry is incompatible with this host');
+			DomainResult::ForConversionCreate($db);
+		}
+		finally
+		{
+			$db->rollBack();
+		}
+	}
+
+	public static function conversionBackstops(): array
 	{
 		return [
 			'raised range backstop' => ['VQ952', ['status' => 400, 'message' => 'Fixed conversion backstop', 'error' => null]],
@@ -531,22 +604,26 @@ class ReferenceRefusalTest extends PgsqlSchemaTestCase
 		];
 	}
 
-	#[DataProvider('conversionDeleteBackstops')]
-	public function testConversionDeleteUsesTheBackstopHeldBeforeTheTransactionFailed(string $sqlstate, ?array $expected): void
+	#[DataProvider('conversionBackstops')]
+	public function testConversionOperationsUseOnlyTheirBackstopHeldBeforeTheTransactionFailed(string $sqlstate, ?array $expected): void
 	{
 		$db = self::MigratorPdo();
 		$db->beginTransaction();
 		try
 		{
 			$db->exec("UPDATE victual_auth.error_registry SET backstop_message = 'Fixed conversion backstop' WHERE version = 1 AND code = 'VQ952'");
-			$mapping = DomainResult::ForConversionDelete($db);
+			$delete = DomainResult::ForConversionDelete($db);
+			$create = DomainResult::ForConversionCreate($db);
+			$factor = DomainResult::ForConversionFactor($db);
 			$db->exec("DO \$\$ BEGIN RAISE EXCEPTION 'Conversion diagnostic' USING ERRCODE = '$sqlstate'; END \$\$");
 			self::fail('The statement should raise a database error');
 		}
 		catch (PDOException $exception)
 		{
 			self::assertSame($sqlstate, $exception->errorInfo[0]);
-			self::assertSame($expected, $mapping->ForException($exception));
+			self::assertSame($expected, $delete->ForException($exception));
+			self::assertSame($expected, $create->ForException($exception));
+			self::assertNull($factor->ForException($exception));
 		}
 		finally
 		{

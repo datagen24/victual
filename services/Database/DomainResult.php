@@ -12,7 +12,14 @@ final class DomainResult
 {
 	public const PRODUCT_NUMBER_COLUMNS = ['calories', 'min_stock_amount', 'quick_consume_amount', 'quick_open_amount', 'quick_refill_amount', 'tare_weight'];
 
-	private function __construct(private readonly array $entries, private readonly int $status, private readonly ?string $wireError, private readonly array $finiteColumns)
+	private const CONVERSION_FACTOR_ERROR = ['VQ954' => 'conversion.range.factor'];
+	private const CONVERSION_CHAIN_ERRORS = [
+		'VQ952' => 'conversion.range.units',
+		'VQ953' => 'conversion.range.product_units',
+		'VQ955' => 'conversion.range.chain',
+	];
+
+	private function __construct(private readonly array $entries, private readonly int $status, private readonly ?string $wireError, private readonly array $finiteColumns, private readonly ?string $backstopOperation)
 	{
 	}
 
@@ -48,16 +55,19 @@ final class DomainResult
 
 	public static function ForConversionFactor(PDO $database): self
 	{
-		return self::ForValidation($database, ['VQ954' => 'conversion.range.factor'], 400, null);
+		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR, 400, null);
+	}
+
+	public static function ForConversionCreate(PDO $database): self
+	{
+		return self::ForValidation($database, self::CONVERSION_FACTOR_ERROR + self::CONVERSION_CHAIN_ERRORS, 400, null,
+			backstopOperation: 'quantity_unit_conversion.create');
 	}
 
 	public static function ForConversionDelete(PDO $database): self
 	{
-		return self::ForValidation($database, [
-			'VQ952' => 'conversion.range.units',
-			'VQ953' => 'conversion.range.product_units',
-			'VQ955' => 'conversion.range.chain',
-		], 400, null);
+		return self::ForValidation($database, self::CONVERSION_CHAIN_ERRORS, 400, null,
+			backstopOperation: 'quantity_unit_conversion.delete');
 	}
 
 	private static function ContextFields(string $code): array
@@ -82,7 +92,7 @@ final class DomainResult
 		return substr_count($template, '{') === count($fields) && substr_count($template, '}') === count($fields);
 	}
 
-	private static function ForValidation(PDO $database, array $keys, int $status, ?string $wireError, array $finiteColumns = []): self
+	private static function ForValidation(PDO $database, array $keys, int $status, ?string $wireError, array $finiteColumns = [], ?string $backstopOperation = null): self
 	{
 		$conditions = [];
 		$parameters = [$status, $wireError];
@@ -126,7 +136,7 @@ final class DomainResult
 			}
 		}
 
-		return new self($entries, $status, $wireError, $finiteColumns);
+		return new self($entries, $status, $wireError, $finiteColumns, $backstopOperation);
 	}
 
 	public function RequireBooleanPayload(array $rows, bool $expected): void
@@ -172,13 +182,13 @@ final class DomainResult
 	public function ForException(PDOException $exception): ?array
 	{
 		$sqlstate = $exception->errorInfo[0] ?? $exception->getCode();
-		if ($sqlstate !== 'VQ952' || !isset($this->entries[$sqlstate]))
+		if ($sqlstate !== 'VQ952' || $this->backstopOperation === null)
 		{
 			return null;
 		}
 
 		(new StderrLogger())->warning('Database integrity backstop fired', [
-			'operation' => 'quantity_unit_conversion.delete',
+			'operation' => $this->backstopOperation,
 			'sqlstate' => $sqlstate,
 			'code' => $sqlstate,
 		] + RequestIdentifier::LogContext());

@@ -6,10 +6,8 @@ decided: `/api` and the MCP sidecar accept Keycloak access tokens beside today's
 This plan orders the work, ties each piece to the record's gates A to H, and lists what the
 source and the accepted records do not yet settle.
 
-Status: draft, 2026-12-28; all seven open questions answered the same day. Pieces 1 to 8
-are built. Gates A to F have passed, and A to E are to be repeated for the release
-([why](#evidence-for-the-release)). The realm changes are configuration versions 5 to 7
-([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
+The maintainer answered all seven open questions on 2026-12-28. Victual implements
+pieces 1 to 8 with realm configuration version 8 ([plan 43](43-keycloak-realm-configuration.md)). The plan accepts and amends no record. It claims migrations 0323, 0325, 0327 to 0329 and 0331. The [plan index](README.md) owns delivery status.
 
 **Tracking:** [issue 770](https://github.com/datagen24/victual/issues/770) (tokens) and
 [issue 771](https://github.com/datagen24/victual/issues/771) (sign-in).
@@ -148,7 +146,12 @@ resources in the object write table. The token cannot delete master data. The fi
 issues delegated `/api` tokens only to the sidecar. Direct clients remain separate work (question 6).
 
 Plan 42 piece 4 gives `victual:shopping` the create, update and delete permissions for
-lists and items. `victual:stock` covers the five booking actions, entry edits and undo.
+lists and items. `victual:stock` covers the five booking actions, due dates and undo.
+
+For `PUT /api/stock/entry/{entryId}`, a token may supply only `best_before_date` and
+the unchanged `amount`. Victual checks the amount after locking the entry. An intervening
+booking that changed the amount causes a refusal, so the client must read the entry again.
+
 A booking or correction needs `victual:read.base` to return its rows. Undo needs only
 `victual:stock`. Neither scope permits thermal printing or product merges.
 `STOCK_PURCHASE` and `STOCK_CONSUME` remain the booking actions even though the hierarchy
@@ -647,17 +650,42 @@ used the image of the spike. The realm came from `victual-keycloak-setup` at con
 without its IPv6 listener, both pods shared one node, and a lost node was imitated by cutting a
 pod's network.
 
-### Evidence for the release
+### Live verification after plan 42
 
-The runs above used images from 2026-12-30, up to `ae6ba1a8`. Plan 42's pieces 3 to 14 merged after
-that. They changed the scope lists, the token checks, the registration code, the sidecar's scopes
-and the realm (configuration version 7). The release that first offers OAuth therefore needs gates A
-to E again, with images built from its own commit.
+On 2027-01-01, the [baseline run](https://github.com/datagen24/victual/actions/runs/53149606356)
+used the application from `5276921e`. The stock entry endpoint accepted edits
+beyond the due date. Keycloak's shopping consent omitted whole lists.
+[PR 1382](https://github.com/datagen24/victual/pull/1382) restricted entry edits
+and updated the text. Existing API keys keep their owner's rights within
+each key's limits.
 
-[PR 1380](https://github.com/datagen24/victual/pull/1380) proposes a workflow that runs the harnesses on
-GitHub Actions. Its realm job passed from `5276921e` on 2027-01-01
-([plan 43](43-keycloak-realm-configuration.md#configuration-version-7-workload-tokens-and-their-disabler-2026-12-31)).
-That job runs no Victual image, so it does not repeat a gate.
+The [repeat run](https://github.com/datagen24/victual/actions/runs/53150402161) built
+the images from `77fe9d89` on Linux amd64. To repeat it,
+select **Live Keycloak** in GitHub Actions and run it on the revision to verify.
+The [harness instructions](../../.devtools/keycloak-config/README.md#release-checks)
+include the commands for running each suite separately.
+
+| Gate | Evidence |
+|---|---|
+| A, C and D | [All 34 sidecar cases passed](https://github.com/datagen24/victual/actions/runs/53150402161/job/164592513516). Claude Code registered, requested more access, wrote and lost access after disconnection. The date tool changed the date and kept the amount. |
+| B | The same job passed all 17 Chromium cases, including local administrator recovery while Keycloak was stopped. |
+| E | [All 15 cluster cases passed](https://github.com/datagen24/victual/actions/runs/53150402161/job/164592513511). Both replicas ran on one kind node. The test simulated node loss by cutting one pod's network. It also restored a database backup. |
+| F | [All 123 core probe outcomes matched the recorded verdicts](https://github.com/datagen24/victual/actions/runs/53150402161/job/164588065636). This run covered amd64. The release workflow repeats the probe on both architectures. |
+
+The realm harness and browser tests used the Keycloak 26.8.1 distribution.
+The cluster and core probe used the Nix image. The cluster job also ran the
+workload disabler twice. Revocation blocked existing and new worker tokens
+in Victual before the first Job ran. Keycloak stopped issuing worker tokens
+and continued issuing renderer tokens.
+
+| Local image tag | Docker image ID |
+|---|---|
+| `victual-app:0.5.5` | `sha256:ea252dbad30db1517595c119e6477feacf903a0b2d106975a79a9389e7202805` |
+| `victual-keycloak-setup:0.5.5` | `sha256:b7a4f75d763cf1a10fa73af006d2ca48ead2794bf1e3805ed9373f5f0574df7a` |
+| `victual-keycloak:26.8.1-r1` | `sha256:0c18481c171ffd94624debac9d55312e70c3a76202159f68fd70af528ef1940a` |
+| `victual-mcp:0.5.5` | `sha256:d2c7be677972b86363a0f66c90ccc6b199e9a3cb897d2a1f9dcc572f51d2eb6a` |
+| `victual-migrate:0.5.5` | `sha256:08349ad55b138777c3b2ccc5e643a53890508881b67272d92e363e9a679f01c7` |
+| `victual-web:0.5.5` | `sha256:6c4c8959bab7774ad249f30a76378f9485e30b019a5c582855daded289e71e53` |
 
 ## Verification
 
