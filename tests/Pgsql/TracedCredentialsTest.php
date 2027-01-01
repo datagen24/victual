@@ -587,7 +587,8 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 	#[TestWith(['update_conversion_factor'])]
 	#[TestWith(['create_quantity_unit_conversion'])]
 	#[TestWith(['apply_barcode_conversion_defaults'])]
-	public function testRefusedBarcodeFactorTracesTheProductDefaultsAndTheConversionOperation(string $operation): void
+	#[TestWith(['create_product_with_numbers'])]
+	public function testRefusedBarcodeWriteTracesOnlyTheOperationsItReaches(string $operation): void
 	{
 		$pdo = self::Pdo();
 		$units = [];
@@ -606,6 +607,8 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 			$pdo->exec("INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES ($purchase, $stock, $global)");
 		}
 		$first = 1 + (int)$pdo->query('SELECT last_value FROM quantity_unit_conversions_id_seq')->fetchColumn();
+		$invalidNumber = $operation === 'create_product_with_numbers';
+		$numericField = $invalidNumber ? "'calories' => 'NaN'," : '';
 		$class = 'TracedBarcodePlugin' . bin2hex(random_bytes(8));
 		$directory = getenv('VICTUAL_DATAPATH') . '/plugins';
 		@mkdir($directory, 0777, true);
@@ -620,6 +623,7 @@ class {$class} extends \\Victual\\Helpers\\BaseBarcodeLookupPlugin
 		return [
 			'name' => 'Traced lookup product ' . \$barcode, 'location_id' => 9811,
 			'qu_id_purchase' => {$purchase}, 'qu_id_stock' => {$stock}, 'qu_id_consume' => {$consume},
+			{$numericField}
 			'__qu_factor_purchase_to_stock' => 1e300, '__barcode' => \$barcode
 		];
 	}
@@ -637,7 +641,7 @@ PLUGIN);
 			unlink($file);
 		}
 		$this->assertSame(400, $response['status'], $response['body']);
-		$this->assertStringContainsString('a conversion it is chained with', $response['body']);
+		$this->assertStringContainsString($invalidNumber ? 'The calories must be a finite number' : 'a conversion it is chained with', $response['body']);
 		$this->AssertHoldsNoCredential($log);
 		$this->assertFalse(str_contains($log, 'private barcode unit'), 'the server log holds a quantity unit name');
 
@@ -646,6 +650,15 @@ PLUGIN);
 		$product = (int)$pdo->query('SELECT last_value FROM products_id_seq')->fetchColumn();
 		$defaults = 'apply_barcode_conversion_defaults';
 		$create = 'create_quantity_unit_conversion';
+		if ($invalidNumber)
+		{
+			$this->assertSame([
+				[$operation, 'enter', []],
+				[$operation, 'exit', ['id' => $product, 'ok' => false]],
+			], self::ConversionEvents($response, $log, $operation, 'enfore_product_nesting_level', $defaults, $create, $insertTrigger));
+			return;
+		}
+
 		$accepted = $operation !== $defaults;
 		$expected = [[$defaults, 'enter', ['id' => $product]]];
 		foreach ($updatesDefault ? [$first, $first + 2] : [$first] as $id)

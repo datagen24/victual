@@ -83,7 +83,7 @@ class BarcodeLookupNonFiniteHttpTest extends PgsqlSchemaTestCase
 
 	/**
 	 * Writes a user plugin whose ExecuteLookup() returns a valid product with
-	 * $overrideFields (PHP source for array entries) replacing or adding to it.
+	 * $overrideFields (PHP source for the override array) replacing or adding to it.
 	 */
 	private static function writePlugin(string $class, string $overrideFields): string
 	{
@@ -111,7 +111,7 @@ class {$class} extends \\Victual\\Helpers\\BaseBarcodeLookupPlugin
 			'qu_id_stock' => {$quStock},
 			'__qu_factor_purchase_to_stock' => 6,
 			'__barcode' => \$barcode,
-		], [{$overrideFields}]);
+		], {$overrideFields});
 	}
 }
 PLUGIN);
@@ -132,21 +132,32 @@ PLUGIN);
 		return $counts;
 	}
 
-	/** @return array<string, array{0: string, 1: string, 2: string}> Override source, expected message, barcode. */
+	/** @return array<string, array{string, string, string, int}> Plugin fields, wire message, barcode, product IDs allocated. */
 	public static function refusedOutputProvider(): array
 	{
+		$generic = 'The database rejected this request - check that every value it carries suits the field it is for';
 		return [
-			'INF name' => ["'name' => json_decode('1e400')", 'Provided name must be a string', '4000417844001'],
-			'NAN numeric product field' => ["'min_stock_amount' => NAN", 'Plugin output contains a non-finite number at min_stock_amount', '4000417844002'],
-			'INF numeric product field' => ["'min_stock_amount' => INF", 'Plugin output contains a non-finite number at min_stock_amount', '4000417844003'],
-			'NAN nested one level' => ["'extra' => ['calories' => NAN]", 'Plugin output contains a non-finite number at extra.calories', '4000417844004'],
-			'NAN in a nested object, add=true' => ["'extra' => (object)['calories' => NAN]", 'Plugin output contains a non-finite number at extra.calories', '4000417844007'],
-			'object that contains itself, add=true' => ["'extra' => (function () { \$o = new stdClass(); \$o->self = \$o; return \$o; })()", 'Plugin output contains a circular reference at extra.self', '4000417844008'],
+			'INF name' => ["'name' => json_decode('1e400')", 'Provided name must be a string', '4000417844001', 0],
+			'NAN numeric product field' => ["'min_stock_amount' => NAN", 'Plugin output contains a non-finite number at min_stock_amount', '4000417844002', 0],
+			'INF numeric product field' => ["'min_stock_amount' => INF", 'Plugin output contains a non-finite number at min_stock_amount', '4000417844003', 0],
+			'NAN nested one level' => ["'extra' => ['calories' => NAN]", 'Plugin output contains a non-finite number at extra.calories', '4000417844004', 0],
+			'NAN in a nested object, add=true' => ["'extra' => (object)['calories' => NAN]", 'Plugin output contains a non-finite number at extra.calories', '4000417844007', 0],
+			'object that contains itself, add=true' => ["'extra' => (function () { \$o = new stdClass(); \$o->self = \$o; return \$o; })()", 'Plugin output contains a circular reference at extra.self', '4000417844008', 0],
 			// Issue #916: a string the float-only walk passes, which PostgreSQL reads as the special value
-			"'Infinity' string, add=true" => ["'calories' => 'Infinity'", 'The calories must be a finite number', '4000417844009'],
-			"'NaN' string, add=true" => ["'min_stock_amount' => 'NaN'", 'The min stock amount must be a finite number', '4000417844010'],
-			'int name' => ["'name' => 123", 'Provided name must be a string', '4000417844005'],
-			'array name' => ["'name' => ['Beans']", 'Provided name must be a string', '4000417844006'],
+			"'Infinity' string, add=true" => ["'calories' => 'Infinity'", 'The calories must be a finite number', '4000417844009', 1],
+			"'NaN' string, add=true" => ["'min_stock_amount' => 'NaN'", 'The min stock amount must be a finite number', '4000417844010', 1],
+			'consume before open' => ["'quick_open_amount' => 'NaN', 'quick_consume_amount' => 'inf'", 'The quick consume amount must be a finite number', '4000417844012', 1],
+			'open before refill' => ["'quick_refill_amount' => 'NaN', 'quick_open_amount' => '-Infinity'", 'The quick open amount must be a finite number', '4000417844013', 1],
+			'refill before tare' => ["'tare_weight' => 'Infinity', 'quick_refill_amount' => 'NaN'", 'The quick refill amount must be a finite number', '4000417844014', 1],
+			'tare only' => ["'tare_weight' => '-Infinity'", 'The tare weight must be a finite number', '4000417844015', 1],
+			'malformed double before checks' => ["'calories' => 'NaN', 'tare_weight' => 'heavy'", $generic, '4000417844016', 0],
+			'flag check before calories' => ["'calories' => 'NaN', 'active' => 2", $generic, '4000417844017', 1],
+			'unknown column before checks' => ["'calories' => 'NaN', 'unknown_column' => 2", $generic, '4000417844018', 0],
+			// A PHP plugin can return bytes JSONB cannot represent. Retain the native failure order.
+			'NUL before flag check' => ["'calories' => 1, 'description' => chr(0), 'active' => 2", $generic, '4000417844022', 1],
+			'invalid UTF-8 before flag check' => ["'calories' => 1, 'description' => chr(255), 'active' => 2", $generic, '4000417844023', 0],
+			'int name' => ["'name' => 123", 'Provided name must be a string', '4000417844005', 0],
+			'array name' => ["'name' => ['Beans']", 'Provided name must be a string', '4000417844006', 0],
 		];
 	}
 
@@ -156,19 +167,23 @@ PLUGIN);
 	 */
 	#[Depends('testTheSubprocessCanReadStock')]
 	#[DataProvider('refusedOutputProvider')]
-	public function testAddingAProductWhoseSourceOutputIsUnusableIsRefusedWith400AndWritesNothing(string $overrideFields, string $expectedMessage, string $barcode): void
+	public function testAddingAProductWhoseSourceOutputIsUnusableIsRefusedWith400AndWritesNothing(string $overrideFields, string $expectedMessage, string $barcode, int $allocatedIds): void
 	{
 		$class = 'NonFiniteLookupPlugin' . $barcode;
-		$pluginFile = self::writePlugin($class, $overrideFields);
+		$pluginFile = self::writePlugin($class, "[$overrideFields]");
 
 		try
 		{
 			$before = self::rowCounts();
+			// An unused identity sequence reports its start value before the first nextval().
+			$sequence = 'SELECT last_value - CASE WHEN is_called THEN 0 ELSE 1 END FROM products_id_seq';
+			$lastId = (int)self::$db->query($sequence)->fetchColumn();
 
 			$response = self::send('/api/stock/barcodes/external-lookup/' . $barcode . '?add=true', $class);
 
 			self::assertSame(400, $response['status'], "the lookup is refused: {$response['body']}");
-			self::assertStringContainsString($expectedMessage, $response['body']);
+			self::assertSame(['error_message' => $expectedMessage], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+			self::assertSame($lastId + $allocatedIds, (int)self::$db->query($sequence)->fetchColumn());
 			self::assertSame($before, self::rowCounts(), 'no product, product_barcodes or quantity_unit_conversions row was written');
 
 			$barcodeRows = self::$db->prepare('SELECT COUNT(*) FROM product_barcodes WHERE barcode = ?');
@@ -187,7 +202,7 @@ PLUGIN);
 	{
 		$barcode = '4000417844021';
 		$class = 'NonFiniteLookupPlugin' . $barcode;
-		$pluginFile = self::writePlugin($class, "'extra' => (object)['calories' => NAN]");
+		$pluginFile = self::writePlugin($class, "['extra' => (object)['calories' => NAN]]");
 
 		try
 		{
@@ -215,26 +230,107 @@ PLUGIN);
 		self::assertSame(200, $probe['status'], 'The subprocess identity can read stock: ' . $probe['body']);
 	}
 
-	/** Negative control: the same plugin shape with finite numbers still imports. */
+	/** The lookup returns the plugin's values and the generated ID while storing typed columns and the decoded picture. */
 	#[Depends('testTheSubprocessCanReadStock')]
 	public function testAValidOutputWithFiniteNumbersStillImports(): void
 	{
-		$barcode = '4000417844011';
+		$barcode = 'finite' . bin2hex(random_bytes(6));
 		$class = 'NonFiniteLookupPlugin' . $barcode;
-		$pluginFile = self::writePlugin($class, "'min_stock_amount' => 2.5");
+		$image = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+		$fields = [
+			'min_stock_amount' => 2.5,
+			'quick_open_amount' => '03.50',
+			'calories' => null,
+			'active' => true,
+			'description' => "Farmer's beans",
+			'picture_file_name' => 'plugin.gif',
+			'__image_url' => 'data:image/gif;base64,' . $image
+		];
+		$pluginFile = self::writePlugin($class, var_export($fields, true));
+		$picture = getenv('VICTUAL_DATAPATH') . '/storage/productpictures/' . $barcode . '.gif';
 
 		try
 		{
 			$response = self::send('/api/stock/barcodes/external-lookup/' . $barcode . '?add=true', $class);
-			self::assertSame(200, $response['status'], "the add succeeds: {$response['body']}");
+			self::assertSame(200, $response['status'], $response['body']);
 
-			$product = self::$db->prepare('SELECT min_stock_amount FROM products WHERE name = ?');
-			$product->execute(['NonFinite Product ' . $barcode]);
-			self::assertSame(2.5, (float)$product->fetchColumn(), 'the product was written with the finite value');
+			$name = 'NonFinite Product ' . $barcode;
+			$product = self::$db->prepare('SELECT id, min_stock_amount::text, quick_open_amount::text, calories,
+				active, description, picture_file_name FROM products WHERE name = ?');
+			$product->execute([$name]);
+			$row = $product->fetch(PDO::FETCH_NUM);
+			self::assertIsArray($row);
+			$id = array_shift($row);
+			self::assertSame(['2.5', '3.5', null, 1, $fields['description'], $barcode . '.gif'], $row);
+			self::assertSame(base64_decode($image), file_get_contents($picture));
 
-			$barcodes = self::$db->prepare('SELECT COUNT(*) FROM product_barcodes WHERE barcode = ?');
-			$barcodes->execute([$barcode]);
-			self::assertSame(1, (int)$barcodes->fetchColumn());
+			self::assertSame([
+				'name' => $name,
+				'location_id' => self::$locationId,
+				'qu_id_purchase' => self::$quPurchase,
+				'qu_id_stock' => self::$quStock,
+				'__qu_factor_purchase_to_stock' => 6,
+				'__barcode' => $barcode
+			] + $fields + ['id' => (string)$id], json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR));
+
+			$barcodes = self::$db->prepare('SELECT barcode FROM product_barcodes WHERE product_id = ?');
+			$barcodes->execute([$id]);
+			self::assertSame([$barcode], $barcodes->fetchAll(PDO::FETCH_COLUMN));
+			$factor = self::$db->prepare('SELECT factor::text FROM quantity_unit_conversions WHERE product_id = ? AND from_qu_id = ? AND to_qu_id = ?');
+			$factor->execute([$id, self::$quPurchase, self::$quStock]);
+			self::assertSame(['6'], $factor->fetchAll(PDO::FETCH_COLUMN));
+		}
+		finally
+		{
+			@unlink($pluginFile);
+			@unlink($picture);
+		}
+	}
+
+	#[Depends('testTheSubprocessCanReadStock')]
+	public function testFormattingAReferencedAmountDoesNotChangeThePluginResponse(): void
+	{
+		$barcode = '4000417844024';
+		$class = 'NonFiniteLookupPlugin' . $barcode;
+		$pluginFile = self::writePlugin($class, '(function () {
+			$amount = 2.5;
+			return ["min_stock_amount" => &$amount, "quick_refill_amount" => &$amount];
+		})()');
+		try
+		{
+			$response = self::send('/api/stock/barcodes/external-lookup/' . $barcode . '?add=true', $class);
+			self::assertSame(200, $response['status'], $response['body']);
+			$data = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame(2.5, $data['min_stock_amount']);
+			self::assertSame(2.5, $data['quick_refill_amount']);
+		}
+		finally
+		{
+			@unlink($pluginFile);
+		}
+	}
+
+	#[Depends('testTheSubprocessCanReadStock')]
+	public function testLookupKeepsAProductIdSuppliedByThePlugin(): void
+	{
+		$barcode = '4000417844019';
+		$class = 'NonFiniteLookupPlugin' . $barcode;
+		$id = 960001;
+		$pluginFile = self::writePlugin($class, var_export([
+			'id' => $id, 'quick_refill_amount' => '1.25', 'qu_id_purchase' => self::$quStock
+		], true));
+
+		try
+		{
+			$response = self::send('/api/stock/barcodes/external-lookup/' . $barcode . '?add=true', $class);
+			self::assertSame(200, $response['status'], $response['body']);
+			$data = json_decode($response['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame($id, $data['id']);
+
+			$product = self::$db->prepare('SELECT p.id, p.quick_refill_amount::text FROM products p
+				JOIN product_barcodes b ON b.product_id = p.id WHERE b.barcode = ?');
+			$product->execute([$barcode]);
+			self::assertSame([$id, '1.25'], $product->fetch(PDO::FETCH_NUM));
 		}
 		finally
 		{

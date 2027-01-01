@@ -9,6 +9,7 @@ use Victual\Helpers\Grocycode;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\ProductQuFactor;
+use Victual\Services\Database\ScalarEntityWriter;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Labels\LabelIdentityService;
 use Victual\Services\Labels\StockLabelRevivalService;
@@ -1626,7 +1627,17 @@ class StockService extends BaseService
 					$offer->execute([$pluginOutput['name'], $writeFactor ? 'on' : 'off', $pluginOutput['name'],
 						$pluginOutput['qu_id_purchase'], $pluginOutput['qu_id_stock'], $factor]);
 					$product = $this->DB->products()->createRow($productData);
-					$product->save();
+					if (ScalarEntityWriter::CanCreateProduct($productData, fromLookup: true))
+					{
+						// LessQL keeps the generated ID as a string. Mark the row saved
+						// so attaching a picture after commit updates this product.
+						$product->id = (string)ScalarEntityWriter::CreateProduct($this->DB, $productData);
+						$product->setClean();
+					}
+					else
+					{
+						$product->save();
+					}
 					$pdo->exec("SELECT set_config('victual.barcode_product_name', '', true),
 						set_config('victual.barcode_conversion', 'off', true), set_config('victual.barcode_offer', '', true)");
 
