@@ -3,7 +3,7 @@
 
     python3 .devtools/ci/check_openapi_document.py victual.openapi.json [more.json ...]
 
-Three checks, because the schema alone is not enough:
+Four checks, because the schema alone is not enough:
 
   1. Structure: the official OAS 3.2 schema (oas/3.2/schema-2025-09-17.json, vendored from
      https://spec.openapis.org/oas/3.2/schema/2025-09-17 and pinned by SHA-256 below). It
@@ -17,6 +17,9 @@ Three checks, because the schema alone is not enough:
      StringEnumTemplate, whose committed enum is [""], and a derivation that forgets to
      empty it advertises "" as a valid value (issue #799). The template itself is the one
      place the placeholder is meant to live.
+  4. Schema Objects: validate the JSON Schema 2020-12 keywords on which the
+     default OpenAPI dialect builds. This never evaluates a payload or fetches
+     a remote reference.
 
 Requires jsonschema (pinned in .github/workflows/tests.yml; the referencing package comes
 with it). Exits 1 and prints one `file: pointer: message` line per finding.
@@ -66,16 +69,18 @@ DATA_KEYS = {"example", "examples", "default", "const"}
 NAME_MAPS = {"properties", "patternProperties", "dependentSchemas", "$defs", "schemas", "headers", "responses", "paths"}
 
 
-def _walk(node, path):
+def _walk(node, path, *, stop_at_schema=False):
     yield path, node
+    if stop_at_schema and _schema_root(path):
+        return
     if isinstance(node, dict):
         for key, value in node.items():
             if key in DATA_KEYS and not (path and path[-1] in NAME_MAPS):
                 continue
-            yield from _walk(value, path + [key])
+            yield from _walk(value, path + [key], stop_at_schema=stop_at_schema)
     elif isinstance(node, list):
         for index, value in enumerate(node):
-            yield from _walk(value, path + [index])
+            yield from _walk(value, path + [index], stop_at_schema=stop_at_schema)
 
 
 def _anchors(document):
@@ -132,11 +137,33 @@ def empty_enum_findings(document):
     return sorted(findings)
 
 
+def _schema_root(path):
+    return ((len(path) == 3 and path[:2] == ["components", "schemas"])
+            or (len(path) >= 2 and path[-1] == "schema" and path[-2] not in NAME_MAPS))
+
+
+def schema_findings(document):
+    """Check schema roots once. The JSON Schema metaschema descends into subschemas."""
+    from jsonschema import Draft202012Validator
+    from jsonschema.exceptions import SchemaError
+
+    findings = []
+
+    for path, node in _walk(document, [], stop_at_schema=True):
+        if _schema_root(path):
+            try:
+                Draft202012Validator.check_schema(node)
+            except SchemaError as error:
+                findings.append((pointer(path + list(error.path)), error.message))
+    return sorted(findings)
+
+
 def check_document(document, metaschema=None):
     metaschema = metaschema or load_metaschema()
     return (structure_findings(document, metaschema)
             + reference_findings(document)
-            + empty_enum_findings(document))
+            + empty_enum_findings(document)
+            + schema_findings(document))
 
 
 def main(argv):

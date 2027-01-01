@@ -182,6 +182,7 @@ python3 .devtools/ci/check_vendor_paths.py
 
 `check_openapi_document.py` holds an OpenAPI document to the official OAS 3.2 structural
 schema, vendored at `oas/3.2/schema-2025-09-17.json` and pinned by SHA-256 in the script.
+It checks the JSON Schema 2020-12 keywords in component and inline schemas.
 It also fails on a local `$ref` that resolves to nothing, which the schema does not check,
 and on an enum containing an empty string anywhere but `StringEnumTemplate`, the
 placeholder the served enums are derived from. It needs `jsonschema`, pinned in

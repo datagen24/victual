@@ -31,6 +31,26 @@ class OpenApiGateTests(unittest.TestCase):
     def test_the_positive_controls_pass(self):
         self.assertEqual(gate.check_document(load("valid-minimal")), [])
 
+    def test_schema_keywords_are_checked_in_components_and_inline(self):
+        document = load("valid-minimal")
+        document["components"]["schemas"]["Good"] = {
+            "properties": {"schema": {"minItems": -1}}}
+        document["paths"]["/x"]["get"]["parameters"][0]["schema"] = {"type": "int"}
+        self.assertEqual([where for where, _ in gate.check_document(document)], [
+            "/components/schemas/Good/properties/schema/minItems",
+            "/paths/~1x/get/parameters/0/schema/type",
+        ])
+
+    def test_a_query_operation_is_understood_in_32(self):
+        document = load("valid-minimal")
+        path = document["paths"]["/x"]
+        path["query"] = path.pop("get")
+        self.assertEqual(gate.check_document(document), [])
+        path["query"]["parameters"][0]["schema"] = {"exclusiveMinimum": True}
+        self.assertEqual([where for where, _ in gate.check_document(document)], [
+            "/paths/~1x/query/parameters/0/schema/exclusiveMinimum",
+        ])
+
     def test_the_committed_document_passes(self):
         def unique_keys(pairs):
             result = {}
