@@ -1,10 +1,14 @@
 -- @runs-as: application
 BEGIN;
-SELECT plan(23);
+SELECT plan(24);
 
 SELECT ok(NOT prosecdef AND provolatile = 'v' AND NOT proisstrict AND NOT proretset
 	AND prorettype = 'victual_auth.domain_result'::regtype, 'conversion creation returns one invoker result')
 FROM pg_proc WHERE oid = 'public.create_quantity_unit_conversion(integer,integer,double precision,integer)'::regprocedure;
+SELECT ok(NOT prosecdef AND provolatile = 'v'
+	AND NOT has_function_privilege(:'second_login', oid, 'EXECUTE'),
+	'only authorized callers can take conversion insert locks through the volatile invoker')
+FROM pg_proc WHERE oid = 'public.lock_conversion_insert_paths(integer,integer)'::regprocedure;
 SELECT ok(NOT has_function_privilege(:'second_login', 'public.create_quantity_unit_conversion'::regproc, 'EXECUTE')
 	AND NOT has_function_privilege(:'second_login', 'public.assert_conversion_insert_unique'::regproc, 'EXECUTE'),
 	'an unrelated login cannot execute the conversion operations');
