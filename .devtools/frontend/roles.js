@@ -155,7 +155,10 @@ const assert = require('node:assert/strict');
 		await page.locator('#group-name').fill(groupName);
 		await Promise.all([page.waitForURL('**/groups'), page.getByRole('button', { name: 'Save group details' }).click()]);
 		const group = (await api('groups')).find(row => row.name === groupName);
-		await page.locator('tr').filter({ hasText: groupName }).locator('a').click();
+		await Promise.all([
+			page.waitForURL('**/group/' + group.id),
+			page.locator('tr').filter({ hasText: groupName }).locator('a').click()
+		]);
 
 		const impact = page.locator('.bootbox-body');
 		const confirm = name => page.locator('.bootbox').getByRole('button', { name, exact: true });
