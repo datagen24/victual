@@ -98,7 +98,7 @@ const ISSUER_SETTINGS = Object.keys(oauthSchema.in.shape);
 
 const envSchema = z.object({
   VICTUAL_BASE_URL: z.string().url(),
-  MCP_PORT: z.coerce.number().int().positive().default(3000),
+  MCP_PORT: z.coerce.number().int().positive().max(65535).default(3000),
   MCP_ENABLED_TOOLS: z
     .string()
     .default("all-read")
@@ -107,7 +107,7 @@ const envSchema = z.object({
       ...new Set(
         value.split(",").flatMap((entry) => {
           const name = entry.trim();
-          return name in TOOL_KEYWORDS ? [...TOOL_KEYWORDS[name]] : [name];
+          return Object.hasOwn(TOOL_KEYWORDS, name) ? [...TOOL_KEYWORDS[name]] : [name];
         }),
       ),
     ]),
@@ -128,19 +128,20 @@ export type Config = Omit<z.infer<typeof envSchema>, "MCP_ENABLED_TOOLS"> & {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) {
-    console.error("victual-mcp: invalid configuration");
-    console.error(parsed.error.format());
+    // Report only schema names. Validation errors can include the supplied values.
+    const invalid = Object.keys(envSchema.shape).filter((name) =>
+      parsed.error.issues.some((issue) => issue.path[0] === name),
+    );
+    console.error(`victual-mcp: invalid configuration: ${invalid.join(", ")}`);
     process.exit(1);
   }
 
   const config = parsed.data;
-  const unknown = config.MCP_ENABLED_TOOLS.filter(
+  const unknown = config.MCP_ENABLED_TOOLS.some(
     (tool) => ![...ALL_READ_TOOLS, ...WRITE_TOOLS, ...CATALOG_WRITE_TOOLS].includes(tool as ToolName),
   );
-  if (unknown.length > 0) {
-    console.error(
-      `victual-mcp: unknown MCP_ENABLED_TOOLS entr${unknown.length === 1 ? "y" : "ies"}: ${unknown.join(", ")}`,
-    );
+  if (unknown) {
+    console.error("victual-mcp: unknown MCP_ENABLED_TOOLS entry");
     process.exit(1);
   }
 
