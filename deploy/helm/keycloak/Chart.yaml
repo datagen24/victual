@@ -6,8 +6,8 @@ apiVersion: v2
 name: keycloak
 description: Keycloak, the authorization server for a Victual that has none to point at
 type: application
-version: 26.8.1-r1
-appVersion: "26.8.1"
+version: 26.8.4-r1
+appVersion: "26.8.4"
 home: https://github.com/datagen24/victual
 sources:
   - https://github.com/datagen24/victual

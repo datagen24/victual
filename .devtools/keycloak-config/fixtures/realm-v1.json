@@ -2,7 +2,7 @@
   "$comment": "Fixture: a synthetic earlier version (1) of deploy/keycloak/realm.json for the upgrade cases U1 to U6. Not deployment configuration.",
   "format": "victual-keycloak-realm/1",
   "configVersion": 1,
-  "keycloakVersion": "26.8.1",
+  "keycloakVersion": "26.8.4",
   "realm": {
     "realm": "victual",
     "enabled": true,

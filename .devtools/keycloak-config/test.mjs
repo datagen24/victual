@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Realm-configuration harness (plan 43): tests deploy/keycloak/reconcile.mjs and the realm it
-// applies against a live Keycloak 26.8.1 (./run.sh up). Deletes and rebuilds the realms `victual`
+// applies against a live Keycloak 26.8.4 (./run.sh up). Deletes and rebuilds the realms `victual`
 // and `upstream` on that instance, so never point it at a Keycloak holding real data.
 //
 //   node test.mjs            all phases; prints the table and writes results/results.json
@@ -642,7 +642,7 @@ async function phaseRefusals(ctx) {
   await refuse("F1", "ADR-0058 d11: an unset secret refuses the whole configuration", "exit 1 naming SCIM_CLIENT_SECRET; nothing written", [], { SCIM_CLIENT_SECRET: "" }, 1);
   await refuse("F2", "plan 43: an unknown key is refused, so a typo is not ignored", "exit 1; nothing written", ["--config", tempConfig("f2", CURRENT, (c) => { c.realmSettings = { accessTokenLifespan: 60 }; })], {}, 1);
   await refuse("F3", "plan 43: a CHANGE-ME placeholder is refused", "exit 1; nothing written", [], { VICTUAL_CLIENT_SECRET: "CHANGE-ME" }, 1);
-  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", CURRENT, (c) => { c.keycloakVersion = "26.8.0"; })], {}, 4);
+  await refuse("F4", "plan 43: a pinned Keycloak version that differs is refused", "exit 4; nothing written", ["--config", tempConfig("f4", CURRENT, (c) => { c.keycloakVersion = "26.8.1"; })], {}, 4);
   await kc.call("POST", "/clients", { clientId: "victual-extra", publicClient: true, standardFlowEnabled: false });
   const extra = tempConfig("f5", CURRENT, (c) => { c.clients.push({ clientId: "victual-extra", publicClient: true, standardFlowEnabled: false, directAccessGrantsEnabled: false, attributes: {}, defaultClientScopes: ["basic"], optionalClientScopes: [] }); });
   await refuse("F5", "plan 43: an unowned object holding a declared name is refused", "exit 4 naming victual-extra; nothing written", ["--config", extra], {}, 4);

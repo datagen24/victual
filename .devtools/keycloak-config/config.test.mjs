@@ -14,7 +14,7 @@ import { clientRep } from "../../deploy/keycloak/reconcile.mjs";
 const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
 const REALM = resolve(ROOT, "deploy/keycloak/realm.json");
 const V1 = resolve(ROOT, ".devtools/keycloak-config/fixtures/realm-v1.json");
-// Client scopes Keycloak 26.8.1 creates in every realm; a configuration may reference them.
+// Client scopes Keycloak 26.8.4 creates in every realm; a configuration may reference them.
 const BUILT_IN = ["acr", "address", "basic", "email", "microprofile-jwt", "offline_access", "organization", "phone", "profile", "roles", "saml_organization", "service_account", "web-origins"];
 
 /** The variables example.env names, with every value replaced by a harmless test value. */
@@ -22,6 +22,21 @@ function exampleVars() {
   const names = [...readFileSync(resolve(ROOT, "deploy/keycloak/example.env"), "utf8").matchAll(/^#?\s*([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]);
   return Object.fromEntries(names.map((n) => [n, `test-${n.toLowerCase()}`]));
 }
+
+test("the upgrade fixture, licence inventory and live harness use the realm's Keycloak release", () => {
+  const { keycloakVersion: version } = JSON.parse(readFileSync(REALM, "utf8"));
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(JSON.parse(readFileSync(V1, "utf8")).keycloakVersion, version);
+  const harness = readFileSync(resolve(ROOT, ".devtools/keycloak-config/run.sh"), "utf8");
+  assert.equal(harness.match(/^TAG=(.+)$/m)?.[1], version);
+  const inventory = readFileSync(resolve(ROOT, `nix/licences/keycloak/keycloak-${version}-jars.tsv`), "utf8");
+  assert.ok(inventory.includes(`\torg.keycloak\tkeycloak-services\t${version}\t`));
+});
+
+test("the live realm harness disables OpenTelemetry like the optimized image", () => {
+  const harness = readFileSync(resolve(ROOT, ".devtools/keycloak-config/run.sh"), "utf8");
+  assert.match(harness, /^\s*export KC_FEATURES_DISABLED=opentelemetry$/m);
+});
 
 test("the committed configuration loads with every example.env variable set", () => {
   const { config, used } = loadConfig(REALM, exampleVars());

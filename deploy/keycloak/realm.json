@@ -2,7 +2,7 @@
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
   "configVersion": 8,
-  "keycloakVersion": "26.8.1",
+  "keycloakVersion": "26.8.4",
 
   "realm": {
     "realm": "victual",

@@ -7,7 +7,7 @@ accepted; [ADR-0058](../../docs/adr/0058-upstream-identity-providers-federate-in
 Proposed). [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) records why the
 configuration is applied this way, the alternatives, and the test results.
 
-Pinned to **Keycloak 26.8.1**. The reconciler refuses another server version unless it is run
+Pinned to **Keycloak 26.8.4**. The reconciler refuses another server version unless it is run
 with `--allow-version-mismatch`.
 
 ## What is here
@@ -364,6 +364,11 @@ through a port-forward. Set `adminUrl: http://localhost:8180` in the Keycloak va
 `kubectl -n victual port-forward svc/keycloak 8180:8080` and open `http://localhost:8180/admin`.
 
 ### Upgrade Keycloak
+
+Keycloak 26.8.4 includes [authentication and consent fixes](https://github.com/keycloak/keycloak/releases/tag/26.8.4).
+Its OpenTelemetry library still has a [trace header parsing issue](https://github.com/advisories/GHSA-ccrj-gw8r-854m).
+The Victual image disables the OpenTelemetry feature at build time. If you run your own Keycloak,
+keep tracing off until its OpenTelemetry Java API is at least 1.67.0.
 
 The realm configuration is pinned to one Keycloak version, and the reconciler refuses another. A
 release that raises it raises the chart's version too. Back up the database, upgrade the `keycloak`

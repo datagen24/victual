@@ -183,14 +183,17 @@ cannot see it there.
 
 ### The Keycloak image
 
-The Keycloak in nixpkgs, `appVersion` in `deploy/helm/keycloak/Chart.yaml`, `keycloakVersion` in
-`deploy/keycloak/realm.json` and the inventory of its jars have to name one version. The build stops when
-nixpkgs moves ahead. To upgrade:
+The Keycloak package in nixpkgs, the chart's `appVersion`, the realm's `keycloakVersion` and the
+jar inventory must name the same release. The build stops if these versions differ.
 
-1. Set the new version in `Chart.yaml` (`-r1` again) and `realm.json`.
-2. Make the inventory again with the three scripts in [`licences/keycloak/`](licences/keycloak/), as
-   [plan 44](../docs/plans/44-keycloak-licence-and-image.md) describes, and name the new file in
-   `licences.nix`. Review each copyleft row that is new, and pin its source under `copyleftJars`.
+1. Update `deploy/helm/keycloak/Chart.yaml` (start at `-r1`), `deploy/keycloak/realm.json` and
+   the upgrade fixture in `.devtools/keycloak-config/`. Verify the ZIP and tarball digests against
+   the GitHub release. Compare the unpacked ZIP hash with the one in nixpkgs.
+   Set the tarball version and SHA-256 in `.devtools/keycloak-config/run.sh`.
+2. Regenerate `licences/keycloak/keycloak-<version>-jars.tsv` from the ZIP's `lib/` tree with
+   the three scripts in [`licences/keycloak/`](licences/keycloak/), as
+   [plan 44](../docs/plans/44-keycloak-licence-and-image.md) describes.
+   Update the source pins for new or changed copyleft jars under `copyleftJars` in `licences.nix`.
 3. Compare the entry point in [`keycloak.nix`](keycloak.nix) with the new `kc.sh`.
 4. Run the core probe, as the `keycloak` job in `.github/workflows/nix.yml` does.
 
