@@ -650,39 +650,78 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		return ['single transaction' => [false], 'guarded batches' => [true]];
 	}
 
-	/** The first upgrade preserves the nine existing binding records, even when its last step fails. */
+	private function RemovePublisherLedgerMigration(): void
+	{
+		$publisher = $this->Database->Roles->Quoted('mqtt_publisher');
+		$this->Pdo->exec('DELETE FROM migrations WHERE migration = 337');
+		$this->Pdo->exec('REVOKE ALL ON public.mqtt_published_entities FROM ' . $publisher);
+		$this->Pdo->exec('REVOKE ALL ON SEQUENCE public.mqtt_published_entities_id_seq FROM ' . $publisher);
+	}
+
+	private function InterruptPublisherReleaseAtFinish(): void
+	{
+		$this->Pdo->exec(<<<'SQL'
+			INSERT INTO schema_release (version) SELECT version FROM schema_image;
+			CREATE TABLE hold_release (marker BOOLEAN REFERENCES schema_release (only_row));
+			INSERT INTO hold_release VALUES (true)
+			SQL);
+	}
+
+	private function AssertPublisherLedgerGrants(string $role, bool $present): void
+	{
+		$grants = array_filter($this->PrivilegesOf($role), static fn ($grant) => str_contains($grant, ' mqtt_published_entities'));
+		$this->assertEqualsCanonicalizing($present ? [
+			'relation mqtt_published_entities SELECT',
+			'relation mqtt_published_entities DELETE',
+			'column mqtt_published_entities.object_id INSERT',
+			'column mqtt_published_entities.payload_hash INSERT',
+			'column mqtt_published_entities.payload_hash UPDATE',
+			'relation mqtt_published_entities_id_seq USAGE'
+		] : [], array_values($grants), $role);
+	}
+
+	/** The ledger rights commit with the publisher binding and preserve the nine existing bindings. */
 	#[DataProvider('PublisherUpgradeModes')]
 	public function testOnlyThePublisherBindingIsAddedAtCommit(bool $batched): void
 	{
+		$this->RemovePublisherLedgerMigration();
 		$this->Pdo->exec("DELETE FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'");
 		$old = "SELECT purpose || ':' || role_name || ':' || bound_at FROM victual_auth.role_binding WHERE purpose <> 'mqtt_publisher' ORDER BY purpose";
 		$publisher = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'";
+		$name = $this->Database->Roles->Get('mqtt_publisher');
 		$before = $this->Column($old);
 		$this->assertCount(9, $before);
 
-		try
+		if ($batched)
 		{
-			$this->Release(new ReleaseOptions(Batched: $batched), null, function () use ($publisher)
-			{
-				$this->assertNotFalse($this->Scalar($publisher), 'the release sees the new binding before commit');
-				throw new \RuntimeException('interrupted before commit');
-			});
-			$this->fail('the release committed');
+			$this->InterruptPublisherReleaseAtFinish();
+			[$exit, $output] = $this->Database->Migrate('--batched');
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('hold_release_marker_fkey', $output);
+			$this->assertSame($name, $this->Scalar($publisher));
+			$this->Pdo->exec('DROP TABLE hold_release');
 		}
-		catch (\RuntimeException $ex)
+		else
 		{
-			$this->assertSame('interrupted before commit', $ex->getMessage());
+			$this->Pdo->exec('ALTER TABLE migrations ADD CONSTRAINT stop_at_ledger CHECK (migration <> 337)');
+			[$exit, $output] = $this->Database->Migrate();
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('stop_at_ledger', $output);
+			$this->assertFalse($this->Scalar($publisher));
+			$this->Pdo->exec('ALTER TABLE migrations DROP CONSTRAINT stop_at_ledger');
 		}
 
-		$this->assertFalse($this->Scalar($publisher));
+		$this->AssertPublisherLedgerGrants($name, $batched);
 		$this->assertSame($before, $this->Column($old));
+		$this->assertSame($batched ? 1 : 0, $this->Scalar('SELECT count(*) FROM migrations WHERE migration = 337'));
 		$this->assertSame($batched ? 1 : 0, $this->Scalar('SELECT count(*) FROM schema_release'));
 
-		// Retry with ordinary options. An interrupted batched release resumes behind its marker.
-		$this->Release();
+		[$exit, $output] = $this->Database->Migrate();
+		$this->assertSame(0, $exit, $output);
 		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
-		$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $this->Scalar($publisher));
+		$this->assertSame($name, $this->Scalar($publisher));
 		$this->assertSame($before, $this->Column($old));
+		$this->AssertPublisherLedgerGrants($name, true);
 	}
 
 	/** Only the complete, matching set from the preceding release qualifies for automatic extension. */
@@ -698,22 +737,28 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 	#[DataProvider('OtherBindingDifferences')]
 	public function testPublisherAdditionRefusesOtherBindingDifferences(string $difference): void
 	{
+		$this->RemovePublisherLedgerMigration();
 		$this->Pdo->exec("DELETE FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'");
 		$this->Pdo->exec($difference);
-		$this->Migration($this->Last + 1, "-- @alters none\nSELECT 1;");
 
-		try
-		{
-			$this->Release();
-			$this->fail('bindings accepted');
-		}
-		catch (SchemaReleaseException $ex)
-		{
-			$this->assertStringContainsString('--rebind-roles', $ex->getMessage());
-		}
-
-		$this->assertSame($this->Last, $this->Scalar('SELECT max(migration) FROM migrations'));
+		[$exit, $output] = $this->Database->Migrate();
+		$this->assertSame(1, $exit, $output);
+		$this->assertStringContainsString('--rebind-roles', $output);
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM migrations WHERE migration = 337'));
 		$this->assertFalse($this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'"));
+	}
+
+	public function testAnInstalledPublisherLedgerRequiresItsRecordedBinding(): void
+	{
+		$publisher = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'";
+		$this->Pdo->exec("DELETE FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'");
+		foreach ([[], ['--rebind-roles']] as $options)
+		{
+			[$exit, $output] = $this->Database->Migrate(...$options);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('mqtt_publisher', $output);
+			$this->assertFalse($this->Scalar($publisher));
+		}
 	}
 
 	public function testAMissingPublisherStopsMigrationEvenWithMqttDisabled(): void
@@ -725,7 +770,50 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->assertStringContainsString('deploy/postgres/roles.sql', $output);
 	}
 
-	public function testChangingThePublisherLoginRequiresRebindingWithoutCopyingTableGrants(): void
+	public function testPublisherCanBookkeepItsSendsOnlyWithTheDeclaredLedgerWrites(): void
+	{
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$ledger = 'public.mqtt_published_entities';
+		$id = $publisher->query("INSERT INTO $ledger (object_id, payload_hash) VALUES ('sensor.booked', 'first') RETURNING id")->fetchColumn();
+		$this->assertGreaterThan(0, $id);
+		$this->assertSame(1, $publisher->exec("UPDATE $ledger SET payload_hash = 'second' WHERE id = $id"));
+		$this->assertSame('second', $publisher->query("SELECT payload_hash FROM $ledger WHERE object_id = 'sensor.booked'")->fetchColumn());
+
+		foreach ([
+			"INSERT INTO $ledger (id, object_id, payload_hash) VALUES (100, 'sensor.denied', 'hash')",
+			"INSERT INTO $ledger (object_id, payload_hash, row_created_timestamp) VALUES ('sensor.denied', 'hash', now())",
+			"UPDATE $ledger SET object_id = 'sensor.denied' WHERE id = $id",
+			"UPDATE $ledger SET row_created_timestamp = now() WHERE id = $id",
+			"UPDATE $ledger SET id = id WHERE id = $id",
+			"SELECT setval('public.mqtt_published_entities_id_seq', 100)",
+			'DELETE FROM public.mqtt_product_entities WHERE false',
+			'SELECT price FROM public.stock LIMIT 0'
+		] as $sql)
+		{
+			try
+			{
+				$publisher->query($sql);
+				$this->fail('Publisher executed ' . $sql);
+			}
+			catch (\PDOException $ex)
+			{
+				$this->assertSame('42501', $ex->getCode(), $sql);
+			}
+		}
+
+		$app = $this->Database->AsRole('app');
+		$this->assertSame(1, $app->exec("UPDATE $ledger SET object_id = 'sensor.renamed' WHERE id = $id"));
+		$this->assertSame(1, $publisher->exec("DELETE FROM $ledger WHERE object_id = 'sensor.renamed'"));
+		$this->assertSame(0, $app->query("SELECT count(*) FROM $ledger WHERE id = $id")->fetchColumn());
+	}
+
+	public static function PublisherRebindModes(): array
+	{
+		return ['ledger installed' => [false], 'interrupted first ledger upgrade' => [true]];
+	}
+
+	#[DataProvider('PublisherRebindModes')]
+	public function testChangingThePublisherLoginRequiresRebindingWithoutCopyingTableGrants(bool $upgrading): void
 	{
 		$old = $this->Database->Roles->Quoted('mqtt_publisher');
 		$name = $this->Database->Name . '_publisher';
@@ -740,15 +828,34 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			$admin->exec('GRANT USAGE ON SCHEMA public TO ' . $new);
 			$admin->exec('GRANT CONNECT ON DATABASE ' . RoleNames::Quote($this->Database->Name) . ' TO ' . $new);
 			$this->Pdo->exec('GRANT SELECT (price) ON public.stock TO ' . $old);
+			if ($upgrading)
+			{
+				$this->RemovePublisherLedgerMigration();
+				$this->InterruptPublisherReleaseAtFinish();
+			}
 
 			[$exit, $output] = $this->Database->Run($command, 'migrate', $setting);
 			$this->assertSame(1, $exit, $output);
 			$this->assertStringContainsString('--rebind-roles', $output);
 			$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $this->Scalar($binding));
 
-			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', $setting);
+			if ($upgrading)
+			{
+				[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles', '--batched'], 'migrate', $setting);
+				$this->assertSame(1, $exit, $output);
+				$this->assertStringContainsString('hold_release_marker_fkey', $output);
+				$this->assertSame(1, $this->Scalar('SELECT count(*) FROM migrations WHERE migration = 337'));
+				$this->assertSame($name, $this->Scalar($binding));
+				$this->AssertPublisherLedgerGrants($name, true);
+				$this->AssertPublisherLedgerGrants($this->Database->Roles->Get('mqtt_publisher'), false);
+				$this->Pdo->exec('DROP TABLE hold_release');
+			}
+
+			[$exit, $output] = $this->Database->Run($upgrading ? $command : [...$command, '--rebind-roles'], 'migrate', $setting);
 			$this->assertSame(0, $exit, $output);
 			$this->assertSame($name, $this->Scalar($binding));
+			$this->AssertPublisherLedgerGrants($name, true);
+			$this->AssertPublisherLedgerGrants($this->Database->Roles->Get('mqtt_publisher'), false);
 			$canRead = $this->Pdo->prepare("SELECT has_column_privilege(?, 'public.stock', 'price', 'SELECT')");
 			$canRead->execute([$name]);
 			$this->assertFalse($canRead->fetchColumn());
@@ -757,6 +864,122 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		{
 			$this->Pdo->exec('REVOKE SELECT (price) ON public.stock FROM ' . $old);
 			$admin->exec('DROP OWNED BY ' . $new . '; DROP ROLE ' . $new);
+		}
+	}
+
+	public function testPublisherCannotReceiveAnUnrelatedSequenceWithTheLedgerName(): void
+	{
+		$this->RemovePublisherLedgerMigration();
+		$this->Pdo->exec('ALTER SEQUENCE public.mqtt_published_entities_id_seq RENAME TO real_ledger_identity;
+			CREATE SEQUENCE public.mqtt_published_entities_id_seq');
+
+		[$exit, $output] = $this->Database->Migrate();
+		$this->assertSame(1, $exit, $output);
+		$this->assertStringContainsString('mqtt_published_entities_id_seq', $output);
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM migrations WHERE migration = 337'));
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$this->assertFalse($publisher->query("SELECT has_sequence_privilege('public.mqtt_published_entities_id_seq', 'USAGE')")->fetchColumn());
+		$this->assertFalse($publisher->query("SELECT has_table_privilege('public.mqtt_published_entities', 'SELECT')")->fetchColumn());
+	}
+
+	public static function RenamedPublisherLogins(): array
+	{
+		return [
+			'configure the renamed login' => ['b', 'b', false],
+			'configure the renamed login after an independent reader takes the old name' => ['b', 'b', true],
+			'configure a replacement' => ['retired', 'b', false],
+			'configure a replacement after someone reuses the old name' => ['retired', 'b', true],
+			'configure a replacement after the former publisher loses its column grants' => ['retired', 'Replacement', false, true],
+			'reuse the configured name without rebinding' => ['retired', 'a', false]
+		];
+	}
+
+	#[DataProvider('RenamedPublisherLogins')]
+	public function testRenamingThePublisherPreservesItsLedgerGrantBoundary(string $renamedSuffix, string $configuredSuffix, bool $reuseOld, bool $removeColumnGrants = false): void
+	{
+		$prefix = $this->Database->Name . '_';
+		$old = $prefix . 'a';
+		$renamed = $prefix . $renamedSuffix;
+		$configured = $prefix . $configuredSuffix;
+		$binding = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'";
+		$admin = $this->Database->AsAdmin();
+		$create = function (string $name) use ($admin): void
+		{
+			$role = RoleNames::Quote($name);
+			$admin->exec('CREATE ROLE ' . $role . ' LOGIN NOINHERIT; GRANT USAGE ON SCHEMA public TO ' . $role
+				. '; GRANT CONNECT ON DATABASE ' . RoleNames::Quote($this->Database->Name) . ' TO ' . $role);
+		};
+		$migrate = fn (string $name, string ...$options) => $this->Database->Run(
+			[VICTUAL_ROOT_PATH . '/bin/victual-migrate', ...$options], 'migrate', ['VICTUAL_DB_ROLE_MQTT_PUBLISHER' => $name]);
+
+		$create($old);
+		$logins = [$old];
+		try
+		{
+			[$exit, $output] = $migrate($old, '--rebind-roles');
+			$this->assertSame(0, $exit, $output);
+			$admin->exec('ALTER ROLE ' . RoleNames::Quote($old) . ' RENAME TO ' . RoleNames::Quote($renamed));
+			$logins = [$renamed];
+			if ($reuseOld)
+			{
+				$create($old);
+				$logins[] = $old;
+			}
+			if ($configured === $renamed)
+			{
+				if ($reuseOld)
+				{
+					$this->Pdo->exec('GRANT SELECT ON public.mqtt_published_entities TO ' . RoleNames::Quote($old));
+				}
+				[$exit, $output] = $migrate($configured, '--rebind-roles');
+				$this->assertSame(0, $exit, $output);
+				$this->assertSame($configured, $this->Scalar($binding));
+				$this->AssertPublisherLedgerGrants($configured, true);
+				if ($reuseOld)
+				{
+					$this->assertContains('relation mqtt_published_entities SELECT', $this->PrivilegesOf($old));
+				}
+				return;
+			}
+
+			$create($configured);
+			$logins[] = $configured;
+			$this->AssertPublisherLedgerGrants($renamed, true);
+			if ($removeColumnGrants)
+			{
+				$this->Pdo->exec('REVOKE INSERT (object_id, payload_hash), UPDATE (payload_hash) ON public.mqtt_published_entities FROM ' . RoleNames::Quote($renamed));
+			}
+			$before = $this->PrivilegesOf($renamed);
+			$options = $configured === $old ? [] : ['--rebind-roles'];
+			[$exit, $output] = $migrate($configured, ...$options);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString($renamed, $output);
+			$this->assertSame($old, $this->Scalar($binding));
+			$this->assertSame($before, $this->PrivilegesOf($renamed));
+			$this->AssertPublisherLedgerGrants($configured, false);
+
+			$this->Pdo->exec('REVOKE ALL ON public.mqtt_published_entities FROM ' . RoleNames::Quote($renamed));
+			$this->Pdo->exec('REVOKE ALL ON SEQUENCE public.mqtt_published_entities_id_seq FROM ' . RoleNames::Quote($renamed));
+			if ($configured === $old)
+			{
+				[$exit, $output] = $migrate($configured);
+				$this->assertSame(1, $exit, $output);
+				$this->assertStringContainsString('--rebind-roles', $output);
+				$this->AssertPublisherLedgerGrants($configured, false);
+			}
+			[$exit, $output] = $migrate($configured, '--rebind-roles');
+			$this->assertSame(0, $exit, $output);
+			$this->assertSame($configured, $this->Scalar($binding));
+			$this->AssertPublisherLedgerGrants($configured, true);
+			$this->AssertPublisherLedgerGrants($renamed, false);
+		}
+		finally
+		{
+			foreach ($logins as $login)
+			{
+				$role = RoleNames::Quote($login);
+				$admin->exec('DROP OWNED BY ' . $role . '; DROP ROLE ' . $role);
+			}
 		}
 	}
 

@@ -8,8 +8,8 @@ namespace Victual\Services\Database\Schema;
 class RoleBinding
 {
 	public const UNCHANGED = 'unchanged';
-	public const ADD_PUBLISHER = 'add_publisher';
 	public const REBIND = 'rebind';
+	public const PUBLISHER_LEDGER_MIGRATION = 337;
 
 	/** What an operator is told to do about any of these refusals. */
 	private const REMEDY = ' Run deploy/postgres/roles.sql against this database as an administrator; docs/manual/operator/updating-migrations.md describes it.';
@@ -134,25 +134,42 @@ class RoleBinding
 	}
 
 	/**
-	 * Decides which bindings to write during the release transaction. The previous nine roles can
-	 * gain their publisher binding when every recorded name still matches.
+	 * Migration 0337 adds the publisher to the nine matching bindings of older databases.
+	 * After it commits, the recorded name identifies the login whose grants must be retired.
 	 */
-	public static function Reconcile(\PDO $pdo, RoleNames $roles, bool $rebind): string
+	public static function Reconcile(\PDO $pdo, RoleNames $roles, bool $rebind, bool $publisherLedgerInstalled): string
 	{
 		// No table yet, or a role that may not read it. Only the migrating role made it and may. The
 		// catalog is asked because to_regclass() fails for a role that may not look into the schema.
 		$readable = $pdo->query("SELECT has_table_privilege(c.oid, 'SELECT') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 			WHERE n.nspname = '" . SchemaState::AUTH_SCHEMA . "' AND c.relname = 'role_binding'")->fetchColumn();
 
-		if ($readable !== true)
+		if ($readable !== true && !$publisherLedgerInstalled)
 		{
 			return self::UNCHANGED;
 		}
 
 		$bound = $pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR);
-		$different = [];
+		if ($publisherLedgerInstalled && !isset($bound['mqtt_publisher']))
+		{
+			throw new SchemaReleaseException('The mqtt_publisher binding is missing after migration 0337. Restore the recorded publisher name in victual_auth.role_binding before migrating so its ledger grants can be retired on rebind.');
+		}
 
 		$configured = $roles->All();
+		if ($publisherLedgerInstalled && $bound['mqtt_publisher'] === $configured['mqtt_publisher'])
+		{
+			// A newly created login can reuse the name of a publisher that was renamed.
+			if (self::PublisherWriter($pdo, $configured['mqtt_publisher']) === null)
+			{
+				if (!$rebind)
+				{
+					throw new SchemaReleaseException('The bound mqtt_publisher lacks its ledger grants. Check the configured login and run bin/victual-migrate --rebind-roles.');
+				}
+				return self::REBIND;
+			}
+		}
+
+		$different = [];
 
 		foreach ($configured as $purpose => $name)
 		{
@@ -169,7 +186,7 @@ class RoleBinding
 
 		if (array_keys($different) === ['mqtt_publisher'] && !isset($bound['mqtt_publisher']) && count($bound) === count($configured) - 1)
 		{
-			return self::ADD_PUBLISHER;
+			return self::UNCHANGED;
 		}
 
 		if (!$rebind)
@@ -182,11 +199,89 @@ class RoleBinding
 	}
 
 	/**
+	 * A rename carries the grants with the role. A recycled name alone does not identify
+	 * the old publisher. Application logins keep table-wide INSERT and UPDATE, while the
+	 * publisher has column writes and DELETE. Refuse an ambiguous transfer.
+	 */
+	private static function PublisherWriter(\PDO $pdo, string $publisher, ?string $previous = null): ?string
+	{
+		$writers = $pdo->query(<<<'SQL'
+			WITH rights AS (
+				SELECT a.grantee, a.privilege_type AS privilege
+				FROM pg_class c, aclexplode(c.relacl) a
+				WHERE c.oid = 'public.mqtt_published_entities'::regclass
+				UNION ALL
+				SELECT a.grantee, a.privilege_type || ':' || c.attname
+				FROM pg_attribute c, aclexplode(c.attacl) a
+				WHERE c.attrelid = 'public.mqtt_published_entities'::regclass AND NOT c.attisdropped
+				UNION ALL
+				SELECT a.grantee, a.privilege_type
+				FROM pg_class c, aclexplode(c.relacl) a
+				WHERE c.oid = 'public.mqtt_published_entities_id_seq'::regclass AND a.privilege_type = 'USAGE'
+			)
+			SELECT r.rolname, array_agg(privilege) @> ARRAY[
+				'SELECT', 'DELETE', 'INSERT:object_id', 'INSERT:payload_hash', 'UPDATE:payload_hash', 'USAGE'
+			] AS complete
+			FROM rights JOIN pg_roles r ON r.oid = grantee GROUP BY r.rolname
+			HAVING bool_or(privilege IN ('INSERT:object_id', 'INSERT:payload_hash', 'UPDATE:payload_hash'))
+				OR (bool_or(privilege = 'DELETE') AND NOT bool_or(privilege IN ('INSERT', 'UPDATE')))
+			SQL)->fetchAll(\PDO::FETCH_KEY_PAIR);
+		foreach ($writers as $name => $complete)
+		{
+			if (!$complete || count($writers) > 1 || ($name !== $publisher && $name !== $previous))
+			{
+				throw new SchemaReleaseException('Unexpected or incomplete MQTT ledger grants for ' . RoleNames::Quote($name)
+					. '. Check for a renamed publisher and reconcile its ledger grants before migrating.');
+			}
+		}
+
+		return array_key_first($writers);
+	}
+
+	/** Run inside the transaction that installs or transfers the ledger grants (ADR-0071). */
+	public static function BindPublisherLedger(\PDO $pdo, RoleNames $roles): void
+	{
+		$identity = $pdo->query(<<<'SQL'
+			SELECT EXISTS (
+				SELECT FROM pg_class l JOIN pg_attribute id ON id.attrelid = l.oid
+				JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = l.oid AND d.refobjsubid = id.attnum
+				JOIN pg_class s ON d.classid = 'pg_class'::regclass AND d.objid = s.oid AND d.objsubid = 0 AND d.deptype = 'i'
+				WHERE l.oid = 'public.mqtt_published_entities'::regclass AND l.relkind = 'r'
+					AND pg_get_userbyid(l.relowner) = current_user AND id.attname = 'id' AND id.attidentity IN ('a', 'd')
+					AND s.oid = to_regclass('public.mqtt_published_entities_id_seq') AND s.relkind = 'S' AND s.relowner = l.relowner)
+			SQL)->fetchColumn();
+		if (!$identity)
+		{
+			throw new SchemaReleaseException('Expected public.mqtt_published_entities_id_seq to generate ledger IDs. Check the table and sequence before migrating.');
+		}
+
+		$publisher = $roles->Get('mqtt_publisher');
+		$previous = $pdo->query("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'")->fetchColumn();
+		$writer = self::PublisherWriter($pdo, $publisher, $previous === false ? null : $previous);
+
+		foreach ([
+			'SELECT, DELETE, INSERT (object_id, payload_hash), UPDATE (payload_hash) ON TABLE public.mqtt_published_entities',
+			'USAGE ON SEQUENCE public.mqtt_published_entities_id_seq'
+		] as $privilege)
+		{
+			if ($writer !== null && $writer !== $publisher)
+			{
+				$pdo->exec('REVOKE ' . $privilege . ' FROM ' . RoleNames::Quote($writer));
+			}
+			$pdo->exec('GRANT ' . $privilege . ' TO ' . $roles->Quoted('mqtt_publisher'));
+		}
+		$pdo->prepare("INSERT INTO victual_auth.role_binding AS b (purpose, role_name) VALUES ('mqtt_publisher', ?)
+			ON CONFLICT (purpose) DO UPDATE SET role_name = EXCLUDED.role_name, bound_at = CURRENT_TIMESTAMP
+			WHERE b.role_name <> EXCLUDED.role_name")->execute([$publisher]);
+	}
+
+	/**
 	 * Gives each configured role what the role bound before it was granted. For the functions and
 	 * views the managed files say who may use them, but the grants on tables, schemas and types were made by
 	 * migrations, which do not run again. A renamed role still has its own.
 	 *
-	 * An owner role that was replaced loses them. The old login keeps its own, because it may still be in use.
+	 * A replaced owner loses its grants. The previous application login keeps its grants.
+	 * The publisher moves only the ledger rights specified by ADR-0071.
 	 */
 	public static function MovePrivileges(\PDO $pdo, RoleNames $roles): void
 	{
@@ -207,9 +302,12 @@ class RoleBinding
 
 		foreach ($pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR) as $purpose => $before)
 		{
-			// The migrator owns its objects. A replacement publisher receives only its named grants
-			// under ADR-0071, even if the former login acquired additional privileges.
-			if ($purpose === 'migrate' || $purpose === 'mqtt_publisher' || $before === $roles->Get($purpose))
+			if ($purpose === 'mqtt_publisher')
+			{
+				self::BindPublisherLedger($pdo, $roles);
+				continue;
+			}
+			if ($purpose === 'migrate' || $before === $roles->Get($purpose))
 			{
 				continue;
 			}

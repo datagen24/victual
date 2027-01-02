@@ -146,6 +146,9 @@ answered question 5).
 | 0334 | [Plan 42](../docs/plans/landed/42-permission-catalog.md) piece 12, service accounts and pinned API role packages | claimed (plan 42) |
 | 0335 | [Issue 1111](https://github.com/datagen24/victual/issues/1111), independent agent users and their human administrators | claimed (ADR-0057) |
 | 0336 | [Plan 37](../docs/plans/landed/37-api-key-scoped-permissions.md), permissions on user-issued API keys | claimed (ADR-0044) |
+| 0337 | [Issue 1163](https://github.com/datagen24/victual/issues/1163), grant the MQTT state publisher access to its publication ledger | claimed (ADR-0071) |
+
+Updated on 2027-01-02. The MQTT publication ledger grants take **0337**. The next unclaimed number is **0338**.
 
 Updated on 2027-01-01. Plan 37 takes **0336**. The next unclaimed number is **0337**.
 
