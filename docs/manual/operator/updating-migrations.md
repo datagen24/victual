@@ -161,6 +161,12 @@ The pin holds the object as it is now, and ends when a release changes that obje
 `--unpin function:stock_amounts_equal` ends it earlier. A trigger's name is
 `trigger:<table>/<trigger>`.
 
+A migration can drop a pinned view temporarily. If another configured role such as the
+MQTT publisher can read the view, the runner checks the definition, owner and grants
+against the last managed version before it restores that access. If it cannot verify
+the match, the batch rolls back. Review the named view and its grants. When you no
+longer need the local change, unpin the view and retry the release.
+
 ### One transaction or several
 
 A release normally commits as one transaction. If any step fails, the database is as it was, and

@@ -5,3 +5,5 @@ LANGUAGE sql STABLE SECURITY INVOKER AS $$
 		COUNT(DISTINCT product_id) FILTER (WHERE best_before_date < p_today AND due_type = 2)
 	FROM public.mqtt_state_stock_dates;
 $$;
+
+GRANT EXECUTE ON FUNCTION mqtt_state_due_counts(DATE, DATE) TO {{role:mqtt_publisher}};

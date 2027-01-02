@@ -24,3 +24,5 @@ facts(topic, entity_id, entity_name, due_at, source_position) AS (
 SELECT topic, entity_id, entity_name, due_at,
 	row_number() OVER (PARTITION BY topic ORDER BY due_at, source_position) AS position
 FROM facts;
+
+GRANT SELECT ON mqtt_state_earliest TO {{role:mqtt_publisher}};

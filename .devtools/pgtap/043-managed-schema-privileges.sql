@@ -11,7 +11,7 @@
 
 BEGIN;
 
-SELECT plan(30);
+SELECT plan(31);
 
 CREATE FUNCTION pg_temp.bound(wanted TEXT) RETURNS NAME LANGUAGE sql AS
 $$ SELECT role_name::NAME FROM victual_auth.role_binding WHERE purpose = wanted $$;
@@ -25,6 +25,15 @@ WHERE p.pronamespace IN ('public'::regnamespace, 'victual_auth'::regnamespace)
 
 CREATE TEMP VIEW owner_roles AS
 SELECT purpose, role_name::NAME AS role_name FROM victual_auth.role_binding WHERE purpose LIKE '%\_owner';
+
+-- Only these views and exact function signatures are publication entry points.
+CREATE TEMP VIEW publisher_views AS
+SELECT unnest(ARRAY['public.mqtt_state_products', 'public.mqtt_state_shopping_list', 'public.mqtt_state_earliest',
+	'public.mqtt_state_stock_dates', 'public.mqtt_state_orphaned_flags']::regclass[])::oid AS oid;
+
+CREATE TEMP VIEW publisher_functions AS
+SELECT unnest(ARRAY['public.mqtt_state_due_counts(date,date)',
+	'public.victual_local_to_instant(timestamp,text,boolean)']::regprocedure[])::oid AS oid;
 
 -- The roles ---------------------------------------------------------------------------------------
 
@@ -53,11 +62,14 @@ SELECT is_empty($$
 	-- pgTAP adds diagnostic views with PUBLIC grants to the test database.
 	AND NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
 		WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e' AND e.extname = 'pgtap')
-	AND (has_any_column_privilege(pg_temp.bound('mqtt_publisher'), oid, 'SELECT, INSERT, UPDATE, REFERENCES')
-		OR has_table_privilege(pg_temp.bound('mqtt_publisher'), oid, 'DELETE, TRUNCATE, TRIGGER'))$$,
-	'publisher: no application data grants at provisioning');
-SELECT is_empty($$SELECT proname FROM own_functions WHERE has_function_privilege(pg_temp.bound('mqtt_publisher'), oid, 'EXECUTE')$$,
-	'publisher: no blanket execution of application functions');
+	AND ((c.oid NOT IN (SELECT oid FROM publisher_views) AND has_any_column_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'SELECT'))
+		OR has_any_column_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'INSERT, UPDATE, REFERENCES')
+		OR has_table_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'DELETE, TRUNCATE, TRIGGER'))$$,
+	'publisher: no direct data access beyond the five published views');
+SELECT is_empty($$SELECT oid::regclass FROM publisher_views WHERE NOT has_table_privilege(pg_temp.bound('mqtt_publisher'), oid, 'SELECT')$$,
+	'publisher: can read all five published views');
+SELECT set_eq($$SELECT oid FROM own_functions WHERE has_function_privilege(pg_temp.bound('mqtt_publisher'), oid, 'EXECUTE')$$,
+	$$SELECT oid FROM publisher_functions$$, 'publisher: can execute exactly the two named application functions');
 
 -- Functions ---------------------------------------------------------------------------------------
 
@@ -80,18 +92,22 @@ SELECT is_empty($$SELECT proname FROM own_functions WHERE prosecdef AND NOT coal
 	'SECURITY DEFINER: each has a search_path that ends in pg_temp');
 SELECT is_empty($$
 	SELECT f.proname, a.grantee::regrole FROM own_functions f, aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) AS a
-	WHERE a.grantee NOT IN (f.proowner, pg_temp.bound('app')::regrole) AND NOT f.prosecdef$$,
-	'functions: nobody but the owner and the application holds anything on a plain one');
+	WHERE a.grantee NOT IN (f.proowner, pg_temp.bound('app')::regrole) AND NOT f.prosecdef
+		AND NOT (a.grantee = pg_temp.bound('mqtt_publisher')::regrole AND f.oid IN (SELECT oid FROM publisher_functions)
+			AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)$$,
+	'functions: plain function grants are limited to their declared callers');
 
 -- Views and the runner's records ------------------------------------------------------------------
 
 SELECT is_empty($$
 	SELECT c.relname, a.grantee::regrole FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
 	WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' AND a.grantee NOT IN (c.relowner, pg_temp.bound('app')::regrole)
+		AND NOT (a.grantee = pg_temp.bound('mqtt_publisher')::regrole AND c.oid IN (SELECT oid FROM publisher_views)
+			AND a.privilege_type = 'SELECT' AND NOT a.is_grantable)
 		AND NOT (c.relname IN ('user_permissions_resolved', 'user_roles_resolved', 'api_key_permissions_resolved')
 			AND a.grantee = pg_temp.bound('auth_owner')::regrole AND a.privilege_type = 'SELECT')
 		AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e')$$,
-	'views: nobody but the owner and the application holds anything, except what the principal is resolved from');
+	'views: only the owner, application and named readers hold grants');
 SELECT is_empty($$
 	SELECT t FROM unnest(ARRAY['schema_objects', 'schema_image', 'schema_release', 'schema_drift', 'schema_pins', 'schema_post_commit_steps']) AS t
 	WHERE NOT has_table_privilege(pg_temp.bound('app'), t, 'SELECT')$$,

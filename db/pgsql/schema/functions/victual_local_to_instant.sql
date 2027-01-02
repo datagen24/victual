@@ -38,3 +38,5 @@ BEGIN
 	RETURN naive - off_before;
 END
 $fn$;
+
+GRANT EXECUTE ON FUNCTION victual_local_to_instant(TIMESTAMP, TEXT, BOOLEAN) TO {{role:mqtt_publisher}};

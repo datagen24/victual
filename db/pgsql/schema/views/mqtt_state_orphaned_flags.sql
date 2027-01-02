@@ -10,3 +10,5 @@ WHERE NOT EXISTS (
 	SELECT FROM public.products p WHERE p.id = f.product_id AND p.active = 1
 )
 ORDER BY f.position;
+
+GRANT SELECT ON mqtt_state_orphaned_flags TO {{role:mqtt_publisher}};

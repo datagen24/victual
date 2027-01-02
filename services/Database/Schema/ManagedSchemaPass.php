@@ -28,7 +28,7 @@ class ManagedSchemaPass
 	/** @var array<string, true> */
 	private array $Applied = [];
 
-	/** @var array<string, string> Pinned objects this release dropped => the statement that brings the held definition back */
+	/** @var array<string, array{definition: string, readers?: string[], hash?: string}> Definitions and named view readers held across a temporary drop */
 	private array $Held = [];
 
 	public function __construct(\PDO $pdo, ManagedSchema $schema, RoleNames $roles, ImageKey $image, callable $report)
@@ -98,7 +98,7 @@ class ManagedSchemaPass
 						->execute([$this->HashOf($key), $server, $object->Kind, $object->Name]);
 				}
 
-				if (!$sourceChanged && isset($this->Held[$key]) && $this->RestoreHeld($object, $pins[$key]))
+				if (!$sourceChanged && isset($this->Held[$key]) && $this->RestoreHeld($object, $pins[$key], $record))
 				{
 					continue;
 				}
@@ -590,19 +590,33 @@ class ManagedSchemaPass
 	 * Brings back a pinned object that had to make way for this release, as the operator left it.
 	 * False when the held definition no longer fits the tables; its file is applied then.
 	 */
-	private function RestoreHeld(ManagedObject $object, array $pin): bool
+	private function RestoreHeld(ManagedObject $object, array $pin, array $record): bool
 	{
 		$key = $object->Key();
 
 		try
 		{
-			$this->InSavepoint(function () use ($object, $key)
+			$this->InSavepoint(function () use ($object, $key, $record)
 			{
-				$this->Pdo->exec($this->Held[$key]);
+				$held = $this->Held[$key];
+				$this->Pdo->exec($held['definition']);
 
 				if ($object->Kind === ManagedObject::VIEW)
 				{
 					$this->GrantViewAccess($object);
+					if ($held['readers'] !== [])
+					{
+						// A major upgrade can change the catalog rendering. Require an exact
+						// match before and after the drop, regardless of the recorded major.
+						$readers = implode(', ', array_map([RoleNames::class, 'Quote'], $held['readers']));
+						$this->Pdo->exec('GRANT SELECT ON TABLE ' . $this->Qualified($object->Name) . ' TO ' . $readers);
+						if ($held['hash'] !== $record['catalog_sha256']
+							|| SchemaState::Catalog($this->Pdo)[$key][0]['catalog_sha256'] !== $held['hash'])
+						{
+							throw new SchemaReleaseException('Cannot verify named readers of pinned ' . $key
+								. '. Review the view and its grants before unpinning it and retrying the release.');
+						}
+					}
 				}
 			});
 		}
@@ -641,14 +655,14 @@ class ManagedSchemaPass
 		$oid = (int)$this->Catalog[$key][0]['oid'];
 		if (!str_starts_with($key, 'view:'))
 		{
-			$this->Held[$key] = $this->Pdo->query(<<<SQL
+			$this->Held[$key] = ['definition' => $this->Pdo->query(<<<SQL
 				SELECT pg_get_triggerdef(t.oid) || ';' ||
 					-- CREATE already enables the trigger. ALTER TABLE cannot change a view trigger.
 					CASE WHEN t.tgenabled = 'O' THEN '' ELSE format('ALTER TABLE %s %s TRIGGER %I;', t.tgrelid::regclass,
 						CASE t.tgenabled WHEN 'A' THEN 'ENABLE ALWAYS' WHEN 'R' THEN 'ENABLE REPLICA' ELSE 'DISABLE' END, t.tgname) END
 					|| format('COMMENT ON TRIGGER %I ON %s IS %L', t.tgname, t.tgrelid::regclass, obj_description(t.oid, 'pg_trigger'))
 				FROM pg_trigger t WHERE t.oid = $oid
-				SQL)->fetchColumn();
+				SQL)->fetchColumn()];
 			return;
 		}
 
@@ -661,7 +675,15 @@ class ManagedSchemaPass
 			FROM pg_class c WHERE c.oid = ?
 			SQL);
 		$definition->execute([$oid]);
-		$this->Held[$key] = 'CREATE VIEW ' . $this->Qualified(substr($key, 5)) . $definition->fetchColumn();
+		$readers = $this->Pdo->prepare("SELECT DISTINCT r.rolname FROM pg_class c, aclexplode(c.relacl) a
+			JOIN pg_roles r ON r.oid = a.grantee WHERE c.oid = ? AND r.oid <> c.relowner AND r.rolname <> ?
+			AND a.privilege_type = 'SELECT' AND NOT a.is_grantable");
+		$readers->execute([$oid, $this->Roles->Get('app')]);
+		$this->Held[$key] = [
+			'definition' => 'CREATE VIEW ' . $this->Qualified(substr($key, 5)) . $definition->fetchColumn(),
+			'hash' => $this->Catalog[$key][0]['catalog_sha256'],
+			'readers' => array_intersect($readers->fetchAll(\PDO::FETCH_COLUMN), $this->Roles->All())
+		];
 	}
 
 	private function ClearPin(string $key, string $why): void

@@ -241,6 +241,100 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		$this->AssertReported('pin cleared: view:tasks_current - this release changed its file');
 	}
 
+	public static function PinnedPublisherViews(): array
+	{
+		return [
+			'managed price-free projection' => [false, false],
+			'managed projection recorded on an earlier PostgreSQL major' => [false, true],
+			'operator projection with price access revoked' => [true, false]
+		];
+	}
+
+	#[DataProvider('PinnedPublisherViews')]
+	public function testAPinnedPublisherViewKeepsItsReadBoundaryAfterAMigration(bool $private, bool $earlierMajor): void
+	{
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		if ($earlierMajor)
+		{
+			$this->Pdo->exec("UPDATE schema_objects SET server_major = server_major - 1 WHERE kind = 'view' AND name = 'mqtt_state_products'");
+		}
+		if ($private)
+		{
+			$this->AddPriceToPublisherView();
+			$this->Pdo->exec('REVOKE SELECT ON public.mqtt_state_products FROM ' . $this->Database->Roles->Quoted('mqtt_publisher'));
+		}
+		[$exit, $output] = $this->Database->Migrate('--pin', 'view:mqtt_state_products', '--reason', 'preserve publication access');
+		$this->assertSame(0, $exit, $output);
+
+		$this->Migration($this->Last + 1, "-- @alters mqtt_product_entities\nALTER TABLE mqtt_product_entities ADD COLUMN probe integer;");
+		$this->assertTrue($this->Release());
+		$this->AssertReported('pinned, put back as it was: view:mqtt_state_products (preserve publication access)');
+		$this->assertSame(1, $this->Scalar("SELECT count(*) FROM schema_pins WHERE kind = 'view' AND name = 'mqtt_state_products'"));
+
+		if ($private)
+		{
+			$this->assertSame([], $this->Pdo->query('SELECT price FROM public.mqtt_state_products LIMIT 0')->fetchAll());
+			$this->expectException(\PDOException::class);
+			$this->expectExceptionCode('42501');
+			$publisher->query('SELECT price FROM public.mqtt_state_products LIMIT 0');
+		}
+		else
+		{
+			$this->assertSame([], $publisher->query('SELECT * FROM public.mqtt_state_products LIMIT 0')->fetchAll());
+		}
+	}
+
+	public static function UnverifiablePublisherGrants(): array
+	{
+		return ['price-bearing view with its publisher grant' => [true], 'managed view with an additional column grant' => [false]];
+	}
+
+	#[DataProvider('UnverifiablePublisherGrants')]
+	public function testAReleaseRollsBackIfItCannotRestoreAPinnedReadersAccess(bool $private): void
+	{
+		if ($private)
+		{
+			$this->AddPriceToPublisherView();
+		}
+		else
+		{
+			// Keep a managed grant that restoring a table-level SELECT cannot reproduce.
+			$file = 'views/mqtt_state_products.sql';
+			$this->Write($file, $this->Read($file) . "\nGRANT SELECT (product_id) ON mqtt_state_products TO {{role:labels_owner}};");
+			$this->assertSame(['view:mqtt_state_products'], $this->Pass());
+		}
+		$key = 'view:mqtt_state_products';
+		[$exit, $output] = $this->Database->Migrate('--pin', $key, '--reason', 'keep current grants');
+		$this->assertSame(0, $exit, $output);
+		$pin = SchemaState::Pins($this->Pdo)[$key];
+		$before = SchemaState::Catalog($this->Pdo)[$key];
+		$this->Migration($this->Last + 1, "-- @alters mqtt_product_entities\nALTER TABLE mqtt_product_entities ADD COLUMN probe integer;");
+		try
+		{
+			$this->Release();
+			$this->fail('the release silently changed access to a pinned view');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString($key, $ex->getMessage());
+		}
+
+		$this->assertSame($this->Last, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertSame($before, SchemaState::Catalog($this->Pdo)[$key], 'the original OID, definition and ACL survive');
+		$this->assertSame($pin, SchemaState::Pins($this->Pdo)[$key]);
+		$column = $private ? 'price' : 'product_id';
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$this->assertSame([], $publisher->query("SELECT $column FROM public.mqtt_state_products LIMIT 0")->fetchAll());
+	}
+
+	private function AddPriceToPublisherView(): void
+	{
+		$definition = rtrim($this->Scalar("SELECT pg_get_viewdef('public.mqtt_state_products'::regclass)"), ";\r\n ");
+		$this->Pdo->exec("CREATE OR REPLACE VIEW public.mqtt_state_products AS
+			SELECT fact.*, (SELECT max(price) FROM public.stock WHERE product_id = fact.product_id) AS price
+			FROM ($definition) AS fact");
+	}
+
 	public function testAPinnedViewKeepsItsOptionsWhenAMigrationRecreatesIt(): void
 	{
 		$this->Pdo->exec('ALTER VIEW tasks_current SET (security_invoker = true, security_barrier = true, check_option = local)');

@@ -8,3 +8,5 @@ WITH ordered AS MATERIALIZED (
 SELECT shopping_list_id, product_id, product_name, amount, qu_name,
 	row_number() OVER () AS position
 FROM ordered;
+
+GRANT SELECT ON mqtt_state_shopping_list TO {{role:mqtt_publisher}};
