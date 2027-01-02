@@ -11,6 +11,7 @@ namespace Victual\Services\Database
 
 namespace
 {
+	use Victual\Services\Database\PostgresDialect;
 	use Victual\Services\Database\PublisherSession;
 	use Victual\Services\Database\Schema\RoleNames;
 
@@ -48,8 +49,7 @@ namespace
 	PublisherSession::CheckReadiness();
 	$roles = RoleNames::FromConfiguration();
 	$publisher = $roles->Quoted('mqtt_publisher');
-	$migrator = new PDO('pgsql:host=' . VICTUAL_DB_HOST . ';port=' . VICTUAL_DB_PORT . ';dbname=' . VICTUAL_DB_NAME,
-		VICTUAL_DB_USER, VICTUAL_DB_PASSWORD);
+	$migrator = (new PostgresDialect())->CreateConnection();
 	$migrator->exec("GRANT SELECT (price) ON public.stock TO $publisher");
 	$work = fn () => $session->Transaction(fn () => $session->Rows("SELECT current_setting('victual.trace') AS trace, session_user AS login")[0]);
 	$publish = function (bool $request) use ($session, $work, $roles): string
