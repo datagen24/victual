@@ -60,6 +60,8 @@
 //   restorelock            put the real dialect back
 //   seedledgerrow:<id>:<hash>  insert a ledger row directly, for an object id kind
 //                              PublishLocked() never writes (Retract() must not forget it)
+//   shutdowntransaction    leave an application transaction open during the request-end check
+//   shutdownfailures       throw from both request-end callbacks
 //   shutdownisolation      call DatabaseService's request-end logic directly with the MQTT
 //                          step forced to throw; result is whether the InfluxDB drain ran
 //
@@ -92,6 +94,7 @@ require_once VICTUAL_ROOT_PATH . '/config-dist.php';
  */
 class ThrowingMqttDatabaseService extends DatabaseService
 {
+	public static bool $FailDrain = false;
 	public static bool $InfluxDrainWasCalled = false;
 	public static bool $MqttStepWasCalled = false;
 
@@ -105,6 +108,10 @@ class ThrowingMqttDatabaseService extends DatabaseService
 	protected function DrainInfluxForRequestEnd(): bool
 	{
 		self::$InfluxDrainWasCalled = true;
+		if (self::$FailDrain)
+		{
+			throw new \RuntimeException('simulated: the request-end InfluxDB drain throws');
+		}
 
 		return true;
 	}
@@ -539,6 +546,30 @@ function RunScenario(array $steps, string $resultFile): void
 					finally
 					{
 						$pdo->prepare('DELETE FROM outbox WHERE id = ?')->execute([$id]);
+					}
+					break;
+
+				case 'shutdowntransaction':
+				case 'shutdownfailures':
+					$instance = new ThrowingMqttDatabaseService();
+					$instance->MarkDataChanged();
+					ThrowingMqttDatabaseService::$FailDrain = true;
+					if ($step === 'shutdowntransaction')
+					{
+						$pdo->beginTransaction();
+					}
+					try
+					{
+						(new ReflectionMethod(DatabaseService::class, 'RunRequestEndPublishes'))->invoke($instance);
+						$value = [ThrowingMqttDatabaseService::$MqttStepWasCalled,
+							ThrowingMqttDatabaseService::$InfluxDrainWasCalled, $pdo->inTransaction()];
+					}
+					finally
+					{
+						if ($pdo->inTransaction())
+						{
+							$pdo->rollBack();
+						}
 					}
 					break;
 

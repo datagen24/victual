@@ -99,8 +99,7 @@ function PublishAndCollect(callable $publish): array
 
 	if (!$ok)
 	{
-		fwrite(STDERR, "The publish reported failure - is the stand-in broker running?\n");
-		exit(1);
+		throw new RuntimeException("The publish reported failure - is the stand-in broker running?");
 	}
 
 	// PublishBatch() returning means the packets were written to the socket, not that the
@@ -118,8 +117,7 @@ function PublishAndCollect(callable $publish): array
 
 	if ($waited >= 100)
 	{
-		fwrite(STDERR, "The stand-in broker never finished the connection - no \"=== end\" in $brokerLog.\n");
-		exit(1);
+		throw new RuntimeException("The stand-in broker never finished the connection - no \"=== end\" in $brokerLog.");
 	}
 
 	$topics = [];
@@ -263,6 +261,31 @@ Check('naming the product that changed and no other',
 	implode(' ', $afterChange));
 
 echo PHP_EOL;
+
+echo "4. Deactivation retracts the published product and removes its flag" . PHP_EOL;
+
+$deactivated = $productIds[1];
+$database->ExecuteDbStatement('UPDATE products SET active = 0 WHERE id = ?', [$deactivated]);
+try
+{
+	$retracted = ProductTopics(PublishAndCollect(fn() => MqttStatePublicationService::PublishState()));
+	$expected = array_values(array_filter($firstProducts, fn($topic) => ProductIdOf($topic) === $deactivated));
+	sort($expected);
+	sort($retracted);
+	Check('the same two retained topics are retracted', count($expected) === 2 && $retracted === $expected, implode(' ', $retracted));
+	$packets = file($brokerLog, FILE_IGNORE_NEW_LINES);
+	foreach ($expected as $topic)
+	{
+		Check('retraction has an empty payload', in_array($topic . "\t0", $packets, true), $topic);
+	}
+	$flags = $database->ExecuteDbQuery('SELECT product_id FROM mqtt_product_entities WHERE product_id IN (?, ?)', $productIds)
+		->fetchAll(\PDO::FETCH_COLUMN);
+	Check('only the active product keeps its flag', array_map('intval', $flags) === [$productIds[0]]);
+}
+finally
+{
+	$database->ExecuteDbStatement('UPDATE products SET active = 1 WHERE id = ?', [$deactivated]);
+}
 
 if (count($failures) > 0)
 {

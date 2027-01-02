@@ -875,6 +875,21 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		self::assertTrue($retry['steps']['0:state']);
 	}
 
+	public function testAnOpenApplicationTransactionSkipsBothRequestEndSteps(): void
+	{
+		$result = self::RunScenario(['shutdowntransaction'], self::BrokerSettings(self::$refusedPort));
+		self::assertNull($result['error']);
+		self::assertSame([false, false, true], $result['steps']['0:shutdowntransaction'],
+			'leave the transaction open and skip both MQTT and the outbox drain');
+	}
+
+	public function testNeitherRequestEndFailureEscapesWhenBothStepsThrow(): void
+	{
+		$result = self::RunScenario(['shutdownfailures'], self::BrokerSettings(self::$refusedPort));
+		self::assertNull($result['error']);
+		self::assertSame([true, true, false], $result['steps']['0:shutdownfailures']);
+	}
+
 	/**
 	 * The reason both halves above matter beyond MqttStatePublicationService itself:
 	 * DatabaseService's shutdown handler calls the MQTT request-end publish and then
@@ -1114,7 +1129,7 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 	 * @param array<string, string> $settings
 	 * @param string|null $awaitLog The broker log to wait for a completed batch in, when the
 	 *                              scenario is expected to reach a broker
-	 * @return array{steps: array<string, bool>, ledger: array<string, string>, flags: int[], error: string|null}
+	 * @return array{steps: array<string, bool|array{bool, bool, bool}>, ledger: array<string, string>, flags: int[], error: string|null}
 	 */
 	private static function RunScenario(array $steps, array $settings, ?string $awaitLog = null): array
 	{
