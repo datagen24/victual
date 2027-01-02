@@ -5,26 +5,18 @@ MCP sidecar for Victual (eleven read tools, fifteen opt-in write tools), built f
 rather than a separate one — see the spec's Open Question 1 amendment (2026-09-19) and
 [ADR-0013](../docs/adr/0013-nix-built-container-images.md).
 
-## Status (2026-09-19, auth update 2026-09-29)
+## Verification
 
-Built, tested and running on a Kubernetes cluster (kind, v1.37) beside Victual. The six
-§5 tools answer against a production-mode Victual over both protocol revisions §1 names:
-`2026-07-28` (stateless, `server/discover`) and `2025-11-25` (the stateless legacy
-fallback). Checked with the official SDK v2 client, not hand-built envelopes.
+The sidecar supports `2026-07-28` through `server/discover` and `2025-11-25`
+through the legacy handshake. Run `npm test` in this directory to test
+MCP keys and OAuth tokens. The suite also checks the six original reads
+against the repository's REST snapshots. The [parity harness](../.devtools/parity/README.md) compares
+those tools with a running Victual.
 
-**Victual's side of the auth seam — issue #208 — has since shipped** (`4b9c0d1e`,
-2026-09-19): `API_KEY_TYPE_MCP`, the per-key `read_only` flag (migration 0287), and
-`GET /api/user/capabilities` all exist. This section is not re-verified against a
-redeployed sidecar; it records what Victual now offers.
-
-**Not done, and what it gates:**
-
-- **Contract replay against plan 14's fixtures (§11.1).** The handler tests use the
-  recorded *shapes*, but not the frozen fixtures themselves.
-- **Household use of the read tools.** Issue #86 is still open.
-
-The actual client (§11.4) has been used for real: see
-[Real-client runs](#real-client-runs-adr-0052-prerequisite-3) below.
+[Plan 02](../docs/plans/02-mcp-endpoint.md#executed) records the Inspector,
+Claude Code and two-replica checks for [issue 86](https://github.com/datagen24/victual/issues/86).
+See [real-client runs](#real-client-runs-adr-0052-prerequisite-3) for the
+earlier catalog and stock workflows.
 
 ## Write tools (issue #209, 2026-10-08)
 

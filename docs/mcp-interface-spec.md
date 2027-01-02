@@ -283,6 +283,10 @@ Six tools, the plan's table made concrete. Shared conventions first:
   read-only flag keeps a stale tool visible in a client. Tool results carry no cache
   hints.
 
+The `total` field in `stock_overview`, `missing_products` and `shopping_list`
+counts matching rows before the tool applies `limit`. Compare it with the
+number of returned rows to see whether the tool truncated the answer.
+
 ### 5.1 `stock_overview`
 
 What is in stock right now.
@@ -665,57 +669,33 @@ language.
 
 ## 11. Verification
 
-> **Status, 2026-09-19** (issue #86). Run against a production-mode Victual on kind
-> (Kubernetes v1.37) through `deploy/kind/up.sh`, using the official SDK v2 client
-> (`mcp/scripts/probe.mjs`):
->
-> - **(2) Done except the capability filter, with one wording correction.** `server/discover`
->   lists only `"2026-07-28"` in `supportedVersions`, not both revisions as (2) expects.
->   `server/discover` is itself a 2026-era method, so a 2025 client never sends it; that
->   client is served `2025-11-25` through the legacy fallback. Both revisions are served,
->   and all six tools return schema-valid `structuredContent` over each.
-> - **(3) Partly done.**
->   - A request with no header is 401 before any JSON-RPC.
->   - A garbage key gets an `unauthorized` tool error.
->   - The default-type-key and read-only rows wait on issue #208.
->   - So does the listing filter. It is built and unit-tested against a fake Victual, but
->     it has no Victual endpoint to call yet.
-> - **(5) Done.** Two replicas behind a ClusterIP Service, no affinity: 40 of 40
->   good-key calls answered correctly. A 30-call bad-key run, whose failures each pod
->   logs, showed the split: 13 calls on one pod, 17 on the other.
-> - **(1) and (4) are open.**
->
-> One shaping field was added beyond the tables above: `total`, on `stock_overview`,
-> `missing_products` and `shopping_list`. Each counts the rows before `limit` is applied,
-> so a truncated answer says so ("212 products in stock; showing 100").
+[Plan 02](plans/02-mcp-endpoint.md#executed) records the runs for
+[issue 86](https://github.com/datagen24/victual/issues/86).
+Use disposable databases and credentials for these checks.
 
-Per the roadmap's standard — booted-instance checks, not lint:
-
-1. **Contract tests against recorded fixtures** from
-   [14](plans/landed/14-contract-and-regression-scaffolding.md)'s response-contract snapshot:
-   each tool's REST consumption is replayed against the frozen fixtures, so a Victual
-   response-shape change breaks the sidecar's CI, not a household conversation.
-2. **MCP Inspector** against a compose stack (sidecar + Victual + PostgreSQL, demo
-   dataset): `server/discover` reports both protocol revisions; `tools/list` matches
-   `MCP_ENABLED_TOOLS` filtered by the presenting key's capabilities (§5), ordered
-   deterministically, with cache hints; each §5 tool
-   returns schema-valid `structuredContent`; results carry `resultType` and
-   `serverInfo`.
-3. **Auth and capability matrix** on the same stack: no header → 401 pre-JSON-RPC;
-   garbage key → `unauthorized` tool error; valid default-type key → rejected (only
-   MCP-type keys pass, proving §4.2 item 2); MCP-type read-only key + (future) write
-   tool → 403 from Victual surfacing as `forbidden`. For the §5 listing filter: two keys
-   whose users differ in one permission (e.g. `RECIPES`) get `tools/list` responses
-   differing in exactly that tool; revoking a permission is reflected in the next
-   `tools/list`, and a `tools/call` on the now-hidden tool still answers `forbidden`
-   rather than anything worse.
-4. **The actual client** (02-Q1's standing instruction): connect the Claude client in
-   real use with the bearer header, ask the two motivating questions — "what is
-   expiring this week", "what can I cook tonight" — and read the transcripts for
-   token cost of the responses. §5's `limit` defaults are tuned from this, not
-   guessed.
-5. **Two-replica soak**: run two sidecar pods behind round-robin with no affinity and
-   repeat (2) — any failure means state crept in.
+1. Replay the original six reads against the administrator and restricted
+   [REST snapshots](plans/landed/14-contract-and-regression-scaffolding.md).
+   Check the values each handler returns and validate its output schema.
+2. Connect MCP Inspector to a running sidecar, Victual and PostgreSQL. With a
+   read-only MCP key for an administrator, check all eleven reads in registry
+   order. Call the original six and validate their `structuredContent`.
+   Check each protocol with the SDK. Only `2026-07-28` appears in
+   `server/discover`. Check `resultType`, server identity and the private list
+   cache hints on that revision. Use the legacy handshake for `2025-11-25`.
+3. Require HTTP 401 for an anonymous listing and a default API key. An
+   invalid key supplied to a tool must produce `unauthorized`. A read-only
+   MCP key must receive `forbidden` with Victual status 403 for a write.
+   Compare two users who differ only in `RECIPES_READ`. Remove the grant
+   and request a fresh list with the same key. A client can retain a private
+   list for five minutes. Calling the hidden tool must fail immediately,
+   even with a cached list.
+4. Ask Claude Code what expires this week and what can be cooked tonight.
+   Check names in the transcript and record usage. Review the default limits
+   against a representative household before changing them.
+5. Run two sidecar replicas behind a Service with no session affinity.
+   Alternate full and scoped keys over fresh connections. Verify both pods
+   handled requests, the credentials stayed separate and neither pod logged
+   a key. Recheck both keys after removing the scoped key's last permission.
 
 ## 12. Repository bootstrap
 
