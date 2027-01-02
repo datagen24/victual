@@ -10,6 +10,25 @@
 	#shopping-list-print-shadow-table_wrapper .dataTable>thead>tr>th[class*="sort"]:after {
 		content: "" !important;
 	}
+
+	/* Print the existing rich text once, without the editor controls or scroll box. */
+	@media print {
+		#shopping-list-notes .note-editor > :not(.note-editing-area),
+		#shopping-list-notes .note-placeholder {
+			display: none !important;
+		}
+
+		#shopping-list-notes .note-editor {
+			border: 0;
+		}
+
+		#shopping-list-notes .note-editable {
+			height: auto !important;
+			min-height: 0 !important;
+			overflow: visible;
+			padding: 0;
+		}
+	}
 </style>
 @endpush
 
@@ -336,22 +355,6 @@
 		@include('components.calendarcard')
 	</div>
 	@endif
-
-	<div class="@if(boolval($userSettings['shopping_list_show_calendar'])) col-12 col-md-8 @else col-12 @endif d-print-none pt-2">
-		<div class="form-group">
-			<label class="text-larger font-weight-bold"
-				for="notes">{{ $__t('Notes') }}</label>
-			<a id="save-description-button"
-				class="permission-SHOPPING_LISTS_UPDATE btn btn-success btn-sm ml-1 mb-2"
-				href="#">{{ $__t('Save') }}</a>
-			<a id="clear-description-button"
-				class="permission-SHOPPING_LISTS_UPDATE btn btn-danger btn-sm ml-1 mb-2"
-				href="#">{{ $__t('Clear') }}</a>
-			<textarea class="form-control wysiwyg-editor"
-				id="description"
-				name="description">{{ FindObjectInArrayByPropertyValue($shoppingLists, 'id', $selectedShoppingListId)->description }}</textarea>
-		</div>
-	</div>
 </div>
 
 <div class="modal fade"
@@ -455,10 +458,22 @@
 		</div><br>
 		@endforeach
 	</div>
-	<div class="w-75 pt-3">
-		<div>
-			<h5>{{ $__t('Notes') }}</h5>
-			<p id="description-for-print"></p>
+</div>
+
+<div id="shopping-list-notes" class="row d-print-none">
+	<div class="@if(boolval($userSettings['shopping_list_show_calendar'])) col-12 col-md-8 @else col-12 @endif pt-2">
+		<div class="form-group">
+			<label class="text-larger font-weight-bold"
+				for="description">{{ $__t('Notes') }}</label>
+			<a id="save-description-button"
+				class="d-print-none permission-SHOPPING_LISTS_UPDATE btn btn-success btn-sm ml-1 mb-2"
+				href="#">{{ $__t('Save') }}</a>
+			<a id="clear-description-button"
+				class="d-print-none permission-SHOPPING_LISTS_UPDATE btn btn-danger btn-sm ml-1 mb-2"
+				href="#">{{ $__t('Clear') }}</a>
+			<textarea class="form-control wysiwyg-editor"
+				id="description"
+				name="description">{{ FindObjectInArrayByPropertyValue($shoppingLists, 'id', $selectedShoppingListId)->description }}</textarea>
 		</div>
 	</div>
 </div>

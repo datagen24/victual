@@ -259,7 +259,7 @@ async function checkHtmlRender(context, name, url, action)
 		const dangerous = await page.evaluate(() => ({
 			handlers: document.querySelectorAll('[onerror],[onload],[onclick],[onmouseover]').length,
 			frames: document.querySelectorAll('iframe:not(#shopping-list-stock-add-workflow-purchase-form-frame)').length,
-			scripts: document.querySelectorAll('#description-for-print script, .note-editable script').length
+			scripts: document.querySelectorAll('.note-editable script').length
 		}));
 
 		if (dangerous.handlers)
@@ -835,8 +835,7 @@ let browser = null;
 
 		// Leave a live payload in the column the render probe below reads, then prove the
 		// sink behind the boundary is clean too. The shopping list's description is the
-		// sink CodeQL reported (shoppinglist.js:560, alert #17): it is only ever reached
-		// through the print dialog, so the probe has to open it.
+		// subject of CodeQL alert #17. Open the dialog and check the print layout too.
 		await apiPut(writer, '/api/objects/shopping_lists/' + ids.shoppinglist, 'description',
 			'<img src=x onerror=window.__xss=1><svg onload=window.__xss=1></svg>');
 		await writer.close();
@@ -844,12 +843,33 @@ let browser = null;
 		const rendered = await checkHtmlRender(context, 'description-render',
 			'/shoppinglist?list=' + ids.shoppinglist, async page =>
 			{
-				// The Print entry is a dropdown item, and its dialog's confirm button is
-				// what actually writes #description-for-print.
+				await page.evaluate(() => { window.print = () => { window.printRequested = true; }; });
 				await openMenuThen('.dropdown:has(#print-shopping-list-button) [data-toggle="dropdown"]',
 					'#print-shopping-list-button')(page);
 				await page.waitForTimeout(800);
 				await page.locator('.bootbox .btn-primary').first().click();
+				await page.waitForFunction(() => window.printRequested);
+				await page.emulateMedia({ media: 'print' });
+
+				// Unsaved edits should print directly from the editor. A second HTML
+				// copy would reparse the textarea and become stale after another edit.
+				const notes = page.locator('#shopping-list-notes');
+				await page.evaluate(() => { $('#description').summernote('reset'); });
+				if (await notes.isVisible())
+				{
+					throw new Error('Empty notes appeared in the print layout');
+				}
+				await page.evaluate(() => {
+					$('#description').summernote('code', '<p><b>Fresh &amp; frozen</b></p>');
+				});
+				const bold = notes.locator('.note-editable b');
+				if (!await bold.isVisible() || await bold.textContent() !== 'Fresh & frozen'
+					|| await notes.locator('.note-toolbar').isVisible()
+					|| await notes.locator('#save-description-button').isVisible()
+					|| await page.locator('#description-for-print').count())
+				{
+					throw new Error('Print layout must show the formatted notes once without editing controls');
+				}
 			});
 		results.push(rendered);
 		console.log('probe ' + rendered.probe.padEnd(22) + ' offences=' + rendered.reasons.length);
