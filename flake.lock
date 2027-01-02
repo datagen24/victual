@@ -3,11 +3,11 @@
     "label-renderer": {
       "flake": false,
       "locked": {
-        "lastModified": 1792792692,
-        "narHash": "sha256-uytfZ9kyFYHHGYvECBfUzP9zcpfX23gNfGwMLFzXKMs=",
+        "lastModified": 1798905726,
+        "narHash": "sha256-EBQFt3m5kOJKKXsPlISNYav61gOl5kehQdD0iNLOVTs=",
         "owner": "datagen24",
         "repo": "victual-label-renderer",
-        "rev": "13586c824db0bd6b82c644a2ed04bbb4723847ea",
+        "rev": "821982b663c47312e969aec7e53f962a470f8dce",
         "type": "github"
       },
       "original": {
@@ -19,11 +19,11 @@
     "label-worker": {
       "flake": false,
       "locked": {
-        "lastModified": 1792850218,
-        "narHash": "sha256-xg19nCUkFJsMRsMrN31cjCVPw72vtJP/c7GgjNqrfTg=",
+        "lastModified": 1798905724,
+        "narHash": "sha256-C43X6Kd26clxWkjo6Uqv8RSdAo+ysMP7X6S1mnz9jv4=",
         "owner": "datagen24",
         "repo": "victual-label-worker",
-        "rev": "6fbf5ac879d0997ad7c4d7bf129d604812006519",
+        "rev": "ea4aed763263c75e0a43aea5e2b3b7d84c98e4d9",
         "type": "github"
       },
       "original": {
