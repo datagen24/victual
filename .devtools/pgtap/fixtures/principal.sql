@@ -6,7 +6,6 @@
 -- fixture_* functions stand in for what no migration has added yet. Each goes through the real
 -- victual_auth functions, and is replaced by the real thing's own tests when that lands:
 --
---   fixture_establish()       establish_token() (plan 47)
 --   fixture_note_add()        a domain write behind require_write() (issues 1167 to 1172)
 --   fixture_notes             a table whose direct writes were revoked (issue 1182)
 --   fixture_read_policy()     the read-policy function (issue 1180)
@@ -29,6 +28,16 @@ INSERT INTO user_permissions (user_id, permission_id) SELECT 9004, id FROM permi
 -- Even a session row left in the database must not let an agent log in.
 INSERT INTO users (id, username, kind, administrator_id, password, password_unusable)
 VALUES (9005, 'principal-agent', 'agent', 9001, '', 1);
+
+-- A real delegated credential for both the direct and pooled tests.
+INSERT INTO user_identities (issuer, subject, user_id) VALUES
+	('https://issuer.invalid', 'principal-admin', 9001),
+	('https://issuer.invalid', 'principal-reader', 9002);
+INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes, registration_token) VALUES
+	(9070, 'principal-client', 'slot-70', '{https://client.invalid/callback}', '{victual:read.all,victual:stock}', 'test');
+INSERT INTO oauth_grants (id, oauth_client_id, user_id, scope_ceiling) VALUES
+	(9071, 9070, 9001, '{victual:read.all,victual:stock}'),
+	(9072, 9070, 9002, '{victual:read.base,victual:stock}');
 
 INSERT INTO sessions (id, session_key, user_id, expires) VALUES
 	(9011, 'principal-1', 9001, now() + interval '1 day'),
@@ -84,10 +93,6 @@ GRANT SELECT, INSERT ON fixture_notes TO :"stock_owner";
 GRANT USAGE, CREATE ON SCHEMA public TO :"auth_owner", :"stock_owner";
 
 SET LOCAL ROLE :"auth_owner";
-CREATE FUNCTION public.fixture_establish(p_type TEXT, p_user_id INTEGER, p_service_account_id INTEGER, p_credential_id INTEGER, p_ceiling TEXT[], p_read_only BOOLEAN DEFAULT false) RETURNS VOID
-LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
-	SELECT victual_auth.record(p_type, p_user_id, NULL, p_service_account_id, p_credential_id, p_ceiling, p_read_only)
-$fn$;
 CREATE FUNCTION public.fixture_read_policy() RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$ SELECT victual_auth.holds('STOCK_VIEW') $fn$;
 -- The control: the same question with nothing qualified and no search_path, which a temporary table
@@ -96,7 +101,7 @@ CREATE FUNCTION public.fixture_unsafe_holds(p_user_id INTEGER, p_leaf TEXT) RETU
 LANGUAGE sql STABLE SECURITY DEFINER AS $fn$
 	SELECT EXISTS (SELECT 1 FROM user_permissions_resolved WHERE user_id = p_user_id AND permission_name = p_leaf)
 $fn$;
-GRANT EXECUTE ON FUNCTION public.fixture_establish(TEXT, INTEGER, INTEGER, INTEGER, TEXT[], BOOLEAN), public.fixture_read_policy(), public.fixture_unsafe_holds(INTEGER, TEXT) TO :"app";
+GRANT EXECUTE ON FUNCTION public.fixture_read_policy(), public.fixture_unsafe_holds(INTEGER, TEXT) TO :"app";
 
 SET LOCAL ROLE :"stock_owner";
 CREATE FUNCTION public.fixture_note_add(p_body TEXT) RETURNS INTEGER

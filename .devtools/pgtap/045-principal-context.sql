@@ -9,7 +9,7 @@
 -- and real savepoints, so it is not inside one transaction, and a statement that must fail outside
 -- a savepoint turns ON_ERROR_STOP off around itself.
 
-SELECT plan(123);
+SELECT plan(134);
 
 CREATE FUNCTION pg_temp.credential(key_id INTEGER) RETURNS INTEGER LANGUAGE sql AS $$
 	SELECT id FROM victual_auth.service_credentials WHERE api_key_id = key_id
@@ -51,7 +51,7 @@ SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, '
 SELECT throws_ok('SELECT victual_auth.establish_api_key(9021)', 'VC002', NULL, 'once: a key is refused');
 SELECT throws_ok('SELECT victual_auth.establish_service(pg_temp.credential(9034))', 'VC002', NULL, 'once: a special-purpose key is refused');
 SELECT throws_ok('SELECT victual_auth.establish_service(pg_temp.credential(9032))', 'VC002', NULL, 'once: a service is refused');
-SELECT throws_ok($$SELECT fixture_establish('user_token', 9001, NULL, 1, NULL)$$, 'VC002', NULL, 'once: a token is refused');
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, '{victual:read.base}')$$, 'VC002', NULL, 'once: a token is refused');
 SELECT is(pg_temp.actor(), 'user_session 9011 user=9001', 'once: the principal is still the first one');
 COMMIT;
 SELECT throws_ok('SELECT victual_auth.current_principal()', 'VC001', NULL, 'next transaction: a committed principal is gone');
@@ -221,9 +221,26 @@ SELECT throws_ok($$SELECT fixture_note_add('read-only')$$, '42501', 'victual: a 
 	'scoped key: read-only still applies');
 COMMIT;
 BEGIN;
-SELECT fixture_establish('user_token', 9002, NULL, 1, '{STOCK_VIEW,STOCK_PURCHASE,ADMIN}');
-SELECT is(pg_temp.leaves(), ARRAY['STOCK_VIEW'], 'token: a leaf its user lacks is not effective');
+SELECT victual_auth.establish_token(9072, '{victual:stock}');
+SELECT is(pg_temp.actor(), 'user_token 9072 user=9002', 'token: the stored grant identifies the actor');
+SELECT is(pg_temp.leaves(), '{}'::TEXT[], 'token: a leaf its user lacks is not effective');
 SELECT is(victual_auth.holds('STOCK_PURCHASE'), false, 'token: nor for holds()');
+COMMIT;
+BEGIN;
+SELECT victual_auth.establish_token(9071, '{victual:read.all,victual:shopping}');
+SELECT ok(victual_auth.holds('PRODUCTS_READ') AND victual_auth.holds('CONSUMPTION_EVENTS_READ'),
+	'token: read.all includes both read scopes');
+SELECT ok(NOT victual_auth.holds('SHOPPING_LIST_ITEMS_CREATE') AND NOT victual_auth.holds('STOCK_PURCHASE'),
+	'token: neither the presented scopes nor the grant alone are sufficient');
+SELECT throws_ok($$SELECT fixture_note_add('read-only')$$, '42501', 'victual: a read-only credential cannot write',
+	'token: a write scope outside the grant cannot lift read-only');
+SELECT throws_ok('SELECT victual_auth.establish_session(9011)', 'VC002', NULL, 'token: a session cannot replace it');
+COMMIT;
+BEGIN;
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, '{ADMIN}')$$, 'VC004', NULL, 'token: a permission is not a scope');
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, NULL)$$, 'VC004', NULL, 'token: a null scope array cannot remove the ceiling');
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, '{victual:read.all}', 'unknown')$$, 'VC004', NULL, 'token: unknown profile');
+SELECT throws_ok('SELECT victual_auth.current_principal()', 'VC001', NULL, 'token: a refusal leaves no context');
 COMMIT;
 BEGIN;
 SELECT throws_ok($$SELECT victual_auth.add_package_version('p42', 1, '{SERVICE_ACCOUNTS_MANAGE}')$$,
@@ -241,6 +258,18 @@ INSERT INTO victual_auth.service_accounts (name) VALUES ('principal-client') RET
 INSERT INTO victual_auth.service_credentials (service_account_id, issuer, client_id, subject, package, version)
 	VALUES (:account_id, 'https://issuer.example', 'test-client', 'test-subject', 'p42', 1)
 	RETURNING id AS credential_id \gset
+SAVEPOINT service_collision;
+INSERT INTO victual_auth.service_credentials (service_account_id, issuer, client_id, subject, package, version)
+	VALUES (:account_id, 'https://issuer.invalid', 'other-service', 'principal-admin', 'p42', 1);
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, '{victual:stock}')$$, 'VC004', NULL,
+	'token: a service subject cannot act for the human user');
+ROLLBACK TO service_collision;
+INSERT INTO victual_auth.service_credentials (service_account_id, issuer, client_id, subject, package, version)
+	VALUES (:account_id, 'https://issuer.invalid', 'principal-client', 'other-subject', 'p42', 1);
+SELECT throws_ok($$SELECT victual_auth.establish_token(9071, '{victual:stock}')$$, 'VC004', NULL,
+	'token: a service client cannot act on a delegated grant');
+ROLLBACK TO service_collision;
+RELEASE SAVEPOINT service_collision;
 SELECT victual_auth.establish_service(:credential_id);
 SELECT is(pg_temp.actor(), 'service ' || :credential_id || ' service=' || :account_id, 'service: it has no user');
 SELECT is(pg_temp.leaves(), ARRAY['STOCK_PURCHASE'], 'service: it holds its package''s leaves and no administrator''s');

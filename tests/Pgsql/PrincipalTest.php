@@ -9,6 +9,7 @@ use Victual\Services\ApiKeyService;
 use Victual\Services\BatteriesService;
 use Victual\Services\CalendarService;
 use Victual\Services\Labels\LabelWorkerAuthorization;
+use Victual\Services\OAuth\OAuthScopes;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
 use Victual\Tests\Support\SuiteConnection;
 
@@ -50,6 +51,20 @@ class PrincipalTest extends PgsqlSchemaTestCase
 		parent::setUpBeforeClass();
 		self::Pdo()->exec("INSERT INTO users (id, username, password) VALUES (9000, 'principal', 'x')");
 		self::Pdo()->exec("INSERT INTO sessions (id, session_key, user_id, expires) VALUES (9700, 'principal', 9000, now() + interval '1 day')");
+		// Two clients of the same administrator. Only the first grant permits stock writes.
+		self::Pdo()->exec(<<<'SQL'
+			INSERT INTO users (id, username, password) VALUES (9901, 'token-principal', 'x');
+			INSERT INTO user_permissions (user_id, permission_id) SELECT 9901, id FROM permission_hierarchy WHERE name = 'ADMIN';
+			INSERT INTO user_identities (issuer, subject, user_id) VALUES ('https://issuer.invalid', 'token-principal-9901', 9901);
+			INSERT INTO oauth_clients (id, client_id, slot, redirect_uris, scopes, registration_token)
+				SELECT id, 'client-' || id, 'slot-' || id, '{https://client.invalid/cb}',
+					'{victual:read.all,victual:stock,victual:shopping,victual:catalog}', 'registered'
+				FROM (VALUES (9911), (9912)) AS clients(id);
+			INSERT INTO oauth_grants (id, oauth_client_id, user_id, scope_ceiling)
+				SELECT 9921, id, 9901, scopes FROM oauth_clients WHERE id = 9911;
+			INSERT INTO oauth_grants (id, oauth_client_id, user_id, scope_ceiling)
+				VALUES (9922, 9912, 9901, '{victual:read.medications}');
+			SQL);
 	}
 
 	protected function tearDown(): void
@@ -212,6 +227,81 @@ class PrincipalTest extends PgsqlSchemaTestCase
 
 	// Who may establish --------------------------------------------------------------------------------
 
+	/** Each scope on its own catches a misplaced permission even when the union is unchanged. */
+	public function testTokenCeilingsMatchTheHostsRoutePolicies(): void
+	{
+		$pdo = self::Pdo();
+		$all = array_keys(OAuthScopes::PERMISSIONS);
+		$cases = [[], $all, ...array_map(fn ($scope) => [$scope], $all)];
+		foreach (['/api/stock', '/api/consumption/events', '/api/files/{group}/{fileName}', '/api/labels/resolve/{code}', '/api/system/info'] as $route)
+		{
+			foreach ($cases as $scopes)
+			{
+				$pdo->beginTransaction();
+				$statement = $pdo->prepare('SELECT victual_auth.establish_token(9921, ?::text[], ?)');
+				$statement->execute(['{' . implode(',', $scopes) . '}', OAuthScopes::PermissionProfile($route)]);
+				$row = $pdo->query('SELECT principal_type, user_id, credential_id, ceiling_kind, read_only, array_to_json(ceiling) AS leaves
+					FROM victual_auth.current_principal()')->fetch(PDO::FETCH_ASSOC);
+				$context = $route . ' ' . implode(' ', $scopes);
+				$this->assertSame('user_token', $row['principal_type']);
+				$this->assertSame(9901, $row['user_id']);
+				$this->assertSame(9921, $row['credential_id']);
+				$this->assertSame('leaves', $row['ceiling_kind']);
+				$this->assertSame(OAuthScopes::AreReadOnly($scopes), $row['read_only'], $context);
+				$this->assertEqualsCanonicalizing(array_unique(OAuthScopes::PermissionsOf($scopes, $route)),
+					json_decode($row['leaves'], true, flags: JSON_THROW_ON_ERROR), $context);
+				$pdo->rollBack();
+			}
+		}
+	}
+
+	public function testTheGrantAndTheTokenBothRestrictAnAdministrator(): void
+	{
+		$pdo = self::Pdo();
+		foreach ([9921 => ['victual:read.all', 'victual:stock'], 9922 => ['victual:read.medications']] as $grant => $ceiling)
+		{
+			$pdo->beginTransaction();
+			$pdo->exec("SELECT victual_auth.establish_token($grant, '{victual:read.all,victual:stock}')");
+			$leaves = $pdo->query('SELECT * FROM victual_auth.effective_leaves()')->fetchAll(PDO::FETCH_COLUMN);
+			$this->assertEqualsCanonicalizing(OAuthScopes::PermissionsOf($ceiling), $leaves);
+			$this->assertSame(OAuthScopes::AreReadOnly($ceiling), $pdo->query('SELECT read_only FROM victual_auth.current_principal()')->fetchColumn());
+			$this->assertFalse($pdo->query("SELECT victual_auth.holds('ADMIN')")->fetchColumn());
+			$this->AssertRefused('VC002', fn () => $pdo->exec('SELECT victual_auth.establish_session(9700)'));
+			$pdo->rollBack();
+		}
+	}
+
+	public function testATokenCannotKeepALeafItsOwnerLost(): void
+	{
+		$pdo = self::Pdo();
+		$pdo->beginTransaction();
+		$pdo->exec("SELECT victual_auth.establish_token(9921, '{victual:stock}')");
+		$this->assertTrue($pdo->query("SELECT victual_auth.holds('STOCK_CONSUME')")->fetchColumn());
+		$pdo->exec('DELETE FROM user_permissions WHERE user_id = 9901');
+		$this->assertFalse($pdo->query("SELECT victual_auth.holds('STOCK_CONSUME')")->fetchColumn());
+		$this->assertSame([], $pdo->query('SELECT * FROM victual_auth.effective_leaves()')->fetchAll());
+	}
+
+	public static function UnusableTokenGrants(): array
+	{
+		return [
+			'revoked grant' => ['UPDATE oauth_grants SET revoked_at = now() WHERE id = 9921'],
+			'disabled user' => ['UPDATE users SET disabled_at = now() WHERE id = 9901'],
+			'identity unlinked' => ['DELETE FROM user_identities WHERE user_id = 9901'],
+			'unregistered client' => ['UPDATE oauth_clients SET registration_token = NULL WHERE id = 9911'],
+			'freed client' => ['UPDATE oauth_clients SET registration_token = NULL, freed_at = now() WHERE id = 9911']
+		];
+	}
+
+	#[DataProvider('UnusableTokenGrants')]
+	public function testEstablishmentChecksTheLiveGrant(string $change): void
+	{
+		$pdo = self::Pdo();
+		$pdo->beginTransaction();
+		$this->assertSame(1, $pdo->exec($change));
+		$this->AssertRefused('VC004', fn () => $pdo->exec("SELECT victual_auth.establish_token(9921, '{victual:stock}')"));
+	}
+
 	public function testALoginThatPassesEveryCheckIsRefused(): void
 	{
 		$admin = SuiteConnection::AsAdmin();
@@ -244,6 +334,7 @@ class PrincipalTest extends PgsqlSchemaTestCase
 			'a session without a user' => $row(['user_id' => 'NULL']),
 			'a session with a subject' => $row(['subject_user_id' => '1']),
 			'a session with a service account' => $row(['service_account_id' => '1']),
+			'a token without a ceiling' => $row(['principal_type' => "'user_token'"]),
 			'a ceiling the kind denies' => $row(['ceiling' => "'{X}'"]),
 			'a kind with no ceiling' => $row(['ceiling_kind' => "'leaves'"]),
 			'a type nobody defined' => $row(['principal_type' => "'other'"])

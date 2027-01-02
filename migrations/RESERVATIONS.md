@@ -147,6 +147,9 @@ answered question 5).
 | 0335 | [Issue 1111](https://github.com/datagen24/victual/issues/1111), independent agent users and their human administrators | claimed (ADR-0057) |
 | 0336 | [Plan 37](../docs/plans/landed/37-api-key-scoped-permissions.md), permissions on user-issued API keys | claimed (ADR-0044) |
 | 0337 | [Issue 1163](https://github.com/datagen24/victual/issues/1163), grant the MQTT state publisher access to its publication ledger | claimed (ADR-0071) |
+| 0338 | [Issue 1445](https://github.com/datagen24/victual/issues/1445), resolve delegated OAuth token permissions for a transaction | claimed (ADR-0063) |
+
+Updated on 2027-01-02. The OAuth token principal takes **0338**. The next unclaimed number is **0339**.
 
 Updated on 2027-01-02. The MQTT publication ledger grants take **0337**. The next unclaimed number is **0338**.
 

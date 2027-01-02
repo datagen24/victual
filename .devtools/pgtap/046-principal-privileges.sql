@@ -7,7 +7,7 @@
 
 BEGIN;
 
-SELECT plan(32);
+SELECT plan(34);
 
 CREATE TEMP VIEW owner_roles AS
 SELECT r.oid, r.rolname, substr(r.rolname, length(current_setting('probe.prefix', true)) + 1) AS purpose
@@ -29,9 +29,13 @@ SELECT throws_ok('TRUNCATE victual_auth.principal_context', '42501', NULL, 'appl
 SELECT throws_ok($$SELECT victual_auth.record('user_session', 9001, NULL, NULL, 9011, NULL, false)$$, '42501', NULL, 'application: cannot execute record()');
 SELECT throws_ok($$UPDATE victual_auth.api_key_types SET class = 'user_issued', package = NULL$$, '42501', NULL, 'application: cannot reclassify a key type');
 SELECT throws_ok($$INSERT INTO victual_auth.package_versions VALUES ('special-key/label-worker', 1, '{STOCK_VIEW}')$$, '42501', NULL, 'application: cannot write a package');
+SELECT throws_ok($$UPDATE victual_auth.oauth_scope_permissions SET write_scope = true$$,
+	'42501', NULL, 'application: cannot change the OAuth scope registry');
+SELECT throws_ok('SELECT * FROM victual_auth.oauth_scope_permissions',
+	'42501', NULL, 'application: no direct registry access');
 SELECT throws_ok('SELECT * FROM victual_auth.role_binding', '42501', NULL, 'application: cannot read the role binding');
 SELECT set_eq('SELECT proname::TEXT FROM mechanism WHERE has_function_privilege(oid, ''EXECUTE'')',
-	ARRAY['add_package_version', 'current_principal', 'effective_leaves', 'establish_api_key', 'establish_session', 'establish_service', 'holds', 'sweep'],
+	ARRAY['add_package_version', 'current_principal', 'effective_leaves', 'establish_api_key', 'establish_session', 'establish_service', 'establish_token', 'holds', 'sweep'],
 	'application: may execute the entry points, the readers, package creation and sweep(), and nothing else');
 SELECT throws_ok($$INSERT INTO fixture_notes (body, principal_type) VALUES ('x', 'x')$$, '42501', NULL, 'application: cannot write a table whose writes go through a function');
 SELECT is((SELECT count(*)::INTEGER FROM pg_auth_members WHERE member = session_user::regrole), 0, 'application: a member of no role');
@@ -67,6 +71,11 @@ SELECT set_eq($$
 	ARRAY['auth_owner principal_context SELECT', 'auth_owner principal_context INSERT', 'auth_owner principal_context DELETE',
 		'auth_owner auth_audit DELETE', 'auth_owner auth_audit.occurred_at SELECT',
 		'auth_owner api_key_types SELECT', 'auth_owner package_versions SELECT', 'auth_owner user_permissions_resolved SELECT',
+		'auth_owner oauth_scope_permissions SELECT',
+		'auth_owner oauth_clients.id SELECT', 'auth_owner oauth_clients.client_id SELECT', 'auth_owner oauth_clients.registration_active SELECT',
+		'auth_owner oauth_grants.id SELECT', 'auth_owner oauth_grants.user_id SELECT', 'auth_owner oauth_grants.oauth_client_id SELECT',
+		'auth_owner oauth_grants.scope_ceiling SELECT', 'auth_owner oauth_grants.revoked_at SELECT',
+		'auth_owner user_identities.user_id SELECT', 'auth_owner user_identities.issuer SELECT', 'auth_owner user_identities.subject SELECT',
 		'auth_owner api_key_permissions_resolved SELECT', 'auth_owner api_keys.scoped SELECT',
 		'auth_owner users.id SELECT', 'auth_owner users.disabled_at SELECT', 'auth_owner users.kind SELECT',
 		'auth_owner sessions.id SELECT', 'auth_owner sessions.user_id SELECT', 'auth_owner sessions.expires SELECT',
