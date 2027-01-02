@@ -11,6 +11,7 @@ use Victual\Services\Database\PrincipalReference;
 use Victual\Services\DatabaseService;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\ProvisionedDatabase;
 use Victual\Tests\Support\ServerLog;
 use Victual\Tests\Support\Subprocess;
 use Victual\Tests\Support\SuiteConnection;
@@ -295,6 +296,23 @@ class TracedCredentialsTest extends PgsqlSchemaTestCase
 	public static function Modes(): array
 	{
 		return ['traced' => [false], 'traced with plans' => [true]];
+	}
+
+	/** Sampling is decided when the transaction starts, before its first password change. */
+	public function testProvisioningDisablesSamplingBeforeThePasswordTransaction(): void
+	{
+		$database = new ProvisionedDatabase();
+		try
+		{
+			[, $log] = ServerLog::During(fn () => $database->Provision(sampleTransactions: true));
+			$this->assertTrue(str_contains($log, 'SET log_transaction_sample_rate'), 'the server sampled provisioning');
+			$this->assertFalse(str_contains($log, 'throwaway-'), 'the server logged a fixture credential');
+			$this->assertFalse(str_contains($log, ' PASSWORD '), 'the server logged a password change');
+		}
+		finally
+		{
+			$database->Drop();
+		}
 	}
 
 	/** The search is worth something only if it finds a credential that is there. */

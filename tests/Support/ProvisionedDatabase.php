@@ -6,7 +6,7 @@ use PDO;
 use Victual\Services\Database\Schema\RoleNames;
 
 /**
- * A throwaway database with nine roles of its own, made by deploy/postgres/roles.sql the way an
+ * A throwaway database with ten roles of its own, made by deploy/postgres/roles.sql the way an
  * operator runs it, for a test that has to be the migrating role or the application's.
  *
  * Roles belong to the whole server, so each instance uses a random prefix: it never touches the
@@ -23,7 +23,7 @@ class ProvisionedDatabase
 	private PDO $Admin;
 
 	/** @var array<string, string> */
-	private const PASSWORDS = ['migrate' => 'throwaway-migrate', 'app' => 'throwaway-app'];
+	private const PASSWORDS = ['migrate' => 'throwaway-migrate', 'app' => 'throwaway-app', 'mqtt_publisher' => 'throwaway-publisher'];
 
 	/** @param self|null $template A database to copy, whose roles the copy keeps */
 	public function __construct(private readonly ?self $Template = null)
@@ -43,12 +43,14 @@ class ProvisionedDatabase
 	}
 
 	/** Runs roles.sql; safe to repeat. */
-	public function Provision(): void
+	public function Provision(bool $sampleTransactions = false): void
 	{
 		$finished = Subprocess::Completed(Subprocess::run(
 			['psql', '--no-psqlrc', '--quiet', '-v', 'ON_ERROR_STOP=1', '-v', 'db=' . $this->Name, '-v', 'role_prefix=' . $this->Prefix, '-f', VICTUAL_ROOT_PATH . '/deploy/postgres/roles.sql'],
 			['PGDATABASE' => $this->Name, 'PGUSER' => getenv('SUITE_ADMIN_USER'), 'PGPASSWORD' => getenv('SUITE_ADMIN_PASSWORD'),
-				'MIGRATE_PASSWORD' => self::PASSWORDS['migrate'], 'APP_PASSWORD' => self::PASSWORDS['app']] + getenv()
+				'MIGRATE_PASSWORD' => self::PASSWORDS['migrate'], 'APP_PASSWORD' => self::PASSWORDS['app'],
+				'MQTT_PUBLISHER_PASSWORD' => self::PASSWORDS['mqtt_publisher']]
+			+ ($sampleTransactions ? ['PGOPTIONS' => '-c log_transaction_sample_rate=1'] : []) + getenv()
 		));
 
 		if ($finished['exit'] !== 0)
@@ -63,14 +65,14 @@ class ProvisionedDatabase
 		return SuiteConnection::AsAdmin($this->Name);
 	}
 
-	/** @param string $purpose "migrate" or "app" */
+	/** @param string $purpose "migrate", "app" or "mqtt_publisher" */
 	public function AsRole(string $purpose): PDO
 	{
 		return self::Connection($this->Name, $this->Roles->Get($purpose), self::PASSWORDS[$purpose]);
 	}
 
 	/**
-	 * Runs a PHP script of a tree as one of the two logins, configured through VICTUAL_* variables
+	 * Runs a PHP script of a tree as one of the logins, configured through VICTUAL_* variables
 	 * alone, as a serving container is.
 	 *
 	 * @param string[] $command The script and its arguments

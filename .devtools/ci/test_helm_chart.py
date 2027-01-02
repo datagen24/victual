@@ -238,13 +238,14 @@ class HookJobTest(unittest.TestCase):
 
     def test_the_database_roles_follow_the_prefix_and_single_names(self):
         values = filled_inline(False)
-        values["database"].update(rolePrefix="home_", roles={"app": "grocery_web"})
+        values["database"].update(rolePrefix="home_", roles={"app": "grocery_web", "mqtt_publisher": "grocery_state"})
         docs = render(values)
         users = {name: secret["stringData"]["VICTUAL_DB_USER"] for name, secret in by_kind(docs, "Secret").items() if "VICTUAL_DB_USER" in secret["stringData"]}
         self.assertEqual(users, {"victual-db-migrate": "home_migrate", "victual-db-app": "grocery_web"})
         config = by_kind(docs, "ConfigMap")["victual-config"]["data"]
         self.assertEqual(config["VICTUAL_DB_ROLE_PREFIX"], "home_")
         self.assertEqual(config["VICTUAL_DB_ROLE_APP"], "grocery_web")
+        self.assertEqual(config["VICTUAL_DB_ROLE_MQTT_PUBLISHER"], "grocery_state")
 
     def test_a_default_install_names_no_database_role_setting(self):
         config = by_kind(render(filled_inline(False)), "ConfigMap")["victual-config"]["data"]

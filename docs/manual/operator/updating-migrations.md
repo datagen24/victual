@@ -86,6 +86,31 @@ number, and answers 503 while either differs.
 a release in progress, pinned objects and the last 20 changes that were put back. Run it as the
 migrating role.
 
+### Before upgrading from nine database roles
+
+Run [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql) as a PostgreSQL superuser
+before you run `bin/victual-migrate`. Supply the existing migration and application passwords
+as described in the script. Keep the same role prefix and overrides. This step adds the login
+reserved for MQTT state publication. Every installation needs the login, even with MQTT disabled.
+The migration command stops if it cannot find the login.
+
+The default name is `victual_mqtt_publisher`. To choose another name, set
+`-v role_mqtt_publisher=<name>` in psql and `DB_ROLE_MQTT_PUBLISHER` in Victual
+(`database.roles.mqtt_publisher` in Helm). Choose a dedicated name. The publisher cannot
+share the application login, own objects or belong to another role.
+
+Leave `MQTT_PUBLISHER_PASSWORD` unset when you create the role with MQTT disabled.
+The new login then has no password. On a later run, omitting the variable preserves the
+existing password. To set or rotate it, supply the variable in psql's environment.
+
+If your database predates migration 322, run `roles.sql` again after the upgrade.
+The publisher gets access to the `public` schema only after the migration command
+has removed older function grants to `PUBLIC`.
+
+The first migration adds the publisher binding if all nine existing role names match.
+A change to a recorded name still requires `--rebind-roles`. Use the new migration
+command for any subsequent role changes.
+
 ### Before upgrading to migration 322
 
 1. **Run [`deploy/postgres/roles.sql`](../../../deploy/postgres/roles.sql) again**, as a PostgreSQL

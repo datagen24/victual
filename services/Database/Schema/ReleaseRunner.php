@@ -91,9 +91,9 @@ class ReleaseRunner
 			($this->Report)('the application role could change the migration runner\'s records, and no longer can: ' . implode(', ', $opened) . '. A restored backup leaves it that way.', true);
 		}
 
-		$rebind = RoleBinding::Reconcile($this->Pdo, $this->Roles, $this->Options->RebindRoles);
-		$objects = $managed && !$rebind ? $this->CountPendingObjects() : count($this->Schema->Objects());
-		$work = $pending !== [] || $objects > 0 || $marker !== null;
+		$bindingChange = RoleBinding::Reconcile($this->Pdo, $this->Roles, $this->Options->RebindRoles);
+		$objects = $managed && $bindingChange !== RoleBinding::REBIND ? $this->CountPendingObjects() : count($this->Schema->Objects());
+		$work = $pending !== [] || $objects > 0 || $marker !== null || $bindingChange !== RoleBinding::UNCHANGED;
 
 		if ($work)
 		{
@@ -102,11 +102,11 @@ class ReleaseRunner
 
 		if ($work && $this->ChooseBatches($pending, $objects, $marker))
 		{
-			$this->RunBatches($pending, $everyRun, $rebind);
+			$this->RunBatches($pending, $everyRun, $bindingChange);
 		}
 		else
 		{
-			$this->Database->InTransaction(function () use ($pending, $everyRun, $rebind, $work)
+			$this->Database->InTransaction(function () use ($pending, $everyRun, $bindingChange, $work)
 			{
 				[$history, $current] = $this->AtCutover($pending);
 
@@ -122,7 +122,7 @@ class ReleaseRunner
 					($this->Apply)($number, $file);
 				}
 
-				$this->Finish($dropped, $history !== [], $everyRun, $rebind);
+				$this->Finish($dropped, $history !== [], $everyRun, $bindingChange);
 
 				if ($work)
 				{
@@ -197,7 +197,7 @@ class ReleaseRunner
 	 *
 	 * @param array<int, string> $pending
 	 */
-	private function RunBatches(array $pending, callable $everyRun, bool $rebind): void
+	private function RunBatches(array $pending, callable $everyRun, string $bindingChange): void
 	{
 		$this->Database->InTransaction(function ()
 		{
@@ -239,9 +239,9 @@ class ReleaseRunner
 			$restated = false;
 		}
 
-		$this->Database->InTransaction(function () use ($everyRun, $restated, $rebind)
+		$this->Database->InTransaction(function () use ($everyRun, $restated, $bindingChange)
 		{
-			$this->Finish([], $restated, $everyRun, $rebind);
+			$this->Finish([], $restated, $everyRun, $bindingChange);
 			ReleaseMarker::Clear($this->Pdo);
 		});
 
@@ -275,15 +275,20 @@ class ReleaseRunner
 	}
 
 	/** @param array<string, true> $dropped */
-	private function Finish(array $dropped, bool $restated, callable $everyRun, bool $rebind): void
+	private function Finish(array $dropped, bool $restated, callable $everyRun, string $bindingChange): void
 	{
-		if ($rebind)
+		if ($bindingChange === RoleBinding::REBIND)
 		{
 			RoleBinding::MovePrivileges($this->Pdo, $this->Roles);
 			RoleBinding::Write($this->Pdo, $this->Roles);
 		}
+		elseif ($bindingChange === RoleBinding::ADD_PUBLISHER)
+		{
+			$this->Pdo->prepare("INSERT INTO victual_auth.role_binding (purpose, role_name) VALUES ('mqtt_publisher', ?)")
+				->execute([$this->Roles->Get('mqtt_publisher')]);
+		}
 
-		$applied = $this->Pass->Run($dropped, $restated, $rebind);
+		$applied = $this->Pass->Run($dropped, $restated, $bindingChange === RoleBinding::REBIND);
 
 		if ($applied !== [])
 		{

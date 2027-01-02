@@ -19,6 +19,120 @@ status=0
 
 record_environment
 
+# A separate prefix keeps these password and privilege checks away from the roles used by
+# the application under test. lib.sh already requires a disposable PostgreSQL server.
+check_publisher_provisioning() (
+	local db="rehearsal1157_publisher_$$" prefix publisher output
+	prefix="r1157_$(php -r 'echo bin2hex(random_bytes(8));')_"
+	publisher="${prefix}Custom-Publisher"
+	output=$(mktemp)
+	local -a psql_admin=(psql -X -q -v ON_ERROR_STOP=1 -d "$db" -v db="$db" -v role_prefix="$prefix")
+	createdb "$db"
+	cleanup_publisher_test() {
+		dropdb "$db"
+		psql -X -q -v ON_ERROR_STOP=1 -d postgres -v prefix="$prefix" <<-'SQL'
+			SELECT format('DROP ROLE %I', r.rolname)
+			FROM unnest(ARRAY['app', 'migrate', 'auth_owner', 'access_owner', 'stock_owner', 'household_owner',
+				'catalog_owner', 'labels_owner', 'events_owner', 'mqtt_publisher', 'Custom-Publisher']) AS fixture(purpose)
+			JOIN pg_roles r ON r.rolname::text = :'prefix' || fixture.purpose \gexec
+		SQL
+		rm -f "$output"
+	}
+	trap cleanup_publisher_test EXIT
+	run_roles() {
+		"${psql_admin[@]}" "$@" -f "$TARGET/deploy/postgres/roles.sql" > "$output" 2>&1
+	}
+	refuse_roles() {
+		if run_roles "$@"; then
+			log "publisher provisioning should have refused $reason"
+			exit 1
+		fi
+		if grep -Fq -- "$MQTT_PUBLISHER_PASSWORD" "$output"; then
+			log 'publisher password in provisioning refusal'
+			exit 1
+		fi
+		# A later failure in an unrelated statement must not satisfy this check.
+		grep -qi 'publisher' "$output" || { log "missing publisher diagnostic for $reason"; exit 1; }
+	}
+	check_privilege_refusal() {
+		local reason=$1 grant=$2 revoke=$3
+		q "$db" "$grant" > /dev/null
+		refuse_roles -v role_mqtt_publisher="$publisher"
+		q "$db" "$revoke" > /dev/null
+	}
+
+	unset MQTT_PUBLISHER_PASSWORD
+	run_roles
+	[[ $(q "$db" "SELECT rolcanlogin AND rolpassword IS NULL FROM pg_authid WHERE rolname = '${prefix}mqtt_publisher'") == t ]] || {
+		log 'the prefixed publisher login must exist without a password'
+		exit 1
+	}
+	# The optional password must come from the environment. psql arguments are visible in ps.
+	run_roles -v role_mqtt_publisher="$publisher" -v mqtt_publisher_password=ignored
+	[[ $(q "$db" "SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = '$publisher'") == t ]]
+	export MQTT_PUBLISHER_PASSWORD='rehearsal-publisher-first'
+	run_roles -v role_mqtt_publisher="$publisher"
+	if grep -Fq "$MQTT_PUBLISHER_PASSWORD" "$output"; then log 'publisher password in psql output'; exit 1; fi
+	[[ $(PGUSER="$publisher" PGPASSWORD="$MQTT_PUBLISHER_PASSWORD" q "$db" 'SELECT session_user') == "$publisher" ]]
+	local verifier
+	verifier=$(q "$db" "SELECT rolpassword FROM pg_authid WHERE rolname = '$publisher'")
+	[[ -n "$verifier" ]]
+	unset MQTT_PUBLISHER_PASSWORD
+	run_roles -v role_mqtt_publisher="$publisher"
+	[[ $(q "$db" "SELECT rolpassword FROM pg_authid WHERE rolname = '$publisher'") == "$verifier" ]]
+	export MQTT_PUBLISHER_PASSWORD='rehearsal-publisher-rotated'
+	run_roles -v role_mqtt_publisher="$publisher"
+	if grep -Fq "$MQTT_PUBLISHER_PASSWORD" "$output"; then log 'rotated publisher password in psql output'; exit 1; fi
+	[[ $(PGUSER="$publisher" PGPASSWORD="$MQTT_PUBLISHER_PASSWORD" q "$db" 'SELECT session_user') == "$publisher" ]]
+	[[ $(q "$db" "SELECT rolpassword FROM pg_authid WHERE rolname = '$publisher'") != "$verifier" ]]
+	unset MQTT_PUBLISHER_PASSWORD
+
+	export MQTT_PUBLISHER_PASSWORD=rehearsal-publisher-refusal
+	local reason='a name shared with the application role'
+	refuse_roles -v role_mqtt_publisher="${prefix}app"
+	reason='a role name PostgreSQL would truncate'
+	refuse_roles -v role_mqtt_publisher="${prefix}$(printf '%064d' 0)"
+
+	q "$db" 'CREATE SCHEMA probes; GRANT USAGE ON SCHEMA probes TO PUBLIC;
+		CREATE TABLE probes.stock(price integer, quantity integer); CREATE SEQUENCE probes.ids;
+		CREATE FUNCTION probes.counts() RETURNS integer LANGUAGE SQL AS $$SELECT 1$$;
+		REVOKE EXECUTE ON FUNCTION probes.counts() FROM PUBLIC' > /dev/null
+	check_privilege_refusal 'role membership' \
+		"GRANT \"${prefix}catalog_owner\" TO \"$publisher\"" "REVOKE \"${prefix}catalog_owner\" FROM \"$publisher\""
+	check_privilege_refusal 'schema creation' \
+		"GRANT CREATE ON SCHEMA probes TO \"$publisher\"" "REVOKE CREATE ON SCHEMA probes FROM \"$publisher\""
+	check_privilege_refusal 'a column read through PUBLIC' \
+		'GRANT SELECT (price) ON probes.stock TO PUBLIC' 'REVOKE SELECT (price) ON probes.stock FROM PUBLIC'
+	check_privilege_refusal 'a direct table privilege' \
+		"GRANT DELETE ON probes.stock TO \"$publisher\"" "REVOKE DELETE ON probes.stock FROM \"$publisher\""
+	check_privilege_refusal 'a sequence privilege' \
+		'GRANT USAGE ON SEQUENCE probes.ids TO PUBLIC' 'REVOKE USAGE ON SEQUENCE probes.ids FROM PUBLIC'
+	check_privilege_refusal 'an executable function' \
+		'GRANT EXECUTE ON FUNCTION probes.counts() TO PUBLIC' 'REVOKE EXECUTE ON FUNCTION probes.counts() FROM PUBLIC'
+	check_privilege_refusal 'a default read on future tables' \
+		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" IN SCHEMA public GRANT SELECT ON TABLES TO \"$publisher\"" \
+		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" IN SCHEMA public REVOKE SELECT ON TABLES FROM \"$publisher\""
+	check_privilege_refusal 'a global default grant to PUBLIC' \
+		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" GRANT USAGE ON SEQUENCES TO PUBLIC" \
+		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" REVOKE USAGE ON SEQUENCES FROM PUBLIC"
+	check_privilege_refusal 'ownership' \
+		"CREATE TYPE probes.publisher_type AS ENUM ('x'); ALTER TYPE probes.publisher_type OWNER TO \"$publisher\"" \
+		'DROP TYPE probes.publisher_type'
+	run_roles -v role_mqtt_publisher="$publisher"
+	# Older installations still have PUBLIC EXECUTE on application routines until
+	# migration 322. Do not expose them to the new login, even between commands.
+	q "$db" 'CREATE TABLE public.migrations (migration integer);
+		CREATE FUNCTION public.legacy_probe() RETURNS integer LANGUAGE SQL AS $$SELECT 1$$;
+		GRANT EXECUTE ON FUNCTION public.legacy_probe() TO PUBLIC' > /dev/null
+	run_roles -v role_mqtt_publisher="$publisher"
+	[[ $(q "$db" "SELECT has_schema_privilege('$publisher', 'public', 'USAGE')") == f ]]
+	q "$db" 'REVOKE EXECUTE ON FUNCTION public.legacy_probe() FROM PUBLIC' > /dev/null
+	run_roles -v role_mqtt_publisher="$publisher"
+	[[ $(q "$db" "SELECT has_schema_privilege('$publisher', 'public', 'USAGE')") == t ]]
+	log 'publisher provisioning passed for prefixed and overridden names, optional and rotated credentials, and privilege refusals'
+)
+check_publisher_provisioning
+
 # --- The source, at migration 288 ----------------------------------------------------------
 
 SRC=rehearsal1157_source
@@ -138,6 +252,23 @@ else
 	log "negative control detected: a wrong @alters header"
 fi
 rm -rf "$OUT/alters-tree"
+
+# Exercise a password login against both release paths. Reprovision after the managed
+# objects exist so the privilege check sees the same objects as an operator rerunning it.
+for db in "$FRESH" "$UPGRADED"; do
+	MQTT_PUBLISHER_PASSWORD=rehearsal-publisher-release provision "$db"
+	if ! PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release q "$db" "
+		SELECT session_user = 'victual_mqtt_publisher'
+			AND has_schema_privilege('public', 'USAGE')
+			AND NOT has_schema_privilege('public', 'CREATE')
+			AND NOT has_any_column_privilege('public.stock', 'SELECT')
+			AND NOT has_any_column_privilege('public.products', 'SELECT')
+			AND NOT has_table_privilege('public.mqtt_product_entities', 'DELETE')
+			AND NOT has_schema_privilege('victual_auth', 'USAGE')" | grep -qx t; then
+		log "$db: publisher privileges failed"
+		exit 1
+	fi
+done
 
 log "schema rehearsal $([ $status -eq 0 ] && echo PASSED || echo FAILED)"
 exit $status

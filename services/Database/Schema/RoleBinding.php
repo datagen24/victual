@@ -3,11 +3,14 @@
 namespace Victual\Services\Database\Schema;
 
 /**
- * Checks the nine roles against the server, and the names against those the database was migrated
- * with (ADR-0063 decision 7).
+ * Checks deployment roles and the names recorded for this database (ADR-0063 and ADR-0071).
  */
 class RoleBinding
 {
+	public const UNCHANGED = 'unchanged';
+	public const ADD_PUBLISHER = 'add_publisher';
+	public const REBIND = 'rebind';
+
 	/** What an operator is told to do about any of these refusals. */
 	private const REMEDY = ' Run deploy/postgres/roles.sql against this database as an administrator; docs/manual/operator/updating-migrations.md describes it.';
 
@@ -61,7 +64,9 @@ class RoleBinding
 	/** Every bound role exists and holds nothing it must not. Any role may read pg_roles. */
 	public static function AssertProvisioned(\PDO $pdo, RoleNames $roles): void
 	{
-		$find = $pdo->prepare('SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolinherit FROM pg_roles WHERE rolname = ANY (CAST(? AS text[]))');
+		$find = $pdo->prepare('SELECT rolname, rolcanlogin, rolsuper, rolbypassrls, rolcreaterole, rolinherit, rolcreatedb, rolreplication,
+			EXISTS (SELECT FROM pg_catalog.pg_auth_members m WHERE m.member = r.oid) AS has_membership
+			FROM pg_catalog.pg_roles r WHERE rolname = ANY (CAST(? AS text[]))');
 		$find->execute(['{' . implode(',', array_map(fn ($name) => '"' . $name . '"', $roles->All())) . '}']);
 		$found = array_column($find->fetchAll(\PDO::FETCH_ASSOC), null, 'rolname');
 		$problems = [];
@@ -74,12 +79,17 @@ class RoleBinding
 				continue;
 			}
 
+			$publisher = $purpose === 'mqtt_publisher';
 			$attributes = array_keys(array_filter([
 				'LOGIN' => $found[$name]['rolcanlogin'] && in_array($purpose, RoleNames::OWNER_PURPOSES, true),
 				'SUPERUSER' => $found[$name]['rolsuper'],
 				'BYPASSRLS' => $found[$name]['rolbypassrls'],
 				'CREATEROLE' => $found[$name]['rolcreaterole'],
-				'INHERIT' => $found[$name]['rolinherit']
+				'INHERIT' => $found[$name]['rolinherit'],
+				'NOLOGIN' => $publisher && !$found[$name]['rolcanlogin'],
+				'CREATEDB' => $publisher && $found[$name]['rolcreatedb'],
+				'REPLICATION' => $publisher && $found[$name]['rolreplication'],
+				'role membership' => $publisher && $found[$name]['has_membership']
 			]));
 
 			if ($attributes !== [])
@@ -124,10 +134,10 @@ class RoleBinding
 	}
 
 	/**
-	 * The names recorded for the database are the ones configured now. Returns whether they had to
-	 * be replaced, which only $rebind allows.
+	 * Decides which bindings to write during the release transaction. The previous nine roles can
+	 * gain their publisher binding when every recorded name still matches.
 	 */
-	public static function Reconcile(\PDO $pdo, RoleNames $roles, bool $rebind): bool
+	public static function Reconcile(\PDO $pdo, RoleNames $roles, bool $rebind): string
 	{
 		// No table yet, or a role that may not read it. Only the migrating role made it and may. The
 		// catalog is asked because to_regclass() fails for a role that may not look into the schema.
@@ -136,23 +146,30 @@ class RoleBinding
 
 		if ($readable !== true)
 		{
-			return false;
+			return self::UNCHANGED;
 		}
 
 		$bound = $pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR);
 		$different = [];
 
-		foreach ($roles->All() as $purpose => $name)
+		$configured = $roles->All();
+
+		foreach ($configured as $purpose => $name)
 		{
 			if (($bound[$purpose] ?? null) !== $name)
 			{
-				$different[] = $purpose . ' is "' . $name . '" in the configuration and "' . ($bound[$purpose] ?? '') . '" in the database';
+				$different[$purpose] = $purpose . ' is "' . $name . '" in the configuration and "' . ($bound[$purpose] ?? '') . '" in the database';
 			}
 		}
 
 		if ($different === [])
 		{
-			return false;
+			return self::UNCHANGED;
+		}
+
+		if (array_keys($different) === ['mqtt_publisher'] && !isset($bound['mqtt_publisher']) && count($bound) === count($configured) - 1)
+		{
+			return self::ADD_PUBLISHER;
 		}
 
 		if (!$rebind)
@@ -161,7 +178,7 @@ class RoleBinding
 				. 'Correct the configuration, or, once the roles have been renamed or created, run bin/victual-migrate --rebind-roles.');
 		}
 
-		return true;
+		return self::REBIND;
 	}
 
 	/**
@@ -190,8 +207,9 @@ class RoleBinding
 
 		foreach ($pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR) as $purpose => $before)
 		{
-			// The migrating role owns what it has rather than being granted it.
-			if ($purpose === 'migrate' || $before === $roles->Get($purpose))
+			// The migrator owns its objects. A replacement publisher receives only its named grants
+			// under ADR-0071, even if the former login acquired additional privileges.
+			if ($purpose === 'migrate' || $purpose === 'mqtt_publisher' || $before === $roles->Get($purpose))
 			{
 				continue;
 			}

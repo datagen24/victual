@@ -6,7 +6,7 @@
 # databases and roles and does nothing else.
 #
 #   suite_roles_use          takes PGUSER and PGPASSWORD as the superuser's, and points both at `app`
-#   suite_roles_provision    makes the nine roles and an empty database every other one is copied from
+#   suite_roles_provision    makes the ten roles and an empty database every other one is copied from
 #   build_migrated_template  makes the migrated database the tests' own ones are copied from
 #   as_admin <command>       runs a command as the superuser
 #   as_migrate <command>     runs a command as the migrating role
@@ -31,6 +31,7 @@ suite_roles_use() {
 	export SUITE_ROLE_PREFIX="${SUITE_ROLE_PREFIX:-victual_}"
 	export VICTUAL_DB_ROLE_PREFIX="$SUITE_ROLE_PREFIX"
 
+	export SUITE_PUBLISHER_USER="${SUITE_ROLE_PREFIX}mqtt_publisher"
 	export SUITE_MIGRATE_USER="${SUITE_ROLE_PREFIX}migrate"
 	# The roles exist on a throwaway server only. They share the password its superuser was given,
 	# so that there is no second one to pass around.
@@ -88,9 +89,9 @@ suite_roles_provision() {
 # statements about the database are repeated here.
 copy_database() {
 	PGOPTIONS='-c client_min_messages=warning' as_admin dropdb --if-exists --force "$2" && as_admin createdb -T "$1" "$2" || return 1
-	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$2" -v db="$2" -v app="$PGUSER" -v migrate="$SUITE_MIGRATE_USER" <<-'SQL'
+	as_admin psql -X -q -v ON_ERROR_STOP=1 -d "$2" -v db="$2" -v publisher="$SUITE_PUBLISHER_USER" -v app="$PGUSER" -v migrate="$SUITE_MIGRATE_USER" <<-'SQL'
 		REVOKE ALL ON DATABASE :"db" FROM PUBLIC;
-		GRANT CONNECT ON DATABASE :"db" TO :"migrate", :"app";
+		GRANT CONNECT ON DATABASE :"db" TO :"migrate", :"app", :"publisher";
 		GRANT CREATE ON DATABASE :"db" TO :"migrate";
 	SQL
 }
