@@ -20,6 +20,18 @@ class DependencyPinsTest(unittest.TestCase):
                         with self.subTest(workflow=path.name, job=name, action=action):
                             self.assertRegex(action, r'@[0-9a-f]{40}$')
 
+    def test_request_timing_replays_the_recorded_application(self):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/spike-adr0062.yml').read_text())
+        job = workflow['jobs']['requests']
+        baseline = next(step['with']['ref'] for step in job['steps']
+                        if step.get('with', {}).get('path') == 'baseline')
+        timing = ROOT / '.devtools/spikes/adr0062-tracing/request-timing'
+        for version in (15, 16):
+            evidence = (timing / f'results-pg{version}.txt').read_text()
+            self.assertIn(f'commit: {baseline} (with prologue.patch applied', evidence)
+        self.assertEqual(job['defaults']['run']['working-directory'], 'baseline')
+        self.assertNotIn('SPIKE_COMMIT', str(job))
+
     def test_development_image_installs_an_exact_pcov_version(self):
         self.assertRegex((ROOT / 'Dockerfile').read_text(),
                          r'\bpecl install pcov-\d+\.\d+\.\d+(?=\s|$)')

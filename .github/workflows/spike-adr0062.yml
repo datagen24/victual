@@ -90,6 +90,9 @@ jobs:
   requests:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: baseline
     strategy:
       fail-fast: false
       matrix:
@@ -112,6 +115,24 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .devtools/spikes/adr0062-tracing/request-timing
+          sparse-checkout-cone-mode: false
+
+      # The application now sends the prologue itself. Run both instances
+      # on the pre-tracing source recorded in the results files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: 48cd2970db8039e64cb91281d4a92ed71284471f
+          path: baseline
+
+      - name: Check the current timing harness against the original application
+        run: |
+          timing=.devtools/spikes/adr0062-tracing/request-timing
+          cp -R "../$timing/." "$timing/"
+          git apply --check "$timing/prologue.patch"
 
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         env:
@@ -124,8 +145,8 @@ jobs:
       - name: Cache Composer packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: packages
-          key: composer-${{ hashFiles('composer.lock') }}
+          path: baseline/packages
+          key: adr0062-composer-${{ hashFiles('baseline/composer.lock') }}
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --no-scripts
@@ -137,7 +158,6 @@ jobs:
           PGUSER: victual
           PGPASSWORD: victual
           OUT: ${{ runner.temp }}/requests-out
-          SPIKE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: .devtools/spikes/adr0062-tracing/request-timing/run.sh 2>&1 | tee "$RUNNER_TEMP/requests-pg${{ matrix.postgres }}.txt"
 
