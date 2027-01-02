@@ -761,8 +761,8 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 			self::assertSame('string', $documented['headers'][$header]['schema']['type']);
 		}
 
-		self::assertSame('private, no-store', $documented['headers']['Cache-Control']['schema']['example']);
-		self::assertSame('nosniff', $documented['headers']['X-Content-Type-Options']['schema']['example']);
+		self::assertSame('private, no-store', $documented['headers']['Cache-Control']['schema']['examples'][0]);
+		self::assertSame('nosniff', $documented['headers']['X-Content-Type-Options']['schema']['examples'][0]);
 		self::assertArrayNotHasKey('Content-Type', $documented['headers'], 'Content-Type is described by the content map, not as a header object');
 	}
 
@@ -791,8 +791,8 @@ class StorageFilesTest extends PgsqlSchemaTestCase
 
 			self::assertSame($type, $response->getHeaderLine('Content-Type'), "$name is served as $type");
 			self::assertArrayHasKey($response->getHeaderLine('Content-Type'), $documented['content'], "$type is a documented media type");
-			self::assertSame($documented['headers']['Cache-Control']['schema']['example'], $response->getHeaderLine('Cache-Control'));
-			self::assertSame($documented['headers']['X-Content-Type-Options']['schema']['example'], $response->getHeaderLine('X-Content-Type-Options'));
+			self::assertSame($documented['headers']['Cache-Control']['schema']['examples'][0], $response->getHeaderLine('Cache-Control'));
+			self::assertSame($documented['headers']['X-Content-Type-Options']['schema']['examples'][0], $response->getHeaderLine('X-Content-Type-Options'));
 			self::assertSame($disposition . "; filename*=UTF-8''" . rawurlencode($name), $response->getHeaderLine('Content-Disposition'), "$name is $disposition");
 			self::assertStringContainsString($disposition, $documented['headers']['Content-Disposition']['description'], "The documentation names the $disposition case");
 		}

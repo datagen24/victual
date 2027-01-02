@@ -136,6 +136,33 @@ class OpenApiDocumentTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testServedOperationsHaveSummariesAndDocumentedTags(): void
+	{
+		$tags = [];
+		foreach (self::$served['tags'] as $tag)
+		{
+			self::assertArrayNotHasKey($tag['name'], $tags);
+			self::assertNotSame('', trim($tag['description'] ?? ''), $tag['name']);
+			$tags[$tag['name']] = true;
+		}
+
+		foreach (self::$served['paths'] as $path => $item)
+		{
+			foreach ($item as $method => $operation)
+			{
+				if (!isset($operation['responses']))
+				{
+					continue;
+				}
+				self::assertNotSame('', trim($operation['summary'] ?? ''), "$method $path");
+				foreach ($operation['tags'] ?? [] as $name)
+				{
+					self::assertArrayHasKey($name, $tags, "$method $path uses an undeclared tag");
+				}
+			}
+		}
+	}
+
 	public function testUserfieldWritesDescribeBothTheGrantAndTheFileRules(): void
 	{
 		$description = self::$served['paths']['/userfields/{entity}/{objectId}']['put']['description'];
