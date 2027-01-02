@@ -71,6 +71,15 @@ class ProvisionedDatabase
 		return self::Connection($this->Name, $this->Roles->Get($purpose), self::PASSWORDS[$purpose]);
 	}
 
+	/** Return the backend PID before executing a potentially blocking statement. */
+	public function StartSql(string $purpose, string $sql): Subprocess
+	{
+		return Subprocess::start(
+			['psql', '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', 'SELECT pg_backend_pid()', '-c', $sql],
+			['PGDATABASE' => $this->Name, 'PGUSER' => $this->Roles->Get($purpose), 'PGPASSWORD' => self::PASSWORDS[$purpose]] + getenv()
+		);
+	}
+
 	/**
 	 * Runs a PHP script of a tree as one of the logins, configured through VICTUAL_* variables
 	 * alone, as a serving container is.

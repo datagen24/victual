@@ -1,3 +1,4 @@
+-- @depends: victual_tracing
 -- One trace line in the server log, as JSON, and nothing at all while tracing is off (ADR-0062
 -- decision 3). A trigger calls it like this, so that nothing is evaluated for a line nobody asked for:
 --
@@ -10,7 +11,7 @@
 CREATE OR REPLACE FUNCTION victual_trace(p_object TEXT, p_event TEXT, p_detail JSONB) RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY INVOKER AS $$
 BEGIN
-	IF NOT victual_tracing() THEN
+	IF NOT public.victual_tracing() THEN
 		RETURN false;
 	END IF;
 
@@ -26,3 +27,5 @@ BEGIN
 	RETURN true;
 END;
 $$;
+
+GRANT EXECUTE ON FUNCTION victual_trace(TEXT, TEXT, JSONB) TO {{role:catalog_owner}};

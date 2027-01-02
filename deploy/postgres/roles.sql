@@ -308,8 +308,8 @@ FROM (VALUES (:'role_migrate'), (:'role_auth_owner'), (:'role_access_owner'), (:
 ALTER DEFAULT PRIVILEGES FOR ROLE :"role_migrate"
   GRANT EXECUTE ON FUNCTIONS TO :"role_app";
 
--- The release grants access to the publication views, their two functions and the
--- publisher's bookkeeping ledger (ADR-0071). These objects may not exist yet.
+-- The release grants access to the publication views, their two functions, the
+-- orphan cleanup function and the publisher's ledger (ADR-0071). They may not exist yet.
 -- Refuse extra access before setting the password or committing. Membership and
 -- ownership are checked separately, so check both the publisher and PUBLIC in the ACLs.
 WITH publisher AS (
@@ -333,6 +333,16 @@ WITH publisher AS (
     AND d.classid = 'pg_class'::regclass AND d.objsubid = 0 AND d.deptype = 'i'
   JOIN relations s ON s.oid = d.objid AND s.relkind = 'S' AND s.relname = 'mqtt_published_entities_id_seq'
     AND s.relnamespace = l.relnamespace AND s.relowner = l.relowner
+), publication_functions AS (
+  SELECT p.oid FROM pg_proc p
+  WHERE p.prokind = 'f' AND (
+    (NOT p.prosecdef AND p.proowner = to_regrole(quote_ident(:'role_migrate'))
+      AND p.oid IN (to_regprocedure('public.mqtt_state_due_counts(date,date)'),
+                    to_regprocedure('public.victual_local_to_instant(timestamp,text,boolean)')))
+    OR (p.oid = to_regprocedure('public.mqtt_cleanup_orphaned_flag(integer)')
+      AND p.prosecdef AND p.proowner = to_regrole(quote_ident(:'role_catalog_owner'))
+      AND p.prorettype = 'void'::regtype AND NOT p.proretset AND p.pronargdefaults = 0
+      AND p.proconfig = ARRAY['search_path=pg_catalog, pg_temp']))
 ), problems(reason) AS (
   SELECT 'login attributes' FROM publisher
   WHERE NOT rolcanlogin OR rolsuper OR rolinherit OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
@@ -379,14 +389,11 @@ WITH publisher AS (
          aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
     WHERE a.grantee IN (r.oid, 0)
       -- Extensions can retain their default PUBLIC access to invoker functions.
-      -- A grant to the publisher itself still has to match one of its two functions.
+      -- A grant to the publisher itself still has to match one of its named functions.
       AND (a.grantee <> 0 OR p.prosecdef OR NOT EXISTS (
         SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'))
       AND NOT (a.grantee = r.oid AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable
-        AND p.prokind = 'f' AND NOT p.prosecdef AND p.proowner = to_regrole(quote_ident(:'role_migrate'))
-        AND EXISTS (SELECT FROM (VALUES (to_regprocedure('public.mqtt_state_due_counts(date,date)')),
-                                        (to_regprocedure('public.victual_local_to_instant(timestamp,text,boolean)'))) AS allowed(oid)
-                    WHERE allowed.oid = p.oid)))
+        AND p.oid IN (SELECT oid FROM publication_functions)))
 )
 SELECT count(*) > 0 AS publisher_refused, coalesce(string_agg(reason, ', '), '') AS publisher_problems FROM problems \gset
 \if :publisher_refused

@@ -212,6 +212,52 @@ check_publisher_provisioning() (
 		log 'publisher provisioning refused the ledger grants from ADR-0071'
 		exit 1
 	}
+	# Change one part of the approved cleanup function or grant per fixture.
+	local cleanup=mqtt_cleanup_orphaned_flag catalog_owner="\"${prefix}catalog_owner\""
+	local signature="public.$cleanup(integer)" path='SET search_path = pg_catalog, pg_temp'
+	local definer="SECURITY DEFINER $path"
+	grant_cleanup() {
+		local routine=$1 result=$2 attributes=$3 function_owner=$4 recipient=$5
+		local declaration=${6:-$routine}
+		q "$db" "CREATE FUNCTION $declaration RETURNS $result LANGUAGE plpgsql $attributes AS 'BEGIN NULL; END';
+			REVOKE EXECUTE ON FUNCTION $routine FROM PUBLIC;
+			ALTER FUNCTION $routine OWNER TO $function_owner;
+			GRANT EXECUTE ON FUNCTION $routine TO $recipient" > /dev/null
+	}
+	refuse_cleanup() {
+		local reason=$1 routine=$2
+		shift
+		grant_cleanup "$@"
+		refuse_roles -v role_mqtt_publisher="$publisher"
+		grep -Fq 'mqtt_publisher has forbidden access: an executable routine' "$output" || {
+			log "missing routine privilege refusal for $reason"
+			exit 1
+		}
+		q "$db" "DROP FUNCTION $routine" > /dev/null
+	}
+	refuse_cleanup 'wrong cleanup schema' "probes.$cleanup(integer)" void "$definer" "$catalog_owner" "$reader"
+	refuse_cleanup 'cleanup overload' "public.$cleanup(bigint)" void "$definer" "$catalog_owner" "$reader"
+	refuse_cleanup 'cleanup with a default argument' "$signature" void "$definer" "$catalog_owner" "$reader" "public.$cleanup(integer DEFAULT 1)"
+	refuse_cleanup 'wrong cleanup return type' "$signature" integer "$definer" "$catalog_owner" "$reader"
+	refuse_cleanup 'set-returning cleanup' "$signature" 'SETOF void' "$definer" "$catalog_owner" "$reader"
+	refuse_cleanup 'wrong cleanup owner' "$signature" void "$definer" "$owner" "$reader"
+	refuse_cleanup 'invoker cleanup' "$signature" void "SECURITY INVOKER $path" "$catalog_owner" "$reader"
+	refuse_cleanup 'cleanup without fixed search path' "$signature" void 'SECURITY DEFINER' "$catalog_owner" "$reader"
+	refuse_cleanup 'cleanup with public search path' "$signature" void 'SECURITY DEFINER SET search_path = public, pg_temp' "$catalog_owner" "$reader"
+	refuse_cleanup 'cleanup with an additional setting' "$signature" void "$definer SET jit = off" "$catalog_owner" "$reader"
+	refuse_cleanup 'public cleanup execution' "$signature" void "$definer" "$catalog_owner" PUBLIC
+	refuse_cleanup 'grantable cleanup execution' "$signature" void "$definer" "$catalog_owner" "$reader WITH GRANT OPTION"
+	q "$db" "CREATE PROCEDURE $signature LANGUAGE plpgsql $definer AS 'BEGIN NULL; END';
+		REVOKE EXECUTE ON PROCEDURE $signature FROM PUBLIC;
+		ALTER PROCEDURE $signature OWNER TO $catalog_owner" > /dev/null
+	refuse_grant EXECUTE "PROCEDURE $signature" "$reader"
+	q "$db" "DROP PROCEDURE $signature" > /dev/null
+	grant_cleanup "$signature" void "$definer" "$catalog_owner" "$reader"
+	run_roles -v role_mqtt_publisher="$publisher" || {
+		grep -F 'mqtt_publisher has forbidden access:' "$output" >&2 || true
+		log 'publisher provisioning refused the orphan cleanup grant from ADR-0071'
+		exit 1
+	}
 	# Older installations still have PUBLIC EXECUTE on application routines until
 	# migration 322. Do not expose them to the new login, even between commands.
 	q "$db" 'CREATE TABLE public.migrations (migration integer);
@@ -346,9 +392,9 @@ else
 fi
 rm -rf "$OUT/alters-tree"
 
-# Exercise a password login against both release paths. Reprovision after the managed
+# Exercise a password login after install, upgrade and restore. Reprovision after the managed
 # objects exist so the privilege check sees the same objects as an operator rerunning it.
-for db in "$FRESH" "$UPGRADED"; do
+for db in "$FRESH" "$UPGRADED" "$RESTORED"; do
 	MQTT_PUBLISHER_PASSWORD=rehearsal-publisher-release provision "$db"
 	PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release q "$db" "
 		SELECT * FROM public.mqtt_state_products LIMIT 1;
@@ -357,7 +403,11 @@ for db in "$FRESH" "$UPGRADED"; do
 		SELECT * FROM public.mqtt_state_stock_dates LIMIT 1;
 		SELECT * FROM public.mqtt_state_orphaned_flags LIMIT 1;
 		SELECT * FROM public.mqtt_state_due_counts(CURRENT_DATE, CURRENT_DATE + 5);
-		SELECT public.victual_local_to_instant(TIMESTAMP '2027-01-01', 'UTC', false)" > /dev/null
+		SELECT public.victual_local_to_instant(TIMESTAMP '2027-01-01', 'UTC', false);
+		BEGIN;
+		SET LOCAL victual.trace = 'on';
+		SELECT public.mqtt_cleanup_orphaned_flag(-1);
+		ROLLBACK" > /dev/null
 	ledger_result=$(PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release \
 		psql -X -qAt -v ON_ERROR_STOP=1 -d "$db" <<-'SQL'
 		BEGIN;
@@ -389,6 +439,33 @@ for db in "$FRESH" "$UPGRADED"; do
 		exit 1
 	fi
 done
+
+# The old owner still owns the installed function. Stop publisher access before
+# provisioning a replacement, then verify a rebind restores the declared grant.
+db=rehearsal1157_catalog
+copy_of "$FRESH" "$db"
+replace_catalog() {
+	psql -X -q -v ON_ERROR_STOP=1 -v db="$db" -v role_catalog_owner=victual_next_catalog -d "$db" -f "$TARGET/deploy/postgres/roles.sql"
+}
+if replace_catalog > "$OUT/catalog-before.txt" 2>&1 || ! grep -Fq 'mqtt_publisher has forbidden access: an executable routine' "$OUT/catalog-before.txt"; then
+	log 'expected a refusal while the prior catalog owner still grants access'
+	exit 1
+fi
+PGUSER=victual_migrate PGPASSWORD=$MIGRATE_PASSWORD q "$db" 'SET ROLE victual_catalog_owner;
+	REVOKE EXECUTE ON FUNCTION public.mqtt_cleanup_orphaned_flag(integer) FROM victual_mqtt_publisher' > /dev/null
+replace_catalog > /dev/null
+VICTUAL_DB_ROLE_CATALOG_OWNER=victual_next_catalog php_at "$TARGET" "$db" bin/victual-migrate --rebind-roles
+replace_catalog > /dev/null
+q "$db" 'INSERT INTO public.mqtt_product_entities (product_id) VALUES (-9351)' > /dev/null
+PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release q "$db" 'SELECT public.mqtt_cleanup_orphaned_flag(-9351)' > /dev/null
+if [[ $(q "$db" "SELECT NOT EXISTS (SELECT FROM public.mqtt_product_entities WHERE product_id = -9351)
+	AND NOT has_table_privilege('victual_catalog_owner', 'public.mqtt_product_entities', 'DELETE')
+	AND has_table_privilege('victual_next_catalog', 'public.mqtt_product_entities', 'DELETE')") != t ]]; then
+	log 'catalog owner replacement left the wrong cleanup privileges'
+	exit 1
+fi
+dropdb "$db"
+log 'catalog owner replacement transferred flag cleanup'
 
 log "schema rehearsal $([ $status -eq 0 ] && echo PASSED || echo FAILED)"
 exit $status

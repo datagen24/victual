@@ -32,8 +32,8 @@ SELECT unnest(ARRAY['public.mqtt_state_products', 'public.mqtt_state_shopping_li
 	'public.mqtt_state_stock_dates', 'public.mqtt_state_orphaned_flags']::regclass[])::oid AS oid;
 
 CREATE TEMP VIEW publisher_functions AS
-SELECT unnest(ARRAY['public.mqtt_state_due_counts(date,date)',
-	'public.victual_local_to_instant(timestamp,text,boolean)']::regprocedure[])::oid AS oid;
+SELECT unnest(ARRAY['public.mqtt_state_due_counts(date,date)', 'public.victual_local_to_instant(timestamp,text,boolean)',
+	'public.mqtt_cleanup_orphaned_flag(integer)']::regprocedure[])::oid AS oid;
 
 -- The roles ---------------------------------------------------------------------------------------
 
@@ -91,7 +91,7 @@ SELECT is_empty($$
 SELECT is_empty($$SELECT oid::regclass FROM publisher_views WHERE NOT has_table_privilege(pg_temp.bound('mqtt_publisher'), oid, 'SELECT')$$,
 	'publisher: can read all five published views');
 SELECT set_eq($$SELECT oid FROM own_functions WHERE has_function_privilege(pg_temp.bound('mqtt_publisher'), oid, 'EXECUTE')$$,
-	$$SELECT oid FROM publisher_functions$$, 'publisher: can execute exactly the two named application functions');
+	$$SELECT oid FROM publisher_functions$$, 'publisher: can execute exactly the count, time conversion and cleanup functions');
 
 -- Functions ---------------------------------------------------------------------------------------
 
@@ -115,6 +115,9 @@ SELECT is_empty($$SELECT proname FROM own_functions WHERE prosecdef AND NOT coal
 SELECT is_empty($$
 	SELECT f.proname, a.grantee::regrole FROM own_functions f, aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) AS a
 	WHERE a.grantee NOT IN (f.proowner, pg_temp.bound('app')::regrole) AND NOT f.prosecdef
+		AND NOT (a.grantee = pg_temp.bound('catalog_owner')::regrole
+			AND f.oid IN ('public.victual_tracing()'::regprocedure, 'public.victual_trace(text,text,jsonb)'::regprocedure)
+			AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)
 		AND NOT (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = pg_temp.bound('mqtt_publisher')) AND f.oid IN (SELECT oid FROM publisher_functions)
 			AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)$$,
 	'functions: plain function grants are limited to their declared callers');
