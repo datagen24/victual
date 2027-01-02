@@ -7,6 +7,8 @@ use PDO;
 use Victual\Controllers\Users\User;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Database\PostgresDialect;
+use Victual\Services\Database\PrincipalNotEstablishedError;
+use Victual\Services\Database\PrincipalReference;
 use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\OAuth\SigningKeyFetcher;
 use Victual\Services\SessionService;
@@ -247,24 +249,88 @@ class OAuthTest extends PgsqlSchemaTestCase
 		self::$db->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price) VALUES (9650, 'token-product', 9650, 9650, 9650, 9650, 9650) ON CONFLICT DO NOTHING");
 	}
 
-	/**
-	 * No entry point of ADR-0063 takes a token yet, so its transactions act for nobody. A key of the
-	 * same user, making the same request, shows that the request does open one.
-	 */
-	public function testATokensTransactionsActForNobody(): void
+	public function testBookingTransactionsUseThePresentedTokenGrantAndScopes(): void
 	{
 		self::createStockProduct();
+		self::client('slot-02', self::ALL_SCOPES);
+		$path = '/api/stock/products/9650/add';
 		$booking = ['amount' => 1, 'transaction_type' => 'purchase'];
-		$principals = fn () => self::MigratorPdo()->query('SELECT principal_type, user_id FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_NUM);
+		$stock = ['victual:read.base', 'victual:stock'];
+		$shopping = [...$stock, 'victual:shopping'];
+		$first = self::token($shopping);
+		$second = self::token(claims: ['victual_client' => 'slot-02', 'scope' => implode(' ', [...$stock, 'victual-grant:slot-02'])]);
+		$migrator = self::MigratorPdo();
 
-		self::MigratorPdo()->exec('DELETE FROM victual_auth.principal_context');
-		$response = self::withToken(self::token(['victual:read.base', 'victual:stock']), 'POST', '/api/stock/products/9650/add', $booking);
-		self::assertSame(200, $response['status'], $response['body']);
-		self::assertSame([], $principals());
+		// Each request runs in its own process. Inspect the principal its booking committed.
+		foreach ([['slot-01', $first, $shopping], ['slot-02', $second, $stock]] as [$slot, $token, $scopes])
+		{
+			$migrator->exec('DELETE FROM victual_auth.principal_context');
+			$response = self::send('POST', $path, ['Authorization' => 'Bearer ' . $token], $booking, env: ['VICTUAL_DB_TRACE' => 'all']);
+			self::assertSame(200, $response['status'], $response['body']);
+			self::assertStringContainsString('Traced a request', $response['errors']);
+			self::assertStringNotContainsString($token, $response['errors']);
+			self::assertStringNotContainsString('victual:stock', $response['errors']);
+			$grantId = self::Number("SELECT g.id FROM oauth_grants g JOIN oauth_clients c ON c.id = g.oauth_client_id WHERE c.slot = '$slot'");
+			$rows = $migrator->query('SELECT principal_type, user_id, credential_id, ceiling_kind, read_only, array_to_json(ceiling) AS leaves
+				FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_ASSOC);
+			self::assertCount(1, $rows);
+			$row = $rows[0];
+			self::assertSame('user_token', $row['principal_type']);
+			self::assertSame(self::USER, $row['user_id']);
+			self::assertSame($grantId, $row['credential_id']);
+			self::assertSame('leaves', $row['ceiling_kind']);
+			self::assertFalse($row['read_only']);
+			self::assertEqualsCanonicalizing(array_unique(OAuthScopes::PermissionsOf($scopes)),
+				json_decode($row['leaves'], true, flags: JSON_THROW_ON_ERROR));
+		}
 
-		$response = self::send('POST', '/api/stock/products/9650/add', ['VICTUAL-API-KEY' => self::$apiKey], $booking);
+		$migrator->exec('DELETE FROM victual_auth.principal_context');
+		self::$db->exec('UPDATE oauth_grants SET revoked_at = now()');
+		self::assertSame(401, self::withToken($first, 'POST', $path, $booking)['status']);
+		self::assertSame(0, $migrator->query('SELECT count(*) FROM victual_auth.principal_context')->fetchColumn());
+
+		$response = self::send('POST', $path, ['VICTUAL-API-KEY' => self::$apiKey], $booking);
 		self::assertSame(200, $response['status'], $response['body']);
-		self::assertSame([['user_api_key', self::USER]], $principals());
+		self::assertSame([['user_api_key', self::USER]],
+			$migrator->query('SELECT principal_type, user_id FROM victual_auth.principal_context')->fetchAll(PDO::FETCH_NUM));
+	}
+
+	public function testTokenPrologueRechecksTheGrantOnAReusedConnection(): void
+	{
+		self::assertSame(200, self::withToken(self::token())['status']);
+		$grantId = self::Number('SELECT id FROM oauth_grants');
+		$dialect = new PostgresDialect();
+		$read = PrincipalReference::Token($grantId, ['victual:read.base']);
+		foreach ([
+			[$read, OAuthScopes::PermissionsOf(['victual:read.base'])],
+			[PrincipalReference::Token($grantId, ['victual:read.base'], 'system'), []],
+			[PrincipalReference::Token($grantId, []), []]
+		] as [$reference, $expected])
+		{
+			$dialect->BeginTransaction(self::$db, $reference);
+			$row = self::$db->query('SELECT read_only, array_to_json(ceiling) AS leaves FROM victual_auth.current_principal()')->fetch(PDO::FETCH_ASSOC);
+			self::$db->commit();
+			self::assertTrue($row['read_only']);
+			self::assertEqualsCanonicalizing(array_unique($expected), json_decode($row['leaves'], true, flags: JSON_THROW_ON_ERROR));
+		}
+
+		// Reuse the reference that PHP resolved before the grant was narrowed.
+		self::$db->exec("UPDATE oauth_grants SET scope_ceiling = '{victual:read.medications}'");
+		$dialect->BeginTransaction(self::$db, $read);
+		self::assertTrue(self::$db->query('SELECT cardinality(ceiling) = 0 FROM victual_auth.current_principal()')->fetchColumn());
+		self::$db->commit();
+
+		self::$db->exec('UPDATE oauth_grants SET revoked_at = now()');
+		try
+		{
+			$dialect->BeginTransaction(self::$db, $read);
+			self::fail('A revoked grant established a principal');
+		}
+		catch (PrincipalNotEstablishedError $error)
+		{
+			self::assertFalse(self::$db->inTransaction());
+			self::assertSame('VC004', $error->getPrevious()->getCode());
+		}
 	}
 
 	public function testABarcodeReadUsesTheUsersPricePermissionForBothCredentials(): void

@@ -110,6 +110,13 @@ class AccessTokenAuthentication
 		return $this->Refusal;
 	}
 
+	/** For the authenticated user only. PostgreSQL rechecks the grant in each transaction. */
+	public function Principal(?RouteInterface $route): PrincipalReference
+	{
+		return PrincipalReference::Token($this->Grant->GrantId, $this->Grant->Scopes,
+			OAuthScopes::PermissionProfile($route?->getPattern() ?? ''));
+	}
+
 	/**
 	 * Limits the request to the token's scopes, once the user is the acting user, and returns the
 	 * refusal when they do not cover the operation.

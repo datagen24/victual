@@ -186,10 +186,7 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 					return $authentication->AuthorizeService($user, $request, $route) ?? $handler->handle($request);
 				}
 
-				// Nobody, not the user: no entry point takes a token yet (ADR-0063 decision 2,
-				// establish_token), and naming the user without the token's scopes would claim
-				// more than the token may do. The database grants nothing to nobody.
-				$this->DefineUserContext($user, null);
+				$this->DefineUserContext($user, $authentication->Principal($route));
 
 				return $authentication->Authorize($request->getMethod(), $route) ?? $handler->handle($request);
 			}
@@ -319,10 +316,8 @@ abstract class BaseAuthMiddleware extends BaseMiddleware
 	/**
 	 * Makes the authenticated user the acting user for the rest of the request, for this process
 	 * and for the database.
-	 *
-	 * @param PrincipalReference|null $principal Null: the request's transactions act for nobody
 	 */
-	private function DefineUserContext($user, ?PrincipalReference $principal): void
+	private function DefineUserContext($user, PrincipalReference $principal): void
 	{
 		DatabaseService::GetInstance()->SetPrincipal($principal);
 		define('VICTUAL_AUTHENTICATED', true);
