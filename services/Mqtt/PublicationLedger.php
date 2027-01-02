@@ -98,15 +98,46 @@ class PublicationLedger extends BaseService
 	 */
 	public function DropFlags(array $productIds): void
 	{
+		$database = DatabaseService::GetInstance();
 		foreach ($productIds as $productId)
 		{
-			$row = $this->DB->mqtt_product_entities()->where('product_id = :1', (int)$productId)->fetch();
-
-			if ($row !== null)
+			$database->InTransaction(function () use ($database, $productId)
 			{
-				$row->delete();
-			}
+				if ($database->GetDialect()->GetName() === 'pgsql' && !$this->CanDropFlag($database, (int)$productId))
+				{
+					return;
+				}
+
+				$row = $this->DB->mqtt_product_entities()->where('product_id = :1', (int)$productId)->fetch();
+				if ($row !== null)
+				{
+					$row->delete();
+				}
+			});
 		}
+	}
+
+	/** The application login still owns this path until the dedicated publisher connection lands. */
+	private function CanDropFlag(DatabaseService $database, int $productId): bool
+	{
+		$productLocked = $database->ExecuteDbQuery(
+			'SELECT id FROM products WHERE id = ? FOR SHARE', [$productId])->fetchColumn() !== false;
+		// Change tracking recognizes UPDATE in a locking read. Only deletion changes data.
+		$flagId = $database->RunAsBookkeeping(fn() => $database->ExecuteDbQuery(
+			'SELECT id FROM mqtt_product_entities WHERE product_id = ? FOR UPDATE', [$productId])->fetchColumn());
+		if ($flagId === false)
+		{
+			return false;
+		}
+
+		// Recheck after both locks. A product that appeared while waiting on the flag
+		// is unlocked and can be reactivated. A fixed snapshot can miss it entirely.
+		$eligible = $productLocked
+			? 'SELECT 1 FROM products WHERE id = ? AND active = 0'
+			: "SELECT 1 WHERE current_setting('transaction_isolation') IN ('read committed', 'read uncommitted')
+				AND NOT EXISTS (SELECT FROM products WHERE id = ?)";
+
+		return $database->ExecuteDbQuery($eligible, [$productId])->fetchColumn() !== false;
 	}
 
 	/**

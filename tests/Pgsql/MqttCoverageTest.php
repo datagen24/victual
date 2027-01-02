@@ -405,6 +405,83 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 			'but not the opt-in flags: retracting the topics is not the household opting the product out');
 	}
 
+	public function testReactivationDuringPublishIsSentAgainOnTheNextPublish(): void
+	{
+		$settings = self::BrokerSettings(self::$brokerPort);
+		$objectId = 'product_' . self::PRODUCT_GONE;
+		$topic = 'victual/state/product/' . self::PRODUCT_GONE;
+		$published = self::RunScenario(['reset', 'flag:' . self::PRODUCT_GONE, 'full'], $settings, self::$brokerLog);
+		self::assertArrayHasKey($objectId, $published['ledger']);
+
+		$marker = self::$brokerLog . '.reactivate';
+		file_put_contents($marker, (string)self::PRODUCT_GONE);
+		try
+		{
+			$retracted = self::RunScenario(['deactivate:' . self::PRODUCT_GONE, 'state'], $settings, self::$brokerLog);
+		}
+		finally
+		{
+			unlink($marker);
+		}
+
+		self::assertNull($retracted['error']);
+		self::assertTrue($retracted['steps']['1:state']);
+		self::assertSame(0, self::ReadBatch(self::$brokerLog)['topics'][$topic]);
+		self::assertSame([], $retracted['ledger']);
+		self::assertSame([self::PRODUCT_GONE], $retracted['flags']);
+
+		$next = self::RunScenario(['state'], $settings, self::$brokerLog);
+		self::assertTrue($next['steps']['0:state']);
+		self::assertGreaterThan(0, self::ReadBatch(self::$brokerLog)['topics'][$topic]);
+		self::assertArrayHasKey($objectId, $next['ledger']);
+	}
+
+	public function testLastFlagCleanupFailureKeepsLedgerAndEarlierCleanupCommitted(): void
+	{
+		$settings = self::BrokerSettings(self::$brokerPort);
+		$published = self::RunScenario(['reset', 'flag:' . self::PRODUCT_GONE, 'flag:' . self::PRODUCT_STAYS, 'full'],
+			$settings, self::$brokerLog);
+		self::assertCount(2, $published['ledger']);
+
+		// Fail the second cleanup regardless of which flag the snapshot encountered first.
+		$migrator = self::MigratorPdo();
+		$migrator->exec(<<<'SQL'
+			CREATE FUNCTION mqtt_fail_last_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
+			BEGIN
+				IF (SELECT count(*) FROM mqtt_product_entities) = 1 THEN
+					RAISE EXCEPTION 'final cleanup failed';
+				END IF;
+				RETURN OLD;
+			END $$;
+			CREATE TRIGGER mqtt_fail_last_cleanup BEFORE DELETE ON mqtt_product_entities
+				FOR EACH ROW EXECUTE FUNCTION mqtt_fail_last_cleanup();
+			SQL);
+		try
+		{
+			$result = self::RunScenario(['deactivate:' . self::PRODUCT_GONE, 'deactivate:' . self::PRODUCT_STAYS, 'state'],
+				$settings, self::$brokerLog);
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER mqtt_fail_last_cleanup ON mqtt_product_entities;
+				DROP FUNCTION mqtt_fail_last_cleanup()');
+		}
+
+		self::assertNull($result['error']);
+		self::assertFalse($result['steps']['2:state']);
+		$topics = self::ReadBatch(self::$brokerLog)['topics'];
+		foreach ([self::PRODUCT_GONE, self::PRODUCT_STAYS] as $id)
+		{
+			self::assertSame(0, $topics['victual/state/product/' . $id]);
+		}
+		self::assertSame([], $result['ledger']);
+		self::assertCount(1, $result['flags']);
+
+		$retry = self::RunScenario(['state'], $settings, self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
+		self::assertSame([], $retry['flags']);
+	}
+
 	/**
 	 * A product that goes away - deleted, deactivated, or its opt-in flag cleared - has its
 	 * two topics retracted on the next publish, and only then is its flag row dropped. This

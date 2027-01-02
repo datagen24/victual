@@ -365,6 +365,16 @@ function RunBroker(int $port, string $logFile, string $behaviour): void
 				file_put_contents($logFile, '=== connect' . "\t" . $connect['client_id'] . "\t"
 					. $connect['username'] . "\t" . $connect['password_length'] . "\n", FILE_APPEND);
 
+				// The caller has already assembled the snapshot and waits for CONNACK.
+				// Commit the competing write before letting it send the retraction.
+				$productId = @file_get_contents($logFile . '.reactivate');
+				if ($productId !== false)
+				{
+					$writer = SuiteConnection::AsApplication();
+					$reactivate = $writer->prepare('UPDATE products SET active = 1 WHERE id = ?');
+					$reactivate->execute([(int)$productId]);
+				}
+
 				// Session present 0, return code 0 (accepted)
 				fwrite($connection, "\x20\x02\x00\x00");
 
