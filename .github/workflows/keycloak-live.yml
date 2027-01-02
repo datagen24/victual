@@ -69,8 +69,8 @@ jobs:
         if: matrix.target == 'application'
         working-directory: .devtools/frontend
         run: |
-          npm ci
-          npx playwright install --with-deps chromium
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps chromium
           npm install --global @anthropic-ai/claude-code@2.1.358
           claude --version
           npm install --ignore-scripts --prefix "$RUNNER_TEMP/inspector" @modelcontextprotocol/inspector@2.22.0

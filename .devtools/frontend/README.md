@@ -10,9 +10,9 @@ run.
 VICTUAL_MODE=demo VICTUAL_DATAPATH="$VDATA" php -S 127.0.0.1:8200 -t public &
 curl -s -o /dev/null http://127.0.0.1:8200/            # seeds the demo data
 
-# 2. the harness
+# 2. the harness (Node 20+ with npm, Chromium installed in /opt/pw-browsers)
 cd .devtools/frontend
-PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install
+npm ci --ignore-scripts
 PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers node baseline.js \
 	--url http://127.0.0.1:8200 --out /tmp/baseline-now.json
 ```

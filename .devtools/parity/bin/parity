@@ -46,19 +46,14 @@ UPSTREAM_URL="http://127.0.0.1:${UPSTREAM_PORT}"
 
 # --- Prerequisites ------------------------------------------------------------------------
 
-require_node() {
-	command -v node >/dev/null 2>&1 || die "node is not on PATH (Node 18 or newer — the harness uses built-in fetch)"
+ensure_harness_deps() {
+	command -v node >/dev/null 2>&1 || die "node is not on PATH (Node 20 or newer required)"
 	local major
 	major="$(node -p 'process.versions.node.split(".")[0]')"
-	[ "$major" -ge 18 ] || die "node $major is too old; the harness uses the built-in fetch (Node 18+)"
-}
+	[ "$major" -ge 20 ] || die "node $major is too old; Playwright and the MCP client require Node 20 or newer"
 
-ensure_harness_deps() {
-	require_node
-	if [ ! -d "$HARNESS/node_modules/playwright" ] || [ ! -d "$HARNESS/node_modules/@modelcontextprotocol/client" ]; then
-		log "installing the harness's dependencies (playwright, the MCP SDK client)"
-		( cd "$HARNESS" && npm install --no-audit --no-fund )
-	fi
+	log "installing the harness dependencies from package-lock.json"
+	( cd "$HARNESS" && npm ci --ignore-scripts --prefer-offline --no-audit --no-fund )
 }
 
 # The fork side is the three Nix images, built from this working tree, so they are the
@@ -129,7 +124,6 @@ ensure_upstream_image() {
 # --- Phases -------------------------------------------------------------------------------
 
 phase_api() {
-	ensure_harness_deps
 	log "API scenarios"
 	node "$HARNESS/run-api.js" \
 		--victual "$VICTUAL_URL" \
@@ -140,7 +134,6 @@ phase_api() {
 }
 
 phase_ui() {
-	ensure_harness_deps
 	log "browser walk"
 	node "$HARNESS/run-ui.js" \
 		--victual "$VICTUAL_URL" \
@@ -150,7 +143,6 @@ phase_ui() {
 }
 
 phase_side_effects() {
-	ensure_harness_deps
 	log "fork-only side effects (MQTT, InfluxDB)"
 	# `bin/victual-publish-state` is the one thing here with no HTTP surface, so the harness
 	# has to be told how to run it. It used to `podman exec` into the single Victual
@@ -174,7 +166,6 @@ phase_side_effects() {
 # and creates a user on the fork — so it runs after the browser walk, for the reason
 # side-effects does.
 phase_mcp() {
-	ensure_harness_deps
 	log "fork-only MCP sidecar"
 	node "$HARNESS/run-mcp.js" \
 		--victual "$VICTUAL_URL" \
@@ -217,6 +208,12 @@ for arg in "$@"; do
 done
 set -- "${ARGS[@]:-}"
 
+# Install once for all four phases. A failed install must stop the run before
+# phase_all collects individual phase failures and continues to the next phase.
+case "${1:-all}" in
+	all|api|ui|side-effects|mcp|year|selftest) ensure_harness_deps ;;
+esac
+
 case "${1:-all}" in
 	up)
 		ensure_victual_images "$BUILD"
@@ -225,7 +222,6 @@ case "${1:-all}" in
 		;;
 	year)
 		shift
-		ensure_harness_deps
 		case " $* " in
 			# The generator is offline by construction, which is what makes the year
 			# reviewable before anything runs. These three never need a stack.
@@ -270,7 +266,6 @@ case "${1:-all}" in
 		;;
 	selftest)
 		shift || true
-		ensure_harness_deps
 		node "$HARNESS/selftest.js" "$@"
 		;;
 	psql)
