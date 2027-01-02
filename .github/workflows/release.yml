@@ -209,6 +209,10 @@ jobs:
               *) docker buildx imagetools create --tag "$ref" "$ref-amd64" "$ref-arm64" ;;
             esac
             digest=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)
+            if ! [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "expected one sha256 manifest digest for $ref" >&2
+              exit 1
+            fi
             echo "$ref@$digest" >> digests.txt
           done
           cat digests.txt
@@ -250,6 +254,16 @@ jobs:
         run: |
           set -euo pipefail
           echo "$GHCR_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Both helm push and helm show chart report the OCI manifest digest.
+          chart_digest() {
+            local line
+            line=$(sed -n '/^Digest:/p')
+            if ! [[ $line =~ ^Digest:[[:blank:]]+(sha256:[0-9a-f]{64})$ ]]; then
+              echo "expected one sha256 chart digest from Helm" >&2
+              exit 1
+            fi
+            echo "${BASH_REMATCH[1]}"
+          }
           # Sets `digest` to the pushed chart's.
           push() {
             helm package "source/deploy/helm/$1" --destination chart
@@ -260,11 +274,7 @@ jobs:
               exit 1
             fi
             helm push "$package" "oci://$REGISTRY/charts" 2>&1 | tee push.txt
-            digest=$(sed -n 's/^Digest:[[:space:]]*//p' push.txt)
-            case "$digest" in
-              sha256:*) ;;
-              *) echo "no digest in helm push's output" >&2; exit 1 ;;
-            esac
+            digest=$(chart_digest < push.txt)
           }
           push victual "$VERSION"
           echo "chart=oci://$REGISTRY/charts/victual:$VERSION@$digest" >> "$GITHUB_OUTPUT"
@@ -272,7 +282,7 @@ jobs:
           # Keycloak's chart and image have one version. The chart is looked up by itself, because a
           # run can fail between the two.
           if out=$(helm show chart "oci://$REGISTRY/charts/keycloak" --version "$KEYCLOAK_TAG" 2>&1); then
-            digest=$(sed -n 's/^Digest:[[:space:]]*//p' <<<"$out")
+            digest=$(chart_digest <<<"$out")
             echo "charts/keycloak:$KEYCLOAK_TAG is published already"
           elif grep -qiE 'not found|denied' <<<"$out"; then # as above
             push keycloak "$KEYCLOAK_TAG"
@@ -280,7 +290,7 @@ jobs:
             echo "$out" >&2
             exit 1
           fi
-          echo "keycloak-chart=oci://$REGISTRY/charts/keycloak:$KEYCLOAK_TAG${digest:+@$digest}" >> "$GITHUB_OUTPUT"
+          echo "keycloak-chart=oci://$REGISTRY/charts/keycloak:$KEYCLOAK_TAG@$digest" >> "$GITHUB_OUTPUT"
 
   release:
     needs: [identity, publish]
