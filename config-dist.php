@@ -369,6 +369,10 @@ Setting('FEATURE_FLAG_AUTO_TORCH_ON_WITH_CAMERA', true); // Enables the torch au
 // Disabled by default: this is a household-specific integration, and an unconfigured
 // install should not try to reach a broker that is not there.
 Setting('MQTT_ENABLED', false);
+// ADR-0071. A direct or session-pooled endpoint for the publisher role. No fallback to the request connection.
+Setting('MQTT_DB_HOST', '');
+Setting('MQTT_DB_PORT', 5432);
+Setting('MQTT_DB_PASSWORD', '');
 Setting('MQTT_HOST', ''); // Broker hostname or IP - required when MQTT_ENABLED is true
 Setting('MQTT_PORT', 1883); // 8883 is the usual port when MQTT_TLS is true
 Setting('MQTT_USERNAME', ''); // Leave empty for an anonymous broker
