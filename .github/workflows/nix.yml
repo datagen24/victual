@@ -110,9 +110,9 @@ jobs:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: cachix/install-nix-action@v27
+      - uses: cachix/install-nix-action@ba0dd844c9180cbf77aa72a116d6fbc515d0e87b # v27
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -373,7 +373,7 @@ jobs:
 
       - name: Upload the image streams
         if: inputs.artifact-name != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact-name }}
           # A re-run of the release keeps the failed attempt's artifacts in the same run,
@@ -399,9 +399,9 @@ jobs:
     runs-on: ${{ inputs.runner || 'ubuntu-latest' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: cachix/install-nix-action@v27
+      - uses: cachix/install-nix-action@ba0dd844c9180cbf77aa72a116d6fbc515d0e87b # v27
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
@@ -443,7 +443,7 @@ jobs:
 
       - name: Upload the Keycloak image stream
         if: inputs.artifact-name != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.artifact-name }}-keycloak
           overwrite: true
@@ -454,7 +454,7 @@ jobs:
       # The same files whatever the architecture, so amd64's are the ones to publish.
       - name: Upload the source image stream
         if: inputs.artifact-name != '' && runner.arch == 'X64'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: images-sources
           overwrite: true

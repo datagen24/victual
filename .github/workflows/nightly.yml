@@ -24,7 +24,7 @@ jobs:
     outputs:
       phases: ${{ steps.select.outputs.phases }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Not a pull request, so it names every phase.
       - id: select
         run: python3 .devtools/ci/select_checks.py none

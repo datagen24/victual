@@ -52,7 +52,7 @@ jobs:
       mcp: ${{ steps.select.outputs.mcp }}
       images: ${{ steps.select.outputs.images }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -79,11 +79,11 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         env:
           update: true
         with:
@@ -266,10 +266,10 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: always()
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         if: always()
         env:
           update: true
@@ -280,7 +280,7 @@ jobs:
 
       - name: Cache Composer packages
         if: always()
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages
           key: composer-${{ hashFiles('composer.lock') }}
@@ -294,7 +294,7 @@ jobs:
       - name: The coverage instrument notices a step it lost
         run: php .devtools/coverage/expectation-tests.php
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: always()
         with:
           pattern: phase-*
@@ -348,7 +348,7 @@ jobs:
 
       - name: Upload the coverage report
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-clover
           path: clover.xml
@@ -360,7 +360,7 @@ jobs:
         if: github.event_name == 'push' && env.EVERY_PHASE == 'true'
         run: python3 .devtools/ci/select_checks.py --build-map coverage phase-map.json
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: github.event_name == 'push' && env.EVERY_PHASE == 'true'
         with:
           name: phase-map
@@ -406,9 +406,9 @@ jobs:
       REHEARSAL_DISPOSABLE_SERVER: 1
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         env:
           update: true
         with:
@@ -417,7 +417,7 @@ jobs:
           coverage: none
 
       - name: Cache Composer packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages
           key: composer-${{ hashFiles('composer.lock') }}
@@ -471,7 +471,7 @@ jobs:
       - name: The application accepts this PostgreSQL version
         run: .devtools/pgsql/run-tests.sh serverversion
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: schema-rehearsal-pg${{ matrix.postgres }}
@@ -522,7 +522,7 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # 8.5, not the 8.4 the suite job uses. This one boots the application through
       # public/index.php, where PrerequisiteChecker enforces the per-branch PHP floor
@@ -531,7 +531,7 @@ jobs:
       # floor. setup-php cannot pin a patch; `update: true` makes it install the 8.5
       # branch's latest, and the floor check below, plus this boot against the checker,
       # fail the job if the runner's package source still lags the fixed release.
-      - uses: shivammathur/setup-php@v2
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         env:
           update: true
         with:
@@ -547,7 +547,7 @@ jobs:
             || { echo "::error::PHP $(php -r 'echo PHP_VERSION;') is below the PHP2Shell floor (#1043)"; exit 1; }
 
       - name: Cache Composer packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: packages
           key: composer-frontend-${{ hashFiles('composer.lock') }}
@@ -1150,7 +1150,7 @@ jobs:
       # found a real sink or a broken seed.
       - name: Upload the probe report
         if: failure() && matrix.group == 'payloads-and-forms'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: s29-payload
           path: .devtools/frontend/s29-payload-ci.json
@@ -1161,7 +1161,7 @@ jobs:
       # last API exchanges are in the step's log.
       - name: Upload the Undo toast failure screenshots
         if: failure() && matrix.group == 'stock'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: undo-toasts-failures
           path: .devtools/frontend/undo-toasts-failures/
@@ -1189,9 +1189,9 @@ jobs:
       run:
         working-directory: mcp
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The major nix/mcp.nix builds and ships (nodejs_24), so CI tests what runs.
           node-version: 24
@@ -1208,7 +1208,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Only the dev image now. This job used to build the `Dockerfile`'s `production`
       # target as well and assert five things about it; ADR-0013 was accepted on
