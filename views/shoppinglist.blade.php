@@ -14,7 +14,8 @@
 	/* Print the existing rich text once, without the editor controls or scroll box. */
 	@media print {
 		#shopping-list-notes .note-editor > :not(.note-editing-area),
-		#shopping-list-notes .note-placeholder {
+		#shopping-list-notes .note-placeholder,
+		#shopping-list-notes .note-codable {
 			display: none !important;
 		}
 
@@ -22,7 +23,9 @@
 			border: 0;
 		}
 
+		/* In Code View, print the last rendered notes. Never parse draft source to print. */
 		#shopping-list-notes .note-editable {
+			display: block !important;
 			height: auto !important;
 			min-height: 0 !important;
 			overflow: visible;

@@ -870,6 +870,24 @@ let browser = null;
 				{
 					throw new Error('Print layout must show the formatted notes once without editing controls');
 				}
+
+				await page.emulateMedia({ media: 'screen' });
+				await page.evaluate(() => { $('#description').summernote('codeview.toggle'); });
+				const source = notes.locator('.note-codable');
+				if (!await source.isVisible())
+				{
+					throw new Error('Could not enter Code View');
+				}
+				await page.emulateMedia({ media: 'print' });
+				if (await source.isVisible() || !await bold.isVisible())
+				{
+					throw new Error('Code View printed the source instead of the formatted notes');
+				}
+				await page.emulateMedia({ media: 'screen' });
+				if (!await source.isVisible())
+				{
+					throw new Error('Printing changed the editing mode');
+				}
 			});
 		results.push(rendered);
 		console.log('probe ' + rendered.probe.padEnd(22) + ' offences=' + rendered.reasons.length);
