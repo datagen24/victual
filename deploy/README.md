@@ -221,10 +221,29 @@ touch an account that already exists. [The Manual's first-login
 section](../docs/manual/getting-started.md#the-first-login) has the rest.
 
 **The ConfigMap and the three Secrets must be in the stream, and each Secret must be a
-Kubernetes `Secret`.** For MQTT, add `VICTUAL_MQTT_DB_HOST` to the ConfigMap and
-`VICTUAL_MQTT_DB_PASSWORD` to a separate `victual-db-mqtt-publisher` Secret. Follow
-[the publisher setup](../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login).
-The app also accepts `victual-mqtt` for broker authentication and `victual-influxdb` for InfluxDB.
+Kubernetes `Secret`.** The default Podman manifest leaves MQTT disabled.
+
+To enable MQTT, follow [the publisher setup](../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login).
+In step 2b, export `MQTT_PUBLISHER_PASSWORD` and add `-e MQTT_PUBLISHER_PASSWORD` to
+`podman exec`. In step 3, set `VICTUAL_MQTT_ENABLED` to `"true"` in the ConfigMap.
+Add the broker settings and `VICTUAL_MQTT_DB_HOST`. Include a separate
+`victual-db-mqtt-publisher` Secret with the `VICTUAL_MQTT_DB_PASSWORD` key in the stream.
+In your copy of `deploy/podman/victual.yaml`, add this block alongside `envFrom` on the
+`app` container only.
+
+```yaml
+env:
+  - name: VICTUAL_MQTT_DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victual-db-mqtt-publisher
+        key: VICTUAL_MQTT_DB_PASSWORD
+        optional: true
+```
+
+The app stays available if the key is missing. Publication fails until you supply the key
+and restart the pod. The app also accepts `victual-mqtt` for broker authentication and
+`victual-influxdb` for InfluxDB.
 
 Two ways to supply Secrets fail:
 
