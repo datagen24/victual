@@ -20,17 +20,13 @@
 # `nix` workflow's boot test. `docs/plans/20-container-infrastructure.md` records what each
 # one became.
 #
-# PHP 8.5 even though composer.json also admits 8.4: the fork's floor is 8.4.27 (so an
-# 8.4 box can still run it) while the shipped image stays current. The patch level is
-# pinned at the PHP2Shell fix (8.5.12; GHSA-w8hw-w9fx-j79w, GHSA-6wmf-4rv5-p3rp) and moves
-# with composer.json and PrerequisiteChecker. See docs/plans/landed/15-deliberate-cleanup.md,
-# question 4.
-
+# Use the current PHP 8.5 security release for development.
+# Keep the multi-platform index digests with the tags when updating PHP or Composer.
 
 # ---------------------------------------------------------------------------------------
 # Development and CI
 # ---------------------------------------------------------------------------------------
-FROM php:8.5.12-cli-bookworm AS dev
+FROM php:8.5.14-cli-bookworm@sha256:a46a30aa1caf32c10565e24aba8c311842c48befea929bfe8881f4aaa6dd056d AS dev
 
 # libpq-dev for building pdo_pgsql, the image libraries for gd, ICU for intl, and libzip
 # for zip. postgresql-client is separate and not optional: libpq-dev ships headers and the
@@ -75,20 +71,16 @@ RUN pecl install pcov \
 # fileinfo, ctype, zlib, mbstring, filter, iconv, tokenizer and json are already compiled
 # into the base image; PrerequisiteChecker checks for all of them.
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY --from=composer:2.11.4@sha256:e9b7acaf51666397cca0df2e570b7e1bf01a3bb8154737244025b6e215baaa0e /usr/bin/composer /usr/bin/composer
 
 WORKDIR /app
 
 # Dependencies first, so editing source does not invalidate the vendor layer.
-# --ignore-platform-req=php is now a no-op against this image's PHP (composer.json admits
-# ~8.4.27 || ^8.5.12 and the base is 8.5.12). It stays so that bumping the base image and
-# composer.json in separate commits cannot break the build.
 COPY composer.json composer.lock ./
 RUN composer install \
 		--no-interaction \
 		--no-progress \
-		--no-scripts \
-		--ignore-platform-req=php
+		--no-scripts
 
 COPY . /app
 
