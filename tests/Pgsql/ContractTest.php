@@ -284,9 +284,9 @@ class ContractTest extends PgsqlSchemaTestCase
 			$decoded = null;
 			$shape = 'empty';
 		}
-		elseif (str_contains($contentType, 'json') || ($decoded = json_decode($rawBody, true)) !== null || $rawBody === 'null')
+		else
 		{
-			$decoded = json_decode($rawBody, true);
+			$wire = json_decode($rawBody);
 			if (json_last_error() !== JSON_ERROR_NONE)
 			{
 				$shape = ['__non_json__' => true, 'content_type' => $contentType];
@@ -294,13 +294,11 @@ class ContractTest extends PgsqlSchemaTestCase
 			}
 			else
 			{
-				$shape = JsonShape::Of($decoded);
+				// Associative decoding loses the distinction between {} and [].
+				// Keep the associative view for fixture lookups and redaction checks.
+				$shape = JsonShape::Of($wire);
+				$decoded = json_decode($rawBody, true);
 			}
-		}
-		else
-		{
-			$decoded = null;
-			$shape = ['__non_json__' => true, 'content_type' => $contentType];
 		}
 
 		$snapshot[$key] = ['status' => $status, 'shape' => $shape];
@@ -313,6 +311,31 @@ class ContractTest extends PgsqlSchemaTestCase
 	private static function invokeAdmin(string $key, callable $call)
 	{
 		return self::invoke(self::$adminSnapshot, self::$adminBodies, $key, $call);
+	}
+
+	public function testSnapshotPreservesObjectAndListShapes(): void
+	{
+		$shape = static function (string $json): string
+		{
+			$response = new Response();
+			$response->getBody()->write($json);
+			$snapshot = $bodies = [];
+			self::invoke($snapshot, $bodies, 'fixture', fn () => $response);
+			self::assertSame(json_decode($json, true), $bodies['fixture']);
+			return JsonShape::Encode($snapshot['fixture']['shape']);
+		};
+
+		self::assertSame("{}\n", $shape('{}'));
+		self::assertNotSame($shape('{}'), $shape('[]'));
+		self::assertNotSame($shape('{"0":1}'), $shape('[1]'));
+		self::assertNotSame($shape('[{"userfields":{}}]'), $shape('[{"userfields":[]}]'));
+		self::assertNotSame($shape('[{"lines":[{}]}]'), $shape('[{"lines":[[]]}]'));
+		self::assertNotSame($shape('[{},{}]'), $shape('[{},[]]'));
+		self::assertNotSame($shape('[{"lines":[{}]},{}]'), $shape('[{"lines":[{}]}]'));
+		self::assertNotSame($shape('[{"lines":[{}]},{}]'), $shape('[{"lines":[[]]},{}]'));
+		self::assertNotSame($shape('[{"lines":{}},{"__optional__":[]}]'), $shape('[{"lines":{}},{}]'));
+		self::assertSame($shape('[[{"lines":[]},{}]]'), $shape('[[{"lines":[]},{}],[{"lines":[]}]]'));
+		self::assertSame($shape('[[{"a":1,"b":true}]]'), $shape('[[],[{"b":false,"a":2}]]'));
 	}
 
 	// ------------------------------------------------------------------------------

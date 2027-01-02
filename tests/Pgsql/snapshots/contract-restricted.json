@@ -851,9 +851,7 @@
             "row_created_timestamp": "string(date-time)",
             "start_date": "string(date-time)",
             "track_date_only": "boolean",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (equipment)": {
@@ -875,9 +873,7 @@
             "storage_class_id": "null",
             "tare_qu_id": "null",
             "tare_weight": "null",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (locations_resolved)": {
@@ -897,9 +893,7 @@
             "qu_id": "integer",
             "row_created_timestamp": "string(date-time)",
             "shopping_location_id": "null",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (product_groups)": {
@@ -912,9 +906,7 @@
             "name": "string",
             "parent_product_group_id": "null",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (product_groups_resolved)": {
@@ -925,9 +917,7 @@
             "descendant_product_group_id": "integer",
             "id": "integer",
             "path": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (products)": {
@@ -975,9 +965,7 @@
             "should_not_be_frozen": "integer",
             "tare_weight": "integer",
             "treat_opened_as_out_of_stock": "integer",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (recipes)": {
@@ -995,9 +983,7 @@
             "product_id": "null",
             "row_created_timestamp": "string(date-time)",
             "type": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (recipes_pos)": {
@@ -1015,9 +1001,7 @@
             "recipe_id": "integer",
             "round_up": "integer",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            },
+            "userfields": {},
             "variable_amount": "null"
         }
     },
@@ -1048,9 +1032,7 @@
             "recipe_type": "string",
             "recipe_variable_amount": "null",
             "stock_amount": "integer",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (roles)": {
@@ -1067,9 +1049,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (stock)": {
@@ -1092,9 +1072,7 @@
             "row_created_timestamp": "string(date-time)",
             "shopping_location_id": "null",
             "stock_id": "string",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (task_categories)": {
@@ -1105,9 +1083,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/objects/{entity}/{objectId} (tasks)": {
@@ -1122,9 +1098,7 @@
             "id": "integer",
             "name": "string",
             "row_created_timestamp": "string(date-time)",
-            "userfields": {
-                "__empty_list__": true
-            }
+            "userfields": {}
         }
     },
     "GET /api/permission-sources/{kind}/{id}": {
