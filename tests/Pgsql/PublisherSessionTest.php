@@ -185,12 +185,28 @@ class PublisherSessionTest extends ManagedSchemaTestCase
 			'VICTUAL_MQTT_DB_HOST' => getenv('PGHOST'),
 			'VICTUAL_MQTT_DB_PORT' => getenv('PGPORT'),
 			'VICTUAL_MQTT_DB_PASSWORD' => 'throwaway-publisher',
+			'VICTUAL_DB_SSLMODE' => 'disable',
 			'VICTUAL_DB_TRACE' => 'all'
 		]);
 		$this->assertSame(0, $exit, $output);
 		$this->assertStringContainsString('publisher readiness failed', $output);
 		$this->assertStringNotContainsString('throwaway-', $output);
 		$this->assertStringContainsString('published,refused,refused,refused,published,published', $output);
+	}
+
+	public function testPublisherDoesNotIgnoreTheInstallationSslMode(): void
+	{
+		// An invalid mode fails even on a server that accepts both plain and encrypted connections.
+		[$exit, $output] = $this->Database->Run([__DIR__ . '/publisher-session-probe.php', 'readiness'], 'app', [
+			'VICTUAL_MQTT_DB_HOST' => getenv('PGHOST'),
+			'VICTUAL_MQTT_DB_PORT' => getenv('PGPORT'),
+			'VICTUAL_MQTT_DB_PASSWORD' => 'throwaway-publisher',
+			'VICTUAL_DB_SSLMODE' => 'invalid-ssl-mode'
+		]);
+		$this->assertSame(0, $exit, $output);
+		$this->assertStringContainsString('Could not open or verify the MQTT publisher database session', $output);
+		$this->assertStringNotContainsString('invalid-ssl-mode', $output);
+		$this->assertStringNotContainsString('throwaway-', $output);
 	}
 
 	public function testMalformedPublisherSettingsDoNotFailReadiness(): void
