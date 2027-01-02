@@ -714,8 +714,15 @@ class PostgresDialect extends DatabaseDialect
 
 		if ($principal !== null)
 		{
-			$sql .= ', victual_auth.' . $principal->EntryPoint . '(?)';
+			$sql .= ', victual_auth.' . $principal->EntryPoint . '(?';
 			$values[] = $principal->CredentialId;
+			if ($principal->Scopes !== null)
+			{
+				// Bind each scope as data, including when the intersection is empty.
+				$sql .= ', ARRAY[' . implode(',', array_fill(0, count($principal->Scopes), '?')) . ']::text[], ?';
+				$values = [...$values, ...$principal->Scopes, $principal->Profile];
+			}
+			$sql .= ')';
 		}
 
 		// A transaction that credential code opens is not traced: DatabaseService::RunCredentialWork()

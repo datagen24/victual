@@ -9,10 +9,13 @@ namespace Victual\Services\Database;
  */
 final class PrincipalReference
 {
+	/** @param string[]|null $Scopes The validated token's scopes. An empty list grants nothing. */
 	private function __construct(
 		/** The victual_auth function that takes the id */
 		public readonly string $EntryPoint,
-		public readonly int $CredentialId
+		public readonly int $CredentialId,
+		public readonly ?array $Scopes = null,
+		public readonly ?string $Profile = null
 	)
 	{
 	}
@@ -33,6 +36,15 @@ final class PrincipalReference
 	public static function ApiKey(int $id): self
 	{
 		return new self('establish_api_key', $id);
+	}
+
+	/**
+	 * The originating grant of a delegated token, including one exchanged by MCP.
+	 * @param string[] $scopes Scopes within the grant when the token was validated
+	 */
+	public static function Token(int $grantId, array $scopes, string $profile = 'standard'): self
+	{
+		return new self('establish_token', $grantId, $scopes, $profile);
 	}
 
 	/** A row of victual_auth.service_credentials, independent of any backing API key id. */

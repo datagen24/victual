@@ -8,7 +8,6 @@ use Psr\Http\Server\RequestHandlerInterface as RequestHandler;
 use Victual\Controllers\Users\User;
 use Victual\Helpers\RequestTrace;
 use Victual\Services\DatabaseService;
-use Victual\Services\OAuth\AccessTokenGrants;
 
 /**
  * Traces the request in the database when an administrator asks for it with "X-Victual-Trace: on"
@@ -39,8 +38,6 @@ class TraceMiddleware extends BaseMiddleware
 	private static function MayTrace(): bool
 	{
 		$principal = DatabaseService::GetInstance()->GetPrincipal();
-		$actsForItsUser = $principal === null ? AccessTokenGrants::GetInstance()->GetActing() !== null : $principal->ActsForAUser();
-
-		return $actsForItsUser && User::UserHasPermission((int)VICTUAL_USER_ID, User::PERMISSION_ADMIN);
+		return $principal?->ActsForAUser() && User::UserHasPermission((int)VICTUAL_USER_ID, User::PERMISSION_ADMIN);
 	}
 }

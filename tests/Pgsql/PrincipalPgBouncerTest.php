@@ -3,6 +3,7 @@
 namespace Victual\Tests\Pgsql;
 
 use PDO;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Victual\Helpers\RequestIdentifier;
 use Victual\Services\Database\PrincipalReference;
@@ -98,7 +99,9 @@ class PrincipalPgBouncerTest extends TestCase
 		}
 	}
 
-	public function testTheNextClientOnAServerConnectionStartsWithNoPrincipal(): void
+	#[TestWith(['SELECT victual_auth.establish_session(9011)'])]
+	#[TestWith(["SELECT victual_auth.establish_token(9071, '{victual:read.base}')"])]
+	public function testTheNextClientOnAServerConnectionStartsWithNoPrincipal(string $establish): void
 	{
 		self::$Pooler = new PgBouncer(1);
 		[$first, $second] = [self::Client(), self::Client()];
@@ -106,7 +109,7 @@ class PrincipalPgBouncerTest extends TestCase
 		foreach (['COMMIT', 'ROLLBACK'] as $end)
 		{
 			$first->exec('BEGIN');
-			$first->exec('SELECT victual_auth.establish_session(9011)');
+			$first->exec($establish);
 			$this->assertSame(9001, self::Actor($first));
 			$backend = self::Backend($first);
 			$first->exec($end);
@@ -132,29 +135,34 @@ class PrincipalPgBouncerTest extends TestCase
 		}
 	}
 
-	/** What the application itself sends, for two requests that share one server connection. */
+	/** User 9001 has ADMIN in the session, but not when acting through the token. */
 	public function testTheHostsTransactionsEachActForTheirOwnCaller(): void
 	{
 		self::$Pooler = new PgBouncer(1);
 		$service = DatabaseService::GetInstance();
 		$raw = new \ReflectionProperty(DatabaseService::class, 'DbConnectionRaw');
 		$connection = $raw->getValue();
-		$requests = [[self::Client(), 9011, 9001], [self::Client(), 9012, 9002]];
+		$requests = [
+			[self::Client(), PrincipalReference::Session(9011), 9001, true],
+			[self::Client(), PrincipalReference::Token(9071, ['victual:read.base']), 9001, false],
+			[self::Client(), PrincipalReference::Session(9012), 9002, false]
+		];
 		$backends = [];
 
 		try
 		{
 			for ($round = 0; $round < 3; $round++)
 			{
-				foreach ($requests as [$client, $session, $user])
+				foreach ($requests as [$client, $principal, $user, $admin])
 				{
 					$raw->setValue(null, $client);
 					$this->assertSame('', self::RequestId($client), 'the identifier of another request was left on the server connection');
-					$service->SetPrincipal(PrincipalReference::Session($session));
+					$service->SetPrincipal($principal);
 					RequestIdentifier::StartRequest();
-					$service->InTransaction(function () use ($client, $user, &$backends)
+					$service->InTransaction(function () use ($client, $user, $admin, &$backends)
 					{
 						$this->assertSame($user, self::Actor($client));
+						$this->assertSame($admin, $client->query("SELECT victual_auth.holds('ADMIN')")->fetchColumn());
 						$this->assertSame(RequestIdentifier::Current(), self::RequestId($client));
 						$backends[] = self::Backend($client);
 					});
@@ -167,7 +175,7 @@ class PrincipalPgBouncerTest extends TestCase
 			$raw->setValue(null, $connection);
 		}
 
-		$this->assertCount(6, $backends);
+		$this->assertCount(9, $backends);
 		$this->assertCount(1, array_unique($backends), 'the clients did not share a server connection, so this proves nothing');
 	}
 
