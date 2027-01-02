@@ -573,6 +573,7 @@ that is new or changed since 0322 names the issue instead.
 | `user_groups`, `group_members`, `group_roles` | tables | 0333 | `group-permissions.sql` |
 | `victual_auth.record` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_session` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
+| `victual_auth.establish_token`, `victual_auth.oauth_scope_permissions`, `oauth_clients.registration_active` | function, table and column | 0338, issue #1445 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `victual_auth.establish_api_key` | function | managed file, tables 0324 | `045-principal-context.sql`, `046-principal-privileges.sql` |
 | `permission_service_seed`, `service_account_seed` | functions | 0334, issue #1111 | `service-packages.sql` |
 | `victual_auth.establish_service`, `victual_auth.add_package_version` | functions | 0334, issue #1111 | `045-principal-context.sql`, `046-principal-privileges.sql` |

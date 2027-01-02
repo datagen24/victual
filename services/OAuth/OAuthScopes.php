@@ -255,31 +255,45 @@ class OAuthScopes
 		return self::Known(array_diff($allowed, ...array_values(array_map(fn (string $scope) => self::INCLUDES[$scope] ?? [], $allowed))));
 	}
 
+	/** Classify the route once for both the host policy and the database principal. */
+	public static function PermissionProfile(string $pattern): string
+	{
+		return match (true)
+		{
+			$pattern === '/api/system/info' => 'system',
+			preg_match(self::MEDICATION_ROUTES, $pattern) === 1 => 'medications',
+			str_starts_with($pattern, '/api/files/') => 'files',
+			str_starts_with($pattern, '/api/labels/') => 'labels',
+			default => 'standard'
+		};
+	}
+
 	/**
 	 * @param string[] $scopes
 	 * @return string[] Permission names, for User::LimitCredentialTo()
 	 */
 	public static function PermissionsOf(array $scopes, string $pattern = ''): array
 	{
+		$profile = self::PermissionProfile($pattern);
 		// A household read covers the version and booking capability. The four
 		// environment fields stay private even if a future bundle adds SYSTEM_INFO_READ.
-		if ($pattern === '/api/system/info')
+		if ($profile === 'system')
 		{
 			return [];
 		}
 
-		if (preg_match(self::MEDICATION_ROUTES, $pattern) === 1)
+		if ($profile === 'medications')
 		{
 			return in_array(self::READ_MEDICATIONS, self::Expand($scopes), true) ? self::MEDICATION_READS : [];
 		}
 
 		$baseRead = in_array(self::READ_BASE, self::Expand($scopes), true);
-		if (str_starts_with($pattern, '/api/files/'))
+		if ($profile === 'files')
 		{
 			return $baseRead ? [...self::RESOURCE_READS, ...self::FILE_READS] : [];
 		}
 
-		if (str_starts_with($pattern, '/api/labels/'))
+		if ($profile === 'labels')
 		{
 			return $baseRead ? [
 				User::PERMISSION_LOCATIONS_READ, User::PERMISSION_PRODUCTS_READ, User::PERMISSION_STOCK_ENTRIES_READ,
