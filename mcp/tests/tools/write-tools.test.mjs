@@ -199,7 +199,7 @@ before(async () => {
       res.writeHead(403); res.end("{}");
     });
   });
-  await new Promise((resolve) => victual.listen(0, resolve));
+  await new Promise((resolve) => victual.listen(0, "127.0.0.1", resolve));
   sidecar = buildServer({
     VICTUAL_BASE_URL: `http://127.0.0.1:${victual.address().port}`,
     MCP_PORT: 0,
@@ -207,7 +207,7 @@ before(async () => {
     MCP_REQUEST_TIMEOUT_MS: 2000,
     LOG_LEVEL: "error",
   });
-  await sidecar.listen();
+  await sidecar.listen("127.0.0.1");
   base = `http://127.0.0.1:${sidecar.httpServer.address().port}`;
 });
 
@@ -376,7 +376,7 @@ test("tools/list: shopping_list needs product and unit reads, because it also re
     MCP_REQUEST_TIMEOUT_MS: 2000,
     LOG_LEVEL: "error",
   });
-  await lister.listen();
+  await lister.listen("127.0.0.1");
   const listWith = async (permissions) => {
     capabilities = { key_type: "mcp", read_only: true, permissions };
     const response = await fetch(`http://127.0.0.1:${lister.httpServer.address().port}/mcp`, {
@@ -403,7 +403,7 @@ async function callOn(baseUrl, timeoutMs, name, args) {
     MCP_REQUEST_TIMEOUT_MS: timeoutMs,
     LOG_LEVEL: "error",
   });
-  await sidecarUnderTest.listen();
+  await sidecarUnderTest.listen("127.0.0.1");
   try {
     const response = await fetch(`http://127.0.0.1:${sidecarUnderTest.httpServer.address().port}/mcp`, {
       method: "POST",
@@ -421,7 +421,7 @@ test("over HTTP: a write that times out says it may have been applied and is not
   const hanging = createServer((req, res) => {
     if (req.url.startsWith("/api/system/info")) { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); }
   });
-  await new Promise((resolve) => hanging.listen(0, resolve));
+  await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${hanging.address().port}`;
   try {
     const write = await callOn(url, 150, "consume_product", { product_id: 9, amount: 1 });
@@ -445,7 +445,7 @@ test("over HTTP: a keyed write that times out says a retry with the same request
   const hanging = createServer((req, res) => {
     if (req.url.startsWith("/api/system/info")) { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify(KEYED)); }
   });
-  await new Promise((resolve) => hanging.listen(0, resolve));
+  await new Promise((resolve) => hanging.listen(0, "127.0.0.1", resolve));
   try {
     const write = await callOn(`http://127.0.0.1:${hanging.address().port}`, 150, "consume_product", { product_id: 9, amount: 1 });
     const payload = JSON.parse(write.content[1].text);
@@ -460,7 +460,7 @@ test("over HTTP: a keyed write that times out says a retry with the same request
 
 test("over HTTP: a write to a port nobody listens on stays victual_unavailable and retryable", async () => {
   const probe = createServer();
-  await new Promise((resolve) => probe.listen(0, resolve));
+  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
   const port = probe.address().port;
   await new Promise((resolve) => probe.close(resolve));
   const write = await callOn(`http://127.0.0.1:${port}`, 2000, "consume_product", { product_id: 9, amount: 1 });

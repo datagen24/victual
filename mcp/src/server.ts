@@ -341,8 +341,8 @@ export function buildServer(config: Config) {
   return {
     enabledTools,
     httpServer,
-    listen(): Promise<HttpServer> {
-      return new Promise((resolve) => httpServer.listen(config.MCP_PORT, () => resolve(httpServer)));
+    listen(host?: string): Promise<HttpServer> {
+      return new Promise((resolve) => httpServer.listen({ port: config.MCP_PORT, host }, () => resolve(httpServer)));
     },
     async close(): Promise<void> {
       await handler.close();

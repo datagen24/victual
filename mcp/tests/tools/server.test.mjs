@@ -33,7 +33,7 @@ before(async () => {
     // the 403 this test asserts, and won about one run in four.
     res.writeHead(403); res.end("{}");
   });
-  await new Promise((resolve) => victual.listen(0, resolve));
+  await new Promise((resolve) => victual.listen(0, "127.0.0.1", resolve));
   sidecar = buildServer({
     VICTUAL_BASE_URL: `http://127.0.0.1:${victual.address().port}`,
     MCP_PORT: 0,
@@ -42,7 +42,7 @@ before(async () => {
     LOG_LEVEL: "error",
     oauth,
   });
-  await sidecar.listen();
+  await sidecar.listen("127.0.0.1");
   base = `http://127.0.0.1:${sidecar.httpServer.address().port}`;
 });
 
@@ -68,6 +68,11 @@ async function result(response) {
   const data = text.split("\n").find((line) => line.startsWith("data: "));
   return JSON.parse(data ? data.slice(6) : text).result;
 }
+
+test("the test sidecar and API listen only on the loopback address used by the client", () => {
+  assert.equal(sidecar.httpServer.address().address, "127.0.0.1");
+  assert.equal(victual.address().address, "127.0.0.1");
+});
 
 test("/healthz is 200 with an empty body and no auth", async () => {
   const response = await fetch(`${base}/healthz`);
