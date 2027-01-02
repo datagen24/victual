@@ -28,9 +28,9 @@ use Victual\Tests\Support\Subprocess;
  *        still be exceptions.
  *   #232 The GET /objects/{entity} union has a member for each entity it describes. All
  *        fifty-seven listable entities are measured against every member of both unions,
- *        the list's and the single read's, and (issue #648) the only member an entity
- *        satisfies that is not its own is one of two documented superset overlaps. The
- *        unions are anyOf with a machine-readable entity-to-member map.
+ *        the list's and the single read's, and (issue #648) all additional matches
+ *        must be in the explicit list of overlaps. Both unions are anyOf
+ *        with a machine-readable entity-to-member map.
  *   #233 GET /user's 200 is an array of UserDto, which is what it returns.
  *
  * And, from the same family, ADR-0028: the three write routes that take a timestamp
@@ -140,10 +140,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 		self::$db->exec('INSERT INTO userfields (id, entity, name, caption, type, show_as_column_in_tables, input_required) '
 			. "VALUES (9500, 'products', 'wire_field', 'Wire field', 'text', 1, 0)");
 
-		// A two-level product group, so product_groups_resolved has rows. The resolved view
-		// is empty until something is nested, and an empty relation is measured off its
-		// columns rather than off a response - which is the one thing
-		// testTheServedSchemasAreAnsweredByTheGenericEntityRoute() must not do.
+		// The resolved view needs a nested product group to return a row.
 		self::$db->exec("INSERT INTO product_groups (id, name) VALUES (9500, 'WireSpices')");
 		self::$db->exec('INSERT INTO product_groups (id, name, parent_product_group_id) '
 			. "VALUES (9501, 'WireGarlic', 9500)");
@@ -175,10 +172,73 @@ class WireContractTest extends PgsqlSchemaTestCase
 		// (freshTask()), because "was this one marked done?" has no answer on a task an
 		// earlier test completed - but one standing task is seeded here so that a test
 		// merely *reading* tasks has a row of its own. Without it
-		// testTheServedSchemasAreAnsweredByTheGenericEntityRoute() passed only on rows the
+		// testEveryListableEntityIsMeasuredAgainstTheUnion() passed only on rows the
 		// #229 cases happened to leave behind, and failed when run alone under --filter.
 		self::$db->exec("INSERT INTO batteries (id, name) VALUES (9500, 'WireBattery')");
 		self::$db->exec("INSERT INTO tasks (id, name, due_date) VALUES (9500, 'WireServedTask', DATE '2026-10-01')");
+		self::seedGenericReads();
+	}
+
+	/** Exercise the list and single reads even when the test runs alone. */
+	private static function seedGenericReads(): void
+	{
+		self::$db->exec(<<<'SQL'
+			INSERT INTO equipment (name) VALUES ('WireEquipment');
+			INSERT INTO task_categories (name) VALUES ('WireCategory');
+			INSERT INTO shopping_locations (name) VALUES ('WireMarket');
+			INSERT INTO userentities (id, name, caption) VALUES (9500, 'wire_gadgets', 'Wire Gadgets');
+			INSERT INTO userobjects (userentity_id) VALUES (9500);
+			INSERT INTO quantity_units (id, name) VALUES (9501, 'WireBox');
+			INSERT INTO quantity_unit_conversions (from_qu_id, to_qu_id, factor) VALUES (9501, 9500, 4);
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock)
+				VALUES (9501, 'WireAlternate', 9500, 9500, 9500);
+			INSERT INTO product_barcodes (product_id, barcode) VALUES (9501, 'WireBarcode');
+			INSERT INTO product_substitutions (from_product_id, to_product_id) VALUES (9501, 9500);
+			INSERT INTO mqtt_product_entities (product_id) VALUES (9500);
+			UPDATE product_groups SET min_stock_amount = 5 WHERE id = 9500;
+			INSERT INTO product_location_min_stock (product_id, location_id, min_stock_amount) VALUES (9501, 9500, 5);
+			INSERT INTO stock_log (product_id, amount, stock_id, transaction_type, purchased_date, price, user_id)
+				VALUES (9501, 1, 'wire-purchase', 'purchase', CURRENT_DATE, 2.5, 9500);
+			INSERT INTO recipes (id, name, base_servings, desired_servings, type)
+				VALUES (9501, 'WireParent', 1, 1, 'normal');
+			INSERT INTO recipes_nestings (recipe_id, includes_recipe_id, servings) VALUES (9501, 9500, 1);
+			INSERT INTO meal_plan_sections (id, name) VALUES (9500, 'WireSection');
+			INSERT INTO meal_plan (day, type, note, section_id) VALUES ('2030-07-10', 'note', 'WireNote', 9500);
+			INSERT INTO chores_log (chore_id, tracked_time, done_by_user_id, undone) VALUES (9500, '2025-01-01', 9500, 0);
+			INSERT INTO battery_charge_cycles (battery_id, tracked_time, undone) VALUES (9500, '2025-01-01', 0);
+			SQL);
+
+		// Printer status uses printer_id. The generic reads expose JSONB columns as strings.
+		self::$db->exec(<<<'SQL'
+			INSERT INTO label_workers (id, name, configuration_mode) VALUES (9500, 'WireWorker', 'declared');
+			INSERT INTO label_drivers (id, driver_id, schema_version, contract_version, connection_types,
+				discriminator_properties, combination_binding, settings_schemas, capability_document, registered_by_worker_id)
+				VALUES (9500, 'wire-driver', '1', 1, '[]', '{}', '{}', '{}', '{}', 9500);
+			INSERT INTO label_worker_capabilities (worker_id, driver_id, schema_version, artifact_forms, profile_contract_versions)
+				VALUES (9500, 'wire-driver', '1', '[]', '[1]');
+			INSERT INTO label_printers (id, name, active, is_default, worker_id, driver_id, driver_schema_version,
+				connection, connection_type, model, settings, settings_validated_at)
+				VALUES (9500, 'WirePrinter', 1, 0, 9500, 'wire-driver', '1', 'tcp://localhost:9100', 'network', 'fixture', '{}', CURRENT_TIMESTAMP);
+			INSERT INTO label_printer_status (printer_id, reported_by_worker_id, raw_report) VALUES (9500, 9500, '{}');
+			INSERT INTO outbox (id, event_type, payload, delivered_at) VALUES (9500, 'label.print_requested', '{}', CURRENT_TIMESTAMP);
+			INSERT INTO print_jobs (id, outbox_id, printer_id, label_uid) VALUES (9500, 9500, 9500, '01ARZ3NDEKTSV');
+			INSERT INTO print_attempts (id, outbox_id, job_id, attempt_number, worker_id, lease_expires_at, lease_hard_deadline, acknowledged_on)
+				VALUES (9500, 9500, 9500, 1, 9500, CURRENT_TIMESTAMP + INTERVAL '5 minutes', CURRENT_TIMESTAMP + INTERVAL '10 minutes', 'report');
+			INSERT INTO print_evidence (attempt_id, submission_id, evidence_type, source, observed_at, detail)
+				VALUES (9500, 'wire-evidence', 'report', 'wire', CURRENT_TIMESTAMP, '{}');
+			INSERT INTO label_templates (id, name, entity_kind) VALUES (9500, 'WireTemplate', 'product');
+			INSERT INTO label_template_versions (id, template_id, version, document, document_digest, asset_ids, required_capabilities)
+				VALUES (9500, 9500, 1, '{}', repeat('a', 64), '[]', '{}');
+			INSERT INTO label_assets (name, asset_kind, mime_type, byte_length, content_digest, file_group, file_name, width_px, height_px, licence)
+				VALUES ('WireAsset', 'image', 'image/png', 16, repeat('b', 64), 'labelassets', 'wire.png', 1, 1, 'fixture');
+			INSERT INTO label_media_profiles (id, profile_key, version, driver_id, driver_schema_version, model, media,
+				connection_type, color_mode, dpi_x, dpi_y, raster_width_px, document, document_digest)
+				VALUES (9500, 'wire', 1, 'wire-driver', '1', 'fixture', 'sample', 'network', 'black', 300, 300, 400, '{}', repeat('c', 64));
+			INSERT INTO label_captures (id, entity_kind, captured_fields, locale, timezone, is_sample, digest)
+				VALUES (9500, 'product', '{}', 'en', 'UTC', 1, repeat('d', 64));
+			INSERT INTO label_render_requests (purpose, template_version_id, profile_id, capture_id, state)
+				VALUES ('preview_sample', 9500, 9500, 9500, 'pending');
+			SQL);
 	}
 
 	/** A task nothing else has touched. */
@@ -486,6 +546,8 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'RecipeFulfillmentResponse.need_fulfilled' => 'recipes_resolved',
 		'RecipeFulfillmentResponse.need_fulfilled_with_shopping_list' => 'recipes_resolved',
 		'RecipeFulfillmentResponse.prices_incomplete' => 'recipes_resolved',
+		'RecipePositionResolved.need_fulfilled' => 'recipes_pos_resolved',
+		'RecipePositionResolved.need_fulfilled_with_shopping_list' => 'recipes_pos_resolved',
 		'StockLogEntry.spoiled' => 'stock_log',
 		'PermissionExplanation.read_only' => 'php',
 		'ExplainedPermission.effective' => 'php',
@@ -1612,7 +1674,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 	// --------------------------------------------------------------------- issue #232
 
 	/**
-	 * Checks which union members admit another member's rows in the generic list and single reads; exactly the two documented overlaps are found.
+	 * Checks which union members admit another member's rows in the generic list and single reads; all additional matches are pinned.
 	 */
 	public function testTheGenericEntityUnionMembersOverlapOnlyWhereDocumented(): void
 	{
@@ -1651,9 +1713,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 			}
 		}
 
-		// A member's own rows also satisfy a member whose required properties are a subset
-		// of theirs. Exactly two pairs do (see EXPECTED_OVERLAPS, entity for member).
-		$expected = ['ProductBarcode -> ProductBarcodeView', 'UihelperShoppingListItem -> ShoppingListItem'];
+		$expected = self::expectedOverlaps(true);
 		foreach ($overlaps as &$found)
 		{
 			sort($found);
@@ -1705,90 +1765,120 @@ class WireContractTest extends PgsqlSchemaTestCase
 		}
 	}
 
-	/**
-	 * The member each listable entity that has one is documented as, and the one a client
-	 * decodes its rows with. Every entity absent from this map has no member, which is the
-	 * loud failure ADR-0027 decision 3 is for. It is also what x-victual-entity-schemas on
-	 * both unions must say.
-	 *
-	 * The first ten are the pairings issue #232 made. The last three were found by issue
-	 * #648 satisfying a member that is not theirs and none of their own:
-	 *
-	 *   stock_log              satisfied StockEntry. It has no `open`, which StockEntry now
-	 *                          requires, and it has `transaction_type`, which StockLogEntry
-	 *                          requires and nothing else carries.
-	 *   product_barcodes_view  satisfied ProductBarcode. It has no row_created_timestamp,
-	 *                          which ProductBarcode now requires.
-	 *   uihelper_shopping_list satisfied ShoppingListItem. It selects sl.* plus ten joined
-	 *                          columns, so UihelperShoppingListItem requires qu_name_plural,
-	 *                          which a shopping_list row lacks. The reverse overlap remains
-	 *                          (EXPECTED_OVERLAPS).
-	 *
-	 * Every row is also validated against its member's complete schema.
-	 */
-	private const UNION_MATCHES = [
-		'products' => ['Product'],
-		'chores' => ['Chore'],
-		'product_barcodes' => ['ProductBarcode'],
-		'batteries' => ['Battery'],
-		'locations' => ['Location'],
-		'quantity_units' => ['QuantityUnit'],
-		'shopping_list' => ['ShoppingListItem'],
-		'userfields' => ['Userfield'],
-		'stock' => ['StockEntry'],
-		'locations_resolved' => ['LocationResolved'],
-		'stock_log' => ['StockLogEntry'],
-		'product_barcodes_view' => ['ProductBarcodeView'],
-		'uihelper_shopping_list' => ['UihelperShoppingListItem']
+	/** Contract of both generic reads. Clients select the member by entity name. */
+	private const ENTITY_SCHEMAS = [
+		'products' => 'Product',
+		'chores' => 'Chore',
+		'product_barcodes' => 'ProductBarcode',
+		'batteries' => 'Battery',
+		'locations' => 'Location',
+		'quantity_units' => 'QuantityUnit',
+		'shopping_list' => 'ShoppingListItem',
+		'userfields' => 'Userfield',
+		'stock' => 'StockEntry',
+		'locations_resolved' => 'LocationResolved',
+		'stock_log' => 'StockLogEntry',
+		'product_barcodes_view' => 'ProductBarcodeView',
+		'uihelper_shopping_list' => 'UihelperShoppingListItem',
+		'tasks' => 'Task',
+		'storage_classes' => 'StorageClass',
+		'product_groups_resolved' => 'ProductGroupResolved',
+		'product_substitutions_resolved' => 'ProductSubstitutionResolved',
+		'shopping_locations' => 'ShoppingLocation',
+		'stock_current_locations' => 'StockLocation',
+		'chores_log' => 'ChoreLogEntry',
+		'battery_charge_cycles' => 'BatteryChargeCycleEntry',
+		'task_categories' => 'TaskCategory',
+		'roles' => 'Role',
+		'quantity_unit_conversions' => 'QuantityUnitConversion',
+		'quantity_unit_conversions_resolved' => 'QuantityUnitConversionResolved',
+		'shopping_lists' => 'ShoppingList',
+		'recipes' => 'Recipe',
+		'recipes_pos' => 'RecipePosition',
+		'recipes_nestings' => 'RecipeNesting',
+		'recipes_pos_resolved' => 'RecipePositionResolved',
+		'product_groups' => 'ProductGroup',
+		'product_location_min_stock' => 'ProductLocationMinimum',
+		'product_substitutions' => 'ProductSubstitution',
+		'equipment' => 'Equipment',
+		'userentities' => 'UserEntity',
+		'userobjects' => 'UserObject',
+		'meal_plan' => 'MealPlanEntry',
+		'meal_plan_sections' => 'MealPlanSection',
+		'products_last_purchased' => 'ProductLastPurchased',
+		'products_average_price' => 'ProductAveragePrice',
+		'product_groups_missing' => 'ProductGroupMissing',
+		'product_location_missing' => 'ProductLocationMissing',
+		'permission_hierarchy' => 'PermissionHierarchyEntry',
+		'mqtt_product_entities' => 'MqttProductEntity',
+		'label_workers' => 'LabelWorker',
+		'label_drivers' => 'LabelDriver',
+		'label_worker_capabilities' => 'LabelWorkerCapability',
+		'label_printers' => 'LabelPrinter',
+		'label_printer_status' => 'LabelPrinterStatus',
+		'print_jobs' => 'PrintJob',
+		'print_attempts' => 'PrintAttempt',
+		'print_evidence' => 'PrintEvidence',
+		'label_templates' => 'LabelTemplate',
+		'label_template_versions' => 'LabelTemplateVersion',
+		'label_assets' => 'LabelAsset',
+		'label_media_profiles' => 'LabelMediaProfile',
+		'label_render_requests' => 'LabelRenderRequest'
 	];
 
 	/**
-	 * The only places a row satisfies a member that is not the entity's own, in both unions,
-	 * as "entity -> member". A view that selects every column of a table and adds more
-	 * satisfies the table's schema too, because `required` is a subset test and nothing
-	 * closes the table's schema:
-	 *
-	 *   product_barcodes       -> ProductBarcodeView: the view's required id, product_id and
-	 *                             barcode are all columns of product_barcodes.
-	 *   uihelper_shopping_list -> ShoppingListItem: the view is `sl.*` plus ten columns.
-	 *
-	 * The unions are `anyOf` and the rows carry no type field, so a client decodes with the
-	 * member x-victual-entity-schemas maps the requested entity to. `not` and
-	 * `additionalProperties: false` would remove these, and swift-openapi-generator supports
-	 * neither. A new overlap fails the test; stock_log, product_barcodes_view and
-	 * shopping_list match only their own member.
+	 * Key-based candidacy, independently of property values, for both unions.
+	 * Each member below also admits the listed entities' keys. In particular,
+	 * products_average_price has only id and product_id when prices are hidden.
+	 * A client picking the first matching member would silently lose fields.
 	 */
 	private const EXPECTED_OVERLAPS = [
-		'product_barcodes -> ProductBarcodeView',
-		'uihelper_shopping_list -> ShoppingListItem'
+		'MqttProductEntity' => [
+			'chores', 'meal_plan', 'product_barcodes', 'product_location_min_stock', 'quantity_unit_conversions',
+			'recipes', 'recipes_pos', 'shopping_list', 'stock', 'stock_log', 'uihelper_shopping_list'
+		],
+		'ProductAveragePrice' => [
+			'chores', 'meal_plan', 'mqtt_product_entities', 'product_barcodes', 'product_barcodes_view',
+			'product_location_min_stock', 'product_location_missing', 'products_last_purchased',
+			'quantity_unit_conversions', 'quantity_unit_conversions_resolved', 'recipes', 'recipes_pos',
+			'recipes_pos_resolved', 'shopping_list', 'stock', 'stock_current_locations', 'stock_log',
+			'uihelper_shopping_list'
+		],
+		'ProductBarcodeView' => [
+			'product_barcodes'
+		],
+		'ProductLastPurchased' => [
+			'stock', 'stock_log'
+		],
+		'ShoppingList' => [
+			'products'
+		],
+		'ShoppingListItem' => [
+			'uihelper_shopping_list'
+		],
+		'ShoppingLocation' => [
+			'batteries', 'chores', 'locations', 'product_groups', 'products', 'quantity_units', 'task_categories'
+		],
+		'TaskCategory' => [
+			'batteries', 'chores', 'locations', 'product_groups', 'products', 'quantity_units', 'shopping_locations'
+		],
 	];
 
-	/**
-	 * Entities whose key sets must come off a real response row rather than off the
-	 * relation's columns: the three issue #648 is about, and shopping_list, the member
-	 * uihelper_shopping_list is a superset of.
-	 *
-	 * testEveryListableEntityIsMeasuredAgainstTheUnion() below is exhaustive but falls back
-	 * to the relation's columns for an entity the fixture leaves empty. These do not fall
-	 * back, so the claim the document makes about them rests on responses.
-	 */
-	private const REAL_ROWS_REQUIRED = ['stock_log', 'product_barcodes_view', 'uihelper_shopping_list', 'shopping_list'];
+	private static function expectedOverlaps(bool $schemaNames): array
+	{
+		$pairs = [];
+		foreach (self::EXPECTED_OVERLAPS as $member => $entities)
+		{
+			foreach ($entities as $entity)
+			{
+				$pairs[] = ($schemaNames ? self::ENTITY_SCHEMAS[$entity] : $entity) . ' -> ' . $member;
+			}
+		}
+		sort($pairs);
+		return $pairs;
+	}
 
-	/**
-	 * Every listable entity, against every member of both unions - the list's items and the
-	 * single read - which is the check issue #232's fix needed and did not get.
-	 * testTheGenericEntityUnionMembersAreMutuallyExclusive() above compares the members
-	 * with each other, and that is all it can see; it cannot see the entities that have no
-	 * member and still match one.
-	 *
-	 * The key set is what a row actually carries: the response's own keys where the fixture
-	 * gives the entity a row, and the relation's columns where it does not. Both are checked
-	 * against each other wherever both exist, so the fallback is not taken on trust. The
-	 * single read attaches userfields to every entity, so its key set has that key too.
-	 *
-	 * Issue #648's requirement: each entity's own member admits it, and the only other
-	 * members an entity satisfies are EXPECTED_OVERLAPS, in either union.
-	 */
+	/** Compare every entity's real rows with the relation, its member and both unions. */
 	public function testEveryListableEntityIsMeasuredAgainstTheUnion(): void
 	{
 		$spec = self::spec();
@@ -1817,186 +1907,144 @@ class WireContractTest extends PgsqlSchemaTestCase
 
 			$answer = self::send('GET', "/api/objects/$entity");
 			self::assertSame(200, $answer['status'], "/api/objects/$entity answered {$answer['status']}");
-			$rows = json_decode($answer['body'], true, flags: JSON_THROW_ON_ERROR);
+			$rows = array_map(
+				static fn (\stdClass $row) => (array)$row,
+				json_decode($answer['body'], false, flags: JSON_THROW_ON_ERROR)
+			);
 
 			self::assertArrayHasKey($entity, $columns, "no relation named $entity");
 
-			if (count($rows) > 0)
+			self::assertNotEmpty($rows, "seed a row for $entity in seedGenericReads()");
+			$keys = array_keys($rows[0]);
+			$rowsByEntity[$entity] = $rows;
+			foreach ($rows as $index => $other)
 			{
-				$keys = array_keys($rows[0]);
-				$rowsByEntity[$entity] = $rows;
-
-				// Candidacy is read off the first row, so the others have to agree about
-				// what keys they carry - a generic read is SELECT *, and a row that
-				// disagreed would mean candidacy is a per-row question too.
-				foreach ($rows as $index => $other)
-				{
-					self::assertSame($keys, array_keys($other), "$entity row $index carries different keys");
-				}
-
-				// The fallback the empty entities use, checked against the real thing: a
-				// row's keys are its relation's columns, plus the userfields map where the
-				// entity has userfields. GET /objects/locations narrows its own select.
-				$unexpected = array_diff($keys, $columns[$entity], ['userfields']);
-				self::assertSame([], array_values($unexpected), "$entity answered keys no column explains");
-				if ($entity !== 'locations')
-				{
-					self::assertSame(
-						[],
-						array_values(array_diff($columns[$entity], $keys)),
-						"$entity has columns its response does not carry, so the column fallback overstates it"
-					);
-				}
-			}
-			else
-			{
-				$keys = $columns[$entity];
+				self::assertSame($keys, array_keys($other), "$entity row $index carries different keys");
 			}
 
+			// The location route omits the import generation for every caller.
+			$expected = $entity === 'locations' ? array_diff($columns[$entity], ['import_epoch']) : $columns[$entity];
+			self::assertEqualsCanonicalizing($expected, array_diff($keys, ['userfields']), "$entity columns differ from the response");
 			$keysByEntity[$entity] = $keys;
 		}
 
-		self::assertSame(
-			[],
-			array_values(array_diff(self::REAL_ROWS_REQUIRED, array_keys($rowsByEntity))),
-			'an entity issue #648 is about was measured off its columns rather than off a response'
-		);
-
+		self::assertEqualsCanonicalizing(array_keys($keysByEntity), array_keys(self::ENTITY_SCHEMAS));
 		foreach ([false, true] as $single)
 		{
 			$label = $single ? 'GET /objects/{entity}/{objectId}' : 'GET /objects/{entity}';
 			$members = self::unionMembers($spec, $single);
-			// LocationResolved has no single read, so it is not a member there and its
-			// entity has nothing to match.
-			$intended = self::UNION_MATCHES;
-			foreach ($intended as $entity => $names)
-			{
-				$intended[$entity] = array_values(array_intersect($names, $members));
-				if ($intended[$entity] === [])
-				{
-					unset($intended[$entity]);
-				}
-			}
+			self::assertSame(self::ENTITY_SCHEMAS, self::unionSchema($spec, $single)['x-victual-entity-schemas'], $label);
+			self::assertEqualsCanonicalizing(array_values(self::ENTITY_SCHEMAS), $members, $label);
 
-			$measured = [];
 			$incorrect = [];
 			foreach ($keysByEntity as $entity => $keys)
 			{
+				$name = self::ENTITY_SCHEMAS[$entity];
+				self::assertEqualsCanonicalizing(
+					array_diff($keys, ['userfields']),
+					array_diff(array_keys($schemas[$name]['properties']), ['userfields']),
+					"$label: $entity columns differ from $name"
+				);
 				if ($single)
 				{
 					$keys[] = 'userfields';
 				}
 
+				$matches = [];
 				foreach ($members as $member)
 				{
-					if (!self::admitsKeys($schemas[$member], $keys, $schemas))
+					if (self::admitsKeys($schemas[$member], $keys, $schemas))
 					{
-						continue;
-					}
-
-					$measured[$entity][] = $member;
-					if (!in_array($member, $intended[$entity] ?? [], true))
-					{
-						$incorrect[] = "$entity -> $member";
+						$matches[] = $member;
 					}
 				}
-			}
-
-			// Issue #648: an entity's own member is always among its candidates, and the
-			// only candidates that are not its own are the two documented overlaps.
-			$missing = [];
-			foreach ($intended as $entity => $names)
-			{
-				foreach ($names as $name)
+				self::assertContains($name, $matches, "$label: $entity must match $name");
+				foreach (array_diff($matches, [$name]) as $other)
 				{
-					if (!in_array($name, $measured[$entity] ?? [], true))
-					{
-						$missing[] = "$entity -> $name";
-					}
+					$incorrect[] = "$entity -> $other";
 				}
+				// A client that still chooses the first match should not drop fields.
+				// ShoppingLocation and TaskCategory have identical columns.
+				self::assertEqualsCanonicalizing(
+					array_keys($schemas[$name]['properties']),
+					array_keys($schemas[$matches[0]]['properties']),
+					"$label: $entity loses fields when decoded as $matches[0]"
+				);
 			}
-			self::assertSame([], $missing, "$label: entities whose own member does not admit them: " . implode(', ', $missing));
+
 			sort($incorrect);
-			self::assertSame(self::EXPECTED_OVERLAPS, $incorrect, "$label: entities that match a member that is not theirs");
-
-			foreach (['stock_log', 'product_barcodes_view', 'shopping_list'] as $exclusive)
-			{
-				self::assertSame(self::UNION_MATCHES[$exclusive], $measured[$exclusive], "$label: $exclusive matches only its own member");
-			}
-
-			// The map a client decodes by names the entity's own member, for exactly the
-			// entities that have one, and each is a member of this union.
-			self::assertSame(
-				array_map(fn (array $names) => $names[0], $intended),
-				self::unionSchema($spec, $single)['x-victual-entity-schemas'],
-				"$label: x-victual-entity-schemas"
-			);
-			foreach (self::unionSchema($spec, $single)['x-victual-entity-schemas'] as $entity => $name)
-			{
-				self::assertContains($name, $members, "$label: $entity maps to a schema that is not a member");
-			}
-
-			// Nothing that has no member matches one.
-			self::assertSame([], array_values(array_diff(array_keys($measured), array_keys($intended))), $label);
+			self::assertSame(self::expectedOverlaps(false), $incorrect, "$label: entities that match a member that is not theirs");
 		}
 
 		$failures = [];
 		foreach ($rowsByEntity as $entity => $rows)
 		{
-			foreach (self::UNION_MATCHES[$entity] ?? [] as $member)
+			$member = self::ENTITY_SCHEMAS[$entity];
+			foreach ($rows as $index => $row)
 			{
-				foreach ($rows as $index => $row)
+				foreach (self::validateAgainstMember($row, $member) as $reason)
 				{
-					foreach (self::validateAgainstMember($row, $member) as $reason)
-					{
-						$failures[] = "$entity row $index against $member: $reason";
-					}
+					$failures[] = "$entity row $index against $member: $reason";
 				}
 			}
 		}
 		self::assertSame([], $failures, implode("\n", $failures));
 	}
 
-	/**
-	 * The single read answers every entity the single union maps to a member, and what it
-	 * answers - userfields included - validates against that member. An entity the fixture
-	 * leaves empty is skipped, except those REAL_ROWS_REQUIRED names.
-	 */
+	/** A caller without a field permission still gets a valid row when that key is absent. */
+	public function testGenericReadsAllowFieldRedactions(): void
+	{
+		$schemas = self::spec()['components']['schemas'];
+		$fields = self::$db->query("SELECT entity, field, permission_name FROM permission_fields WHERE field <> '*'");
+		foreach ($fields->fetchAll(PDO::FETCH_ASSOC) as $policy)
+		{
+			$name = self::ENTITY_SCHEMAS[$policy['entity']] ?? null;
+			if ($name === null)
+			{
+				continue;
+			}
+			$field = $policy['field'];
+			self::assertSame($policy['permission_name'], $schemas[$name]['properties'][$field]['x-visibility'] ?? null, "$name.$field");
+			self::assertNotContains($field, self::requiredKeys($schemas[$name], $schemas), "$name.$field");
+		}
+	}
+
+	/** Validate a single read from every entity, including views with placeholder ids. */
 	public function testTheSingleReadOfEveryMappedEntityValidatesAgainstItsMember(): void
 	{
-		$map = self::unionSchema(self::spec(), true)['x-victual-entity-schemas'];
+		$single = self::unionSchema(self::spec(), true);
+		self::assertContains('userfields', $single['required']);
+		self::assertSame('object', $single['properties']['userfields']['type']);
+		$map = $single['x-victual-entity-schemas'];
 		self::assertNotSame([], $map);
 
 		$failures = [];
-		$checked = [];
 		foreach ($map as $entity => $member)
 		{
 			$rows = self::get("/api/objects/$entity");
-			if ($rows === [])
-			{
-				self::assertNotContains($entity, self::REAL_ROWS_REQUIRED, "the fixture leaves $entity empty");
-				continue;
-			}
+			self::assertNotEmpty($rows, "seed a row for $entity in seedGenericReads()");
 
-			$answer = self::send('GET', "/api/objects/$entity/{$rows[0]['id']}");
-			self::assertSame(200, $answer['status'], "/api/objects/$entity/{$rows[0]['id']} answered {$answer['status']}");
+			$id = $rows[0][$entity === 'label_printer_status' ? 'printer_id' : 'id'];
+			$answer = self::send('GET', "/api/objects/$entity/$id");
+			self::assertSame(200, $answer['status'], "/api/objects/$entity/$id answered {$answer['status']}");
 			$body = json_decode($answer['body'], false, flags: JSON_THROW_ON_ERROR);
-			$checked[] = $entity;
+			self::assertInstanceOf(\stdClass::class, $body->userfields);
+			self::assertEqualsCanonicalizing(
+				array_keys(self::spec()['components']['schemas'][$member]['properties']),
+				array_keys((array)$body),
+				"$entity/$id keys differ from $member"
+			);
 
 			foreach (self::validateAgainstMember($body, $member) as $error)
 			{
-				$failures[] = "$entity/{$rows[0]['id']} against $member: $error";
+				$failures[] = "$entity/$id against $member: $error";
 			}
 		}
-		self::assertSame([], array_values(array_diff(self::REAL_ROWS_REQUIRED, $checked)));
 		self::assertSame([], $failures, implode("\n", $failures));
 	}
 
 	/**
-	 * The member names of the GET /objects/{entity} union (the list's `items.anyOf`) or of
-	 * the GET /objects/{entity}/{objectId} union, in document order.
-	 *
-	 * @return string[]
+	 * The row schema of a generic read, including its entity-to-member mapping.
 	 */
 	private static function unionSchema(array $spec, bool $single): array
 	{
@@ -2010,11 +2058,9 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 */
 	private static function unionMembers(array $spec, bool $single): array
 	{
-		$schema = $spec['paths'][$single ? '/objects/{entity}/{objectId}' : '/objects/{entity}']['get']['responses']['200']['content']['application/json']['schema'];
-
 		return array_map(
 			fn (array $ref) => substr($ref['$ref'], strlen('#/components/schemas/')),
-			($single ? $schema : $schema['items'])['anyOf']
+			self::unionSchema($spec, $single)['anyOf']
 		);
 	}
 
@@ -2217,7 +2263,12 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 */
 	public function testResponseColumnNullabilityMatchesTheMigratedSchema(): void
 	{
-		$statement = self::$db->prepare('SELECT table_name, column_name, is_nullable FROM information_schema.columns WHERE table_schema = ?');
+		// PostgreSQL reports every view column nullable, even a literal 1 AS id.
+		$statement = self::$db->prepare(
+			'SELECT table_name, column_name, is_nullable FROM information_schema.columns '
+			. 'JOIN information_schema.tables USING (table_schema, table_name) '
+			. "WHERE table_schema = ? AND table_type = 'BASE TABLE'"
+		);
 		$statement->execute([self::Schema()]);
 		$columns = [];
 		foreach ($statement->fetchAll(PDO::FETCH_ASSOC) as $column)
@@ -2225,8 +2276,12 @@ class WireContractTest extends PgsqlSchemaTestCase
 			$columns[$column['table_name']][$column['column_name']] = $column['is_nullable'] === 'YES';
 		}
 		$failures = [];
-		foreach (self::COLUMN_SCHEMAS as $schema => $table)
+		foreach (self::COLUMN_SCHEMAS + array_flip(self::ENTITY_SCHEMAS) as $schema => $table)
 		{
+			if (!isset($columns[$table]))
+			{
+				continue;
+			}
 			foreach (self::spec()['components']['schemas'][$schema]['properties'] as $name => $property)
 			{
 				if (!array_key_exists($name, $columns[$table]) || !isset($property['type']))
@@ -2612,11 +2667,6 @@ class WireContractTest extends PgsqlSchemaTestCase
 	 *                 reference is a property lookup rather than a `$ref` and no walk over
 	 *                 the JSON can see it. Proven by
 	 *                 testTheRuntimeVocabulariesAreReadByTheApplication().
-	 *   'served:x'  - `GET /objects/x` answers rows of exactly this shape today. The schema
-	 *                 is simply not one of the ten members of that route's undiscriminated
-	 *                 union, which the union's own description states is deliberate: an
-	 *                 entity with no member is "undocumented rather than absent". Proven by
-	 *                 testTheServedSchemasAreAnsweredByTheGenericEntityRoute().
 	 *   'dev-only'  - the application renders this body, but only in `dev`. Proven by
 	 *                 testServerErrorsUseProductionAndDevelopmentShapes().
 	 *
@@ -2630,10 +2680,7 @@ class WireContractTest extends PgsqlSchemaTestCase
 		'ExposedEntityNoDelete' => 'runtime',
 		'ExposedEntityNoEdit' => 'runtime',
 		'ExposedEntityNoListing' => 'runtime',
-		'ProductGroupResolved' => 'served:product_groups_resolved',
-		'StorageClass' => 'served:storage_classes',
-		'StringEnumTemplate' => 'runtime',
-		'Task' => 'served:tasks'
+		'StringEnumTemplate' => 'runtime'
 	];
 
 	/**
@@ -2757,69 +2804,27 @@ class WireContractTest extends PgsqlSchemaTestCase
 		self::assertSame(200, $allowed['status'], "the same caller writing an ungated entity was answered {$allowed['status']}: {$allowed['body']}");
 	}
 
-	/**
-	 * The three schemas that describe rows `GET /objects/{entity}` answers today and that
-	 * are simply not members of its union.
-	 *
-	 * Checked against a real response rather than against the relation's columns, and in
-	 * both directions: every property the schema declares is a key the row carries, and
-	 * every key the row carries is a property the schema declares. That is the claim a
-	 * reader of UNREFERENCED_SCHEMAS would otherwise have to take on trust, and it is the
-	 * one that would quietly stop being true if a column were added to one of these
-	 * relations without the schema following it.
-	 *
-	 * `userfields` is excused in both forms, for two different reasons. The generic list
-	 * does not attach the userfields map at all, so a schema that documents it - `Task` and
-	 * `StorageClass` do, being base tables - is not contradicted by a list row without it.
-	 * The single-object read attaches it to *every* entity, views included, so
-	 * `ProductGroupResolved` carries a key it does not document. That is the convention the
-	 * document already follows everywhere - `LocationResolved` and
-	 * `ProductSubstitutionResolved` omit `userfields` too, and both are union members - so
-	 * it is a question about the single read's shape rather than about this table, and
-	 * deciding it here would change two schemas issue #232 pinned.
-	 */
-	public function testTheServedSchemasAreAnsweredByTheGenericEntityRoute(): void
+	/** A list can carry numeric field names as array indices. A single read always casts the map to an object. */
+	public function testNumericUserfieldsValidateOnBothGenericReads(): void
 	{
-		$schemas = self::spec()['components']['schemas'];
-
-		foreach (self::UNREFERENCED_SCHEMAS as $schema => $kind)
+		self::$db->exec("INSERT INTO userfields (id, entity, name, caption, type) VALUES (9551, 'locations', '0', 'First', 'text')");
+		try
 		{
-			if (!str_starts_with($kind, 'served:'))
-			{
-				continue;
-			}
+			$list = self::send('GET', '/api/objects/locations');
+			self::assertSame(200, $list['status']);
+			$row = json_decode($list['body'], false, flags: JSON_THROW_ON_ERROR)[0];
+			self::assertSame([null], $row->userfields);
+			self::assertSame([], self::validateAgainstMember($row, 'Location'));
 
-			$entity = substr($kind, strlen('served:'));
-			$documented = array_keys($schemas[$schema]['properties']);
-
-			$answer = self::send('GET', "/api/objects/$entity");
-			self::assertSame(200, $answer['status'], "/api/objects/$entity answered {$answer['status']}");
-			$rows = json_decode($answer['body'], true, flags: JSON_THROW_ON_ERROR);
-			self::assertNotSame([], $rows, "the fixture leaves $entity empty, so nothing here is measured off a response");
-
-			$keys = array_keys($rows[0]);
-			self::assertSame([], array_values(array_diff($keys, $documented)), "$entity answered keys $schema does not document");
-			self::assertSame(
-				[],
-				array_values(array_diff($documented, $keys, ['userfields'])),
-				"$schema documents properties a row of $entity does not carry"
-			);
-
-			// The single-object read, where userfields is attached and the schema is exact.
-			$single = self::send('GET', "/api/objects/$entity/{$rows[0]['id']}");
-			self::assertSame(200, $single['status'], "/api/objects/$entity/{$rows[0]['id']} answered {$single['status']}");
-			$row = json_decode($single['body'], true, flags: JSON_THROW_ON_ERROR);
-
-			if (in_array('userfields', $documented, true))
-			{
-				self::assertArrayHasKey('userfields', $row, "$schema documents userfields and the single read does not carry it");
-			}
-
-			self::assertSame(
-				[],
-				array_values(array_diff(array_keys($row), $documented, ['userfields'])),
-				"$entity/{id} answered keys $schema does not document"
-			);
+			$one = self::send('GET', "/api/objects/locations/$row->id");
+			self::assertSame(200, $one['status']);
+			$body = json_decode($one['body'], false, flags: JSON_THROW_ON_ERROR);
+			self::assertInstanceOf(\stdClass::class, $body->userfields);
+			self::assertSame([], self::validateAgainstMember($body, 'Location'));
+		}
+		finally
+		{
+			self::$db->exec('DELETE FROM userfields WHERE id = 9551');
 		}
 	}
 

@@ -107,13 +107,8 @@ class ObjectRoundTripTest extends PgsqlSchemaTestCase
 	}
 
 	/**
-	 * Validates $body against a schema that carries no $ref of its own, either a named
-	 * component (components/schemas/$componentOrNull) or, when $componentOrNull is null, the
-	 * inline schema at paths[$path][$method].responses[$status].content['application/json'].
-	 * Mirrors WireContractTest::validateAgainstMember() - allowDefaults off for the same
-	 * reason - minus the union-candidate bookkeeping this file has no use for. Every schema
-	 * used from this class was confirmed $ref-free (StockEntry, Product, Error400 and the two
-	 * inline created_object_id response schemas), so no resolver is needed for either form.
+	 * Keep the components in scope for nested references such as Product.userfields.
+	 * Disable defaults so validation cannot change the body that the test sends back.
 	 */
 	private static function assertMatchesSchema($body, string $what, ?string $component = null, ?string $path = null, ?string $method = null, ?string $status = null): void
 	{
@@ -126,7 +121,7 @@ class ObjectRoundTripTest extends PgsqlSchemaTestCase
 
 		$result = $validator->validate(
 			json_decode(json_encode($body), false),
-			json_decode(json_encode($schema), false)
+			(object)['components' => self::spec()->components, 'allOf' => [$schema]]
 		);
 
 		if ($result->isValid())
