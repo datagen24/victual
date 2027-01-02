@@ -24,7 +24,7 @@ implemented; outstanding verification and follow-up work are listed separately. 
 |---|---|---|---|
 | — | [PostgreSQL support](../../db/pgsql/README.md) | Landed | SQLite runtime retirement remains. |
 | 01 | [Database file storage](landed/01-file-storage.md) | Landed | PostgreSQL; migration 0258. |
-| 02 | [MCP endpoint](02-mcp-endpoint.md) | Read-only v1 delivered, [issue 86](https://github.com/datagen24/victual/issues/86) open pending write tools | Wave 5, gates cleared. Read the [interface spec](../mcp-interface-spec.md) and `mcp/README.md`, the authority on the sidecar's own status. All six read tools (`mcp/src/tools/`) shipped 2026-09-19 (`f9b797d6`, `62381df2`); Victual's auth seam ([issue 208](https://github.com/datagen24/victual/issues/208): `API_KEY_TYPE_MCP`, `read_only` flag, `GET /api/user/capabilities`) closed the same day (`4b9c0d1e`). [Issue 209](https://github.com/datagen24/victual/issues/209)'s three write tools were built 2026-10-08, off by default; no real-client check yet (plan 02 Q2). |
+| 02 | [MCP endpoint](02-mcp-endpoint.md) | Eleven read tools and fifteen optional writes implemented | The [sidecar](../../mcp/README.md) supports MCP keys and delegated OAuth. See the [verification record](02-mcp-endpoint.md#executed) for [issue 86](https://github.com/datagen24/victual/issues/86). |
 | 03 | [Category minimum stock](landed/03-category-min-stock.md) | Landed | Wave 3b; PostgreSQL; migration 0268. Note-only shopping list row (Q1) remains a follow-up. **The nested `parent_product_group_id` follow-on is [30](landed/30-nested-product-groups.md)'s**, landed 2026-09-15; whether a parent group's minimum rolls up to descendant groups is that plan's own Q1, still unanswered, and touches `product_groups_missing`, which this plan shipped and 30's suite phase confirms is unaffected. |
 | 04 | [Seed datasets](04-seed-datasets.md) | Draft, unscheduled | Importer when needed; dataset curation is ongoing. |
 | 05 | [Store shopping lists](05-store-shopping-lists.md) | **Part A and part C's columns landed 2026-09-18**, [issue 85](https://github.com/datagen24/victual/issues/85); C's routing not implemented, [issue 625](https://github.com/datagen24/victual/issues/625) | `migrations/0286.pgsql.sql` — three nullable columns, `Product` OpenAPI schema and the response-contract snapshot regenerated in the same change per [ADR-0024](../adr/0024-the-fork-writes-its-own-clients.md) decision 1; new tier 1 test `tests/Pgsql/ShoppingListStoresTest.php` (`run-tests.sh shopliststores`). `products_view`/`shopping_lists_view` deliberately not re-issued — see [Executed](05-store-shopping-lists.md#executed) for why. Part B still waits on usage. |
@@ -127,8 +127,6 @@ Unscheduled work:
 - RFID tags, drawer readers and crib stations for the tool crib, including a check-out
   credential for children without phones: an idea for a future research plan, with no plan
   file yet. [Plan 45](45-lending-and-custody.md#scanning) records the constraints it inherits.
-- MCP writes, after read-only use is proven
-  ([issue 209](https://github.com/datagen24/victual/issues/209)).
 - 05 B, if shopping trips justify it.
 - 04's importer and datasets.
 - Plans 23 and 14 piece 2 have landed, and plan 22 shipped in [0.5.0](../releases/0.5.0.md).

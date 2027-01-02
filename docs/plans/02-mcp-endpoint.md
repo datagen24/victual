@@ -252,3 +252,77 @@ to `/objects/api_keys` consumers, of which there are none outside this fork.
 Medium, dominated by Q1 and Q6 rather than by the code. Read-only tools over the existing
 services are straightforward once the transport and auth are settled; the tool registry and
 permission wiring is a day or two beyond that.
+
+## Executed
+
+Victual ships the [MCP sidecar](../../mcp/README.md) as a separate Deployment.
+It calls the REST API with an MCP key or a token exchanged for the user.
+The default tool set contains eleven reads. Operators can enable fifteen
+writes. The [earlier deployment](https://github.com/datagen24/victual/pull/661)
+covered the household cluster. The checks below used disposable data.
+
+### Verification on 2027-01-02
+
+The [issue 86](https://github.com/datagen24/victual/issues/86) checks used
+Victual and the compiled sidecar at `1ea8b148`, with PostgreSQL 16.
+The test changes in [PR 1451](https://github.com/datagen24/victual/pull/1451)
+leave the application unchanged.
+
+- Run `npm ci` and `npm test` in `mcp/` on a full checkout. All 167 tests
+  passed. Twelve replay the original six reads against two REST snapshots.
+  The snapshots record shapes. The tests supply example values with matching
+  identifiers. Removing the stock product name from a copy of the restricted
+  snapshot failed the corresponding test.
+- Run [parity mcp](../../.devtools/parity/README.md) against a populated
+  stack with `MCP_ENABLED_TOOLS=all-read`. The original harness failed two
+  checks because it expected six tools for the administrator and four for
+  `STOCK_VIEW`. The revised harness passed all 24 checks. The administrator
+  saw eleven tools. The limited user saw nine, then five after replacing
+  `STOCK_VIEW` with three leaves. Removing `QUANTITY_UNITS_READ` left only
+  `missing_products`. The existing key received a 403 for `stock_overview`.
+- Run the [Inspector probe](https://github.com/datagen24/victual/pull/1450)
+  with MCP Inspector 2.22.0 and all tool groups enabled. A read-only MCP
+  key listed eleven tools. The six original reads returned valid structures.
+  The write failed and created no location. A separate SDK check of discovery,
+  listing and those six calls found `resultType: complete` and the server
+  identity in all eight responses on `2026-07-28`.
+
+### Claude Code with a model
+
+Claude Code 2.1.332 used an administrator's read-only MCP key on the same
+disposable stack. The test added three pieces of rice due in two days and
+a risotto recipe requiring one piece. Each question ran in a separate
+`claude -p` invocation with `--strict-mcp-config`, one HTTP server, and
+only the two tools below. The prompt asked for names and details in one
+sentence. Use `--verbose` with
+`--output-format stream-json` to see the tool result and usage. Keep the configuration and transcripts private.
+
+| Question | Tool | Answer checked | Tool result bytes | Output tokens |
+|---|---|---|---:|---:|
+| What is expiring this week? | `expiring_soon` with seven days | MCP86 Rice, three pieces due January 4 | 122 | 161 |
+| What can I cook tonight? | `recipes_i_can_cook` | MCP86 Risotto, no missing ingredients | 100 | 110 |
+
+Output tokens cover the whole invocation. The client reported a combined
+cost of about USD 0.057. The fixture is too small to justify changing the
+default limits. The Live Keycloak job uses Claude Code with a model stub
+to check delivery of the names without requiring a model account.
+
+### Live Keycloak
+
+[Live Keycloak on master](https://github.com/datagen24/victual/actions/runs/53313253841)
+passed at `1ea8b148` on 2027-01-02. The run covered 84 realm checks, 35
+sidecar checks, 19 browser checks, 15 cluster checks and four workload
+revocation checks. The Keycloak image matched all 123 recorded outcomes.
+The cluster ran on one kind node. The failover test simulated a network
+partition. It did not exercise a physical node failure.
+
+To repeat the additional checks, run the Live Keycloak workflow on a
+revision containing [PR 1450](https://github.com/datagen24/victual/pull/1450).
+On 2027-01-02 at `f6e3490c`, the
+[application job](https://github.com/datagen24/victual/actions/runs/53314098295/job/165111381152)
+passed the Inspector and Claude Code checks. The
+[cluster job](https://github.com/datagen24/victual/actions/runs/53314098295/job/165111381133)
+ran 12 rounds on each protocol revision, `2026-07-28` and `2025-11-25`. It used fresh
+connections through a Service without session affinity. Both replicas
+handled denied calls, 15 on one pod and nine on the other. Neither logged
+a key. Removing the scoped key's only grant left the full key working.
