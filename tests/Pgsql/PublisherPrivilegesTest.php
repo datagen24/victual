@@ -81,6 +81,7 @@ class PublisherPrivilegesTest extends TestCase
 
 		foreach ([
 			['SELECT ON public.stock', $publisher],
+			['SELECT ON information_schema.sql_parts', 'PUBLIC'],
 			['SELECT (price) ON public.stock', 'PUBLIC'],
 			['UPDATE (object_id) ON public.mqtt_published_entities', $publisher],
 			['SELECT ON public.mqtt_state_products', 'PUBLIC'],
@@ -94,6 +95,17 @@ class PublisherPrivilegesTest extends TestCase
 		] as [$extra, $recipient])
 		{
 			yield "extra $extra to $recipient" => ["GRANT $extra TO $recipient", "REVOKE $extra FROM $recipient"];
+		}
+
+		// pg_available_extensions is a read-only view. The test changes its ACL without writing it.
+		// pg_stat_reset() has restricted EXECUTE at initdb and is never invoked here.
+		foreach (['UPDATE ON pg_catalog.pg_available_extensions', 'UPDATE (comment) ON pg_catalog.pg_available_extensions',
+			'EXECUTE ON FUNCTION pg_catalog.pg_stat_reset()'] as $privilege)
+		{
+			foreach ([$publisher, 'PUBLIC'] as $recipient)
+			{
+				yield "$privilege for $recipient" => ["GRANT $privilege TO $recipient", "REVOKE $privilege FROM $recipient"];
+			}
 		}
 
 		foreach (['SELECT ON public.mqtt_state_products', 'CONNECT ON DATABASE {{database}}', 'USAGE ON SCHEMA public'] as $privilege)
@@ -128,19 +140,20 @@ class PublisherPrivilegesTest extends TestCase
 		$admin = self::$Database->AsAdmin();
 		$expand = static fn (string $sql): string => self::$Database->Roles->Substitute(str_replace('{{database}}', self::$Database->Name, $sql));
 		$admin->exec($expand($drift));
+		$refusal = null;
 		try
 		{
 			PublisherPrivileges::Check($publisher, self::$Database->Roles);
-			self::fail('Publication accepted a changed privilege.');
 		}
 		catch (RuntimeException $exception)
 		{
-			// A failed catalog query (PDOException) must not satisfy a refusal assertion.
-			self::assertSame(RuntimeException::class, $exception::class);
+			$refusal = $exception::class;
 		}
 		finally
 		{
 			$admin->exec($expand($restore));
 		}
+		// A failed catalog query (PDOException) must not satisfy a refusal assertion.
+		self::assertSame(RuntimeException::class, $refusal, 'The publisher check must refuse the changed privilege.');
 	}
 }

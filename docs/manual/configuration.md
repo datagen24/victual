@@ -262,9 +262,16 @@ Finer-grained than the flags above; each narrows one already-enabled feature.
 Off by default — see [Home Assistant and MQTT](operator/home-assistant-mqtt.md) for what
 gets published and why each of these exists.
 
+The Job and request-end publisher still use the application connection.
+The three `MQTT_DB_*` settings prepare the [dedicated publisher session](../adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md).
+Setting them does not switch either publisher yet.
+
 | Setting | Default | Notes |
 |---|---|---|
 | `MQTT_ENABLED` | `false` | Master switch. The remaining settings are validated only when this is true. |
+| `MQTT_DB_HOST` | *(empty)* | PostgreSQL host for the dedicated publisher session. Use a direct connection or a session pool so the same backend holds the publication lock across transactions. |
+| `MQTT_DB_PORT` | `5432` | PostgreSQL port for that session. The session shares `DB_NAME` and `DB_SSLMODE` with the application. |
+| `MQTT_DB_PASSWORD` | *(empty)* | Password for the `mqtt_publisher` role selected by `DB_ROLE_PREFIX` or `DB_ROLE_MQTT_PUBLISHER`. The dedicated session has no fallback to the application password. |
 | `MQTT_HOST` | *(empty)* | Broker hostname or IP. Required when enabled. |
 | `MQTT_PORT` | `1883` | `8883` is the usual port when `MQTT_TLS` is true. |
 | `MQTT_USERNAME` | *(empty)* | Leave empty for an anonymous broker. |

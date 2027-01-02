@@ -101,6 +101,15 @@ check_publisher_provisioning() (
 		"GRANT \"${prefix}catalog_owner\" TO \"$publisher\"" "REVOKE \"${prefix}catalog_owner\" FROM \"$publisher\""
 	check_privilege_refusal 'schema creation' \
 		"GRANT CREATE ON SCHEMA probes TO \"$publisher\"" "REVOKE CREATE ON SCHEMA probes FROM \"$publisher\""
+	check_privilege_refusal 'a direct catalog grant' \
+		"GRANT UPDATE ON pg_catalog.pg_available_extensions TO \"$publisher\"" \
+		"REVOKE UPDATE ON pg_catalog.pg_available_extensions FROM \"$publisher\""
+	check_privilege_refusal 'a catalog column grant through PUBLIC' \
+		'GRANT UPDATE (comment) ON pg_catalog.pg_available_extensions TO PUBLIC' \
+		'REVOKE UPDATE (comment) ON pg_catalog.pg_available_extensions FROM PUBLIC'
+	check_privilege_refusal 'a restricted catalog function through PUBLIC' \
+		'GRANT EXECUTE ON FUNCTION pg_catalog.pg_stat_reset() TO PUBLIC' \
+		'REVOKE EXECUTE ON FUNCTION pg_catalog.pg_stat_reset() FROM PUBLIC'
 	check_privilege_refusal 'a column read through PUBLIC' \
 		'GRANT SELECT (price) ON probes.stock TO PUBLIC' 'REVOKE SELECT (price) ON probes.stock FROM PUBLIC'
 	check_privilege_refusal 'a direct table privilege' \

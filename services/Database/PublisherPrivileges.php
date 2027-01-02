@@ -21,6 +21,45 @@ class PublisherPrivileges
 			), publisher AS (
 				SELECT r.* FROM bindings b JOIN pg_roles r ON r.oid = b.oid
 				WHERE b.purpose = 'mqtt_publisher' AND r.rolname = session_user AND r.rolname = current_user
+			), system_schemas AS (
+				SELECT n.oid FROM pg_namespace n, publisher r
+				WHERE (n.nspname = 'information_schema' OR starts_with(n.nspname, 'pg_'))
+					AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+			), system_relations AS (
+				SELECT c.oid, c.relowner, c.relkind, c.relacl FROM pg_class c JOIN system_schemas s ON s.oid = c.relnamespace
+				WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+			), system_acls(classoid, objoid, objsubid, acl, acltype, owner_oid, invoker) AS (
+				SELECT 'pg_class'::regclass, c.oid, 0, c.relacl, (CASE WHEN c.relkind = 'S' THEN 's' ELSE 'r' END)::"char",
+					c.relowner, false FROM system_relations c
+				UNION ALL
+				SELECT 'pg_class'::regclass, c.oid, t.attnum, t.attacl, 'c', c.relowner, false
+				FROM system_relations c JOIN pg_attribute t ON t.attrelid = c.oid WHERE t.attacl IS NOT NULL AND NOT t.attisdropped
+				UNION ALL
+				SELECT 'pg_proc'::regclass, p.oid, 0, p.proacl, 'f', p.proowner, NOT p.prosecdef
+				FROM pg_proc p JOIN system_schemas s ON s.oid = p.pronamespace
+			), public_metadata AS (
+				-- PostgreSQL 15 and 16 install information_schema after recording pg_init_privs.
+				-- Its public views and three SQL reference tables start with PUBLIC SELECT.
+				SELECT oid FROM pg_class WHERE relnamespace = 'information_schema'::regnamespace AND oid < 16384
+					AND ((relkind = 'v' AND NOT starts_with(relname, '_') AND relname <> 'transforms')
+						OR (relkind = 'r' AND relname IN ('sql_features', 'sql_implementation_info', 'sql_sizing')))
+			), catalog_privilege_drift AS (
+				SELECT 1 FROM system_acls o
+				LEFT JOIN pg_init_privs i USING (classoid, objoid, objsubid)
+				CROSS JOIN LATERAL aclexplode(coalesce(o.acl, acldefault(o.acltype, o.owner_oid))) a, publisher r
+				-- initdb assigns OIDs below FirstNormalObjectId (16384). pg_init_privs records only
+				-- non-default initial ACLs. An object installed later needs its own extension check.
+				WHERE (o.objoid >= 16384 OR o.acl IS DISTINCT FROM i.initprivs)
+					AND NOT (a.grantee = 0 AND a.privilege_type = 'SELECT' AND NOT a.is_grantable
+						AND o.classoid = 'pg_class'::regclass AND o.objsubid = 0 AND o.objoid IN (SELECT oid FROM public_metadata))
+					AND (a.grantee = r.oid OR (a.grantee = 0 AND (
+						(o.objoid >= 16384 AND NOT (o.invoker AND EXISTS (
+							SELECT FROM pg_depend d WHERE d.classid = o.classoid AND d.objid = o.objoid AND d.deptype = 'e')))
+						OR NOT EXISTS (
+							SELECT FROM aclexplode(coalesce(i.initprivs, acldefault(o.acltype, o.owner_oid))) baseline
+							WHERE baseline.grantee = 0 AND baseline.privilege_type = a.privilege_type
+								AND (baseline.is_grantable OR NOT a.is_grantable))
+					)))
 			), reachable AS (
 				SELECT n.oid, n.nspname FROM pg_namespace n, publisher r
 				WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT starts_with(n.nspname, 'pg_')
@@ -88,6 +127,7 @@ class PublisherPrivileges
 			)
 			SELECT 1 FROM publisher r
 			WHERE r.rolcanlogin AND NOT (r.rolsuper OR r.rolinherit OR r.rolcreatedb OR r.rolcreaterole OR r.rolreplication OR r.rolbypassrls)
+				AND NOT EXISTS (SELECT FROM catalog_privilege_drift)
 				AND NOT EXISTS (SELECT FROM pg_auth_members m WHERE m.member = r.oid)
 				AND NOT EXISTS (SELECT FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o')
 				AND NOT EXISTS (SELECT FROM pg_namespace n WHERE has_schema_privilege(r.oid, n.oid, 'CREATE, USAGE WITH GRANT OPTION'))
