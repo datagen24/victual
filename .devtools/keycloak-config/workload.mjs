@@ -117,7 +117,10 @@ try {
     method: "PUT", headers: { authorization: "Bearer " + await issue(disabler), "content-type": "application/json" },
     body: JSON.stringify({ enabled: true }),
   });
-  if (refused.status !== 403) throw new Error("Renderer access");
+  if (refused.status !== 403) {
+    stage += ` (expected HTTP 403, got ${refused.status})`;
+    throw new Error("Renderer access");
+  }
   console.log("pass  W1  Keycloak refused the disabler permission to update the renderer");
 
   stage = "bind the worker through the Victual API";

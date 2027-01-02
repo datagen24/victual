@@ -31,7 +31,7 @@ Needs Java 21, Node.js 22, PostgreSQL 16's server binaries (`PGBIN`, default
 
 ```sh
 cd .devtools/keycloak-config
-./run.sh up                  # Keycloak 26.8.1 (tarball, checksum pinned) on PostgreSQL 16, 127.0.0.1:8180
+./run.sh up                  # Keycloak 26.8.4 (tarball, checksum pinned) on PostgreSQL 16, 127.0.0.1:8180
 node test.mjs                # every phase, about 4 minutes; prints the table, writes results/
 node test.mjs --no-import    # without phase I, which stops and restarts Keycloak; about 1 minute
 ./run.sh down                # stops both and deletes .work/ except the downloaded tarball

@@ -6,7 +6,8 @@
 #   ./run.sh ha-down    stop the replicas and drop their database
 set -euo pipefail
 cd "$(dirname "$0")"
-CFG=$PWD/../../keycloak-config; W=$(cd "$CFG/.work" && pwd); DIST=$W/keycloak-26.8.1; HA=$W/ha
+CFG=$PWD/../../keycloak-config; W=$(cd "$CFG/.work" && pwd); HA=$W/ha
+DIST=$W/keycloak-$(node -p 'require("../../../deploy/keycloak/realm.json").keycloakVersion')
 # shellcheck source=/dev/null
 . "$W/secrets.env"
 export KC_DB=postgres KC_DB_USERNAME=keycloak KC_DB_PASSWORD=$PG_PASS \

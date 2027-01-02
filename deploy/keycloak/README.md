@@ -7,7 +7,7 @@ accepted; [ADR-0058](../../docs/adr/0058-upstream-identity-providers-federate-in
 Proposed). [Plan 43](../../docs/plans/43-keycloak-realm-configuration.md) records why the
 configuration is applied this way, the alternatives, and the test results.
 
-Pinned to **Keycloak 26.8.1**. The reconciler refuses another server version unless it is run
+Pinned to **Keycloak 26.8.4**. The reconciler refuses another server version unless it is run
 with `--allow-version-mismatch`.
 
 ## What is here
@@ -140,6 +140,9 @@ dedicated client, a projected assertion and no interactive grants.
    reconciler preserves their disabled state. The separate client
    `victual-workload-disabler` accepts only its own service account assertion.
    It has no realm management roles and no Victual API audience.
+   Configuration version 9 assigns the built-in `kc-admin-api` scope to the
+   disabler and the session poller. Keycloak checks this scope and the Admin
+   REST audience before checking the client's permissions.
 2. In the Victual realm, enable
    [fine-grained admin permissions](https://www.keycloak.org/docs/latest/server_admin/index.html#_fine_grain_permissions).
    Create a user policy that selects only the service account user of
@@ -284,6 +287,11 @@ and recipe, on the MCP sidecar's Node. The Job is off by default. Turn it on for
      --from-literal=VICTUAL_REGISTRATION_KEY="$(openssl rand -hex 32)"
    ```
 
+   If you supply `KEYCLOAK_ADMIN_CLIENT_ID`, assign the built-in `kc-admin-api`
+   scope as a default on that client in its authentication realm before running
+   the Job. Without it, [Keycloak refuses Admin REST requests](https://www.keycloak.org/docs/latest/upgrading/index.html)
+   with HTTP 401 even when the client has the required roles.
+
    The admin Secret may hold `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` instead.
    `VICTUAL_REGISTRATION_KEY` is for Victual itself, which lets apps register when it is there.
    Add `ENTRA_CLIENT_SECRET` to the realm Secret when `keycloakSetup.entra.tenantId` is set.
@@ -364,6 +372,11 @@ through a port-forward. Set `adminUrl: http://localhost:8180` in the Keycloak va
 `kubectl -n victual port-forward svc/keycloak 8180:8080` and open `http://localhost:8180/admin`.
 
 ### Upgrade Keycloak
+
+Keycloak 26.8.4 includes [authentication and consent fixes](https://github.com/keycloak/keycloak/releases/tag/26.8.4).
+Its OpenTelemetry library still has a [trace header parsing issue](https://github.com/advisories/GHSA-ccrj-gw8r-854m).
+The Victual image disables the OpenTelemetry feature at build time. If you run your own Keycloak,
+keep tracing off until its OpenTelemetry Java API is at least 1.67.0.
 
 The realm configuration is pinned to one Keycloak version, and the reconciler refuses another. A
 release that raises it raises the chart's version too. Back up the database, upgrade the `keycloak`

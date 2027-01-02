@@ -9,6 +9,7 @@
 //        node claude.mjs recipe4     the committed realm and adapter from recipe 4 on (question 32), unchanged.
 //                                    The two variants above need deploy/keycloak as it was at a7e86c9
 // Claude Code runs with its own empty configuration directory under .work/.
+import { consentForm } from "../../keycloak-config/consent.mjs";
 import http from "node:http";
 import { createPublicKey, randomBytes, verify } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -141,11 +142,11 @@ async function person(start) {
     if (r.status >= 300 && r.status < 400) { url = new URL(r.headers.get("location"), url).toString(); if (url.startsWith(redirect)) return { url, consent }; continue; }
     const html = await r.text();
     const f = /<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"/.exec(html);
-    const a = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/.exec(html);
-    if (!f && !a) throw new Error(`stopped at ${r.status} ${html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300)}`);
-    if (a) consent = [...html.matchAll(/<span>([^<]*)<\/span>/g)].map((x) => x[1].trim()).filter(Boolean);
-    url = new URL(unhtml((f ?? a)[1]), KC).toString();
-    init = { method: "POST", body: new URLSearchParams(f ? { username: "alice", password: PASSWORD } : { accept: "Yes" }), headers: { "Content-Type": "application/x-www-form-urlencoded" } };
+    const grant = f ? null : consentForm(html, KC);
+    if (!f && !grant) throw new Error(`stopped at ${r.status} ${html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300)}`);
+    if (grant) consent = [...html.matchAll(/<span>([^<]*)<\/span>/g)].map((x) => x[1].trim()).filter(Boolean);
+    url = grant ? grant.action : new URL(unhtml(f[1]), KC).toString();
+    init = { method: "POST", body: grant ? grant.body : new URLSearchParams({ username: "alice", password: PASSWORD }), headers: { "Content-Type": "application/x-www-form-urlencoded" } };
   }
   throw new Error("too many steps");
 }

@@ -86,7 +86,7 @@ let
     jakarta-json-api = sourcesJar "jakarta.json" "jakarta.json-api" "2.1.3" "sha256-Gx+FhQN64fNK/QUgE8w2eIhTvUrU7VZv5fGQtjxQCNI=";
     parsson = sourcesJar "org.eclipse.parsson" "parsson" "1.1.9" "sha256-D7QXQ7NL12xpxOSEGAzsQvqd9YXeypd+cuKefk80OP4=";
     jakarta-servlet-api = sourcesJar "jakarta.servlet" "jakarta.servlet-api" "6.0.0" "sha256-PcIm+XYVKkv3iit+4MZ7oOYQKfG6b0OXZ9fFx6+u750=";
-    h2 = sourcesJar "com.h2database" "h2" "2.4.240" "sha256-qFO+dLP21jQ4xT0Z4sNo8VjuYiSZQiulhtH4vBe4Q+I=";
+    h2 = sourcesJar "com.h2database" "h2" "2.5.252" "sha256-/z0nf5Yt9hQoPQp1SUnuoeRoXtZF9gOlkPGcXbvbg7M=";
     jakarta-annotation-api = sourcesJar "jakarta.annotation" "jakarta.annotation-api" "3.0.0" "sha256-FC39I0NCnfKqw+HPrPrMIcg5MRLA4CgNNihkjZthJHA=";
     jakarta-el-api = sourcesJar "jakarta.el" "jakarta.el-api" "6.0.1" "sha256-+1nsE2ZWtAkkT5TpcAxAkDa0HlEQ7p9y06OT0I4x0/g=";
     jakarta-interceptor-api = sourcesJar "jakarta.interceptor" "jakarta.interceptor-api" "2.2.0" "sha256-WmLRJYuu94h2Fzkf7am03nCRNqMLcG178j2XD7aJUFI=";
@@ -100,8 +100,9 @@ let
     jboss-transaction-spi = tag "jbosstm/jboss-transaction-spi" "8.0.0.Final" "sha256-79M4SENDpRD/3ykUaw8Oa4eC/sK49WbrwLTNSpzYL28=";
   };
 
+  jarInventory = ./licences/keycloak + "/keycloak-${keycloakServer.version}-jars.tsv";
   keycloakJars = runCommand "licences-keycloak-jars" { nativeBuildInputs = [ python3 ]; } ''
-    python3 -I ${./licences/collect_jars.py} ${keycloakServer} ${./licences/keycloak/keycloak-26.8.1-jars.tsv} \
+    python3 -I ${./licences/collect_jars.py} ${keycloakServer} ${jarInventory} \
       ${spdxTexts} "$out" ${lib.escapeShellArgs (lib.attrNames copyleftJars)}
   '';
 
@@ -205,7 +206,7 @@ let
         acl ada brotli bzip2 c-ares curl dav1d gd gdk-pixbuf giflib glib gtest hdrhistogram_c icu73
         icu78 keyutils krb5 lcms2 lerc libaom libargon2 libavif libdeflate libffi libjpeg libpng
         libpq libpsl libssh2 libtiff libuv libvmaf libwebp libxcrypt libxml2 libxslt libyuv
-        llhttp lz4 merve nbytes nghttp2 nghttp3 ngtcp2 oniguruma openssl openssl_4_0 pcre2
+        llhttp lz4 merve nbytes nghttp2 nghttp3 ngtcp2 oniguruma openssl openssl_4_1 pcre2
         publicsuffix-list simdjson simdutf sqlite systemdLibs util-linuxMinimal uvwasi xz zlib zlib-ng
         zstd
       ]

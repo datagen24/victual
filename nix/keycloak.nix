@@ -11,6 +11,7 @@
   lib,
   keycloak,
   jre_headless,
+  unzip,
   writeText,
 }:
 
@@ -19,6 +20,8 @@ let
   # chart's own version is the image's tag: raise its -r<n> to publish a rebuilt image.
   chart = builtins.readFile ../deploy/helm/keycloak/Chart.yaml;
   field = name: builtins.head (builtins.match ".*\n${name}: \"?([^\"\n]*)\"?\n.*" chart);
+  version = field "appVersion";
+  realm = builtins.fromJSON (builtins.readFile ../deploy/keycloak/realm.json);
 
   # Build-time options. The database address, credentials, hostname and cache stack are runtime
   # ones, which the chart sets as environment variables.
@@ -28,8 +31,21 @@ let
     cache=ispn
   '';
 
-  package = (keycloak.override { inherit confFile; }).overrideAttrs (old: {
+  # Keycloak 26.8.4 bundles opentelemetry-api 1.62.0 (GHSA-ccrj-gw8r-854m).
+  # Disable the feature at build time so no runtime setting can turn tracing on.
+  server = keycloak.override {
+    inherit confFile;
+    disabledFeatures = [ "opentelemetry" ];
+  };
+
+  package = server.overrideAttrs (old: {
     postInstall = (old.postInstall or "") + ''
+      # Check the configuration persisted by kc.sh build for start --optimized.
+      ${unzip}/bin/unzip -p "$out/lib/quarkus/generated-bytecode.jar" META-INF/keycloak-persisted.properties \
+        | grep -Fx 'kc.features-disabled=opentelemetry' || {
+          echo "Keycloak built without disabling OpenTelemetry" >&2
+          exit 1
+        }
       rm -rf $out/bin $out/data
       # PostgreSQL is the only runtime database (ADR-0008), so these two drivers are never loaded.
       # They are GPL-2.0 and LGPL-2.1 (plan 44, recommendation 2).
@@ -50,7 +66,7 @@ let
     };
   });
 
-  # What kc.sh 26.8.1 runs for `start --optimized`, with its container heap defaults. Compare with
+  # What kc.sh 26.8.4 runs for `start --optimized`, with its container heap defaults. Compare with
   # the script when Keycloak is upgraded.
   entrypoint = [
     "${jre_headless}/bin/java"
@@ -91,8 +107,11 @@ let
     "--optimized"
   ];
 in
-assert lib.assertMsg (keycloak.version == field "appVersion") ''
-  nixpkgs has Keycloak ${keycloak.version}, and deploy/helm/keycloak/Chart.yaml says ${field "appVersion"}.
-  Upgrade both, realm.json's version and the licence inventory together: nix/README.md, "The Keycloak image".
+assert lib.assertMsg (version == realm.keycloakVersion) ''
+  The Keycloak chart names ${version} and realm.json names ${realm.keycloakVersion}. Upgrade them together.
+'';
+assert lib.assertMsg (keycloak.version == version) ''
+  nixpkgs has Keycloak ${keycloak.version} and the chart names ${version}. Review the upgrade and
+  the licence inventory per nix/README.md, "The Keycloak image".
 '';
 package

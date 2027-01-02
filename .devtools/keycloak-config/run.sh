@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start and stop the Keycloak test instance for the realm-configuration harness (plan 43).
-# Keycloak 26.8.1 from the release tarball (checksum pinned below) on Java 21, with its own
+# Keycloak 26.8.4 from the release tarball (checksum pinned below) on Java 21, with its own
 # PostgreSQL 16 cluster on 127.0.0.1:55432. No container runtime is needed. Everything lives in
 # the gitignored .work/ directory; the admin and database passwords are generated into
 # .work/secrets.env on first use and never committed, with the two client secrets the realm
@@ -12,8 +12,8 @@
 #   ./run.sh down      stop both and delete .work/ except the downloaded tarball
 set -euo pipefail
 cd "$(dirname "$0")"
-TAG=26.8.1
-SHA256=4e2740b181faa2ea623a1c2ecf00855935311e546046e2f857615a47ed24cbe8
+TAG=26.8.4
+SHA256=2668ac3b86df262d3ee1356ab90610606d2648ef7f0cce7b718d62be52e9f9cd
 W=$PWD/.work
 KC=$W/keycloak-$TAG
 PGBIN=${PGBIN:-/usr/lib/postgresql/16/bin}
@@ -52,6 +52,7 @@ pg_up() {
     PGPASSWORD=$PG_PASS psql -h 127.0.0.1 -p $PGPORT -U keycloak -d postgres -qc 'CREATE DATABASE keycloak'
 }
 kc_env() {
+  export KC_FEATURES_DISABLED=opentelemetry
   export KC_DB=postgres KC_DB_URL=jdbc:postgresql://127.0.0.1:$PGPORT/keycloak KC_DB_USERNAME=keycloak \
     KC_DB_PASSWORD=$PG_PASS KC_BOOTSTRAP_ADMIN_USERNAME=admin KC_BOOTSTRAP_ADMIN_PASSWORD=$ADMIN_PASS
 }
