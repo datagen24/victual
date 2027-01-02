@@ -192,7 +192,8 @@ named in the last column.
 | S32 | Fixed | `FilesApiController::GROUP_READ_PERMISSIONS`, a fail-closed group-to-read-permission table for the files API, [issue 136](https://github.com/datagen24/victual/issues/136). Was closed for the label groups by keeping them out of the `FileGroups` enum; the general finding is now closed too. |
 | S14 | Fixed | Barcode filenames, image extensions, and fetch destination restrictions — see the [sweep record](../security-sweep.md) for what shipped across [issue 243](https://github.com/datagen24/victual/issues/243), [issue 459](https://github.com/datagen24/victual/issues/459) and [issue 460](https://github.com/datagen24/victual/issues/460) (the fetch seam and GTIN normaliser 09 needs; the asked-vs-answered comparison stays a maintainer decision). |
 | S15 | Open | Regex filter bounds. Not closed by 14 piece 2 (landed 2026-09-17) — separately-scoped input-validation work, unscheduled. |
-| S20, S22, S24, S26 | Open | See sweep; unscheduled. |
+| S24 | Fixed | Workflows pin remote actions to full commit IDs. `test_dependency_pins.py` checks each reference. |
+| S20, S22, S26 | Open | See sweep; unscheduled. |
 | S30, S31 | Fixed | 19: piece 1 gated the six domain reads (2026-09-05), piece 2 gated prices (2026-09-15, [issue 84](https://github.com/datagen24/victual/issues/84)) and its four remaining channels closed the same day ([issue 176](https://github.com/datagen24/victual/issues/176), migration 0282). S31's own point — that the feature flag is not a permission — is what `User::PricesVisible()` now carries. |
 | S33 | Fixed | `/api/system/info` requires `SYSTEM_INFO_READ` for the four environment fields (plan 42 piece 10). |
 | S34 | Fixed | Messages from other origins are stopped in `public/js/victual.js`; `frontend-security` posts them on pull requests. See the [sweep record](../security-sweep.md). |
