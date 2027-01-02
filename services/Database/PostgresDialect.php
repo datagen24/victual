@@ -117,11 +117,8 @@ class PostgresDialect extends DatabaseDialect
 		}
 	}
 
-	/**
-	 * Aligns the session time zone with PHP's and bootstraps the changed time table,
-	 * which must exist before the very first migration can run.
-	 */
-	public function OnConnected(\PDO $pdo): void
+	/** Session formatting shared with the publisher, which cannot bootstrap the application tables. */
+	public function ConfigureSession(\PDO $pdo): void
 	{
 		// Before anything is sent to the server: an unsupported version fails here, with
 		// the reason, rather than partway through a migration with a syntax error.
@@ -141,7 +138,7 @@ class PostgresDialect extends DatabaseDialect
 
 		// Every TIMESTAMPTZ value leaves through InstantStatement in the wire rendering
 		// (ADR-0027 decision 2); see that class for how it tells an instant from text. Set
-		// here rather than in CreateConnection() because every connection the application
+		// here because every connection the application
 		// uses passes through this method, including the ones the test harness builds
 		// itself. A connection that already carries a statement class of its own - a test's
 		// race-injecting one, which extends InstantStatement - keeps it.
@@ -149,6 +146,15 @@ class PostgresDialect extends DatabaseDialect
 		{
 			$pdo->setAttribute(\PDO::ATTR_STATEMENT_CLASS, [InstantStatement::class, []]);
 		}
+	}
+
+	/**
+	 * Aligns the session time zone with PHP's and bootstraps the changed time table,
+	 * which must exist before the very first migration can run.
+	 */
+	public function OnConnected(\PDO $pdo): void
+	{
+		$this->ConfigureSession($pdo);
 
 		// Everything else this dialect needs is created by the baseline schema migration.
 		// The changed time table is the exception: it has no dependencies and has to exist
