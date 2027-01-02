@@ -140,6 +140,9 @@ dedicated client, a projected assertion and no interactive grants.
    reconciler preserves their disabled state. The separate client
    `victual-workload-disabler` accepts only its own service account assertion.
    It has no realm management roles and no Victual API audience.
+   Configuration version 9 assigns the built-in `kc-admin-api` scope to the
+   disabler and the session poller. Keycloak checks this scope and the Admin
+   REST audience before checking the client's permissions.
 2. In the Victual realm, enable
    [fine-grained admin permissions](https://www.keycloak.org/docs/latest/server_admin/index.html#_fine_grain_permissions).
    Create a user policy that selects only the service account user of
@@ -283,6 +286,11 @@ and recipe, on the MCP sidecar's Node. The Job is off by default. Turn it on for
      --from-literal=VICTUAL_CLIENT_SECRET=... --from-literal=SCIM_CLIENT_SECRET=... \
      --from-literal=VICTUAL_REGISTRATION_KEY="$(openssl rand -hex 32)"
    ```
+
+   If you supply `KEYCLOAK_ADMIN_CLIENT_ID`, assign the built-in `kc-admin-api`
+   scope as a default on that client in its authentication realm before running
+   the Job. Without it, [Keycloak refuses Admin REST requests](https://www.keycloak.org/docs/latest/upgrading/index.html)
+   with HTTP 401 even when the client has the required roles.
 
    The admin Secret may hold `KEYCLOAK_ADMIN_USERNAME` and `KEYCLOAK_ADMIN_PASSWORD` instead.
    `VICTUAL_REGISTRATION_KEY` is for Victual itself, which lets apps register when it is there.

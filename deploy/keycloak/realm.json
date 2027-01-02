@@ -1,7 +1,7 @@
 {
   "$comment": "Victual's Keycloak realm (plan 43). Applied by reconcile.mjs through the admin REST API. Every ${NAME} comes from the environment; *_SECRET values come from Kubernetes Secrets. See README.md.",
   "format": "victual-keycloak-realm/1",
-  "configVersion": 8,
+  "configVersion": 9,
   "keycloakVersion": "26.8.4",
 
   "realm": {
@@ -240,7 +240,7 @@
         "jwt.credential.issuer": "kubernetes",
         "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-workload-disabler"
       },
-      "defaultClientScopes": ["basic", "service_account"],
+      "defaultClientScopes": ["basic", "service_account", "kc-admin-api"],
       "optionalClientScopes": [],
       "serviceAccountClientRoles": {}
     },
@@ -337,7 +337,7 @@
         "jwt.credential.issuer": "kubernetes",
         "jwt.credential.sub": "system:serviceaccount:${VICTUAL_NAMESPACE}:victual-session-poller"
       },
-      "defaultClientScopes": ["basic", "service_account", "roles"],
+      "defaultClientScopes": ["basic", "service_account", "roles", "kc-admin-api"],
       "optionalClientScopes": [],
       "serviceAccountClientRoles": { "realm-management": ["view-events", "view-users", "manage-users"] }
     },

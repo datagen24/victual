@@ -16,7 +16,7 @@ const ROOT = resolve(fileURLToPath(import.meta.url), "../../..");
 const REALM = resolve(ROOT, "deploy/keycloak/realm.json");
 const V1 = resolve(ROOT, ".devtools/keycloak-config/fixtures/realm-v1.json");
 // Client scopes Keycloak 26.8.4 creates in every realm; a configuration may reference them.
-const BUILT_IN = ["acr", "address", "basic", "email", "microprofile-jwt", "offline_access", "organization", "phone", "profile", "roles", "saml_organization", "service_account", "web-origins"];
+const BUILT_IN = ["acr", "address", "basic", "email", "kc-admin-api", "microprofile-jwt", "offline_access", "organization", "phone", "profile", "roles", "saml_organization", "service_account", "web-origins"];
 
 /** The variables example.env names, with every value replaced by a harmless test value. */
 function exampleVars() {
@@ -289,8 +289,17 @@ test("the disabler has its own assertion, no Victual audience and no realm-wide 
   assert.equal(client.standardFlowEnabled, false);
   assert.equal(client.serviceAccountsEnabled, true);
   assert.equal(client.fullScopeAllowed, false);
-  assert.deepEqual(client.defaultClientScopes, ["basic", "service_account"]);
+  assert.deepEqual(client.defaultClientScopes, ["basic", "service_account", "kc-admin-api"]);
   assert.deepEqual(client.optionalClientScopes, []);
   assert.deepEqual(client.serviceAccountClientRoles, {});
   assert.deepEqual(client.serviceAccountRealmRoles ?? [], []);
+});
+
+test("only the two Admin REST clients receive the built-in admin scope", () => {
+  const { config } = loadConfig(REALM, exampleVars());
+  const admins = config.clients.filter((c) => c.defaultClientScopes.includes("kc-admin-api"));
+  assert.deepEqual(admins.map((c) => c.clientId).sort(), ["victual-session-poller", "victual-workload-disabler"]);
+  for (const client of config.clients) {
+    assert.ok(!client.optionalClientScopes.includes("kc-admin-api"), client.clientId);
+  }
 });
