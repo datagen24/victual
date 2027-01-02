@@ -5,6 +5,7 @@ namespace Victual\Services\Mqtt;
 use Victual\Services\Time\Instant;
 
 use Victual\Services\BaseService;
+use Victual\Services\Database\PublisherSession;
 use Victual\Services\Database\ValueComparison;
 use Victual\Services\DatabaseService;
 use Victual\Services\StockService;
@@ -119,6 +120,30 @@ class StateSnapshotAssembler extends BaseService
 	 */
 	const NO_DUE_DATE_SENTINEL_FROM = '2888-01-01';
 
+	/** The publisher owns the transaction. Direct fixture and differential reads use the existing connection. */
+	public function __construct(private readonly ?PublisherSession $publisher = null)
+	{
+		if ($this->publisher === null)
+		{
+			parent::__construct();
+		}
+	}
+
+	private function UsesPostgres(): bool
+	{
+		return $this->publisher !== null || DatabaseService::GetInstance()->GetDialect()->GetName() === 'pgsql';
+	}
+
+	private function PostgresRows(string $sql, array $parameters = []): array
+	{
+		if ($this->publisher !== null)
+		{
+			return $this->publisher->Rows($sql, $parameters);
+		}
+
+		return DatabaseService::GetInstance()->ExecuteDbQuery($sql, $parameters)->fetchAll(\PDO::FETCH_ASSOC);
+	}
+
 	/**
 	 * The whole snapshot: entity id => ['state' => scalar|null, 'attributes' => array].
 	 *
@@ -155,10 +180,9 @@ class StateSnapshotAssembler extends BaseService
 	{
 		$rows = [];
 
-		$database = DatabaseService::GetInstance();
-		$products = $database->GetDialect()->GetName() === 'pgsql'
-			? $database->ExecuteDbQuery('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
-				FROM mqtt_state_products WHERE amount > 0 ORDER BY product_name')->fetchAll(\PDO::FETCH_ASSOC)
+		$products = $this->UsesPostgres()
+			? $this->PostgresRows('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
+				FROM public.mqtt_state_products WHERE amount > 0 ORDER BY product_name')
 			: $this->DB->uihelper_stock_current_overview()->where('amount > 0')->orderBy('product_name');
 		foreach ($products as $row)
 		{
@@ -184,10 +208,9 @@ class StateSnapshotAssembler extends BaseService
 	{
 		$rows = [];
 
-		$database = DatabaseService::GetInstance();
-		$items = $database->GetDialect()->GetName() === 'pgsql'
-			? $database->ExecuteDbQuery('SELECT shopping_list_id, product_id, product_name, amount, qu_name
-				FROM mqtt_state_shopping_list ORDER BY position')->fetchAll(\PDO::FETCH_ASSOC)
+		$items = $this->UsesPostgres()
+			? $this->PostgresRows('SELECT shopping_list_id, product_id, product_name, amount, qu_name
+				FROM public.mqtt_state_shopping_list ORDER BY position')
 			: $this->DB->uihelper_shopping_list()->orderBy('product_name');
 		foreach ($items as $row)
 		{
@@ -205,8 +228,7 @@ class StateSnapshotAssembler extends BaseService
 
 	private function AssembleEarliestTopics(): array
 	{
-		$database = DatabaseService::GetInstance();
-		if ($database->GetDialect()->GetName() !== 'pgsql')
+		if (!$this->UsesPostgres())
 		{
 			// The frozen SQLite side of the MQTT differential probe reads its original views.
 			return [
@@ -227,8 +249,8 @@ class StateSnapshotAssembler extends BaseService
 			$topics[$topic] = ['state' => null, 'attributes' => [$collection => []]];
 		}
 
-		$facts = $database->ExecuteDbQuery('SELECT topic, entity_id, entity_name, due_at FROM mqtt_state_earliest ORDER BY topic, position');
-		while ($row = $facts->fetch(\PDO::FETCH_ASSOC))
+		$facts = $this->PostgresRows('SELECT topic, entity_id, entity_name, due_at FROM public.mqtt_state_earliest ORDER BY topic, position');
+		foreach ($facts as $row)
 		{
 			$topic = $row['topic'];
 			[$collection, $idKey, $nameKey, $dateKey] = $fields[$topic];
@@ -345,12 +367,11 @@ class StateSnapshotAssembler extends BaseService
 	private function AssembleDueProductCounts(): array
 	{
 		$days = self::GetDueSoonDays();
-		$database = DatabaseService::GetInstance();
-		if ($database->GetDialect()->GetName() === 'pgsql')
+		if ($this->UsesPostgres())
 		{
 			$now = time();
-			$counts = $database->ExecuteDbQuery('SELECT due_soon, expired FROM mqtt_state_due_counts(?, ?)',
-				[date('Y-m-d', $now), date('Y-m-d', strtotime($days . ' days', $now))])->fetch(\PDO::FETCH_ASSOC);
+			$counts = $this->PostgresRows('SELECT due_soon, expired FROM public.mqtt_state_due_counts(?, ?)',
+				[date('Y-m-d', $now), date('Y-m-d', strtotime($days . ' days', $now))])[0];
 			$dueSoon = (int)$counts['due_soon'];
 			$expired = (int)$counts['expired'];
 		}
@@ -401,10 +422,9 @@ class StateSnapshotAssembler extends BaseService
 	 */
 	public function AssemblePerProductEntities(): array
 	{
-		$database = DatabaseService::GetInstance();
-		$facts = $database->GetDialect()->GetName() === 'pgsql'
-			? $database->ExecuteDbQuery('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
-				FROM mqtt_state_products WHERE opted_in ORDER BY product_id')->fetchAll(\PDO::FETCH_ASSOC)
+		$facts = $this->UsesPostgres()
+			? $this->PostgresRows('SELECT product_id, product_name, amount, qu_stock_name, best_before_date
+				FROM public.mqtt_state_products WHERE opted_in ORDER BY product_id')
 			: $this->SqlitePerProductFacts();
 		$entities = [];
 		foreach ($facts as $row)
@@ -490,12 +510,10 @@ class StateSnapshotAssembler extends BaseService
 	 */
 	public function GetOrphanedFlagProductIds(): array
 	{
-		$database = DatabaseService::GetInstance();
-		if ($database->GetDialect()->GetName() === 'pgsql')
+		if ($this->UsesPostgres())
 		{
-			$flags = $database->ExecuteDbQuery('SELECT product_id FROM mqtt_state_orphaned_flags');
-
-			return array_map('intval', $flags->fetchAll(\PDO::FETCH_COLUMN));
+			$flags = $this->PostgresRows('SELECT product_id FROM public.mqtt_state_orphaned_flags');
+			return array_map('intval', array_column($flags, 'product_id'));
 		}
 
 		// The SQLite differential probe reads its frozen tables.

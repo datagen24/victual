@@ -3,6 +3,8 @@
 namespace Victual\Tests\Pgsql;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Victual\Services\Database\PublisherSession;
+use Victual\Services\Database\Schema\RoleNames;
 use Victual\Services\DatabaseService;
 use Victual\Services\Mqtt\PublicationLedger;
 use Victual\Services\Mqtt\StateSnapshotAssembler;
@@ -68,6 +70,19 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	public function testTheLedgerRefusesTheApplicationConnection(): void
+	{
+		$this->expectException(\LogicException::class);
+		new PublicationLedger(null);
+	}
+
+	private static function DropFlags(array $candidates): void
+	{
+		$session = new PublisherSession(RoleNames::FromConfiguration(), getenv('PGHOST'), (int)getenv('PGPORT'),
+			getenv('PHPUNIT_DB_NAME'), getenv('PGPASSWORD'), '');
+		$session->WithPublicationLock(fn() => (new PublicationLedger($session))->DropFlags($candidates));
+	}
+
 	public function testReactivationBeforeCleanupPreservesOptIn(): void
 	{
 		$publisher = self::Pdo();
@@ -84,7 +99,7 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 			self::assertSame(1, $writer->exec('UPDATE products SET active = 1 WHERE id = 9351'));
 			self::assertSame(1, (int)$publisher->query('SELECT active FROM products WHERE id = 9351')->fetchColumn());
 
-			(new PublicationLedger())->DropFlags($stale);
+			self::DropFlags($stale);
 			self::assertSame([9351], array_map('intval', $publisher->query(
 				'SELECT product_id FROM mqtt_product_entities ORDER BY product_id')->fetchAll(\PDO::FETCH_COLUMN)));
 		}
@@ -98,14 +113,14 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 	public static function FlagCleanupChanges(): array
 	{
 		return [
-			'reactivated product' => ['UPDATE products SET active = 1 WHERE id = 9354', 1, false],
-			'withdrawn opt-in' => ['DELETE FROM mqtt_product_entities WHERE product_id = 9354', 0, false],
-			'still inactive' => [null, 0, true],
+			'reactivated product' => ['UPDATE products SET active = 1 WHERE id = 9354', 1],
+			'withdrawn opt-in' => ['DELETE FROM mqtt_product_entities WHERE product_id = 9354', 0],
+			'still inactive' => [null, 0],
 		];
 	}
 
 	#[DataProvider('FlagCleanupChanges')]
-	public function testFlagCleanupMarksOnlyItsOwnDeletion(?string $writerChange, int $remainingFlags, bool $changed): void
+	public function testPublisherCleanupLeavesChangedTimeAlone(?string $writerChange, int $remainingFlags): void
 	{
 		$database = DatabaseService::GetInstance();
 		$writer = SuiteConnection::AsApplication();
@@ -122,10 +137,12 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 			}
 
 			$database->SetDbChangedTime('2026-10-01T00:00:00Z');
-			(new PublicationLedger())->DropFlags($candidates);
+			$before = $writer->query('SELECT xmin FROM system_db_changed_time')->fetchColumn();
+			self::DropFlags($candidates);
+			self::assertSame($before, $writer->query('SELECT xmin FROM system_db_changed_time')->fetchColumn());
 			self::assertSame($remainingFlags, (int)$writer->query(
 				'SELECT count(*) FROM mqtt_product_entities WHERE product_id = 9354')->fetchColumn());
-			self::assertSame([$changed, $changed],
+			self::assertSame([false, false],
 				[$database->HasDataChanged(), $database->GetDialect()->CapturePendingChangeState()]);
 		}
 		finally
@@ -149,7 +166,7 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 			$writer->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock)
 				VALUES (9353, 'Restored peas', 2, 2, 2)");
 
-			(new PublicationLedger())->DropFlags($stale);
+			self::DropFlags($stale);
 			$publisher->commit();
 			self::assertSame(1, (int)$writer->query(
 				'SELECT count(*) FROM mqtt_product_entities WHERE product_id = 9353')->fetchColumn());

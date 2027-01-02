@@ -28,6 +28,8 @@
 
 > Before upgrading, run `deploy/postgres/roles.sql` again as a PostgreSQL superuser. The migration command now requires a tenth role, the `mqtt_publisher` login, even when MQTT is disabled. Keep the existing role names and passwords. With MQTT disabled, the new login needs no password. See [Upgrading from nine database roles](../docs/manual/operator/updating-migrations.md#before-upgrading-from-nine-database-roles).
 
+> If MQTT is enabled, [configure the publisher database login](../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login) before upgrading. Set `MQTT_PUBLISHER_PASSWORD` when you run `roles.sql`. Supply the same password to the state Job and the app container through the dedicated Secret. Set `mqtt.databaseHost` to a direct PostgreSQL host or a session pool. A transaction pool cannot keep the publication lock between transactions.
+
 > ⚠️ Victual now refuses to serve unless it is logged in to PostgreSQL as its application role (`victual_app`, or the name set with `DB_ROLE_PREFIX` or `DB_ROLE_APP`), and never as a superuser or a role with `BYPASSRLS`. `bin/victual-migrate` and `bin/victual-db-import` need the migrating role (`victual_migrate`). The default of `DB_USER` is now `victual_app`. Run `deploy/postgres/roles.sql` and change the logins before upgrading. See the operator manual, "Updating and migrations"
 
 > ⚠️ The setting `MIGRATE_ON_ROOT_REQUEST` has been removed: the application role may not change the schema. Run `bin/victual-migrate` before starting the application

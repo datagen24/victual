@@ -3,11 +3,11 @@
 # the kind gates for prerequisites 4 and 7 installed.
 baseUrl: https://victual.example.com
 database: {host: postgres.example.internal}
-mqtt: {enabled: true, host: mqtt.example.internal, username: ""}
+mqtt: {enabled: true, databaseHost: postgres-direct.example.internal, host: mqtt.example.internal, username: ""}
 influxdb: {enabled: false}
 mcp: {enabled: false}
 labelWorkers: {enabled: false}
 upgradePreflight: {enabled: true}
 secrets:
   source: inline
-  inline: {migratePassword: migrate-password, appPassword: app-password, bootstrapAdminPassword: admin-password}
+  inline: {mqttPublisherPassword: publisher-password, migratePassword: migrate-password, appPassword: app-password, bootstrapAdminPassword: admin-password}

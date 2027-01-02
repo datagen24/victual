@@ -136,6 +136,13 @@ spec:
         - secretRef:
             name: victual-influxdb
             optional: true
+      env:
+        - name: VICTUAL_MQTT_DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: victual-db-mqtt-publisher
+              key: VICTUAL_MQTT_DB_PASSWORD
+              optional: true
       volumeMounts:
         - name: tmp-app
           mountPath: /tmp

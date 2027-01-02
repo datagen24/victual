@@ -262,9 +262,9 @@ Finer-grained than the flags above; each narrows one already-enabled feature.
 Off by default — see [Home Assistant and MQTT](operator/home-assistant-mqtt.md) for what
 gets published and why each of these exists.
 
-The Job and request-end publisher still use the application connection.
-The three `MQTT_DB_*` settings prepare the [dedicated publisher session](../adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md).
-Setting them does not switch either publisher yet.
+The Job and request-end publisher use a [dedicated PostgreSQL session](../adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md).
+When you enable MQTT, [configure the publisher login](operator/home-assistant-mqtt.md#configure-the-publisher-database-login)
+before upgrading. If the password is missing, publication stops. The application keeps serving requests.
 
 | Setting | Default | Notes |
 |---|---|---|

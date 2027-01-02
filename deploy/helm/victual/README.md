@@ -4,6 +4,13 @@ Start with [the deployment guide](../../README.md) and copy
 [values.example.yaml](values.example.yaml) for your installation.
 [values.yaml](values.yaml) lists the defaults.
 
+## Enable MQTT state publication
+
+Set `mqtt.databaseHost` to a direct PostgreSQL endpoint or a session-mode pool.
+The default `mqtt.databasePort` is 5432. Provision the publisher role and password
+before enabling `mqtt.enabled`. See [Configure the publisher database login](../../../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login)
+for the four Secret sources, upgrade order and password rotation.
+
 ## Disable revoked workloads in Keycloak
 
 Victual rejects a revoked service credential immediately. To disable the corresponding

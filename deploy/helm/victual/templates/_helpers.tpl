@@ -61,7 +61,7 @@ it. Called with a dict:
 apiVersion: onepassword.com/v1
 kind: OnePasswordItem
 metadata:
-  name: {{ $name }}
+  name: {{ $name | toYaml }}
   {{- if .labels }}
   labels:
     app.kubernetes.io/name: victual
@@ -72,7 +72,7 @@ spec:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: {{ $name }}
+  name: {{ $name | toYaml }}
   {{- if .labels }}
   labels:
     app.kubernetes.io/name: victual
@@ -123,6 +123,8 @@ VICTUAL_BASE_URL: {{ include "victual.baseUrl" . | quote }}
 {{- with .Values.mqtt }}
 {{- if .enabled }}
 VICTUAL_MQTT_ENABLED: "true"
+VICTUAL_MQTT_DB_HOST: {{ .databaseHost | quote }}
+VICTUAL_MQTT_DB_PORT: {{ .databasePort | toString | quote }}
 VICTUAL_MQTT_HOST: {{ .host | quote }}
 VICTUAL_MQTT_PORT: {{ .port | toString | quote }}
 VICTUAL_MQTT_TLS: {{ ternary "true" "false" .tls | quote }}
@@ -157,6 +159,26 @@ a `---`. A define so that the Deployment can hash exactly what the Secrets hold 
 */ -}}
 {{- define "victual.credentialSecrets" -}}
 {{- $inline := eq .Values.secrets.source "inline" }}
+{{- if .Values.mqtt.enabled }}
+{{- $name := .Values.secrets.names.mqttPublisher }}
+{{- $otherNames := values (omit .Values.secrets.names "mqttPublisher") }}
+{{- $otherNames = concat $otherNames (list .Values.keycloakSetup.adminSecret .Values.keycloakSetup.realmSecret) }}
+{{- if and .Values.ingress.enabled .Values.ingress.tls.enabled }}
+{{- $otherNames = append $otherNames (.Values.ingress.tls.secretName | default "victual-tls") }}
+{{- end }}
+{{- if and .Values.mcp.enabled .Values.mcp.ingress.enabled .Values.mcp.ingress.tls.enabled }}
+{{- $otherNames = append $otherNames (.Values.mcp.ingress.tls.secretName | default "victual-mcp-tls") }}
+{{- end }}
+{{- if has $name $otherNames }}
+{{- fail "secrets.names.mqttPublisher must name a separate Secret" }}
+{{- end }}
+{{- if eq .Values.secrets.source "onepassword" }}
+{{- $items := .Values.secrets.onepassword.items }}
+{{- if has $items.mqttPublisher (values (omit $items "mqttPublisher")) }}
+{{- fail "secrets.onepassword.items.mqttPublisher must name a separate item" }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- if include "victual.secretRendered" (dict "root" . "placeholder" true) }}
 ---
 # The role that owns the schema: held by the migrate initContainer and by nothing else.
@@ -177,6 +199,11 @@ a `---`. A define so that the Deployment can hash exactly what the Secrets hold 
 # credential and nothing else, so rotating it rewrites nothing unrelated (plan 36).
 {{ include "victual.secretBody" (dict "root" . "key" "bootstrapAdmin" "labels" true "data" (dict
     "VICTUAL_BOOTSTRAP_ADMIN_PASSWORD" (ternary (.Values.secrets.inline.bootstrapAdminPassword | default "") "" $inline))) }}
+{{- end }}
+{{- if and .Values.mqtt.enabled (include "victual.secretRendered" (dict "root" . "placeholder" true)) }}
+---
+{{ include "victual.secretBody" (dict "root" . "key" "mqttPublisher" "labels" true "data" (dict
+    "VICTUAL_MQTT_DB_PASSWORD" (ternary (.Values.secrets.inline.mqttPublisherPassword | default "") "replace-me-with-the-publisher-role-password" $inline))) }}
 {{- end }}
 {{- if and (include "victual.wantsMqttSecret" .) (include "victual.secretRendered" (dict "root" . "placeholder" false)) }}
 ---

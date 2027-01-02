@@ -218,6 +218,94 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	private static function StateCommand(array $arguments, array $settings): array
+	{
+		return Subprocess::Completed(Subprocess::run([PHP_BINARY, VICTUAL_ROOT_PATH . '/bin/victual-publish-state', ...$arguments],
+			$settings + self::BrokerSettings(self::$brokerPort) + self::ChildEnvironment()));
+	}
+
+	public function testStateJobPublishesAndRetractsWithoutApplicationOrInfluxCredentials(): void
+	{
+		$settings = ['VICTUAL_DB_HOST' => self::$scratch . '/absent-socket', 'VICTUAL_DB_USER' => 'unused', 'VICTUAL_DB_PASSWORD' => '',
+			'VICTUAL_INFLUXDB_ENABLED' => 'true', 'VICTUAL_INFLUXDB_URL' => ''];
+		self::RunScenario(['reset', 'flag:' . self::PRODUCT_STAYS], self::BrokerSettings(self::$brokerPort));
+		$topic = 'victual/state/product/' . self::PRODUCT_STAYS;
+		foreach ([[], ['--retract']] as $arguments)
+		{
+			file_put_contents(self::$brokerLog, '');
+			$result = self::StateCommand($arguments, $settings);
+			self::assertSame(0, $result['exit'], $result['stderr']);
+			self::AwaitBatch(self::$brokerLog);
+			self::assertSame(1, substr_count(file_get_contents(self::$brokerLog), '=== end'));
+			$batch = self::ReadBatch(self::$brokerLog);
+			self::assertArrayHasKey($topic, $batch['topics']);
+			self::assertSame($arguments === [], $batch['topics'][$topic] > 0);
+			self::assertSame($arguments === [] ? 1 : 0, (int)self::Pdo()->query('SELECT count(*) FROM mqtt_published_entities')->fetchColumn());
+		}
+	}
+
+	public function testStateCommandRefusesAMissingDatabaseName(): void
+	{
+		$result = self::StateCommand([], ['VICTUAL_DB_NAME' => 'false']);
+		self::assertSame(1, $result['exit']);
+		self::assertStringContainsString('DB_NAME is required', $result['stderr']);
+	}
+
+	public function testMissingCredentialsNeverFallBackToTheApplication(): void
+	{
+		$missing = ['VICTUAL_MQTT_DB_PASSWORD' => ''];
+		file_put_contents(self::$brokerLog, '');
+		foreach ([[], ['--retract']] as $arguments)
+		{
+			$result = self::StateCommand($arguments, $missing);
+			self::assertSame(1, $result['exit'], $result['stderr']);
+			self::assertStringContainsString('publisher database settings', $result['stderr']);
+		}
+		self::assertSame('', file_get_contents(self::$brokerLog));
+		$result = self::RunScenario(['requestend'], $missing + self::BrokerSettings(self::$brokerPort));
+		self::assertNull($result['error']);
+		self::assertFalse($result['steps']['0:requestend']);
+		self::assertSame('', file_get_contents(self::$brokerLog));
+	}
+
+	public function testDisabledPublicationAndOutboxModesDoNotNeedPublisherSettings(): void
+	{
+		$invalid = ['VICTUAL_MQTT_DB_HOST' => '', 'VICTUAL_MQTT_DB_PASSWORD' => '', 'VICTUAL_MQTT_HOST' => ''];
+		$result = self::StateCommand([], $invalid + ['VICTUAL_MQTT_ENABLED' => 'false', 'VICTUAL_DB_USER' => '']);
+		self::assertSame(0, $result['exit'], $result['stderr']);
+		foreach ([['--drain'], ['--requeue-dead', '--event-type=stock.transaction_booked']] as $arguments)
+		{
+			$result = self::StateCommand($arguments, $invalid);
+			self::assertSame(0, $result['exit'], $result['stderr']);
+		}
+	}
+
+	public function testPriceAccessBlocksTheJobAndRequestEndUntilRevoked(): void
+	{
+		$publisher = '"' . getenv('SUITE_PUBLISHER_USER') . '"';
+		$migrator = self::MigratorPdo();
+		$migrator->exec("GRANT SELECT (price) ON stock TO $publisher");
+		try
+		{
+			$settings = self::BrokerSettings(self::$brokerPort);
+			$result = self::RunScenario(['requestend'], $settings);
+			self::assertNull($result['error']);
+			self::assertFalse($result['steps']['0:requestend']);
+			foreach ([[], ['--retract']] as $arguments)
+			{
+				$result = self::StateCommand($arguments, $settings);
+				self::assertSame(1, $result['exit']);
+				self::assertStringContainsString('privileges', $result['stderr']);
+			}
+			self::assertSame('', file_get_contents(self::$brokerLog));
+		}
+		finally
+		{
+			$migrator->exec("REVOKE SELECT (price) ON stock FROM $publisher");
+		}
+		self::assertTrue(self::RunScenario(['requestend'], $settings, self::$brokerLog)['steps']['0:requestend']);
+	}
+
 	/**
 	 * bin/victual-publish-state suppresses the trigger before it publishes, so that one CLI
 	 * run cannot publish twice and have the two races for the same retained topics. After
@@ -436,6 +524,69 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		self::assertArrayHasKey($objectId, $next['ledger']);
 	}
 
+	public function testDoNotCleanAnEntityThatWasInTheSameBatch(): void
+	{
+		// Under READ COMMITTED a deactivation between the entity and orphan reads can
+		// put the same ID in both sets. Supply that second result deterministically.
+		$id = self::PRODUCT_GONE;
+		$settings = self::BrokerSettings(self::$brokerPort);
+		$migrator = self::MigratorPdo();
+		$original = $migrator->query("SELECT pg_get_viewdef('public.mqtt_state_orphaned_flags'::regclass)")->fetchColumn();
+		$marker = self::$brokerLog . '.deactivate';
+		try
+		{
+			$migrator->exec("CREATE OR REPLACE VIEW mqtt_state_orphaned_flags AS SELECT $id AS product_id");
+			file_put_contents($marker, (string)$id);
+			$result = self::RunScenario(['reset', 'flag:' . $id, 'full'], $settings, self::$brokerLog);
+		}
+		finally
+		{
+			@unlink($marker);
+			$migrator->exec("CREATE OR REPLACE VIEW mqtt_state_orphaned_flags AS $original");
+		}
+		self::assertTrue($result['steps']['2:full']);
+		self::assertGreaterThan(0, self::ReadBatch(self::$brokerLog)['topics']['victual/state/product/' . $id]);
+		self::assertSame([$id], $result['flags']);
+		$retry = self::RunScenario(['state'], $settings, self::$brokerLog);
+		self::assertSame(0, self::ReadBatch(self::$brokerLog)['topics']['victual/state/product/' . $id]);
+		self::assertSame([], $retry['flags']);
+	}
+
+	public function testAnEarlierLedgerRecordSurvivesFailureThenOptOut(): void
+	{
+		$settings = self::BrokerSettings(self::$brokerPort);
+		$first = self::PRODUCT_GONE;
+		$second = self::PRODUCT_STAYS;
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION fail_second_entry() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN RAISE EXCEPTION 'second ledger entry failed'; END \$\$;
+			CREATE TRIGGER fail_second_entry BEFORE INSERT ON mqtt_published_entities
+			FOR EACH ROW WHEN (NEW.object_id = 'product_$second') EXECUTE FUNCTION fail_second_entry()");
+		try
+		{
+			$result = self::RunScenario(['reset', "flag:$first", "flag:$second", 'full'], $settings, self::$brokerLog);
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER fail_second_entry ON mqtt_published_entities; DROP FUNCTION fail_second_entry()');
+		}
+
+		self::assertFalse($result['steps']['3:full']);
+		self::assertSame(["product_$first"], array_keys($result['ledger']));
+		self::Pdo()->exec("DELETE FROM mqtt_product_entities WHERE product_id = $first");
+		$retry = self::RunScenario(['state'], $settings, self::$brokerLog);
+		self::assertSame(0, self::ReadBatch(self::$brokerLog)['topics']["victual/state/product/$first"]);
+		self::assertSame(["product_$second"], array_keys($retry['ledger']));
+	}
+
+	public function testPendingOutboxOnACleanRequestOnlyDrainsInflux(): void
+	{
+		$settings = self::BrokerSettings(self::$brokerPort, ['VICTUAL_INFLUXDB_ENABLED' => 'true']);
+		$result = self::RunScenario(['cleanoutbox'], $settings);
+		self::assertNull($result['error']);
+		self::assertTrue($result['steps']['0:cleanoutbox']);
+	}
+
 	public function testLastFlagCleanupFailureKeepsLedgerAndEarlierCleanupCommitted(): void
 	{
 		$settings = self::BrokerSettings(self::$brokerPort);
@@ -448,7 +599,7 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		$migrator->exec(<<<'SQL'
 			CREATE FUNCTION mqtt_fail_last_cleanup() RETURNS trigger LANGUAGE plpgsql AS $$
 			BEGIN
-				IF (SELECT count(*) FROM mqtt_product_entities) = 1 THEN
+				IF (SELECT count(product_id) FROM public.mqtt_product_entities) = 1 THEN
 					RAISE EXCEPTION 'final cleanup failed';
 				END IF;
 				RETURN OLD;
@@ -609,24 +760,12 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		self::assertSame('', trim((string)file_get_contents(self::$brokerLog)),
 			'and publishes nothing at all, rather than the entities that did assemble');
 		self::assertSame([], $result['ledger'], 'and records nothing');
+		$retry = self::RunScenario(['state'], self::BrokerSettings(self::$brokerPort), self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
 	}
 
 	/**
-	 * DEFECT: a publish whose *ledger* read fails throws out of the service, where a publish
-	 * whose *snapshot* read fails does not.
-	 *
-	 * The class says "Nothing here throws" (services/Mqtt/MqttStatePublicationService.php:27)
-	 * and it is the property the whole after-commit seam rests on: the trigger runs from
-	 * DatabaseService's shutdown handler (services/DatabaseService.php:655), which does not
-	 * wrap the call the way it wraps the changed-time flush eight lines above it. Two
-	 * database reads happen one after the other in PublishLocked() - the snapshot at :165,
-	 * inside a try that logs and returns false, and the ledger at :185, outside it - and only
-	 * the first is caught. Both fail the same way when the database goes away between the
-	 * commit and the end of the request, which is the one moment this code runs in.
-	 *
-	 * The expected behaviour is the one the neighbouring path already has: log, return false,
-	 * publish nothing. Asserted as it currently behaves rather than skipped, so that fixing it
-	 * fails here and says so; the fix is application code and out of scope for this work.
+	 * A ledger read failure rolls back the read transaction and releases the publication lock.
 	 */
 	public function testALedgerReadFailureLogsAndReturnsFalseWithoutThrowing(): void
 	{
@@ -642,6 +781,8 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		self::assertSame('', trim((string)file_get_contents(self::$brokerLog)),
 			'and publishes nothing at all');
 		self::assertSame([], $result['ledger'], 'and records nothing');
+		$retry = self::RunScenario(['state'], self::BrokerSettings(self::$brokerPort), self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
 	}
 
 	/**
@@ -665,6 +806,8 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 			'the messages were published to the broker');
 		self::assertSame([], $result['ledger'],
 			'but the ledger was not updated, so the next publish will retry it');
+		$retry = self::RunScenario(['state'], self::BrokerSettings(self::$brokerPort), self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
 	}
 
 	// ---------------------------------------------------------------------------------
@@ -674,8 +817,7 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 	/**
 	 * The gap #449 left: everything *inside* WithPublicationLock() honours the no-throw
 	 * contract, but WithPublicationLock() itself - the advisory lock around the whole
-	 * assemble-publish-record cycle - did not. A connection that cannot even take the lock
-	 * (services/Database/PostgresDialect.php:297-311, called before its own try) threw a
+	 * assemble-publish-record cycle - did not. A connection that could not take the lock threw a
 	 * PDOException straight out of Publish(), which the request-end trigger called unwrapped
 	 * (services/DatabaseService.php:655), which skipped BookingEventPublisher::WriteForRequestEnd()
 	 * on the line after it.
@@ -697,6 +839,8 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 		self::assertSame('', trim((string)file_get_contents(self::$brokerLog)),
 			'and never contacts the broker at all - the assembly and publish never ran');
 		self::assertSame([], $result['ledger'], 'and records nothing');
+		$retry = self::RunScenario(['state'], self::BrokerSettings(self::$brokerPort), self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
 	}
 
 	/**
@@ -727,6 +871,8 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 			'even though the messages really were published to the broker');
 		self::assertArrayHasKey('product_' . self::PRODUCT_STAYS, $result['ledger'],
 			'and the ledger really was updated - only the lock release itself failed');
+		$retry = self::RunScenario(['state'], self::BrokerSettings(self::$brokerPort), self::$brokerLog);
+		self::assertTrue($retry['steps']['0:state']);
 	}
 
 	/**
@@ -919,6 +1065,9 @@ class MqttCoverageTest extends PgsqlSchemaTestCase
 	{
 		return array_merge([
 			'VICTUAL_MQTT_ENABLED' => 'true',
+			'VICTUAL_MQTT_DB_HOST' => getenv('PGHOST'),
+			'VICTUAL_MQTT_DB_PORT' => getenv('PGPORT'),
+			'VICTUAL_MQTT_DB_PASSWORD' => getenv('PGPASSWORD'),
 			'VICTUAL_MQTT_HOST' => '127.0.0.1',
 			'VICTUAL_MQTT_PORT' => (string)$port
 		], $extra);

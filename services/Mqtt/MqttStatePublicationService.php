@@ -2,6 +2,7 @@
 
 namespace Victual\Services\Mqtt;
 
+use Victual\Services\Database\PublisherSession;
 use Victual\Services\DatabaseService;
 
 /**
@@ -69,7 +70,7 @@ class MqttStatePublicationService
 			return false;
 		}
 
-		return self::PublishState();
+		return self::Publish(false, true);
 	}
 
 	/**
@@ -115,44 +116,35 @@ class MqttStatePublicationService
 	 *
 	 * @param bool $fullRefresh True for the boot/CLI publish, which resends everything
 	 */
-	private static function Publish(bool $fullRefresh): bool
+	private static function Publish(bool $fullRefresh, bool $requestEnd = false): bool
 	{
 		if (!self::IsEnabled())
 		{
 			return false;
 		}
 
+		return self::WithLock(fn(?PublisherSession $publisher) => self::PublishLocked($fullRefresh, $publisher), $requestEnd);
+	}
+
+	/** Serialize assembly, broker delivery and bookkeeping on one backend, including retraction. */
+	private static function WithLock(callable $work, bool $requestEnd): bool
+	{
 		try
 		{
-			// Everything from the read to the ledger update is one critical section. Two
-			// requests would otherwise interleave a read of the state with a write of it and
-			// leave the older snapshot retained - silently, since nothing failed and retained
-			// topics carry no ordering. The assembly is inside the lock, not just the publish:
-			// a lock around the publish alone lets both requests read before either writes,
-			// which is the same lost update with a smaller window.
-			return DatabaseService::GetInstance()->GetDialect()->WithPublicationLock(function () use ($fullRefresh)
+			// Only the differential harness can construct this dialect (ADR-0008).
+			if (DatabaseService::GetInstance()->GetDialect()->GetName() === 'sqlite')
 			{
-				return self::PublishLocked($fullRefresh);
-			});
-		}
-		catch (\Throwable $ex)
-		{
-			// WithPublicationLock() itself can throw: acquiring the advisory lock is a database
-			// call made before PublishLocked()'s own try, and releasing it is a database call
-			// made in a finally that runs even when PublishLocked() returned normally - so a
-			// connection that drops on either side of the body throws here regardless of
-			// whether anything was actually published. This class's whole contract is that a
-			// publish never throws, and the caller is a shutdown handler that must not either.
-			//
-			// A session-level advisory lock lives on the connection that took it, so a
-			// connection drop releases it with nobody having to clean up (WithPublicationLock()'s
-			// docblock). What is not safe is a live connection whose unlock statement fails for
-			// some other reason: the lock then stays held on the server until that connection
-			// closes, and every later publish blocks behind it. That risk exists in
-			// WithPublicationLock() itself and is unchanged by catching here - this catch only
-			// keeps the failure from escaping the no-throw contract.
-			error_log('Victual: the MQTT publication lock could not be acquired or released, nothing was published: ' . $ex->getMessage());
+				return $work(null);
+			}
 
+			$publisher = PublisherSession::FromConfiguration();
+			return $publisher->WithPublicationLock(fn() => $work($publisher), $requestEnd);
+		}
+		catch (\Throwable $error)
+		{
+			// Unlock can fail after a successful send. Never log driver diagnostics or credentials.
+			$reason = $error::class === \RuntimeException::class ? $error->getMessage() : $error::class;
+			error_log('Victual: MQTT publication failed: ' . $reason);
 			return false;
 		}
 	}
@@ -178,34 +170,21 @@ class MqttStatePublicationService
 	 *
 	 * @param bool $fullRefresh True for the boot/CLI publish
 	 */
-	private static function PublishLocked(bool $fullRefresh): bool
+	private static function PublishLocked(bool $fullRefresh, ?PublisherSession $publisher): bool
 	{
 		$builder = new DiscoveryPayloadBuilder();
-		$ledger = new PublicationLedger();
+		$ledger = new PublicationLedger($publisher);
 
-		try
+		// Do not hold a transaction open during broker I/O.
+		[$topics, $entities, $orphanedFlags, $publishedBefore] = $ledger->Transaction(function () use ($publisher, $ledger)
 		{
-			$topics = self::BuildStateTopics();
-
-			if ($fullRefresh)
-			{
-				$topics = array_merge($builder->BuildDiscoveryPayloads(), $topics);
-			}
-
-			$assembler = new StateSnapshotAssembler();
-			$entities = $assembler->AssemblePerProductEntities();
-			$orphanedFlags = $assembler->GetOrphanedFlagProductIds();
-			$publishedBefore = $ledger->GetPublished();
-		}
-		catch (\Throwable $ex)
+			$assembler = new StateSnapshotAssembler($publisher);
+			return [self::BuildStateTopics($assembler), $assembler->AssemblePerProductEntities(),
+				$assembler->GetOrphanedFlagProductIds(), $ledger->GetPublished()];
+		});
+		if ($fullRefresh)
 		{
-			// Assembling can throw on purpose - AssertNoForbiddenKeys() does - and refusing
-			// to publish is the right outcome when it does. Reading the ledger can also fail -
-			// a database hiccup at request end must never turn an otherwise successful request
-			// into an error, just as the assembly path logs and returns false.
-			error_log('Victual: could not assemble the MQTT state snapshot or read its ledger, nothing was published: ' . $ex->getMessage());
-
-			return false;
+			$topics = array_merge($builder->BuildDiscoveryPayloads(), $topics);
 		}
 
 		$record = [];
@@ -251,33 +230,12 @@ class MqttStatePublicationService
 			return false;
 		}
 
-		try
-		{
-			foreach ($record as $objectId => $hash)
-			{
-				$ledger->Record($objectId, $hash);
-			}
-
-			foreach ($forget as $objectId)
-			{
-				$ledger->Forget($objectId);
-			}
-
-			// Only now that their entities are retracted: a flag row for a product that no longer
-			// exists has nothing left to describe
-			$ledger->DropFlags($orphanedFlags);
-		}
-		catch (\Throwable $ex)
-		{
-			// The ledger writes happen after the broker has accepted the batch, so at this point
-			// the messages are already published. A failure to record that is an inconsistency
-			// rather than a complete loss, and it must not turn an otherwise successful request
-			// into an error - the next publish will try again, matching the design that a failed
-			// publish is retried rather than recorded as done.
-			error_log('Victual: could not update the MQTT ledger after publishing: ' . $ex->getMessage());
-
-			return false;
-		}
+		// A failed cleanup must not undo the ledger or an earlier cleanup.
+		$ledger->Commit($record, $forget);
+		// A deactivation between the entity and orphan reads can put an ID in both
+		// sets. Keep its flag until a later batch actually retracts the entity.
+		$ledger->DropFlags(array_filter($orphanedFlags, static fn($id) =>
+			!isset($entities[StateSnapshotAssembler::PER_PRODUCT_OBJECT_ID_PREFIX . $id])));
 
 		return true;
 	}
@@ -301,19 +259,13 @@ class MqttStatePublicationService
 			return false;
 		}
 
-		// Under the same lock as Publish(): a retraction racing a publish would otherwise
-		// let the publish land after the empty payloads and resurrect every topic this was
-		// asked to clear.
-		return DatabaseService::GetInstance()->GetDialect()->WithPublicationLock(function ()
-		{
-			return self::RetractLocked();
-		});
+		return self::WithLock(fn(?PublisherSession $publisher) => self::RetractLocked($publisher), false);
 	}
 
 	/**
 	 * The body of Retract(), called with the publication lock held.
 	 */
-	private static function RetractLocked(): bool
+	private static function RetractLocked(?PublisherSession $publisher): bool
 	{
 		$builder = new DiscoveryPayloadBuilder();
 
@@ -330,7 +282,7 @@ class MqttStatePublicationService
 		}
 
 		// Per-product entities are only known from the ledger, which is exactly what it is for
-		$ledger = new PublicationLedger();
+		$ledger = new PublicationLedger($publisher);
 
 		// Only the object ids this method knows how to build a retraction for are collected
 		// here. Everything else is left in the ledger below rather than forgotten alongside
@@ -338,17 +290,16 @@ class MqttStatePublicationService
 		// record that the topic exists, and nothing would ever clear it again.
 		$retracted = [];
 
-		foreach (array_keys($ledger->GetPublished()) as $objectId)
+		foreach (array_keys($ledger->Transaction(fn() => $ledger->GetPublished())) as $objectId)
 		{
 			if (!str_starts_with($objectId, StateSnapshotAssembler::PER_PRODUCT_OBJECT_ID_PREFIX))
 			{
-				// Not a kind this method retracts. Today Record() is only ever called from the
-				// per-product loop in PublishLocked(), so this does not happen - but if a
+				// Not a kind this method retracts. Today only the per-product loop in
+				// PublishLocked() records rows. If a
 				// second kind is ever recorded, forgetting it here without having retracted it
 				// would silently orphan its retained topic, which is exactly the failure the
 				// ledger exists to prevent.
-				error_log('Victual: Retract() does not know how to retract ledger object id "' . $objectId
-					. '", leaving it in the ledger');
+				error_log('Victual: leaving an unknown MQTT object type in the ledger');
 
 				continue;
 			}
@@ -365,10 +316,7 @@ class MqttStatePublicationService
 			return false;
 		}
 
-		foreach ($retracted as $objectId)
-		{
-			$ledger->Forget($objectId);
-		}
+		$ledger->Commit([], $retracted);
 
 		return true;
 	}
@@ -388,9 +336,9 @@ class MqttStatePublicationService
 	 * @return array<string, string>
 	 * @throws \Exception When the snapshot carries a forbidden key
 	 */
-	private static function BuildStateTopics(): array
+	private static function BuildStateTopics(StateSnapshotAssembler $assembler): array
 	{
-		$snapshot = (new StateSnapshotAssembler())->Assemble();
+		$snapshot = $assembler->Assemble();
 		$builder = new DiscoveryPayloadBuilder();
 
 		$topics = [];

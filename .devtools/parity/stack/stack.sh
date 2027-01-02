@@ -117,6 +117,7 @@ PGDATABASE_="${PGDATABASE_:-victual}"
 # logins deploy/postgres/roles.sql makes, as a deployment does: it refuses to serve as any other.
 MIGRATE_PASSWORD_="${MIGRATE_PASSWORD_:-victual-migrate}"
 APP_PASSWORD_="${APP_PASSWORD_:-victual-app}"
+PUBLISHER_PASSWORD_="${PUBLISHER_PASSWORD_:-victual-publisher}"
 
 INFLUX_TOKEN="${INFLUX_TOKEN:-victual-parity-token}"
 INFLUX_ORG="${INFLUX_ORG:-victual}"
@@ -262,31 +263,33 @@ start_influx() {
 
 # --- Victual ---------------------------------------------------------------------------
 
-# $1 is the login: migrate or app.
+# Match the credentials of the three deployed workloads and the separate outbox CLI.
 victual_env_args() {
-	local user=victual_app password="$APP_PASSWORD_"
-	[ "$1" = app ] || { user=victual_migrate; password="$MIGRATE_PASSWORD_"; }
 	printf '%s\n' \
 		-e VICTUAL_MODE=production \
 		-e VICTUAL_DB_DRIVER=pgsql \
-		-e VICTUAL_DB_HOST=postgres \
-		-e VICTUAL_DB_PORT=5432 \
 		-e "VICTUAL_DB_NAME=$PGDATABASE_" \
-		-e "VICTUAL_DB_USER=$user" \
-		-e "VICTUAL_DB_PASSWORD=$password" \
 		-e "VICTUAL_BASE_URL=http://127.0.0.1:${VICTUAL_PORT}" \
 		-e TZ=UTC \
-		-e VICTUAL_MQTT_ENABLED=true \
-		-e VICTUAL_MQTT_HOST=mosquitto \
-		-e VICTUAL_MQTT_PORT=1883 \
-		-e VICTUAL_MQTT_TOPIC_PREFIX=victual \
-		-e VICTUAL_MQTT_CLIENT_ID=victual-parity \
-		-e VICTUAL_INFLUXDB_ENABLED=true \
-		-e VICTUAL_INFLUXDB_URL=http://influxdb:8086 \
-		-e "VICTUAL_INFLUXDB_TOKEN=$INFLUX_TOKEN" \
-		-e "VICTUAL_INFLUXDB_ORG=$INFLUX_ORG" \
-		-e "VICTUAL_INFLUXDB_BUCKET=$INFLUX_BUCKET" \
 		-e VICTUAL_FILE_STORAGE=database
+	if [ "$1" != publisher ]; then
+		local user=victual_app password="$APP_PASSWORD_"
+		if [ "$1" = migrate ]; then user=victual_migrate; password="$MIGRATE_PASSWORD_"; fi
+		printf '%s\n' -e VICTUAL_DB_HOST=postgres -e VICTUAL_DB_PORT=5432 \
+			-e "VICTUAL_DB_USER=$user" -e "VICTUAL_DB_PASSWORD=$password"
+	fi
+	if [ "$1" = app ] || [ "$1" = publisher ]; then
+		printf '%s\n' -e VICTUAL_MQTT_ENABLED=true \
+			-e VICTUAL_MQTT_DB_HOST=postgres -e "VICTUAL_MQTT_DB_PASSWORD=$PUBLISHER_PASSWORD_" \
+			-e VICTUAL_MQTT_HOST=mosquitto -e VICTUAL_MQTT_PORT=1883 \
+			-e VICTUAL_MQTT_TOPIC_PREFIX=victual -e VICTUAL_MQTT_CLIENT_ID=victual-parity
+	fi
+	if [ "$1" = app ] || [ "$1" = outbox ]; then
+		printf '%s\n' -e VICTUAL_INFLUXDB_ENABLED=true \
+			-e VICTUAL_INFLUXDB_URL=http://influxdb:8086 \
+			-e "VICTUAL_INFLUXDB_TOKEN=$INFLUX_TOKEN" \
+			-e "VICTUAL_INFLUXDB_ORG=$INFLUX_ORG" -e "VICTUAL_INFLUXDB_BUCKET=$INFLUX_BUCKET"
+	fi
 	ft_victual_args
 }
 
@@ -312,7 +315,8 @@ victual_hardening_args() {
 # PostgreSQL is already up, which is exactly what an initContainer cannot arrange.
 migrate_victual() {
 	log "victual: migrate"
-	MIGRATE_PASSWORD="$MIGRATE_PASSWORD_" APP_PASSWORD="$APP_PASSWORD_" "$ENGINE" exec -i -e MIGRATE_PASSWORD -e APP_PASSWORD "$c_pg" \
+	MIGRATE_PASSWORD="$MIGRATE_PASSWORD_" APP_PASSWORD="$APP_PASSWORD_" MQTT_PUBLISHER_PASSWORD="$PUBLISHER_PASSWORD_" \
+		"$ENGINE" exec -i -e MIGRATE_PASSWORD -e APP_PASSWORD -e MQTT_PUBLISHER_PASSWORD "$c_pg" \
 		psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER_" -d "$PGDATABASE_" -v db="$PGDATABASE_" < "$REPO_ROOT/deploy/postgres/roles.sql" >/dev/null
 	local args=()
 	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args migrate)
@@ -448,8 +452,15 @@ victual_cli() {
 		|| die "$VICTUAL_MIGRATE_IMAGE is not loaded"
 	app_bin="$(dirname "$("$ENGINE" image inspect --format '{{index .Config.Cmd 1}}' "$VICTUAL_MIGRATE_IMAGE")")"
 
+	local purpose=app
+	if [ "$tool" = victual-publish-state ]; then
+		purpose=publisher
+		for arg in "$@"; do
+			case "$arg" in --drain|--requeue-dead) purpose=outbox ;; esac
+		done
+	fi
 	local args=()
-	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args app)
+	while IFS= read -r a; do args+=("$a"); done < <(victual_env_args "$purpose")
 	while IFS= read -r a; do args+=("$a"); done < <(victual_hardening_args)
 	"$ENGINE" run --rm --network "$PARITY_NETWORK" \
 		"${args[@]}" \

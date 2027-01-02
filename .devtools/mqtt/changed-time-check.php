@@ -37,6 +37,7 @@
 // Exit codes: 0 when every assertion holds.
 
 use Victual\Services\DatabaseService;
+use Victual\Services\Database\PublisherSession;
 use Victual\Services\Mqtt\PublicationLedger;
 use Victual\Services\Outbox\OutboxService;
 use Victual\Services\StockService;
@@ -138,15 +139,27 @@ function CommitConcurrentChangedTime(): int
 	return $sentinel;
 }
 
-$ledger = new PublicationLedger();
+$save = static function (array $record, array $forget = []) use ($engine)
+{
+	$publisher = $engine === 'pgsql' ? PublisherSession::FromConfiguration() : null;
+	$commit = fn() => (new PublicationLedger($publisher))->Commit($record, $forget);
+	if ($publisher !== null)
+	{
+		$publisher->WithPublicationLock($commit);
+	}
+	else
+	{
+		$commit();
+	}
+};
 $outbox = new OutboxService();
 
 // ---------------------------------------------------------------------------------------
 echo "1. A bookkeeping write is not a data change" . PHP_EOL;
 
-$ledger->Record('probe/entity', 'hash-one');
-$ledger->Record('probe/entity', 'hash-two');
-$ledger->Forget('probe/entity');
+$save(['probe/entity' => 'hash-one']);
+$save(['probe/entity' => 'hash-two']);
+$save([], ['probe/entity']);
 
 Check('the ledger writes did not mark the request dirty', $database->HasDataChanged() === false);
 
@@ -180,7 +193,7 @@ Check('the booking marked the request dirty', $database->HasDataChanged() === tr
 
 $outbox->MarkDelivered([$queuedId]);
 $outbox->RecordFailure([$queuedId], 'probe');
-$ledger->Record('probe/entity', 'hash-three');
+$save(['probe/entity' => 'hash-three']);
 
 // The old idiom cleared this: DatabaseService::SetDbChangedTime() clears the dirty flag as
 // part of restoring the timestamp, so acknowledging a delivery made the request forget that
@@ -203,9 +216,9 @@ $sentinel = null;
 // what is being measured here.
 $database->GetDbChangedTime();
 
-$database->RunAsBookkeeping(function () use ($ledger, $outbox, $queuedId, &$sentinel)
+$database->RunAsBookkeeping(function () use ($save, $outbox, $queuedId, &$sentinel)
 {
-	$ledger->Record('probe/race', 'hash-race');
+	$save(['probe/race' => 'hash-race']);
 	$outbox->MarkDelivered([$queuedId]);
 
 	$sentinel = CommitConcurrentChangedTime();
@@ -234,8 +247,8 @@ else
 
 	$before = ChangedTimeRowVersion();
 
-	$ledger->Record('probe/xmin', 'hash-xmin');
-	$ledger->Forget('probe/xmin');
+	$save(['probe/xmin' => 'hash-xmin']);
+	$save([], ['probe/xmin']);
 	$outbox->RecordFailure([$queuedId], 'probe again');
 	$outbox->DeadLetter([$queuedId], 'probe again');
 

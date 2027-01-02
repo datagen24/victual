@@ -192,7 +192,9 @@ def secret_readers(docs, secret):
             continue
         spec = pod_spec(doc)
         mounted = {v["name"] for v in spec.get("volumes") or []
-                   if (v.get("secret") or {}).get("secretName") == secret}
+                   if (v.get("secret") or {}).get("secretName") == secret
+                   or any(source.get("secret", {}).get("name") == secret
+                          for source in v.get("projected", {}).get("sources", []))}
         for container in (spec.get("initContainers") or []) + (spec.get("containers") or []):
             names = {r["secretRef"]["name"] for r in container.get("envFrom") or [] if "secretRef" in r}
             names |= {e["valueFrom"]["secretKeyRef"]["name"] for e in container.get("env") or []
@@ -264,12 +266,89 @@ class HookJobTest(unittest.TestCase):
         self.assertEqual(container["image"].rsplit(":", 1)[0], "ghcr.io/datagen24/victual-app")
         self.assertEqual(container["command"], ["/opt/victual/php", "bin/victual-publish-state"])
 
-    def test_publication_holds_what_the_app_container_holds(self):
-        """The app role, and the broker's Secret required exactly when the app's is."""
-        for values in (filled_inline(True), onepassword(True), CHART / "ci/hooks-inline-anonymous-mqtt.yaml"):
-            docs = render(values)
-            (container,) = pod_spec(hooks(docs)[self.PUBLISH])["containers"]
-            self.assertEqual(container["envFrom"], app_container(docs)["envFrom"])
+    def test_publication_job_holds_only_the_passwords_it_uses(self):
+        for path, broker in (("inline-all-features.yaml", True), ("hooks-inline-anonymous-mqtt.yaml", False)):
+            with self.subTest(path=path):
+                docs = render(CHART / "ci" / path)
+                (job,) = pod_spec(hooks(docs)[self.PUBLISH])["containers"]
+                self.assertEqual(job["envFrom"], [{"configMapRef": {"name": "victual-config"}}])
+                job_reader = ("Job", self.PUBLISH, "publish-state")
+                for name in ("victual-db-app", "victual-db-migrate", "victual-influxdb"):
+                    self.assertNotIn(job_reader, secret_readers(docs, name))
+                expected = [("victual-db-mqtt-publisher", "VICTUAL_MQTT_DB_PASSWORD")]
+                if broker:
+                    expected.append(("victual-mqtt", "VICTUAL_MQTT_PASSWORD"))
+                references = []
+                for entry in job["env"]:
+                    ref = entry["valueFrom"]["secretKeyRef"]
+                    self.assertEqual(ref["key"], entry["name"])
+                    self.assertFalse(ref.get("optional", False))
+                    references.append((ref["name"], ref["key"]))
+                self.assertCountEqual(references, expected)
+
+    def test_publisher_secret_readers_in_each_mode(self):
+        for mode in ("placeholder", "inline", "existing", "onepassword"):
+            for enabled in (False, True):
+                with self.subTest(mode=mode, enabled=enabled):
+                    values = filled_inline(enabled)
+                    values["mqtt"]["username"] = ""
+                    values["labelWorkers"]["enabled"] = True
+                    values["secrets"]["inline"].update(labelRendererKey="renderer", labelWorkerKey="worker")
+                    name = "kitchen-state-login"
+                    values["secrets"].update(source=mode, names={"mqttPublisher": name},
+                                             onepassword={"vault": "household", "items": {"mqttPublisher": "state-login"}})
+                    docs = render(values)
+                    readers = secret_readers(docs, name)
+                    self.assertEqual(readers, {("Deployment", "victual", "app"),
+                                               ("Job", self.PUBLISH, "publish-state")} if enabled else set())
+                    secrets, items = by_kind(docs, "Secret"), by_kind(docs, "OnePasswordItem")
+                    self.assertEqual(name in secrets, enabled and mode in ("placeholder", "inline"))
+                    self.assertEqual(name in items, enabled and mode == "onepassword")
+                    self.assertEqual(self.PUBLISH in hooks(docs), enabled)
+                    if name in secrets:
+                        data = secrets[name]["stringData"]
+                        self.assertEqual(set(data), {"VICTUAL_MQTT_DB_PASSWORD"})
+                        self.assertTrue(data["VICTUAL_MQTT_DB_PASSWORD"])
+                        self.assertEqual(data["VICTUAL_MQTT_DB_PASSWORD"] == "publisher", mode == "inline")
+                    if name in items:
+                        self.assertEqual(items[name]["spec"]["itemPath"], "vaults/household/items/state-login")
+                    if enabled:
+                        # A missing external Secret stops publication but the web pod must still start.
+                        app_env = {entry["name"]: entry for entry in app_container(docs)["env"]}
+                        self.assertNotIn(name, [entry["secretRef"]["name"] for entry in app_container(docs)["envFrom"]
+                                                if "secretRef" in entry])
+                        self.assertEqual(app_env["VICTUAL_MQTT_DB_PASSWORD"]["valueFrom"]["secretKeyRef"],
+                                         {"name": name, "key": "VICTUAL_MQTT_DB_PASSWORD", "optional": True})
+                        (job,) = pod_spec(hooks(docs)[self.PUBLISH])["containers"]
+                        self.assertEqual(job["env"], [{"name": "VICTUAL_MQTT_DB_PASSWORD", "valueFrom": {
+                            "secretKeyRef": {"name": name, "key": "VICTUAL_MQTT_DB_PASSWORD"}}}])
+                        self.assertEqual(job["envFrom"], [{"configMapRef": {"name": "victual-config"}}])
+
+    def test_a_numeric_secret_name_remains_a_string(self):
+        values = filled_inline(True)
+        name = "12345"
+        values["secrets"]["names"] = {"mqttPublisher": name}
+        docs = render(values)
+        self.assertIn(name, by_kind(docs, "Secret"))
+        self.assertEqual(secret_readers(docs, name), {("Deployment", "victual", "app"),
+                                                     ("Job", self.PUBLISH, "publish-state")})
+
+    def test_publisher_endpoint_and_role_are_independent_of_the_request_and_broker(self):
+        values = filled_inline(True)
+        values["database"].update(host="transaction-pool", port=6432, name="pantry", sslmode="verify-full",
+                                  rolePrefix="home_", roles={"mqtt_publisher": "grocery_state"})
+        values["mqtt"].update(databaseHost="session-pool", databasePort=6433, port=8883)
+        config = by_kind(render(values), "ConfigMap")["victual-config"]["data"]
+        expected = {"VICTUAL_DB_HOST": "transaction-pool", "VICTUAL_DB_PORT": "6432", "VICTUAL_DB_NAME": "pantry",
+                    "VICTUAL_DB_SSLMODE": "verify-full", "VICTUAL_DB_ROLE_PREFIX": "home_",
+                    "VICTUAL_DB_ROLE_MQTT_PUBLISHER": "grocery_state", "VICTUAL_MQTT_DB_HOST": "session-pool",
+                    "VICTUAL_MQTT_DB_PORT": "6433", "VICTUAL_MQTT_HOST": "mqtt.example.internal",
+                    "VICTUAL_MQTT_PORT": "8883"}
+        self.assertEqual({key: config[key] for key in expected}, expected)
+        self.assertFalse({"VICTUAL_MQTT_DB_PASSWORD", "VICTUAL_DB_USER", "VICTUAL_DB_PASSWORD"} & set(config))
+        values["mqtt"]["enabled"] = False
+        config = by_kind(render(values), "ConfigMap")["victual-config"]["data"]
+        self.assertFalse({"VICTUAL_MQTT_DB_HOST", "VICTUAL_MQTT_DB_PORT"} & set(config))
 
     def test_no_hook_pod_is_selected_by_the_service(self):
         """The Service selects app.kubernetes.io/name: victual; a hook pod answering it would be wrong."""
@@ -366,7 +445,8 @@ def filled_inline(features):
         }},
     }
     if features:
-        values["secrets"]["inline"].update(mqttPassword="mq", influxdbToken="it")
+        values["mqtt"]["databaseHost"] = "postgres-direct.example.internal"
+        values["secrets"]["inline"].update(mqttPublisherPassword="publisher", mqttPassword="mq", influxdbToken="it")
     return values
 
 
@@ -390,6 +470,7 @@ class SecretPerCredentialTest(unittest.TestCase):
             }
             if features:
                 expected["victual-mqtt"] = {"VICTUAL_MQTT_PASSWORD"}
+                expected["victual-db-mqtt-publisher"] = {"VICTUAL_MQTT_DB_PASSWORD"}
                 expected["victual-influxdb"] = {"VICTUAL_INFLUXDB_TOKEN"}
             self.assertEqual(secrets, expected, f"features={features}")
 
@@ -399,7 +480,7 @@ class SecretPerCredentialTest(unittest.TestCase):
             items = by_kind(docs, "OnePasswordItem")
             expected = {"victual-db-migrate", "victual-db-app", "victual-bootstrap-admin"}
             if features:
-                expected |= {"victual-mqtt", "victual-influxdb"}
+                expected |= {"victual-mqtt", "victual-influxdb", "victual-db-mqtt-publisher"}
             self.assertEqual(set(items), expected, f"features={features}")
             self.assertEqual(
                 items["victual-db-app"]["spec"]["itemPath"], "vaults/household/items/victual-db-app",
@@ -413,6 +494,8 @@ class SecretPerCredentialTest(unittest.TestCase):
         self.assertEqual(by_kind(docs, "OnePasswordItem"), {})
         refs = {r["secretRef"]["name"] for r in app_container(docs)["envFrom"] if "secretRef" in r}
         self.assertEqual(refs, {"vault-victual-app", "vault-victual-mqtt", "vault-victual-influxdb"})
+        self.assertEqual(secret_readers(docs, "vault-victual-publisher"),
+                         {("Deployment", "victual", "app"), ("Job", "victual-publish-state", "publish-state")})
 
     def test_enabled_features_make_their_secret_required(self):
         for values in (filled_inline(True), onepassword(True)):
@@ -480,6 +563,53 @@ class SchemaRefusalTest(unittest.TestCase):
         values["secrets"]["inline"]["appPassword"] = ""
         self.refused(values, "/secrets/inline/appPassword")
 
+    def test_publisher_requires_an_explicit_database_host_and_a_valid_port(self):
+        for field, bad in (("databaseHost", ""), ("databasePort", 0), ("databasePort", 65536)):
+            with self.subTest(field=field, value=bad):
+                values = filled_inline(True)
+                values["mqtt"][field] = bad
+                self.refused(values, f"/mqtt/{field}")
+
+    def test_publisher_requires_its_password_even_with_an_anonymous_broker(self):
+        values = filled_inline(True)
+        values["mqtt"]["username"] = ""
+        del values["secrets"]["inline"]["mqttPublisherPassword"]
+        self.refused(values, "/secrets/inline/mqttPublisherPassword")
+
+    def test_publisher_name_must_be_distinct_from_other_credential_secrets(self):
+        for mode, alias in (("inline", "victual-db-app"), ("existing", "victual-mqtt"),
+                            ("placeholder", "victual-db-migrate"), ("onepassword", "victual-label-credentials")):
+            with self.subTest(mode=mode, alias=alias):
+                values = filled_inline(True)
+                values["secrets"].update(source=mode, names={"mqttPublisher": alias},
+                                         onepassword={"vault": "household"})
+                self.assertIn("secrets.names.mqttPublisher must name a separate Secret", refusal(values))
+
+    def test_publisher_cannot_use_an_ingress_tls_secret(self):
+        for service in ("victual", "mcp"):
+            with self.subTest(service=service):
+                values = filled_inline(True)
+                ingress = {"enabled": True, "host": "kitchen.example.test", "tls": {"enabled": True}}
+                if service == "mcp":
+                    values["mcp"] = {"enabled": True, "ingress": ingress}
+                    name = "victual-mcp-tls"
+                else:
+                    name = "kitchen-cert"
+                    ingress["tls"]["secretName"] = name
+                    values["ingress"] = ingress
+                values["secrets"]["names"] = {"mqttPublisher": name}
+                self.assertIn("secrets.names.mqttPublisher must name a separate Secret", refusal(values))
+
+    def test_publisher_needs_a_onepassword_item_when_enabled(self):
+        values = onepassword(True)
+        values["secrets"]["onepassword"]["items"] = {"mqttPublisher": ""}
+        self.refused(values, "/secrets/onepassword/items/mqttPublisher")
+
+    def test_publisher_uses_its_own_onepassword_item(self):
+        values = onepassword(True)
+        values["secrets"]["onepassword"]["items"] = {"mqttPublisher": "victual-db-app"}
+        self.assertIn("secrets.onepassword.items.mqttPublisher must name a separate item", refusal(values))
+
     def test_an_enabled_feature_without_its_password_is_refused(self):
         values = filled_inline(True)
         del values["secrets"]["inline"]["influxdbToken"]
@@ -503,6 +633,7 @@ class SchemaRefusalTest(unittest.TestCase):
     def test_reserved_and_malformed_settings_are_refused(self):
         for name, field in (("DB_HOST", "/settings/DB_HOST"), ("VICTUAL_CURRENCY", "/settings/VICTUAL_CURRENCY"),
                             ("BASE_PATH", "/settings/BASE_PATH"), ("currency", "/settings"),
+                            ("MQTT_DB_PASSWORD", "/settings/MQTT_DB_PASSWORD"),
                             ("OAUTH_CLIENT_SECRET", "/settings/OAUTH_CLIENT_SECRET"),
                             ("OAUTH_REGISTRATION_KEY", "/settings/OAUTH_REGISTRATION_KEY"),
                             ("OAUTH_ASSERTION_FILE", "/settings/OAUTH_ASSERTION_FILE")):
@@ -578,6 +709,16 @@ class PodHardeningTest(unittest.TestCase):
         self.assertIn("checksum/secrets", a)
         self.assertEqual(a, self.annotations(copy.deepcopy(base)))
         self.assertNotEqual(a["checksum/secrets"], self.annotations(changed)["checksum/secrets"])
+
+    def test_rotating_the_inline_publisher_password_rolls_the_web_consumers(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                values = filled_inline(enabled)
+                old = self.annotations(values)
+                values["secrets"]["inline"]["mqttPublisherPassword"] = "rotated"
+                new = self.annotations(values)
+                self.assertEqual(old["checksum/config"], new["checksum/config"])
+                self.assertEqual(old["checksum/secrets"] != new["checksum/secrets"], enabled)
 
     def test_secrets_not_rendered_by_the_chart_have_no_checksum(self):
         for values in (onepassword(True), CHART / "ci/existing-secrets.yaml"):

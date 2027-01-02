@@ -49,10 +49,10 @@
 //   full                   PublishDiscoveryAndState()
 //   retract                Retract()
 //   emptybatch             MqttPublisher::PublishBatch([]) with no topics
-//   breakassembly          rename the view the snapshot is assembled from out of the way
-//   restoreassembly        put it back
-//   breakledger            rename the publication ledger's table out of the way
-//   restoreledger          put it back
+//   breakassembly          rename a column of the earliest view
+//   restoreassembly        restore the column name
+//   breakledger            make the ledger SELECT fail after checking privileges
+//   restoreledger          remove the failing policy
 //   breakledgerwrite       make every ledger write raise, via a blocking trigger
 //   restoreledgerwrite     put it back
 //   breaklockacquire       swap in a dialect whose WithPublicationLock() fails to acquire
@@ -67,71 +67,18 @@
 // "flags": [product id], "error": "<message>"}. Written to a file rather than stdout so that
 // a warning or a log line from the code under test cannot be mistaken for the result.
 
-use Victual\Services\Database\PostgresDialect;
 use Victual\Services\DatabaseService;
 use Victual\Services\Mqtt\MqttPublisher;
 use Victual\Services\Mqtt\MqttStatePublicationService;
 use Victual\Tests\Support\SuiteConnection;
 
-// The application classes below (LockFailureInjectingDialect extends PostgresDialect,
-// ThrowingMqttDatabaseService extends DatabaseService) are declared at the top level of this
-// file, so PHP resolves their "extends" the moment the file is parsed and executed -
-// regardless of which mode ('broker' or 'scenario') this invocation ends up running. The
-// autoloader has to be registered before that happens, so this bootstrap - previously done
-// only inside RunScenario() - runs unconditionally here instead. RunBroker() itself needs
-// none of it; it costs that mode one composer autoload registration and nothing else.
+// Register the autoloader before declaring ThrowingMqttDatabaseService below.
 define('VICTUAL_ROOT_PATH', getenv('VICTUAL_ROOT') ?: dirname(__DIR__, 2));
 define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH'));
 
 require_once VICTUAL_ROOT_PATH . '/packages/autoload.php';
 require_once VICTUAL_DATAPATH . '/config.php';
 require_once VICTUAL_ROOT_PATH . '/config-dist.php';
-
-/**
- * A PostgresDialect whose publication advisory lock genuinely fails to acquire or release,
- * for testing that MqttStatePublicationService::Publish() honours its no-throw contract when
- * WithPublicationLock() itself throws - the gap issue #463 part 1 describes, which #449 did
- * not close because it only wrapped what runs *inside* the lock.
- *
- * Swapped in through DatabaseService's own $Dialect property (the seam GetDialect() already
- * exposes and this file already uses via reflection for DbConnectionRaw), so no test-only
- * branch is needed in production code: this is a real PostgresDialect subclass exercising a
- * real SQL failure, the same style as #449's blocking trigger.
- *
- * Calling an undefined function is a genuine PDOException from PostgreSQL, not a fabricated
- * stand-in for one - the same class of error a dropped connection raises at either call. For
- * the release case the real pg_advisory_lock() runs first, so the body executes exactly as it
- * would in production and only the unlock fails - which is also why the underlying session
- * keeps the advisory lock for the rest of this subprocess: an unlock statement that never
- * executes cannot release it. That is the leak WithPublicationLock()'s docblock and this
- * fix's report describe; it is confined to this subprocess's own connection, which ends when
- * the scenario does.
- */
-class LockFailureInjectingDialect extends PostgresDialect
-{
-	public bool $FailAcquire = false;
-	public bool $FailRelease = false;
-
-	public function WithPublicationLock(callable $work)
-	{
-		$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
-
-		$lockFunction = $this->FailAcquire ? 'pg_advisory_lock_simulated_failure' : 'pg_advisory_lock';
-
-		$pdo->prepare('SELECT ' . $lockFunction . '(?)')->execute([self::PUBLICATION_ADVISORY_LOCK_KEY]);
-
-		try
-		{
-			return $work();
-		}
-		finally
-		{
-			$unlockFunction = $this->FailRelease ? 'pg_advisory_unlock_simulated_failure' : 'pg_advisory_unlock';
-
-			$pdo->prepare('SELECT ' . $unlockFunction . '(?)')->execute([self::PUBLICATION_ADVISORY_LOCK_KEY]);
-		}
-	}
-}
 
 /**
  * A DatabaseService whose request-end MQTT step always throws, for testing issue #463 part
@@ -375,6 +322,13 @@ function RunBroker(int $port, string $logFile, string $behaviour): void
 					$reactivate->execute([(int)$productId]);
 				}
 
+				$deactivate = @file_get_contents($logFile . '.deactivate');
+				if ($deactivate !== false)
+				{
+					SuiteConnection::AsApplication()->prepare('UPDATE products SET active = 0 WHERE id = ?')
+						->execute([(int)$deactivate]);
+				}
+
 				// Session present 0, return code 0 (accepted)
 				fwrite($connection, "\x20\x02\x00\x00");
 
@@ -469,9 +423,9 @@ function RunScenario(array $steps, string $resultFile): void
 
 	$result = ['steps' => [], 'ledger' => [], 'flags' => [], 'error' => null];
 	$renamed = false;
-	$ledgerRenamed = false;
+	$brokenPolicy = false;
 	$ledgerWriteBroken = false;
-	$lockDialectSwapped = false;
+	$deniedLock = null;
 
 	try
 	{
@@ -506,14 +460,18 @@ function RunScenario(array $steps, string $resultFile): void
 					break;
 
 				case 'breakledger':
-					$migrator->exec('ALTER TABLE mqtt_published_entities RENAME TO mqtt_published_entities_hidden');
-					$ledgerRenamed = true;
+					$pdo->exec("INSERT INTO mqtt_published_entities (object_id, payload_hash) VALUES ('probe', 'broken')");
+					$migrator->exec('ALTER TABLE mqtt_published_entities ENABLE ROW LEVEL SECURITY;
+						CREATE POLICY broken_read ON mqtt_published_entities FOR SELECT USING (1 / (id - id) > 0)');
+					$brokenPolicy = true;
 					$value = true;
 					break;
 
 				case 'restoreledger':
-					$migrator->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
-					$ledgerRenamed = false;
+					$migrator->exec('DROP POLICY broken_read ON mqtt_published_entities;
+						ALTER TABLE mqtt_published_entities DISABLE ROW LEVEL SECURITY');
+					$pdo->exec("DELETE FROM mqtt_published_entities WHERE object_id = 'probe'");
+					$brokenPolicy = false;
 					$value = true;
 					break;
 
@@ -532,24 +490,16 @@ function RunScenario(array $steps, string $resultFile): void
 					break;
 
 				case 'breaklockacquire':
-					$dialect = new LockFailureInjectingDialect();
-					$dialect->FailAcquire = true;
-					(new ReflectionProperty(DatabaseService::class, 'Dialect'))->setValue(null, $dialect);
-					$lockDialectSwapped = true;
-					$value = true;
-					break;
-
 				case 'breaklockrelease':
-					$dialect = new LockFailureInjectingDialect();
-					$dialect->FailRelease = true;
-					(new ReflectionProperty(DatabaseService::class, 'Dialect'))->setValue(null, $dialect);
-					$lockDialectSwapped = true;
+					// Change only this class's database. Exercise the actual publisher backend.
+					$deniedLock = $step === 'breaklockacquire' ? 'pg_advisory_lock' : 'pg_advisory_unlock';
+					SuiteConnection::AsAdmin()->exec("REVOKE EXECUTE ON FUNCTION pg_catalog.$deniedLock(bigint) FROM PUBLIC");
 					$value = true;
 					break;
 
 				case 'restorelock':
-					(new ReflectionProperty(DatabaseService::class, 'Dialect'))->setValue(null, null);
-					$lockDialectSwapped = false;
+					SuiteConnection::AsAdmin()->exec("GRANT EXECUTE ON FUNCTION pg_catalog.$deniedLock(bigint) TO PUBLIC");
+					$deniedLock = null;
 					$value = true;
 					break;
 
@@ -574,6 +524,22 @@ function RunScenario(array $steps, string $resultFile): void
 
 				case 'requestend':
 					$value = MqttStatePublicationService::PublishForRequestEnd();
+					break;
+
+				case 'cleanoutbox':
+					$id = $pdo->query("INSERT INTO outbox (event_type, payload, event_version)
+						VALUES ('stock.transaction_booked', '{}', 1) RETURNING id")->fetchColumn();
+					try
+					{
+						$instance = new ThrowingMqttDatabaseService();
+						(new ReflectionMethod(DatabaseService::class, 'RunRequestEndPublishes'))->invoke($instance);
+						$value = !ThrowingMqttDatabaseService::$MqttStepWasCalled
+							&& ThrowingMqttDatabaseService::$InfluxDrainWasCalled;
+					}
+					finally
+					{
+						$pdo->prepare('DELETE FROM outbox WHERE id = ?')->execute([$id]);
+					}
 					break;
 
 				case 'shutdownisolation':
@@ -618,17 +584,14 @@ function RunScenario(array $steps, string $resultFile): void
 					break;
 
 				case 'breakassembly':
-					// Not a transaction: a failed statement inside one poisons the
-					// connection, and the publication lock is released through the same
-					// connection on the way out, so the rollback would have to happen
-					// before the code under test finished with it.
-					$migrator->exec('ALTER VIEW mqtt_state_earliest RENAME TO mqtt_state_earliest_hidden');
+					// Keep the view and grants intact so the SELECT itself fails.
+					$migrator->exec('ALTER VIEW mqtt_state_earliest RENAME COLUMN due_at TO hidden_due_at');
 					$renamed = true;
 					$value = true;
 					break;
 
 				case 'restoreassembly':
-					$migrator->exec('ALTER VIEW mqtt_state_earliest_hidden RENAME TO mqtt_state_earliest');
+					$migrator->exec('ALTER VIEW mqtt_state_earliest RENAME COLUMN hidden_due_at TO due_at');
 					$renamed = false;
 					$value = true;
 					break;
@@ -651,12 +614,14 @@ function RunScenario(array $steps, string $resultFile): void
 		// it down with it, and the failure would read as a defect in whatever ran next.
 		if ($renamed)
 		{
-			$migrator->exec('ALTER VIEW mqtt_state_earliest_hidden RENAME TO mqtt_state_earliest');
+			$migrator->exec('ALTER VIEW mqtt_state_earliest RENAME COLUMN hidden_due_at TO due_at');
 		}
 
-		if ($ledgerRenamed)
+		if ($brokenPolicy)
 		{
-			$migrator->exec('ALTER TABLE mqtt_published_entities_hidden RENAME TO mqtt_published_entities');
+			$migrator->exec('DROP POLICY broken_read ON mqtt_published_entities;
+				ALTER TABLE mqtt_published_entities DISABLE ROW LEVEL SECURITY');
+			$pdo->exec("DELETE FROM mqtt_published_entities WHERE object_id = 'probe'");
 		}
 
 		if ($ledgerWriteBroken)
@@ -665,9 +630,9 @@ function RunScenario(array $steps, string $resultFile): void
 			$migrator->exec('DROP FUNCTION IF EXISTS mqtt_ledger_write_blocked()');
 		}
 
-		if ($lockDialectSwapped)
+		if ($deniedLock !== null)
 		{
-			(new ReflectionProperty(DatabaseService::class, 'Dialect'))->setValue(null, null);
+			SuiteConnection::AsAdmin()->exec("GRANT EXECUTE ON FUNCTION pg_catalog.$deniedLock(bigint) TO PUBLIC");
 		}
 	}
 
