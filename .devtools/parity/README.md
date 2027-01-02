@@ -6,11 +6,18 @@ Does this fork still behave like the grocy it forked from?
 .devtools/parity/bin/parity all
 ```
 
-That builds what is missing, boots both applications in Podman, drives every feature area
-through the HTTP API against each, walks every page of both in a browser, and checks the
-fork-only MQTT and InfluxDB surfaces against a real broker and a real InfluxDB. It takes
-about six minutes on a laptop after the first run and needs nothing installed but Podman
-and Node 18+.
+The suite requires Podman, Node 20 or newer and npm. Each command that runs a harness
+installs the versions in `harness/package-lock.json` once, using the npm cache when possible.
+Before the first browser run or after a Playwright upgrade, install the matching Chromium
+build if you do not already have it.
+
+```bash
+(cd .devtools/parity/harness && npm ci --ignore-scripts && ./node_modules/.bin/playwright install chromium)
+```
+
+`parity all` builds missing images, boots both applications in Podman, exercises their
+HTTP APIs and visits their pages in Chromium. It also checks the fork's MQTT and InfluxDB
+output against a real broker and a real InfluxDB.
 
 ## What it is for
 
@@ -254,9 +261,7 @@ nothing writable is mounted), and `/data` is an empty read-only directory in the
 host with Nix that is `nix run .#load`; everywhere else — a Mac included — it is
 `nix/build-in-podman.sh images`, which builds inside a podman container running the
 official Nix image and keeps a warm store between runs, so only the first build is slow.
-Either way the requirement is still Podman and Node 18+ and nothing else. See
-[`nix/README.md`](../../nix/README.md), which has the whole story about why a Mac cannot
-build a Linux image on its own.
+See [`nix/README.md`](../../nix/README.md) for Linux build options on a Mac.
 
 The app container's readiness gate is the manifest's `startupProbe` run the same way —
 `podman exec … /opt/victual/healthcheck`, a PHP script with the interpreter in its shebang,

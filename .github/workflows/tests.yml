@@ -565,8 +565,8 @@ jobs:
       - name: Install the probe harness
         working-directory: .devtools/frontend
         run: |
-          npm install
-          npx playwright install --with-deps chromium
+          npm ci --ignore-scripts
+          ./node_modules/.bin/playwright install --with-deps chromium
 
       # Demo mode seeds a database and auto-logs-in, which is what the probe needs: it
       # drives real pages as a real session. Migrating first is required - a request no
