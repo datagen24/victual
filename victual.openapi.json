@@ -1285,12 +1285,11 @@
 				],
 				"responses": {
 					"200": {
-						"description": "Key/value pairs of userfields",
+						"description": "Userfield values in field order. With no definitions the response is an empty array.",
 						"content": {
 							"application/json": {
 								"schema": {
-									"type": "object",
-									"description": "Key/value pairs of userfields"
+									"$ref": "#/components/schemas/UserfieldValues"
 								}
 							}
 						}
@@ -18075,6 +18074,29 @@
 					}
 				}
 			},
+			"UserfieldValues": {
+				"description": "Values keyed by field name. An unset field has a null value. The server sends [] when no fields are defined. If the field names in display order are consecutive integers starting at 0, the server can send an array indexed by those names.",
+				"oneOf": [
+					{
+						"type": "object",
+						"additionalProperties": {
+							"type": [
+								"string",
+								"null"
+							]
+						}
+					},
+					{
+						"type": "array",
+						"items": {
+							"type": [
+								"string",
+								"null"
+							]
+						}
+					}
+				]
+			},
 			"Userfield": {
 				"type": "object",
 				"required": [
@@ -21112,13 +21134,24 @@
 				],
 				"properties": {
 					"recipe_id": {
-						"type": "integer"
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1
 					},
 					"product_id": {
-						"type": "integer"
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1
 					},
 					"quantity_factor": {
-						"type": "number",
+						"type": [
+							"number",
+							"null"
+						],
 						"exclusiveMinimum": 0,
 						"default": 1,
 						"description": "Product target only; a recipe target ignores it. A multiplier on the event quantity, which is expressed in qu_id (the stock unit when qu_id is null or absent). Absent or null means 1. The booked stock amount is quantity × quantity_factor × conversion, where the conversion is the entered factor from qu_id to the stock unit (1 for the stock unit). A finite number greater than 0. Use 1 unless one event should book a fixed multiple of its reported quantity."
@@ -21139,14 +21172,148 @@
 								"description": "fixed: the named location. single: the one location holding enough stock, else ambiguous_location. explicit: each event carries location_id."
 							},
 							"location_id": {
-								"type": "integer",
-								"description": "Required for mode fixed (an exact location; stock in a child location is not counted and there is no fallback); refused for single and explicit"
+								"type": [
+									"integer",
+									"null"
+								],
+								"minimum": 1,
+								"description": "Fixed mode requires the exact location ID. Other modes accept only null or an omitted ID."
+							}
+						},
+						"if": {
+							"properties": {
+								"mode": {
+									"const": "fixed"
+								}
+							}
+						},
+						"then": {
+							"required": [
+								"location_id"
+							],
+							"properties": {
+								"location_id": {
+									"type": "integer"
+								}
+							}
+						},
+						"else": {
+							"properties": {
+								"location_id": {
+									"type": "null"
+								}
 							}
 						}
 					},
 					"effective_from": {
 						"type": "string",
 						"format": "date-time"
+					},
+					"unit_labels": {
+						"type": [
+							"array",
+							"null"
+						],
+						"maxItems": 50,
+						"uniqueItems": true,
+						"items": {
+							"type": "string",
+							"minLength": 1,
+							"maxLength": 64
+						},
+						"description": "A missing or null list starts with no confirmed labels."
+					},
+					"default_quantity": {
+						"type": [
+							"number",
+							"null"
+						],
+						"exclusiveMinimum": 0
+					},
+					"qu_id": {
+						"type": [
+							"integer",
+							"null"
+						],
+						"minimum": 1,
+						"description": "Product target only: the quantity unit the event quantity is expressed in. Null or absent means the product's stock unit. Needs an entered conversion to the stock unit, or the mapping is refused with 422 invalid_mapping. The conversion and quantity_factor both multiply the event quantity."
+					}
+				},
+				"description": "Supply exactly one non-null target ID. A missing or null ID means the target is unused.",
+				"if": {
+					"required": [
+						"recipe_id"
+					],
+					"properties": {
+						"recipe_id": {
+							"type": "integer"
+						}
+					}
+				},
+				"then": {
+					"properties": {
+						"product_id": {
+							"type": "null"
+						},
+						"qu_id": {
+							"type": "null"
+						}
+					}
+				},
+				"else": {
+					"required": [
+						"product_id"
+					],
+					"properties": {
+						"product_id": {
+							"type": "integer"
+						}
+					}
+				}
+			},
+			"ConsumptionMapping": {
+				"type": "object",
+				"description": "A mapping includes both target IDs. The unused ID is null. Deleting a recipe leaves its mapping with both IDs null.",
+				"required": [
+					"source_system",
+					"medication_ref",
+					"recipe_id",
+					"product_id",
+					"qu_id",
+					"quantity_factor",
+					"unit_labels",
+					"default_quantity",
+					"location",
+					"effective_from"
+				],
+				"properties": {
+					"source_system": {
+						"type": "string"
+					},
+					"medication_ref": {
+						"type": "string"
+					},
+					"recipe_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"product_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"qu_id": {
+						"type": [
+							"integer",
+							"null"
+						]
+					},
+					"quantity_factor": {
+						"type": "number",
+						"exclusiveMinimum": 0
 					},
 					"unit_labels": {
 						"type": "array",
@@ -21161,33 +21328,36 @@
 						],
 						"exclusiveMinimum": 0
 					},
-					"qu_id": {
-						"type": [
-							"integer",
-							"null"
-						],
-						"description": "Product target only: the quantity unit the event quantity is expressed in. Null or absent means the product's stock unit. Needs an entered conversion to the stock unit, or the mapping is refused with 422 invalid_mapping. The conversion and quantity_factor both multiply the event quantity."
-					}
-				},
-				"description": "Exactly one of recipe_id or product_id."
-			},
-			"ConsumptionMapping": {
-				"allOf": [
-					{
-						"$ref": "#/components/schemas/ConsumptionMappingInput"
-					},
-					{
+					"location": {
 						"type": "object",
+						"required": [
+							"mode",
+							"location_id"
+						],
 						"properties": {
-							"source_system": {
-								"type": "string"
+							"mode": {
+								"type": "string",
+								"enum": [
+									"fixed",
+									"single",
+									"explicit"
+								]
 							},
-							"medication_ref": {
-								"type": "string"
+							"location_id": {
+								"type": [
+									"integer",
+									"null"
+								],
+								"description": "The location ID for fixed mode. Null for single and explicit modes."
 							}
 						}
+					},
+					"effective_from": {
+						"type": "string",
+						"format": "date-time",
+						"pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
 					}
-				]
+				}
 			},
 			"ConsumptionBulkResolution": {
 				"type": "object",

@@ -716,6 +716,117 @@ class WireContractTest extends PgsqlSchemaTestCase
 		self::assertArrayHasKey('wire_field', $values, 'the seeded userfield is what came back, as name => value');
 	}
 
+	/** Preserve JSON arrays and objects while checking the three representations of userfield values. */
+	public function testUserfieldValuesWithNoDefinitionsNamedFieldsAndNumericNames(): void
+	{
+		$schema = self::spec()['paths']['/userfields/{entity}/{objectId}']['get']['responses'][200]['content']['application/json']['schema'];
+		self::assertSame('#/components/schemas/UserfieldValues', $schema['$ref']);
+		$read = static function (string $entity) {
+			$response = self::send('GET', "/api/userfields/$entity/9500");
+			self::assertSame(200, $response['status']);
+			$body = json_decode($response['body'], false, flags: JSON_THROW_ON_ERROR);
+			self::assertSame([], self::validateAgainstMember($body, 'UserfieldValues'));
+			return $body;
+		};
+
+		self::assertSame([], $read('locations'));
+		self::assertObjectHasProperty('wire_field', $read('products'));
+
+		// PHP encodes consecutive numeric keys starting at zero as a JSON list.
+		self::$db->exec("INSERT INTO userfields (id, entity, name, caption, type) VALUES (9550, 'locations', '0', 'First', 'text')");
+		try
+		{
+			self::assertSame([null], $read('locations'));
+			self::$db->exec("INSERT INTO userfield_values (field_id, object_id, value) VALUES (9550, '9500', 'shelf')");
+			self::assertSame(['shelf'], $read('locations'));
+			self::assertNotEmpty(self::validateAgainstMember([true], 'UserfieldValues'));
+		}
+		finally
+		{
+			self::$db->exec('DELETE FROM userfield_values WHERE field_id = 9550; DELETE FROM userfields WHERE id = 9550');
+		}
+	}
+
+	/** The server treats omitted and null IDs alike, but still needs one target and a valid location policy. */
+	public function testConsumptionMappingInputRejectsContradictoryIds(): void
+	{
+		$product = [
+			'product_id' => 9500, 'location' => ['mode' => 'single'], 'effective_from' => '2026-01-01T00:00:00Z'
+		];
+		foreach ([
+			[400, ['product_id' => null, 'recipe_id' => null]],
+			[400, ['recipe_id' => 1]],
+			[400, ['product_id' => null, 'recipe_id' => 1, 'qu_id' => 9500]],
+			[400, ['product_id' => 0]],
+			[400, ['quantity_factor' => 0]],
+			[400, ['unit_labels' => ['tablet', 'tablet']]],
+			[422, ['location' => ['mode' => 'fixed', 'location_id' => null]]],
+			[422, ['location' => ['mode' => 'explicit', 'location_id' => 9500]]]
+		] as [$status, $override])
+		{
+			$input = $override + $product;
+			self::assertNotEmpty(self::validateAgainstMember($input, 'ConsumptionMappingInput'), json_encode($input));
+			$response = self::send('PUT', '/api/consumption/mappings/wire/invalid', [], $input);
+			self::assertSame($status, $response['status'], $response['body']);
+		}
+	}
+
+	/** Both targets and all three location modes return the same keys, with nulls for unused IDs. */
+	public function testConsumptionMappingResponsesIncludeNullableIds(): void
+	{
+		$paths = self::spec()['paths'];
+		$collection = '/consumption/mappings';
+		$resource = $collection . '/{source_system}/{medication_ref}';
+		$path = '/api' . $collection . '/wire/medicine';
+		$recipe = self::send('POST', '/api/consumption/recipes', [], [
+			'name' => 'Wire dose', 'lines' => [['product_id' => 9500, 'amount' => 1, 'qu_id' => 9500]]
+		]);
+		self::assertSame(200, $recipe['status'], $recipe['body']);
+		$id = json_decode($recipe['body'], true, flags: JSON_THROW_ON_ERROR)['created_object_id'];
+
+		foreach ([
+			[201, ['product_id' => 9500, 'recipe_id' => null, 'quantity_factor' => null, 'unit_labels' => null],
+				['mode' => 'single', 'location_id' => null]],
+			[200, ['product_id' => 9500], ['mode' => 'fixed', 'location_id' => 9500]],
+			[200, ['recipe_id' => (int)$id, 'product_id' => null, 'qu_id' => null], ['mode' => 'explicit']]
+		] as [$status, $target, $location])
+		{
+			$input = $target + ['location' => $location, 'effective_from' => '2026-01-01T00:00:00Z'];
+			self::assertSame([], self::validateAgainstMember($input, 'ConsumptionMappingInput'));
+			$put = self::send('PUT', $path, [], $input);
+			self::assertSame($status, $put['status'], $put['body']);
+			$row = json_decode($put['body'], true, flags: JSON_THROW_ON_ERROR);
+			self::assertSame($target['product_id'] ?? null, $row['product_id']);
+			self::assertSame($target['recipe_id'] ?? null, $row['recipe_id']);
+			self::assertSame($location + ['location_id' => null], $row['location']);
+			self::assertSame([], self::validateAgainstMember($row, 'ConsumptionMapping'));
+			self::assertSame($row, self::get($path));
+			self::assertSame([$row], self::get('/api' . $collection));
+		}
+
+		self::assertSame('#/components/schemas/ConsumptionMappingInput',
+			$paths[$resource]['put']['requestBody']['content']['application/json']['schema']['$ref']);
+		foreach ([
+			$paths[$collection]['get']['responses'][200]['content']['application/json']['schema']['items'],
+			$paths[$resource]['get']['responses'][200]['content']['application/json']['schema'],
+			$paths[$resource]['put']['responses'][200]['content']['application/json']['schema'],
+			$paths[$resource]['put']['responses'][201]['content']['application/json']['schema']
+		] as $schema)
+		{
+			self::assertSame('#/components/schemas/ConsumptionMapping', $schema['$ref']);
+		}
+
+		// Deleting a recipe preserves its mapping with neither target (migration 0306).
+		self::assertSame(204, self::send('DELETE', "/api/consumption/recipes/$id")['status']);
+		$row = self::get($path);
+		self::assertNull($row['recipe_id']);
+		self::assertNull($row['product_id']);
+		self::assertSame([], self::validateAgainstMember($row, 'ConsumptionMapping'));
+		self::assertNotEmpty(self::validateAgainstMember($row, 'ConsumptionMappingInput'));
+		unset($row['recipe_id']);
+		self::assertNotEmpty(self::validateAgainstMember($row, 'ConsumptionMapping'));
+	}
+
 	/**
 	 * Collects "$schema.property" for every property anywhere below $node - the body of one
 	 * schema - that is typed `boolean`.
