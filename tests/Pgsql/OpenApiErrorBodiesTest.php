@@ -974,6 +974,45 @@ class OpenApiErrorBodiesTest extends PgsqlSchemaTestCase
 		}
 	}
 
+	/** The label routes that can refuse a key must document how to send it and why it can fail. */
+	public function testLabelIdempotencyKeysAndTheirRefusals(): void
+	{
+		$header = self::SpecObject()->components->parameters->LabelIdempotencyKey;
+		self::assertSame('header', $header->in);
+		self::assertSame('Idempotency-Key', $header->name);
+		self::assertFalse($header->required);
+		$validator = new \Opis\JsonSchema\Validator();
+		foreach (['', 'Aa0._:-1', str_repeat('a', 128)] as $key)
+		{
+			self::assertTrue($validator->validate($key, $header->schema)->isValid(), "Valid label key '$key'");
+		}
+		foreach (['1234567', 'abcdefgh!', str_repeat('a', 129)] as $key)
+		{
+			self::assertFalse($validator->validate($key, $header->schema)->isValid(), "Invalid label key '$key'");
+		}
+
+		foreach (self::Operations() as [$method, $path, $operation])
+		{
+			if (!str_starts_with($path, '/labels/'))
+			{
+				continue;
+			}
+			$route = "$method $path";
+			$acceptsKey = in_array('idempotency_conflict', self::LABEL_CONFLICTS[$route] ?? [], true);
+			$refs = array_column($operation['parameters'] ?? [], '$ref');
+			self::assertSame($acceptsKey, in_array('#/components/parameters/LabelIdempotencyKey', $refs, true), $route);
+			if ($acceptsKey)
+			{
+				$responses = $operation['responses'];
+				self::assertStringContainsString('idempotency_in_progress', $responses['409']['description'], $route);
+				self::assertStringContainsString('idempotency_key', $responses['422']['description'], $route);
+				self::assertStringContainsString('invalid_value', $responses['422']['description'], $route);
+				self::assertSame(['$ref' => '#/components/schemas/LabelRefusal'],
+					self::ResolveResponse($responses['422'])['content']['application/json']['schema'] ?? null, "$route 422");
+			}
+		}
+	}
+
 	/**
 	 * Unauthenticated requests to the newly documented label, renderer and consumption routes
 	 * answer 401 with the ApiError body.
