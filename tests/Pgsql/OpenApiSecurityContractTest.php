@@ -2,11 +2,14 @@
 
 namespace Victual\Tests\Pgsql;
 
+use Opis\JsonSchema\Validator;
 use PHPUnit\Framework\TestCase;
 use ReflectionClassConstant;
 use Victual\Middleware\Auth\BaseAuthMiddleware;
+use Victual\Middleware\PathParameterMiddleware;
 use Victual\Services\ApiKeyService;
 use Victual\Services\Labels\LabelWorkerAuthorization;
+use Victual\Services\OAuth\OAuthScopes;
 use Victual\Services\SessionService;
 use Victual\Tests\Support\RouteInventory;
 
@@ -133,7 +136,111 @@ class OpenApiSecurityContractTest extends TestCase
 	public function testTheDocumentWideSecurityOffersTheHeaderKeyTheSessionAndTheAccessToken(): void
 	{
 		self::assertSame([['ApiKeyAuth' => []], ['SessionCookieAuth' => []], ['AccessTokenAuth' => []]], self::$document['security']);
-		self::assertSame(['http', 'bearer'], [self::schemes()['AccessTokenAuth']['type'], self::schemes()['AccessTokenAuth']['scheme']]);
+		foreach (['AccessTokenAuth', 'ServiceAccessTokenAuth'] as $scheme)
+		{
+			self::assertSame(['http', 'bearer'], [self::schemes()[$scheme]['type'], self::schemes()[$scheme]['scheme']]);
+		}
+	}
+
+	public function testUserCredentialsMatchTheScopeTableAndSessionRequirement(): void
+	{
+		$operations = self::operations();
+		foreach (RouteInventory::Api() as $route)
+		{
+			if ($route->RouteName !== null && isset(LabelWorkerAuthorization::ROUTE_KEY_TYPES[$route->RouteName]))
+			{
+				// The dedicated worker branch runs before user authentication.
+				continue;
+			}
+
+			$key = $route->Method . ' ' . PathParameterMiddleware::StripFastRouteConstraints($route->SpecPath());
+			$expected = $key === 'GET /calendar/ical' ? [['CalendarSecretAuth' => []]] : [];
+			if ($key !== 'POST /user/identities/start-link')
+			{
+				$expected[] = ['ApiKeyAuth' => []];
+			}
+			$expected[] = ['SessionCookieAuth' => []];
+
+			// One OpenAPI operation covers every entity. A token is an alternative if
+			// any entity admits it, including the allow-listed generic writes.
+			$entities = str_contains($route->Path, '{entity}')
+				? self::$document['components']['schemas']['ExposedEntity']['enum']
+				: [null];
+			$delegated = $service = false;
+			foreach ($entities as $entity)
+			{
+				$delegated = $delegated || OAuthScopes::Requirements($route->Method, $route->Path, $entity) !== null;
+				$service = $service || OAuthScopes::AllowsServiceRead($route->Method, $route->Path, $entity);
+			}
+			if ($delegated)
+			{
+				$expected[] = ['AccessTokenAuth' => []];
+			}
+			if ($service)
+			{
+				$expected[] = ['ServiceAccessTokenAuth' => []];
+			}
+
+			self::assertArrayHasKey($key, $operations);
+			self::assertSame($expected, $operations[$key]['security'] ?? self::$document['security'], $key);
+		}
+	}
+
+	public function testStartingAnIdentityLinkRequiresEitherPasswordForm(): void
+	{
+		$body = self::operations()['POST /user/identities/start-link']['requestBody'];
+		self::assertTrue($body['required']);
+		$schema = json_decode(json_encode($body['content']['application/json']['schema']));
+		// Swift's generator drops a required field absent from its own branch.
+		foreach ($schema->anyOf as $variant)
+		{
+			foreach ($variant->required as $field)
+			{
+				self::assertSame('string', $variant->properties->$field->type ?? null, $field);
+			}
+		}
+		$validator = new Validator();
+		$plain = ['current_password' => 'password'];
+		$encoded = ['current_password_base64' => base64_encode('password')];
+		foreach ([$plain, $encoded, $plain + $encoded, ['current_password' => ''] + $encoded] as $valid)
+		{
+			self::assertTrue($validator->validate((object)$valid, $schema)->isValid(), json_encode($valid));
+		}
+		foreach ([[], ['current_password' => ''], ['current_password' => ['password']], ['current_password_base64' => ''] + $plain] as $invalid)
+		{
+			self::assertFalse($validator->validate((object)$invalid, $schema)->isValid(), json_encode($invalid));
+		}
+	}
+
+	public function testAuthenticationChallengesAndSigningKeyOutagesAreDocumented(): void
+	{
+		$components = self::$document['components'];
+		self::assertSame('string', $components['headers']['BearerChallenge']['schema']['type']);
+		foreach (self::operations() as $key => $operation)
+		{
+			// Mixed credentials are rejected before the public pairing and worker branches.
+			$statuses = $key === 'POST /labels/pair' ? [400] : [400, 401];
+			$security = $operation['security'] ?? self::$document['security'];
+			if (in_array(['AccessTokenAuth' => []], $security, true) && !in_array('/api' . explode(' ', $key, 2)[1], OAuthScopes::READS_WITHOUT_SCOPE, true))
+			{
+				$statuses[] = 403;
+			}
+			foreach ($statuses as $status)
+			{
+				$response = $operation['responses'][$status];
+				if (isset($response['$ref']))
+				{
+					$response = $components['responses'][basename($response['$ref'])];
+				}
+				self::assertSame('#/components/headers/BearerChallenge', $response['headers']['WWW-Authenticate']['$ref'] ?? null, "$key $status");
+				self::assertArrayHasKey('application/json', $response['content'], "$key $status");
+			}
+		}
+
+		$unavailable = $components['responses']['SchemaUnavailable'];
+		self::assertSame(60, $unavailable['headers']['Retry-After']['schema']['const']);
+		self::assertSame('#/components/schemas/ApiError', $unavailable['content']['application/json']['schema']['$ref']);
+		self::assertSame('string', $unavailable['content']['text/plain']['schema']['type']);
 	}
 
 	public function testEveryReferencedSchemeIsDeclared(): void
@@ -159,7 +266,7 @@ class OpenApiSecurityContractTest extends TestCase
 			[['CalendarSecretAuth' => []], ['ApiKeyAuth' => []], ['SessionCookieAuth' => []], ['AccessTokenAuth' => []]],
 			self::operations()['GET /calendar/ical']['security'] ?? null
 		);
-		self::assertArrayNotHasKey('security', self::operations()['GET /calendar/ical/sharing-link'], 'the sharing link does not accept the secret, so it inherits the document default');
+		self::assertSame([['ApiKeyAuth' => []], ['SessionCookieAuth' => []]], self::operations()['GET /calendar/ical/sharing-link']['security']);
 	}
 
 	public function testLabelSchemesAreOnExactlyTheOperationsTheMiddlewareGuardsWithThem(): void
@@ -179,6 +286,10 @@ class OpenApiSecurityContractTest extends TestCase
 			}
 			self::assertArrayHasKey($route, $spec, "route $route is not registered");
 			$expected[$spec[$route]] = array_map(fn (string $t) => self::LABEL_SCHEMES[$t], $types);
+			if (isset(LabelWorkerAuthorization::ROUTE_LEAVES[$route]))
+			{
+				$expected[$spec[$route]][] = 'ServiceAccessTokenAuth';
+			}
 		}
 		self::assertNotEmpty($expected);
 
@@ -188,7 +299,7 @@ class OpenApiSecurityContractTest extends TestCase
 			$labelSchemes = array_values(array_filter(self::referencedBy($operation), fn (string $n) => str_starts_with($n, 'Label')));
 			if ($labelSchemes !== [])
 			{
-				$actual[$key] = $labelSchemes;
+				$actual[$key] = self::referencedBy($operation);
 			}
 		}
 
@@ -200,7 +311,7 @@ class OpenApiSecurityContractTest extends TestCase
 		{
 			$requirements = self::operations()[$key]['security'];
 			self::assertCount(count($schemes), $requirements, "$key: one alternative per accepted key type");
-			self::assertSame([], array_diff(self::referencedBy(self::operations()[$key]), $schemes), "$key offers nothing but its label credential");
+			self::assertSame([], array_diff(self::referencedBy(self::operations()[$key]), $schemes), "$key offers only its worker credentials");
 		}
 	}
 
