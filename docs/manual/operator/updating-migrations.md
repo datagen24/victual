@@ -107,9 +107,13 @@ If your database predates migration 322, run `roles.sql` again after the upgrade
 The publisher gets access to the `public` schema only after the migration command
 has removed older function grants to `PUBLIC`.
 
-The first migration adds the publisher binding if all nine existing role names match.
-A change to a recorded name still requires `--rebind-roles`. Use the new migration
-command for any subsequent role changes.
+Migration 0337 records the publisher login and grants access to the publication ledger
+in the same transaction. It keeps the nine existing bindings when their names match.
+Use this release's `roles.sql` for subsequent runs. Earlier scripts reject the ledger grants.
+
+If the publisher binding is missing after migration 0337, the runner stops even with
+`--rebind-roles`. Check the grants on `mqtt_published_entities` and its identity sequence
+against your backup. Restore the missing binding for the original login before retrying.
 
 ### Before upgrading to migration 322
 
@@ -193,8 +197,19 @@ committed. To return to the previous version instead, restore the backup.
 `bin/victual-migrate` records the role names and stops if the configured ones differ. After
 renaming a role, or creating it under another name, run it once with `--rebind-roles`.
 
-A new role gets the privileges its predecessor held. An old owner role loses them, and an old
-application login keeps them until you drop it.
+A replacement owner or application role gets the privileges its predecessor held. An old
+owner role loses them, and an old application login keeps them until you drop it.
+
+Before replacing the MQTT publisher login, let any publication in progress finish.
+The replacement gets only the declared publisher grants. The runner revokes the ledger
+grants from the previous login. Review any privileges you granted separately.
+
+If you rename the publisher, configure that name before you run `--rebind-roles`.
+If the runner reports unexpected or incomplete ledger grants, check which role
+still holds them. Compare the table, column and sequence privileges with
+[ADR-0071](../../adr/0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md#database-access).
+Reconcile the grants before retrying. If you recreated the login under the same
+name, use `--rebind-roles` to restore its ledger grants after retiring the old ones.
 
 ## Who a transaction acts for {: #transaction-principal }
 

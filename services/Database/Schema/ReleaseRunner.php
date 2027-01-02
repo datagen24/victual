@@ -91,7 +91,7 @@ class ReleaseRunner
 			($this->Report)('the application role could change the migration runner\'s records, and no longer can: ' . implode(', ', $opened) . '. A restored backup leaves it that way.', true);
 		}
 
-		$bindingChange = RoleBinding::Reconcile($this->Pdo, $this->Roles, $this->Options->RebindRoles);
+		$bindingChange = RoleBinding::Reconcile($this->Pdo, $this->Roles, $this->Options->RebindRoles, in_array(RoleBinding::PUBLISHER_LEDGER_MIGRATION, $applied, true));
 		$objects = $managed && $bindingChange !== RoleBinding::REBIND ? $this->CountPendingObjects() : count($this->Schema->Objects());
 		$work = $pending !== [] || $objects > 0 || $marker !== null || $bindingChange !== RoleBinding::UNCHANGED;
 
@@ -281,11 +281,6 @@ class ReleaseRunner
 		{
 			RoleBinding::MovePrivileges($this->Pdo, $this->Roles);
 			RoleBinding::Write($this->Pdo, $this->Roles);
-		}
-		elseif ($bindingChange === RoleBinding::ADD_PUBLISHER)
-		{
-			$this->Pdo->prepare("INSERT INTO victual_auth.role_binding (purpose, role_name) VALUES ('mqtt_publisher', ?)")
-				->execute([$this->Roles->Get('mqtt_publisher')]);
 		}
 
 		$applied = $this->Pass->Run($dropped, $restated, $bindingChange === RoleBinding::REBIND);

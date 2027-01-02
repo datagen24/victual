@@ -308,10 +308,10 @@ FROM (VALUES (:'role_migrate'), (:'role_auth_owner'), (:'role_access_owner'), (:
 ALTER DEFAULT PRIVILEGES FOR ROLE :"role_migrate"
   GRANT EXECUTE ON FUNCTIONS TO :"role_app";
 
--- The managed files grant SELECT on the five publication views and EXECUTE on their
--- two helper functions. On a new database those objects do not exist yet. Refuse any
--- extra access before setting the password or committing. Membership and ownership
--- are checked separately, so check both the publisher and PUBLIC in the object ACLs.
+-- The release grants access to the publication views, their two functions and the
+-- publisher's bookkeeping ledger (ADR-0071). These objects may not exist yet.
+-- Refuse extra access before setting the password or committing. Membership and
+-- ownership are checked separately, so check both the publisher and PUBLIC in the ACLs.
 WITH publisher AS (
   SELECT * FROM pg_roles WHERE rolname = :'role_mqtt_publisher'
 ), reachable AS (
@@ -322,6 +322,17 @@ WITH publisher AS (
   SELECT c.oid, c.relacl, c.relkind, c.relnamespace, c.relowner, c.relname
   FROM pg_class c JOIN reachable s ON s.oid = c.relnamespace
   WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
+), ledger AS (
+  SELECT c.oid, c.relowner, c.relnamespace FROM relations c
+  WHERE c.relname = 'mqtt_published_entities' AND c.relkind = 'r'
+    AND c.relnamespace = 'public'::regnamespace AND c.relowner = to_regrole(quote_ident(:'role_migrate'))
+), ledger_sequence AS (
+  SELECT s.oid FROM ledger l
+  JOIN pg_attribute id ON id.attrelid = l.oid AND id.attname = 'id' AND NOT id.attisdropped AND id.attidentity IN ('a', 'd')
+  JOIN pg_depend d ON d.refclassid = 'pg_class'::regclass AND d.refobjid = l.oid AND d.refobjsubid = id.attnum
+    AND d.classid = 'pg_class'::regclass AND d.objsubid = 0 AND d.deptype = 'i'
+  JOIN relations s ON s.oid = d.objid AND s.relkind = 'S' AND s.relname = 'mqtt_published_entities_id_seq'
+    AND s.relnamespace = l.relnamespace AND s.relowner = l.relowner
 ), problems(reason) AS (
   SELECT 'login attributes' FROM publisher
   WHERE NOT rolcanlogin OR rolsuper OR rolinherit OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls
@@ -348,14 +359,20 @@ WITH publisher AS (
   UNION ALL
   SELECT 'a table, view or sequence privilege' FROM publisher r WHERE EXISTS (
     SELECT 1 FROM relations c, aclexplode(c.relacl) a WHERE a.grantee IN (r.oid, 0)
-      AND NOT (a.grantee = r.oid AND a.privilege_type = 'SELECT' AND NOT a.is_grantable
-        AND c.relkind = 'v' AND c.relnamespace = 'public'::regnamespace AND c.relowner = to_regrole(quote_ident(:'role_migrate'))
-        AND c.relname IN ('mqtt_state_products', 'mqtt_state_shopping_list', 'mqtt_state_earliest',
-                          'mqtt_state_stock_dates', 'mqtt_state_orphaned_flags')))
+      AND NOT (a.grantee = r.oid AND NOT a.is_grantable AND (
+        (a.privilege_type = 'SELECT' AND c.relkind = 'v' AND c.relnamespace = 'public'::regnamespace
+          AND c.relowner = to_regrole(quote_ident(:'role_migrate'))
+          AND c.relname IN ('mqtt_state_products', 'mqtt_state_shopping_list', 'mqtt_state_earliest',
+                            'mqtt_state_stock_dates', 'mqtt_state_orphaned_flags'))
+        OR (a.privilege_type IN ('SELECT', 'DELETE') AND c.oid IN (SELECT oid FROM ledger))
+        OR (a.privilege_type = 'USAGE' AND c.oid IN (SELECT oid FROM ledger_sequence)))))
   UNION ALL
   SELECT 'a column privilege' FROM publisher r WHERE EXISTS (
     SELECT 1 FROM pg_attribute t JOIN relations c ON c.oid = t.attrelid, aclexplode(t.attacl) a
-    WHERE a.grantee IN (r.oid, 0))
+    WHERE a.grantee IN (r.oid, 0)
+      AND NOT (a.grantee = r.oid AND NOT a.is_grantable AND c.oid IN (SELECT oid FROM ledger)
+        AND NOT t.attisdropped AND ((a.privilege_type = 'INSERT' AND t.attname IN ('object_id', 'payload_hash'))
+          OR (a.privilege_type = 'UPDATE' AND t.attname = 'payload_hash'))))
   UNION ALL
   SELECT 'an executable routine' FROM publisher r WHERE EXISTS (
     SELECT 1 FROM pg_proc p JOIN reachable s ON s.oid = p.pronamespace,

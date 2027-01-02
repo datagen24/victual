@@ -11,7 +11,7 @@
 
 BEGIN;
 
-SELECT plan(31);
+SELECT plan(35);
 
 CREATE FUNCTION pg_temp.bound(wanted TEXT) RETURNS NAME LANGUAGE sql AS
 $$ SELECT role_name::NAME FROM victual_auth.role_binding WHERE purpose = wanted $$;
@@ -62,10 +62,32 @@ SELECT is_empty($$
 	-- pgTAP adds diagnostic views with PUBLIC grants to the test database.
 	AND NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
 		WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e' AND e.extname = 'pgtap')
+	AND c.oid <> 'public.mqtt_published_entities'::regclass
 	AND ((c.oid NOT IN (SELECT oid FROM publisher_views) AND has_any_column_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'SELECT'))
 		OR has_any_column_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'INSERT, UPDATE, REFERENCES')
 		OR has_table_privilege(pg_temp.bound('mqtt_publisher'), c.oid, 'DELETE, TRUNCATE, TRIGGER'))$$,
-	'publisher: no direct data access beyond the five published views');
+	'publisher: no direct data access beyond the five published views and the ledger');
+SELECT set_eq($$
+	SELECT privilege FROM unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER']) privilege
+	WHERE has_table_privilege(pg_temp.bound('mqtt_publisher'), 'public.mqtt_published_entities', privilege)$$,
+	$$VALUES ('SELECT'), ('DELETE')$$, 'publisher: can read and delete whole ledger rows');
+SELECT set_eq($$
+	SELECT attname::TEXT, privilege FROM pg_attribute CROSS JOIN unnest(ARRAY['INSERT', 'UPDATE', 'REFERENCES']) privilege
+	WHERE attrelid = 'public.mqtt_published_entities'::regclass AND attnum > 0 AND NOT attisdropped
+	AND has_column_privilege(pg_temp.bound('mqtt_publisher'), attrelid, attnum, privilege)$$,
+	$$VALUES ('object_id', 'INSERT'), ('payload_hash', 'INSERT'), ('payload_hash', 'UPDATE')$$,
+	'publisher: inserts only object IDs and hashes and updates only hashes');
+SELECT set_eq($$
+	SELECT relname::TEXT, privilege FROM pg_class CROSS JOIN unnest(ARRAY['USAGE', 'SELECT', 'UPDATE']) privilege
+	WHERE relnamespace = 'public'::regnamespace AND relkind = 'S'
+	AND has_sequence_privilege(pg_temp.bound('mqtt_publisher'), oid, privilege)$$,
+	$$VALUES ('mqtt_published_entities_id_seq', 'USAGE')$$, 'publisher: can use only the ledger sequence');
+SELECT is_empty($$
+	SELECT 1 FROM (
+		SELECT relacl AS acl FROM pg_class WHERE oid IN ('public.mqtt_published_entities'::regclass, 'public.mqtt_published_entities_id_seq'::regclass)
+		UNION ALL SELECT attacl FROM pg_attribute WHERE attrelid = 'public.mqtt_published_entities'::regclass
+	) grants, aclexplode(grants.acl) a WHERE a.grantee = 0 OR (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = pg_temp.bound('mqtt_publisher')) AND a.is_grantable)$$,
+	'ledger: PUBLIC has no privileges and the publisher cannot delegate its grants');
 SELECT is_empty($$SELECT oid::regclass FROM publisher_views WHERE NOT has_table_privilege(pg_temp.bound('mqtt_publisher'), oid, 'SELECT')$$,
 	'publisher: can read all five published views');
 SELECT set_eq($$SELECT oid FROM own_functions WHERE has_function_privilege(pg_temp.bound('mqtt_publisher'), oid, 'EXECUTE')$$,
@@ -93,7 +115,7 @@ SELECT is_empty($$SELECT proname FROM own_functions WHERE prosecdef AND NOT coal
 SELECT is_empty($$
 	SELECT f.proname, a.grantee::regrole FROM own_functions f, aclexplode(coalesce(f.proacl, acldefault('f', f.proowner))) AS a
 	WHERE a.grantee NOT IN (f.proowner, pg_temp.bound('app')::regrole) AND NOT f.prosecdef
-		AND NOT (a.grantee = pg_temp.bound('mqtt_publisher')::regrole AND f.oid IN (SELECT oid FROM publisher_functions)
+		AND NOT (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = pg_temp.bound('mqtt_publisher')) AND f.oid IN (SELECT oid FROM publisher_functions)
 			AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable)$$,
 	'functions: plain function grants are limited to their declared callers');
 
@@ -102,7 +124,7 @@ SELECT is_empty($$
 SELECT is_empty($$
 	SELECT c.relname, a.grantee::regrole FROM pg_class c, aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
 	WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v' AND a.grantee NOT IN (c.relowner, pg_temp.bound('app')::regrole)
-		AND NOT (a.grantee = pg_temp.bound('mqtt_publisher')::regrole AND c.oid IN (SELECT oid FROM publisher_views)
+		AND NOT (a.grantee = (SELECT oid FROM pg_roles WHERE rolname = pg_temp.bound('mqtt_publisher')) AND c.oid IN (SELECT oid FROM publisher_views)
 			AND a.privilege_type = 'SELECT' AND NOT a.is_grantable)
 		AND NOT (c.relname IN ('user_permissions_resolved', 'user_roles_resolved', 'api_key_permissions_resolved')
 			AND a.grantee = pg_temp.bound('auth_owner')::regrole AND a.privilege_type = 'SELECT')
