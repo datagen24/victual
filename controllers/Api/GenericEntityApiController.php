@@ -10,6 +10,7 @@ use Victual\Services\ApiKeyService;
 use Victual\Services\Database\DomainRefusal;
 use Victual\Services\Database\DomainResult;
 use Victual\Services\Database\NativeOperationBackstop;
+use Victual\Services\Database\ScalarEntityWriter;
 use Victual\Services\DatabaseService;
 use Victual\Services\FieldPolicy;
 use Victual\Services\WireBooleans;
@@ -137,9 +138,9 @@ class GenericEntityApiController extends BaseApiController
 						return $this->WriteStorageClassTemperatures($requestBody);
 					}
 
-					if ($args['entity'] === 'products' && self::IsProductNumberCreate($requestBody))
+					if ($args['entity'] === 'products' && ScalarEntityWriter::CanCreateProduct($requestBody))
 					{
-						$newObjectId = $this->CreateProductWithNumbers($requestBody);
+						$newObjectId = ScalarEntityWriter::CreateProduct($this->DB, $requestBody);
 					}
 					else
 					{
@@ -276,7 +277,7 @@ class GenericEntityApiController extends BaseApiController
 						$write = $database->GetDbConnectionRaw()->prepare('SELECT ok, code, context, payload FROM public.delete_quantity_unit_conversion(?)');
 						$write->execute([(int)$row->id]);
 						$conversion->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
-						self::MarkEntityWritten($database);
+						ScalarEntityWriter::MarkEntityWritten($database);
 					});
 				}
 				elseif (in_array($args['entity'], UserfileOwnerPolicy::CASCADING_OWNER_ENTITIES, true))
@@ -737,54 +738,15 @@ class GenericEntityApiController extends BaseApiController
 		return $id;
 	}
 
-	private static function IsProductNumberCreate(array $fields): bool
-	{
-		return array_intersect(array_keys($fields), DomainResult::PRODUCT_NUMBER_COLUMNS) !== []
-			&& array_filter($fields, 'is_array') === []
-			&& array_diff(array_keys($fields), DomainResult::PRODUCT_NUMBER_COLUMNS, [
-				'name', 'description', 'product_group_id', 'active', 'location_id', 'shopping_location_id',
-				'qu_id_purchase', 'qu_id_stock', 'default_best_before_days', 'default_best_before_days_after_open',
-				'default_best_before_days_after_freezing', 'default_best_before_days_after_thawing', 'picture_file_name',
-				'enable_tare_weight_handling', 'not_check_stock_fulfillment_for_recipes', 'parent_product_id',
-				'cumulate_min_stock_amount_of_sub_products', 'due_type', 'hide_on_stock_overview', 'default_stock_label_type',
-				'should_not_be_frozen', 'treat_opened_as_out_of_stock', 'no_own_stock', 'default_consume_location_id',
-				'move_on_open', 'qu_id_consume', 'auto_reprint_stock_label', 'qu_id_price', 'disable_open',
-				'default_purchase_price_type', 'default_refill_location_id_from', 'default_refill_location_id_to',
-				'default_shopping_list_id'
-			]) === [];
-	}
-
-	private function ScalarFieldsJson(array $fields): string
-	{
-		foreach ($fields as $column => $value)
-		{
-			// LessQL quotes booleans as 0/1 and formats floats before quoting them.
-			$fields[$column] = is_bool($value) ? (int)$value : $this->DB->format($value);
-		}
-		return json_encode($fields, JSON_THROW_ON_ERROR);
-	}
-
-	private function CreateProductWithNumbers(array $fields): int
-	{
-		$database = DatabaseService::GetInstance();
-		$pdo = $database->GetDbConnectionRaw();
-		$mapping = DomainResult::ForProductNumbers($pdo);
-		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_product_with_numbers(?::jsonb)');
-		$write->execute([$this->ScalarFieldsJson($fields)]);
-		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
-		self::MarkEntityWritten($database);
-		return $id;
-	}
-
 	private function UpdateProductNumbers(int $id, array $changes): void
 	{
 		$database = DatabaseService::GetInstance();
 		$pdo = $database->GetDbConnectionRaw();
 		$mapping = DomainResult::ForProductNumbers($pdo);
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.update_product_numbers(?, ?::jsonb)');
-		$write->execute([$id, $this->ScalarFieldsJson($changes)]);
+		$write->execute([$id, ScalarEntityWriter::FieldsJson($this->DB, $changes)]);
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
-		self::MarkEntityWritten($database);
+		ScalarEntityWriter::MarkEntityWritten($database);
 	}
 
 	private const CONVERSION_WRITE_COLUMNS = ['from_qu_id', 'to_qu_id', 'factor', 'product_id'];
@@ -803,7 +765,7 @@ class GenericEntityApiController extends BaseApiController
 		$write = $pdo->prepare('SELECT ok, code, context, payload FROM public.create_quantity_unit_conversion(?, ?, ?, ?)');
 		$write->execute($values);
 		$id = $mapping->RequireEntityId($write->fetchAll(\PDO::FETCH_ASSOC));
-		self::MarkEntityWritten($database);
+		ScalarEntityWriter::MarkEntityWritten($database);
 		return $id;
 	}
 
@@ -822,19 +784,10 @@ class GenericEntityApiController extends BaseApiController
 			$write = $pdo->prepare(array_key_exists('factor', $changes)
 				? 'SELECT ok, code, context, payload FROM public.update_conversion_fields(?, ?::jsonb)'
 				: 'SELECT ok, code, context, payload FROM public.move_quantity_unit_conversion(?, ?::jsonb)');
-			$write->execute([$id, $this->ScalarFieldsJson($changes)]);
+			$write->execute([$id, ScalarEntityWriter::FieldsJson($this->DB, $changes)]);
 		}
 		$mapping->RequireBooleanPayload($write->fetchAll(\PDO::FETCH_ASSOC), true);
-		self::MarkEntityWritten($database);
-	}
-
-	private static function MarkEntityWritten(DatabaseService $database): void
-	{
-		if (!$database->IsBookkeeping())
-		{
-			$database->MarkDbChanged();
-			$database->MarkDataChanged();
-		}
+		ScalarEntityWriter::MarkEntityWritten($database);
 	}
 
 	/** The same refusal for a caller who may not list users: the count only. */
