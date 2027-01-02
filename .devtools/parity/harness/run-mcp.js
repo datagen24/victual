@@ -4,7 +4,7 @@
 //
 //   node run-mcp.js --victual http://127.0.0.1:8080 --mcp http://127.0.0.1:8082/mcp
 //
-// **Fork-only, so the oracle is the fork's REST API, not upstream.** Every one of the six
+// **Fork-only, so the oracle is the fork's REST API, not upstream.** Each of the six original
 // tools (docs/mcp-interface-spec.md §5) is a reshaping of one or two Victual GETs, so each
 // is checked against the GET it wraps: the same product ids, the same totals, the same
 // sections. That is the question worth asking of a shipped image — the sidecar's own
@@ -19,8 +19,8 @@
 //               garbage key refused through the sidecar; the MCP key refused a write
 //   tools       the official SDK v2 client: negotiation, tools/list, each tool against its
 //               REST oracle, and an out-of-range argument refused
-//   filter      a user holding only STOCK_VIEW sees only the four stock tools, and is
-//               refused the shopping list when it asks anyway
+//   filter      check STOCK_VIEW, replace it with individual grants, then revoke one
+//               and recheck the same client before and after the change
 //
 // **Run it after `api`**, which is where `parity all` puts it: against an empty database
 // every comparison is two empty lists agreeing, which cannot fail. Each check says how many
@@ -137,6 +137,37 @@ const describeDiff = (got, want) => {
 		(extra.length ? `; extra ${extra.slice(0, 8).join(',')}` : '');
 };
 
+// Independent of the sidecar registry so changes to all-read or its order are visible.
+const allRead = [
+	'stock_overview', 'expiring_soon', 'missing_products', 'find_product', 'shopping_list',
+	'recipes_i_can_cook', 'list_locations', 'list_quantity_units', 'list_product_groups',
+	'lookup_barcode', 'recent_transactions'
+];
+
+async function checkListing(client, group, label, expected) {
+	// §5 permits the client to cache a private listing for five minutes. Test the
+	// next request to the sidecar, including after a grant is revoked.
+	const listed = (await client.listTools({}, { cacheMode: 'refresh' })).tools.map((tool) => tool.name);
+	check(group, label, same(listed, expected), listed.join(', '));
+}
+
+// A connection failure or an SDK error says nothing about the REST permission check.
+function forbidden({ result, error }) {
+	if (error || result?.isError !== true || result.content?.[1]?.type !== 'text') return false;
+	try {
+		const payload = JSON.parse(result.content[1].text);
+		return payload.error === 'forbidden' && payload.victual_status === 403;
+	} catch {
+		return false;
+	}
+}
+
+function invalidLimit({ result, error }) {
+	return !error && result?.isError === true &&
+		Array.isArray(result.content) && result.content.some((c) => c.type === 'text' &&
+			/Invalid arguments for tool stock_overview: limit/.test(c.text));
+}
+
 // A tool result is usable when it is not an error and carries structuredContent — the
 // §5 contract. Anything else is reported with the text the tool gave.
 function usable(group, name, call) {
@@ -208,9 +239,7 @@ async function main() {
 	check('tools', 'the SDK v2 client connects and negotiates a protocol revision', Boolean(negotiated),
 		`${negotiated} (${client.getProtocolEra()}), server ${JSON.stringify(client.getServerVersion())}`);
 
-	const listed = (await client.listTools()).tools.map((t) => t.name).sort();
-	const ALL = ['expiring_soon', 'find_product', 'missing_products', 'recipes_i_can_cook', 'shopping_list', 'stock_overview'];
-	check('tools', 'tools/list offers all six read tools to an administrator\'s key', same(listed, ALL), listed.join(', '));
+	await checkListing(client, 'tools', 'an administrator sees all read tools in registry order', allRead);
 
 	// stock_overview ⇔ GET /api/stock
 	const stock = await rest('/stock');
@@ -315,7 +344,7 @@ async function main() {
 
 	const bad = await callTool(client, 'stock_overview', { limit: 0 });
 	check('tools', 'an out-of-range argument is refused (stock_overview limit 0)',
-		Boolean(bad.error) || (bad.result && bad.result.isError),
+		invalidLimit(bad),
 		bad.error ? `threw: ${String(bad.error.message).slice(0, 120)}` : `isError ${bad.result && bad.result.isError}`);
 	await client.close();
 
@@ -334,28 +363,34 @@ async function main() {
 	process.exit(failed.length === 0 ? 0 : 1);
 }
 
-// A user holding STOCK_VIEW and nothing else. tools/list is filtered by what
+// The user starts with STOCK_VIEW alone. tools/list is filtered by what
 // GET /api/user/capabilities reports (§5), and a tool it hides is still refused by Victual
 // when asked for by name — the filter is presentation, the permission check is Victual's.
 async function limitedUserChecks(args, admin) {
 	const username = 'parity-mcp-limited';
 	const password = 'parity-mcp-limited-password';
 	const hierarchy = await admin.silently(() => admin.get('/objects/permission_hierarchy'));
-	const stockView = (hierarchy.body || []).find((p) => p.name === 'STOCK_VIEW');
+	if (!Array.isArray(hierarchy.body)) {
+		check('filter', 'read the permission hierarchy', false, `HTTP ${hierarchy.status}`);
+		return;
+	}
+	const grants = new Map(hierarchy.body.map((p) => [p.name, Number(p.id)]));
+	const stockView = grants.get('STOCK_VIEW');
 	if (!stockView) {
-		check('filter', 'a STOCK_VIEW-only user sees four tools', false, 'no STOCK_VIEW in permission_hierarchy');
+		check('filter', 'grant STOCK_VIEW to a limited user', false, 'no STOCK_VIEW in permission_hierarchy');
 		return;
 	}
 	await admin.silently(() => admin.post('/users', { username, password }));
 	const users = await admin.silently(() => admin.get('/users'));
 	const user = (users.body || []).find((u) => u.username === username);
 	if (!user) {
-		check('filter', 'a STOCK_VIEW-only user sees four tools', false, `could not create ${username}`);
+		check('filter', 'grant STOCK_VIEW to a limited user', false, `could not create ${username}`);
 		return;
 	}
-	const set = await admin.silently(() => admin.put(`/users/${user.id}/permissions`, { permissions: [Number(stockView.id)] }));
+	const grant = (permissions) => admin.silently(() => admin.put(`/users/${user.id}/permissions`, { permissions }));
+	const set = await grant([stockView]);
 	if (set.status !== 204) {
-		check('filter', 'a STOCK_VIEW-only user sees four tools', false, `setting permissions answered HTTP ${set.status}`);
+		check('filter', 'grant STOCK_VIEW to a limited user', false, `setting permissions answered HTTP ${set.status}`);
 		return;
 	}
 
@@ -369,20 +404,35 @@ async function limitedUserChecks(args, admin) {
 		return;
 	}
 	const client = await connect(args.mcp, key);
-	const listed = (await client.listTools()).tools.map((t) => t.name).sort();
-	const want = ['expiring_soon', 'find_product', 'missing_products', 'stock_overview'];
-	check('filter', 'a STOCK_VIEW-only user sees only the four stock tools', same(listed, want), listed.join(', '));
-	const refused = await callTool(client, 'shopping_list', {});
-	const text = refused.result ? (refused.result.content || []).map((c) => c.text).join(' ') : String(refused.error);
-	check('filter', 'and asking for shopping_list by name is refused by Victual',
-		(refused.result && refused.result.isError && /forbidden/i.test(text)) || Boolean(refused.error),
-		text.slice(0, 200));
-	const allowed = usable('filter', 'stock_overview for the limited user', await callTool(client, 'stock_overview', {}));
-	if (allowed) check('filter', 'while stock_overview answers it', true, `${allowed.total} products`);
-	await client.close();
+	try {
+		await checkListing(client, 'filter', 'STOCK_VIEW includes catalog and journal reads',
+			allRead.filter((name) => !['shopping_list', 'recipes_i_can_cook'].includes(name)));
+		const refused = await callTool(client, 'shopping_list', {});
+		check('filter', 'a hidden shopping_list call reports forbidden from Victual', forbidden(refused));
+
+		const stock = [grants.get('STOCK_ENTRIES_READ'), grants.get('PRODUCTS_READ')];
+		const reads = [...stock, grants.get('QUANTITY_UNITS_READ')];
+		if (!check('filter', 'replace STOCK_VIEW with three individual grants',
+			reads.every(Number.isInteger) && (await grant(reads)).status === 204)) return;
+		await checkListing(client, 'filter', 'the next listing reflects only the selected reads',
+			['stock_overview', 'expiring_soon', 'missing_products', 'find_product', 'list_quantity_units']);
+		const allowed = usable('filter', 'stock_overview for the limited user', await callTool(client, 'stock_overview', {}));
+		if (allowed) check('filter', 'stock_overview answers before revocation', true, `${allowed.total} products`);
+
+		if (!check('filter', 'revoke QUANTITY_UNITS_READ', (await grant(stock)).status === 204)) return;
+		await checkListing(client, 'filter', 'only missing_products remains after revocation', ['missing_products']);
+		const revoked = await callTool(client, 'stock_overview', {});
+		check('filter', 'the existing key can no longer call stock_overview', forbidden(revoked));
+	} finally {
+		await client.close();
+	}
 }
 
-main().catch((error) => {
-	console.error(`run-mcp: ${error.stack || error}`);
-	process.exit(2);
-});
+if (require.main === module) {
+	main().catch((error) => {
+		console.error(`run-mcp: ${error.stack || error}`);
+		process.exit(2);
+	});
+}
+
+module.exports = { forbidden, invalidLimit };

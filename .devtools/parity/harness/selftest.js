@@ -11,9 +11,32 @@ const assert = require('assert');
 const { Instance } = require('./lib/instance');
 const { checkExpect } = require('./year/replay');
 const { queryFlux } = require('./lib/influx');
+const { forbidden, invalidLimit } = require('./run-mcp');
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
+
+test('MCP refusals require the actual error, not a failed connection or unrelated error', () => {
+	const refusal = (error, victual_status) => ({ result: { isError: true, content: [
+		{ type: 'text', text: 'forbidden' },
+		{ type: 'text', text: JSON.stringify({ error, victual_status }) }
+	] } });
+	const badInput = { result: { isError: true, content: [
+		{ type: 'text', text: 'Input validation error: Invalid arguments for tool stock_overview: limit: Too small' }
+	] } };
+	assert.ok(forbidden(refusal('forbidden', 403)));
+	assert.ok(invalidLimit(badInput));
+	assert.ok(!forbidden(badInput));
+	assert.ok(!invalidLimit(refusal('forbidden', 403)));
+	for (const call of [
+		{ error: new Error('connection reset') },
+		{ result: { isError: true, content: [{ type: 'text', text: 'forbidden' }] } },
+		refusal('unauthorized', 401), refusal('forbidden', 500), refusal('victual_error', 403)
+	]) {
+		assert.ok(!forbidden(call));
+		assert.ok(!invalidLimit(call));
+	}
+});
 
 // **A stalled response body must abort within the configured timeout.**
 //

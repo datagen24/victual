@@ -76,6 +76,8 @@ class SelectJobsTests(unittest.TestCase):
             (["services/DatabaseService.php"], {"schema", "frontend"}),
             (["tests/Pgsql/StockTest.php"], set()),
             (["mcp/src/index.ts"], {"mcp"}),
+            (["tests/Pgsql/snapshots/contract-admin.json"], {"mcp"}),
+            (["tests/Pgsql/snapshots/contract-restricted.json"], {"mcp"}),
             (["services/OAuth/OAuthScopes.php"], {"mcp", "frontend"}),
             (["deploy/keycloak/adapter-recipe.json"], {"mcp", "frontend"}),
             (["deploy/keycloak/realm.json"], {"mcp", "frontend"}),

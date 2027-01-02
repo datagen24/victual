@@ -63,7 +63,7 @@ there is no SQLite path left to break.
 | API | `parity api` | 291 calls across 8 scenarios, both instances, responses diffed |
 | Browser | `parity ui` | 48 view routes plus a purchase workflow, both instances |
 | Side effects | `parity side-effects` | MQTT retained topics, Home Assistant discovery, InfluxDB points — fork-only |
-| MCP | `parity mcp` | The read-only MCP sidecar through the official SDK client: auth, key types, all six tools against the REST GETs they wrap, the capability filter — fork-only |
+| MCP | `parity mcp` | The SDK client checks authentication, key types, the order of all eleven reads and the six original tools against REST. It changes grants and repeats the checks with the same key. Only Victual runs these checks. |
 
 **The order matters and `all` fixes it.** `api` is what puts data into both instances, so
 the browser walk has tables with rows in them and the MQTT check has a stock level to
