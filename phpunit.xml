@@ -211,6 +211,7 @@
 			<file>tests/Pgsql/UserSettingContextTest.php</file>
 			<file>tests/Pgsql/UserSettingContextPgBouncerTest.php</file>
 			<file>tests/Pgsql/PrincipalPgBouncerTest.php</file>
+			<file>tests/Pgsql/MqttPublisherPgBouncerTest.php</file>
 		</testsuite>
 		<testsuite name="dialectpolicy">
 			<file>tests/Pgsql/DialectPolicyTest.php</file>

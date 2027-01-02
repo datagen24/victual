@@ -37,10 +37,11 @@ if (PHP_SAPI !== 'cli')
 
 $port = (int)($argv[1] ?? 0);
 $logFile = (string)($argv[2] ?? '');
+$packetLog = $argv[3] ?? null;
 
 if ($port === 0 || $logFile === '')
 {
-	fwrite(STDERR, "usage: broker-standin.php <port> <log file>\n");
+	fwrite(STDERR, "usage: broker-standin.php <port> <log file> [packet log]\n");
 	exit(1);
 }
 
@@ -182,6 +183,11 @@ while (true)
 			$payload = substr($rest, 2 + $topicLength);
 
 			file_put_contents($logFile, $topic . "\t" . strlen($payload) . "\n", FILE_APPEND);
+			if ($packetLog !== null)
+			{
+				$packet = ['topic' => $topic, 'retain' => (bool)($flags & 1), 'payload' => $payload];
+				file_put_contents($packetLog, json_encode($packet, JSON_THROW_ON_ERROR) . "\n", FILE_APPEND);
+			}
 
 			continue;
 		}

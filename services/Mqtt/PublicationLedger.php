@@ -2,7 +2,7 @@
 
 namespace Victual\Services\Mqtt;
 
-use Victual\Services\BaseService;
+use Victual\Services\Database\PublisherSession;
 use Victual\Services\DatabaseService;
 
 /**
@@ -24,135 +24,86 @@ use Victual\Services\DatabaseService;
  * discovery and state payloads are byte-identical to what the ledger says was last published
  * is skipped entirely.
  *
- * Every write here is bookkeeping rather than a data change, so it runs with change tracking
- * suppressed. Without that, publishing would mark the database changed, which would mark the
- * request dirty, which is the condition that triggered the publish.
+ * PostgreSQL writes use the dedicated publisher. The SQLite branch is confined to
+ * the differential harness and uses the same bookkeeping suppression as the outbox.
  */
-class PublicationLedger extends BaseService
+final class PublicationLedger
 {
-	/**
-	 * Everything the ledger holds: object id => payload hash.
-	 *
-	 * @return array<string, string>
-	 */
-	public function GetPublished(): array
+	public function __construct(private readonly ?PublisherSession $Publisher)
 	{
-		$published = [];
-
-		foreach ($this->DB->mqtt_published_entities() as $row)
+		if ($Publisher === null && DatabaseService::GetInstance()->GetDialect()->GetName() !== 'sqlite')
 		{
-			$published[(string)$row['object_id']] = (string)$row['payload_hash'];
+			throw new \LogicException('Publication requires the publisher session');
+		}
+	}
+
+	public function Transaction(callable $work): mixed
+	{
+		if ($this->Publisher !== null)
+		{
+			return $this->Publisher->Transaction($work);
 		}
 
-		return $published;
+		return DatabaseService::GetInstance()->InTransaction($work);
+	}
+
+	/** @return array<string, string> Object ID to payload hash. */
+	public function GetPublished(): array
+	{
+		$sql = 'SELECT object_id, payload_hash FROM mqtt_published_entities';
+		$rows = $this->Publisher !== null
+			? $this->Publisher->Rows($sql)
+			: DatabaseService::GetInstance()->ExecuteDbQuery($sql)->fetchAll(\PDO::FETCH_ASSOC);
+
+		return array_column($rows, 'payload_hash', 'object_id');
 	}
 
 	/**
-	 * Records that an object id is now published with the given payload hash, inserting or
-	 * updating as needed.
+	 * Keep the existing per-object commits. If a later write fails, an earlier send
+	 * must remain discoverable for retraction even if its product has since opted out.
 	 */
-	public function Record(string $objectId, string $payloadHash): void
+	public function Commit(array $record, array $forget): void
 	{
-		$this->AsBookkeeping(function () use ($objectId, $payloadHash)
+		foreach ($record as $objectId => $hash)
 		{
-			$existing = $this->DB->mqtt_published_entities()->where('object_id = :1', $objectId)->fetch();
+			$this->Transaction(fn() => $this->Write(
+				'INSERT INTO mqtt_published_entities (object_id, payload_hash) VALUES (?, ?)
+				ON CONFLICT (object_id) DO UPDATE SET payload_hash = EXCLUDED.payload_hash', [$objectId, $hash]));
+		}
 
-			if ($existing === null)
+		foreach ($forget as $objectId)
+		{
+			$this->Transaction(fn() => $this->Write(
+				'DELETE FROM mqtt_published_entities WHERE object_id = ?', [$objectId]));
+		}
+	}
+
+	private function Write(string $sql, array $values): void
+	{
+		if ($this->Publisher !== null)
+		{
+			$this->Publisher->Rows($sql, $values);
+			return;
+		}
+
+		$database = DatabaseService::GetInstance();
+		$database->RunAsBookkeeping(fn() => $database->ExecuteDbStatement($sql, $values));
+	}
+
+	/** Each retracted flag gets a fresh READ COMMITTED transaction on the locked session. */
+	public function DropFlags(array $productIds): void
+	{
+		foreach ($productIds as $productId)
+		{
+			if ($this->Publisher !== null)
 			{
-				$this->DB->mqtt_published_entities()->createRow([
-					'object_id' => $objectId,
-					'payload_hash' => $payloadHash
-				])->save();
+				$this->Publisher->Transaction(fn() => $this->Publisher->Rows(
+					'SELECT public.mqtt_cleanup_orphaned_flag(?)', [$productId]));
 			}
 			else
 			{
-				$existing->update(['payload_hash' => $payloadHash]);
+				DatabaseService::GetInstance()->ExecuteDbStatement('DELETE FROM mqtt_product_entities WHERE product_id = ?', [$productId]);
 			}
-		});
-	}
-
-	/**
-	 * Drops an object id from the ledger, after its topics have been retracted.
-	 */
-	public function Forget(string $objectId): void
-	{
-		$this->AsBookkeeping(function () use ($objectId)
-		{
-			$existing = $this->DB->mqtt_published_entities()->where('object_id = :1', $objectId)->fetch();
-
-			if ($existing !== null)
-			{
-				$existing->delete();
-			}
-		});
-	}
-
-	/**
-	 * Removes opt-in flag rows whose product has been deleted or deactivated.
-	 *
-	 * A data change rather than bookkeeping - the household's flag really is gone - but it is
-	 * only reached after the corresponding entity has been retracted, so it cannot leave a
-	 * published topic without a flag behind it.
-	 *
-	 * @param int[] $productIds
-	 */
-	public function DropFlags(array $productIds): void
-	{
-		$database = DatabaseService::GetInstance();
-		foreach ($productIds as $productId)
-		{
-			$database->InTransaction(function () use ($database, $productId)
-			{
-				if ($database->GetDialect()->GetName() === 'pgsql' && !$this->CanDropFlag($database, (int)$productId))
-				{
-					return;
-				}
-
-				$row = $this->DB->mqtt_product_entities()->where('product_id = :1', (int)$productId)->fetch();
-				if ($row !== null)
-				{
-					$row->delete();
-				}
-			});
 		}
-	}
-
-	/** The application login still owns this path until the dedicated publisher connection lands. */
-	private function CanDropFlag(DatabaseService $database, int $productId): bool
-	{
-		$productLocked = $database->ExecuteDbQuery(
-			'SELECT id FROM products WHERE id = ? FOR SHARE', [$productId])->fetchColumn() !== false;
-		// Change tracking recognizes UPDATE in a locking read. Only deletion changes data.
-		$flagId = $database->RunAsBookkeeping(fn() => $database->ExecuteDbQuery(
-			'SELECT id FROM mqtt_product_entities WHERE product_id = ? FOR UPDATE', [$productId])->fetchColumn());
-		if ($flagId === false)
-		{
-			return false;
-		}
-
-		// Recheck after both locks. A product that appeared while waiting on the flag
-		// is unlocked and can be reactivated. A fixed snapshot can miss it entirely.
-		$eligible = $productLocked
-			? 'SELECT 1 FROM products WHERE id = ? AND active = 0'
-			: "SELECT 1 WHERE current_setting('transaction_isolation') IN ('read committed', 'read uncommitted')
-				AND NOT EXISTS (SELECT FROM products WHERE id = ?)";
-
-		return $database->ExecuteDbQuery($eligible, [$productId])->fetchColumn() !== false;
-	}
-
-	/**
-	 * Runs a write without letting it count as a data change.
-	 *
-	 * Suppression, not the read-write-restore idiom SessionService and ApiKeyService use for
-	 * their last-used stamps. Restoring writes a shared value back from a snapshot, and the
-	 * publication lock does not make that safe: it serializes publishers, not the
-	 * application writes happening beside them, so another request can commit and flush a
-	 * newer changed time inside the window and have it overwritten with the stale one. See
-	 * DatabaseService::RunAsBookkeeping() for the full reasoning and for what SQLite cannot
-	 * suppress.
-	 */
-	private function AsBookkeeping(callable $work): void
-	{
-		DatabaseService::GetInstance()->RunAsBookkeeping($work);
 	}
 }

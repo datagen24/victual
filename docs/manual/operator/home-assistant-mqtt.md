@@ -26,6 +26,96 @@ these states carried the server's offset instead (`2026-10-04T14:30:00-04:00`); 
 the same instant, so a template that parses the value is unaffected, and one that slices
 the string by position should parse it instead.
 
+## Configure the publisher database login
+
+Run [the database role setup](updating-migrations.md#before-upgrading-from-nine-database-roles)
+before installing or upgrading Victual, including installations with MQTT disabled.
+For MQTT, export `MQTT_PUBLISHER_PASSWORD` when running
+[`roles.sql`](../../../deploy/postgres/roles.sql). Supply the current migration and app
+passwords in `MIGRATE_PASSWORD` and `APP_PASSWORD`. With MQTT disabled, omit
+`MQTT_PUBLISHER_PASSWORD`. A new publisher login then has no password.
+
+Configure a direct PostgreSQL connection or a session-mode connection pool. The publisher
+holds a lock on one database session while it sends retained topics. A transaction-mode
+pool can change the backend between transactions. Set `MQTT_DB_HOST` and `MQTT_DB_PORT`
+to the publisher endpoint. The publisher uses the installation's `DB_NAME` and `DB_SSLMODE`.
+The default login is `victual_mqtt_publisher`. If you set a role prefix or a custom name
+in `roles.sql`, supply the same `DB_ROLE_PREFIX` or `DB_ROLE_MQTT_PUBLISHER` to Victual.
+
+In Helm, set `mqtt.databaseHost` and `mqtt.databasePort` for PostgreSQL. Set
+`mqtt.host` and `mqtt.port` for the broker. The chart reads the login name from
+`database.rolePrefix` and `database.roles.mqtt_publisher`. Set up the password
+before enabling `mqtt.enabled`, including for an anonymous broker.
+
+| Helm Secret source | Where to put the publisher password |
+|---|---|
+| `existing` | Create a Secret in the release namespace with the key `VICTUAL_MQTT_DB_PASSWORD`. Set `secrets.names.mqttPublisher` to its name. |
+| `onepassword` | Add a field named `VICTUAL_MQTT_DB_PASSWORD` to a separate item. Set `secrets.onepassword.items.mqttPublisher` to that item. |
+| `inline` | Set `secrets.inline.mqttPublisherPassword` in the release values. Helm stores inline credentials in release history. |
+| `placeholder` | The chart renders a placeholder password for manifest examples. Choose another source for a running installation. |
+
+The Secret's default name is `victual-db-mqtt-publisher`. Only the PHP-FPM
+`app` container and the publish hook Job read its password. Run `helm upgrade --install`
+with `--wait` so the hook starts after migration grants the publisher access.
+
+On first install or when enabling MQTT with 1Password, wait for the operator to
+create the Secret. Check its name with `kubectl get secret victual-db-mqtt-publisher`
+in the release namespace. If the app started before the Secret appeared, restart it
+with `kubectl rollout restart deployment/victual`. The Job waits for the Secret.
+The app can start without it and reads environment variables only at startup.
+
+### Rotate the publisher password
+
+1. Set `MQTT_PUBLISHER_PASSWORD` to the new password and rerun `roles.sql` with
+   the existing application and migration passwords and role names.
+2. Update the publisher password in the same Secret source. For inline values,
+   run `helm upgrade --wait` with the updated file. The changed pod checksum starts
+   a rollout and the hook publishes again.
+3. For an external Secret, wait for the updated Secret in the release namespace.
+   Restart the web deployment and wait for it to become ready. Each new Job reads
+   the updated Secret at startup.
+4. After an external Secret rotation, run a full publish from the new app pod.
+   These commands use the current Kubernetes namespace.
+
+```sh
+kubectl rollout restart deployment/victual
+kubectl rollout status deployment/victual
+kubectl exec deployment/victual -c app -- /opt/victual/php bin/victual-publish-state
+```
+
+A missing or rejected publisher credential stops publication. PHP-FPM logs the
+failure and continues serving requests. Check the publisher password, endpoint and
+role grants, then rerun the full publish to update retained topics.
+
+### Size the connection pool
+
+Allow up to one publisher connection per PHP-FPM worker in addition to the request
+pool. A waiting publisher keeps its connection until the previous send finishes.
+PHP-FPM sends the response first. Publication occupies the worker until it finishes.
+A request that only reads data skips publication. With MQTT enabled, the login page
+checks publisher readiness after the response. A failed check leaves the app ready.
+
+On January 2, 2027, two concurrent shopping list writes on the #1163 cutover tree
+based on `d1c9a467` used one pooled request backend and two direct publisher backends.
+The test held up the first ledger write until the second publisher waited for the lock.
+In a separate run without that delay, 40 writes took a median of 43.9 ms in worker
+shutdown, up from 6.3 ms on `d1c9a467`. The 95th percentile rose from 7.6 ms to 62.3 ms.
+The PHP test server measures worker shutdown separately from request handling.
+
+To repeat the measurement, run
+`VICTUAL_REQUIRE_PGBOUNCER=1 MQTT_TEST_SAMPLE_PAIRS=20 .devtools/pgsql/run-tests.sh usercontext`.
+For the baseline, copy `tests/Pgsql/MqttPublisherPgBouncerTest.php`,
+`tests/Pgsql/mqtt-publisher-timing-router.php` and `.devtools/mqtt/broker-standin.php`
+from the cutover tree into a checkout of `d1c9a467`. Add the new test class to the
+`usercontext` suite in `phpunit.xml`. Read the `MQTT worker shutdown` line on both runs.
+On the baseline, the separate checks for the publisher login and the readiness log
+fail because that version still uses the application connection.
+
+The test used PHP 8.5.12 without APCu, PostgreSQL 16.15, PgBouncer 1.24.1 in
+transaction mode and a local broker stand-in. The database had a 0.7 CPU limit.
+The test workers shared one CPU. With APCu, the app can reuse a privilege check
+for up to one minute. Without APCu, each connection checks privileges.
+
 ## Keeping the broker in sync
 
 Run `bin/victual-publish-state` once after every deployment — a postStart hook, or a Job

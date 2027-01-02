@@ -9,11 +9,8 @@ is off, so there is no Job to run then.
 Comments live inside template blocks in this file, not as `#` lines: deploy/k3s/ is rendered
 with --no-hooks, and a comment-only chunk would become a file there (render_k3s.py).
 
-The same image, configuration and credentials as the app container: the app role reads the
-snapshot, and the broker's password is in its own Secret, required when the broker has a
-username. Helm starts a post-install or post-upgrade hook once the release's resources are
-created, or once they are ready under --wait; without --wait the new pod may not have
-migrated yet, which is what the retries are for.
+ADR-0071 assigns the Job its own database login. The hook runs after the migrations
+when Helm waits for readiness. An authenticated broker requires its own password.
 */ -}}
 {{- if .Values.mqtt.enabled }}
 apiVersion: batch/v1
@@ -59,18 +56,19 @@ spec:
           envFrom:
             - configMapRef:
                 name: victual-config
-            - secretRef:
-                name: {{ .Values.secrets.names.app }}
-            - secretRef:
-                name: {{ .Values.secrets.names.mqtt }}
-                optional: {{ not (include "victual.wantsMqttSecret" .) }}
-            {{- /*
-            A booking event's InfluxDB delivery is not this command's work unless --drain is
-            passed, but the configuration it boots with is the app container's, token included.
-            */}}
-            - secretRef:
-                name: {{ .Values.secrets.names.influxdb }}
-                optional: {{ not (include "victual.wantsInfluxdbSecret" .) }}
+          env:
+            - name: VICTUAL_MQTT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.names.mqttPublisher | quote }}
+                  key: VICTUAL_MQTT_DB_PASSWORD
+            {{- if include "victual.wantsMqttSecret" . }}
+            - name: VICTUAL_MQTT_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.names.mqtt | quote }}
+                  key: VICTUAL_MQTT_PASSWORD
+            {{- end }}
           volumeMounts:
             - name: tmp
               mountPath: /tmp

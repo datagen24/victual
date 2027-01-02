@@ -59,6 +59,10 @@ mqtt:
   host: ""
   # 8883 is usual with tls: true.
   port: 1883
+  # PostgreSQL endpoint for the publication lock. Set databaseHost when enabling MQTT.
+  # Use PostgreSQL directly or a session-mode pool, including when requests use a transaction pool.
+  databaseHost: ""
+  databasePort: 5432
   tls: false
   # Empty for an anonymous broker. The password comes from `secrets`.
   username: ""
@@ -208,6 +212,7 @@ secrets:
   names:
     migrate: victual-db-migrate
     app: victual-db-app
+    mqttPublisher: victual-db-mqtt-publisher
     bootstrapAdmin: victual-bootstrap-admin
     mqtt: victual-mqtt
     influxdb: victual-influxdb
@@ -221,6 +226,7 @@ secrets:
     #
     #   migrate item:          VICTUAL_DB_USER (victual_migrate), VICTUAL_DB_PASSWORD
     #   app item:              VICTUAL_DB_USER (victual_app), VICTUAL_DB_PASSWORD
+    #   publisher item:        VICTUAL_MQTT_DB_PASSWORD (required with mqtt.enabled)
     #   bootstrap item:        VICTUAL_BOOTSTRAP_ADMIN_PASSWORD (the first admin login)
     #   MQTT item:             VICTUAL_MQTT_PASSWORD; read only with mqtt.enabled and a username
     #   InfluxDB item:         VICTUAL_INFLUXDB_TOKEN; read only with influxdb.enabled
@@ -232,6 +238,7 @@ secrets:
     items:
       migrate: victual-db-migrate
       app: victual-db-app
+      mqttPublisher: victual-db-mqtt-publisher
       bootstrapAdmin: victual-bootstrap-admin
       mqtt: victual-mqtt
       influxdb: victual-influxdb
@@ -244,6 +251,7 @@ secrets:
     # schema.
     bootstrapAdminPassword: ""
     # Only read when mqtt / influxdb / labelWorkers are enabled.
+    mqttPublisherPassword: ""
     mqttPassword: ""
     influxdbToken: ""
     labelRendererKey: ""

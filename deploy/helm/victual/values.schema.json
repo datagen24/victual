@@ -184,6 +184,12 @@
         "port": {
           "$ref": "#/$defs/port"
         },
+        "databaseHost": {
+          "$ref": "#/$defs/text"
+        },
+        "databasePort": {
+          "$ref": "#/$defs/port"
+        },
         "tls": {
           "type": "boolean"
         },
@@ -481,6 +487,9 @@
             "app": {
               "$ref": "#/$defs/secretName"
             },
+            "mqttPublisher": {
+              "$ref": "#/$defs/secretName"
+            },
             "bootstrapAdmin": {
               "$ref": "#/$defs/secretName"
             },
@@ -520,6 +529,9 @@
                 "app": {
                   "$ref": "#/$defs/text"
                 },
+                "mqttPublisher": {
+                  "$ref": "#/$defs/text"
+                },
                 "bootstrapAdmin": {
                   "$ref": "#/$defs/text"
                 },
@@ -556,6 +568,9 @@
               "$ref": "#/$defs/text"
             },
             "appPassword": {
+              "$ref": "#/$defs/text"
+            },
+            "mqttPublisherPassword": {
               "$ref": "#/$defs/text"
             },
             "bootstrapAdminPassword": {
@@ -686,6 +701,9 @@
               "host": {
                 "minLength": 1
               },
+              "databaseHost": {
+                "minLength": 1
+              },
               "topicPrefix": {
                 "minLength": 1
               },
@@ -700,10 +718,48 @@
               "host",
               "port",
               "tls",
+              "databaseHost",
+              "databasePort",
               "topicPrefix",
               "discoveryPrefix",
               "discoveryMode",
               "deviceName"
+            ]
+          },
+          "secrets": {
+            "properties": {
+              "names": {
+                "required": ["mqttPublisher"]
+              }
+            },
+            "allOf": [
+              {
+                "if": {"properties": {"source": {"const": "inline"}}},
+                "then": {
+                  "properties": {
+                    "inline": {
+                      "required": ["mqttPublisherPassword"],
+                      "properties": {"mqttPublisherPassword": {"minLength": 1}}
+                    }
+                  }
+                }
+              },
+              {
+                "if": {"properties": {"source": {"const": "onepassword"}}},
+                "then": {
+                  "required": ["onepassword"],
+                  "properties": {
+                    "onepassword": {
+                      "properties": {
+                        "items": {
+                          "required": ["mqttPublisher"],
+                          "properties": {"mqttPublisher": {"minLength": 1}}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             ]
           }
         }

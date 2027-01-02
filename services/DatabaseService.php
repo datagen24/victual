@@ -6,6 +6,7 @@ use Victual\Helpers\RequestTrace;
 use Victual\Services\Database\ChangeTrackingLessQlDatabase;
 use Victual\Services\Database\DatabaseDialect;
 use Victual\Services\Database\PrincipalReference;
+use Victual\Services\Database\PublisherSession;
 use Victual\Services\Influx\BookingEventPublisher;
 use Victual\Services\Influx\InfluxEventWriter;
 use Victual\Services\Mqtt\MqttStatePublicationService;
@@ -28,6 +29,7 @@ class DatabaseService
 	private static $Dialect = null;
 	private static $instance = null;
 	private static $ShutdownHandlerRegistered = false;
+	private bool $CheckPublisher = false;
 	private static $DataChanged = false;
 
 	/**
@@ -951,6 +953,16 @@ class DatabaseService
 		file_put_contents($logFilePath, $line . PHP_EOL, FILE_APPEND);
 	}
 
+	/** Check after the FPM response so a publisher outage cannot delay readiness. */
+	public function SchedulePublisherReadinessCheck(): void
+	{
+		if (MqttStatePublicationService::IsEnabled())
+		{
+			$this->CheckPublisher = true;
+			$this->RegisterShutdownHandler();
+		}
+	}
+
 	/**
 	 * Registers a once-per-request shutdown handler which hands the response off where the
 	 * runtime allows it, flushes a pending "db changed" mark to the database (a no-op for
@@ -993,6 +1005,10 @@ class DatabaseService
 				// A failure here must never turn an otherwise successful request into an error
 			}
 
+			if ($this->CheckPublisher)
+			{
+				PublisherSession::CheckReadiness();
+			}
 			$this->RunRequestEndPublishes();
 		});
 	}
@@ -1049,7 +1065,10 @@ class DatabaseService
 		// drain below it until some later request happened to trigger one.
 		try
 		{
-			$this->PublishMqttForRequestEnd();
+			if (self::$DataChanged)
+			{
+				$this->PublishMqttForRequestEnd();
+			}
 		}
 		catch (\Throwable $ex)
 		{

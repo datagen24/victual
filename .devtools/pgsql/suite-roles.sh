@@ -55,7 +55,7 @@ suite_roles_provision() {
 	local attributes
 
 	PGOPTIONS='-c client_min_messages=warning' as_admin dropdb --if-exists --force "$SUITE_EMPTY_DB" && as_admin createdb "$SUITE_EMPTY_DB" || return 1
-	MIGRATE_PASSWORD="$SUITE_MIGRATE_PASSWORD" APP_PASSWORD="$PGPASSWORD" PGOPTIONS='-c client_min_messages=warning' as_admin \
+	MIGRATE_PASSWORD="$SUITE_MIGRATE_PASSWORD" APP_PASSWORD="$PGPASSWORD" MQTT_PUBLISHER_PASSWORD="$SUITE_ADMIN_PASSWORD" PGOPTIONS='-c client_min_messages=warning' as_admin \
 		psql -X -q -v ON_ERROR_STOP=1 -d "$SUITE_EMPTY_DB" -v db="$SUITE_EMPTY_DB" -v role_prefix="$SUITE_ROLE_PREFIX" \
 		-f "$VICTUAL_ROOT/deploy/postgres/roles.sql" || return 1
 

@@ -215,15 +215,13 @@ if (file_exists(VICTUAL_DATAPATH . '/config.php'))
 
 require_once __DIR__ . '/../config-dist.php';
 
-// The views this reads resolve user settings on some engines, so they need a user context
-if (!defined('VICTUAL_USER_ID'))
-{
-	define('VICTUAL_USER_ID', 1);
-}
+// The CLI owns both decisions. No shutdown work may follow a publish, drain or requeue.
+MqttStatePublicationService::SuppressRequestEndPublish();
+BookingEventPublisher::SuppressRequestEndDrain();
 
 try
 {
-	(new Victual\Helpers\ConfigurationValidator())->validateConfig();
+	(new Victual\Helpers\ConfigurationValidator())->validatePublicationCommand($drain || $requeueDead);
 }
 catch (\Victual\Helpers\EInvalidConfig $ex)
 {
@@ -231,13 +229,16 @@ catch (\Victual\Helpers\EInvalidConfig $ex)
 	exit(1);
 }
 
+if (($drain || $requeueDead) && !defined('VICTUAL_USER_ID'))
+{
+	define('VICTUAL_USER_ID', 1);
+}
+
 // --requeue-dead is about the outbox table alone, so like --drain it is answered before the
 // MQTT gate, and it does not need INFLUXDB_ENABLED: the rows exist whether or not the
 // endpoint is configured right now.
 if ($requeueDead)
 {
-	MqttStatePublicationService::SuppressRequestEndPublish();
-	BookingEventPublisher::SuppressRequestEndDrain();
 	DatabaseService::GetInstance()->SetCurrentUserId(VICTUAL_USER_ID);
 
 	// Explicit ids are the operator's own choice and run at once; a selection by type is a
@@ -319,9 +320,6 @@ if ($drain)
 		exit(0);
 	}
 
-	// A CLI run is one request as far as both triggers are concerned
-	MqttStatePublicationService::SuppressRequestEndPublish();
-	BookingEventPublisher::SuppressRequestEndDrain();
 	DatabaseService::GetInstance()->SetCurrentUserId(VICTUAL_USER_ID);
 
 	// The whole backlog, not one batch of it. A drain takes a bounded batch so that one
@@ -392,14 +390,6 @@ if (!MqttStatePublicationService::IsEnabled())
 
 	exit(0);
 }
-
-// A CLI run is one request as far as the publish trigger is concerned. Without this the
-// shutdown handler in DatabaseService would publish a second time on the way out of any run
-// that happened to write (the always-run migration fixups do), and the two would race for
-// the same retained topics.
-MqttStatePublicationService::SuppressRequestEndPublish();
-
-DatabaseService::GetInstance()->SetCurrentUserId(VICTUAL_USER_ID);
 
 if ($retract)
 {

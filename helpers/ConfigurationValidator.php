@@ -46,6 +46,26 @@ class ConfigurationValidator
 		self::checkInfluxDbSettings();
 	}
 
+	/** The state Job and outbox commands use separate connections and outbound targets. */
+	public function validatePublicationCommand(bool $outbox): void
+	{
+		if (!$outbox && !VICTUAL_MQTT_ENABLED)
+		{
+			return;
+		}
+
+		self::checkDatabaseDriver(!$outbox);
+		self::checkDatabaseTrace();
+		if ($outbox)
+		{
+			self::checkInfluxDbSettings();
+		}
+		else
+		{
+			self::checkMqttSettings();
+		}
+	}
+
 	/**
 	 * MODE is one of production, dev, demo or prerelease.
 	 */
@@ -97,7 +117,7 @@ class ConfigurationValidator
 	 * The message therefore has to say what to do, not just that the value is wrong -
 	 * bin/victual-db-import is the whole answer, and it still reads that file.
 	 */
-	private function checkDatabaseDriver()
+	private function checkDatabaseDriver(bool $publisher = false)
 	{
 		$driver = strtolower(VICTUAL_DB_DRIVER);
 
@@ -124,7 +144,11 @@ class ConfigurationValidator
 
 		if ($driver === 'pgsql')
 		{
-			if (empty(VICTUAL_DB_NAME) || empty(VICTUAL_DB_HOST) || empty(VICTUAL_DB_USER))
+			if ($publisher && empty(VICTUAL_DB_NAME))
+			{
+				throw new EInvalidConfig('DB_NAME is required for MQTT publication');
+			}
+			if (!$publisher && (empty(VICTUAL_DB_NAME) || empty(VICTUAL_DB_HOST) || empty(VICTUAL_DB_USER)))
 			{
 				throw new EInvalidConfig('DB_HOST, DB_NAME and DB_USER need to be set when DB_DRIVER is "pgsql"');
 			}

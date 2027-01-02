@@ -358,6 +358,9 @@ class RollbackChangeSignalsTest extends PgsqlSchemaTestCase
 
 		$env = array_merge(self::ChildEnvironment(), [
 			'VICTUAL_MQTT_ENABLED' => 'true',
+			'VICTUAL_MQTT_DB_HOST' => getenv('PGHOST'),
+			'VICTUAL_MQTT_DB_PORT' => getenv('PGPORT'),
+			'VICTUAL_MQTT_DB_PASSWORD' => getenv('PGPASSWORD'),
 			'VICTUAL_MQTT_HOST' => '127.0.0.1',
 			'VICTUAL_MQTT_PORT' => (string)self::$brokerPort,
 		]);

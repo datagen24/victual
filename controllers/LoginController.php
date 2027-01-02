@@ -5,6 +5,7 @@ namespace Victual\Controllers;
 use Victual\Controllers\Api\IdentitiesApiController;
 use Victual\Middleware\Auth\ProviderLoginRequiredException;
 use Victual\Middleware\Auth\SessionCookie;
+use Victual\Services\DatabaseService;
 use Victual\Services\OAuth\LoginAttempt;
 use Victual\Services\OAuth\LoginFlow;
 use Victual\Services\OAuth\LoginRefusedException;
@@ -27,6 +28,7 @@ class LoginController extends BaseController
 	 */
 	public function LoginPage(Request $request, Response $response, array $args)
 	{
+		DatabaseService::GetInstance()->SchedulePublisherReadinessCheck();
 		$outcome = $request->getQueryParams()['signin'] ?? null;
 
 		return $this->RenderPage($response, 'login', [

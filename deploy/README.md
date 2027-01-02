@@ -221,8 +221,31 @@ touch an account that already exists. [The Manual's first-login
 section](../docs/manual/getting-started.md#the-first-login) has the rest.
 
 **The ConfigMap and the three Secrets must be in the stream, and each Secret must be a
-Kubernetes `Secret`.** The `app` container also names `victual-mqtt` and `victual-influxdb`,
-as optional; leave them out unless MQTT or InfluxDB is enabled. Two plausible-looking alternatives both fail:
+Kubernetes `Secret`.** The default Podman manifest leaves MQTT disabled.
+
+To enable MQTT, follow [the publisher setup](../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login).
+In step 2b, export `MQTT_PUBLISHER_PASSWORD` and add `-e MQTT_PUBLISHER_PASSWORD` to
+`podman exec`. In step 3, set `VICTUAL_MQTT_ENABLED` to `"true"` in the ConfigMap.
+Add the broker settings and `VICTUAL_MQTT_DB_HOST`. Include a separate
+`victual-db-mqtt-publisher` Secret with the `VICTUAL_MQTT_DB_PASSWORD` key in the stream.
+In your copy of `deploy/podman/victual.yaml`, add this block alongside `envFrom` on the
+`app` container only.
+
+```yaml
+env:
+  - name: VICTUAL_MQTT_DB_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: victual-db-mqtt-publisher
+        key: VICTUAL_MQTT_DB_PASSWORD
+        optional: true
+```
+
+The app stays available if the key is missing. Publication fails until you supply the key
+and restart the pod. The app also accepts `victual-mqtt` for broker authentication and
+`victual-influxdb` for InfluxDB.
+
+Two ways to supply Secrets fail:
 
 - `podman kube play --secret …` takes a *podman* secret (`podman secret create`), which
   is not the same object. Passing one fails with
@@ -368,7 +391,7 @@ the image's store path) are set by the image and should be left alone.
 |---|---|---|
 | `victual_migrate` | the `migrate` initContainer, in the Secret `victual-db-migrate` | Everything: it owns the schema, so it is the only role that can `CREATE`, `ALTER` and `DROP` |
 | `victual_app` | the `app` container, in the Secret `victual-db-app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE` on sequences, including on tables a later migration creates. Not `CREATE`, `ALTER`, `DROP`, `TRUNCATE` or `TRIGGER` |
-| `victual_mqtt_publisher` | Reserved for MQTT state publication | Connect to the database and use the `public` schema. Provisioning grants no table access. |
+| `victual_mqtt_publisher` | The PHP-FPM app container and the state publication Job when MQTT is enabled | Read the price-free MQTT projections, maintain the publication ledger and run orphan cleanup. [Publisher configuration](../docs/manual/operator/home-assistant-mqtt.md#configure-the-publisher-database-login). |
 | `victual_auth_owner`, `victual_access_owner`, `victual_stock_owner`, `victual_household_owner`, `victual_catalog_owner`, `victual_labels_owner`, `victual_events_owner` | nobody: they cannot log in | Own the functions of one area that run with their owner's privileges ([ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)). `victual_migrate` acts as them to create those functions |
 | — | the `web` container | Nothing; it holds no database variable at all |
 
@@ -501,15 +524,17 @@ podman exec victual-app /opt/victual/php bin/victual-maintenance --quiet
 
 ### One Secret per credential
 
-Each database Secret holds `VICTUAL_DB_USER` and `VICTUAL_DB_PASSWORD` and nothing else. Every
-other secret value has a Secret of its own, named only by the container that reads it:
+The request and migration database Secrets each contain `VICTUAL_DB_USER` and
+`VICTUAL_DB_PASSWORD`. The publisher reads its role name from the database role
+configuration and its password from a dedicated Secret.
 
 | Secret (and 1Password item) | Holds | Named by |
 |---|---|---|
 | `victual-db-migrate` | `VICTUAL_DB_USER`, `VICTUAL_DB_PASSWORD` | the `migrate` initContainer |
 | `victual-bootstrap-admin` | `VICTUAL_BOOTSTRAP_ADMIN_PASSWORD` | the `migrate` initContainer |
 | `victual-db-app` | `VICTUAL_DB_USER`, `VICTUAL_DB_PASSWORD` | the `app` container and the `victual-maintenance` CronJob |
-| `victual-mqtt` | `VICTUAL_MQTT_PASSWORD` | the `app` container, optionally |
+| `victual-db-mqtt-publisher` | `VICTUAL_MQTT_DB_PASSWORD` | the `app` container and the publish Job with MQTT enabled |
+| `victual-mqtt` | `VICTUAL_MQTT_PASSWORD` | the `app` container and, for an authenticated broker, the publish Job |
 | `victual-influxdb` | `VICTUAL_INFLUXDB_TOKEN` | the `app` container, optionally |
 
 The reason is password rotation ([plan 36](../docs/plans/36-database-credential-rotation.md#item-layout)).

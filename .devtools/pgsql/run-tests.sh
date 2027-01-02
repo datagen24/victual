@@ -1805,7 +1805,8 @@ run_mqtt_probe_on_both_engines() {
 	write_influx_config "$scratch/pgsql" append
 
 	say ""
-	if ! VICTUAL_DATAPATH="$scratch/pgsql" DIFFTEST_DB_NAME="$dbname" \
+	if ! VICTUAL_MQTT_DB_HOST="$PGHOST" VICTUAL_MQTT_DB_PORT="$PGPORT" VICTUAL_MQTT_DB_PASSWORD="$PGPASSWORD" \
+		VICTUAL_DATAPATH="$scratch/pgsql" DIFFTEST_DB_NAME="$dbname" \
 		VICTUAL_STANDIN_LOG="$MQTT_STANDIN_LOG" VICTUAL_STANDIN_CONTROL="$MQTT_STANDIN_CONTROL" \
 		VICTUAL_BROKER_STANDIN_PORT="$MQTT_BROKER_PORT" VICTUAL_BROKER_STANDIN_LOG="$MQTT_BROKER_LOG" \
 		php "$VICTUAL_ROOT/.devtools/mqtt/$probe.php"; then

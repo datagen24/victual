@@ -246,4 +246,74 @@ class PublisherSessionTest extends ManagedSchemaTestCase
 		$this->expectException(\LogicException::class);
 		$session->WithPublicationLock(fn () => $session->WithPublicationLock(fn () => $this->fail()));
 	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'application reader')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'publisher without application access')]
+	#[\PHPUnit\Framework\Attributes\RunInSeparateProcess]
+	#[\PHPUnit\Framework\Attributes\PreserveGlobalState(false)]
+	public function testSnapshotRetainedBytesUseInstallationDefaults(bool $dedicated): void
+	{
+		// Configure the application reader only for the control. A socket directory that
+		// does not exist makes any application bootstrap or query fail in the publisher case.
+		define('VICTUAL_DATAPATH', getenv('VICTUAL_DATAPATH'));
+		define('VICTUAL_DB_HOST', $dedicated ? $this->Tree . '/absent-socket' : getenv('PGHOST'));
+		define('VICTUAL_DB_PORT', (int)getenv('PGPORT'));
+		define('VICTUAL_DB_NAME', $this->Database->Name);
+		define('VICTUAL_DB_USER', $this->Database->Roles->Get('app'));
+		define('VICTUAL_DB_PASSWORD', 'throwaway-app');
+		require VICTUAL_ROOT_PATH . '/config-dist.php';
+
+		date_default_timezone_set('America/Los_Angeles');
+		$today = new \DateTimeImmutable('today');
+		$soon = $today->modify('+2 days')->format('Y-m-d');
+		$later = $today->modify('+8 days')->format('Y-m-d');
+		$this->Pdo->exec("INSERT INTO locations (id, name) VALUES (9650, 'Shelf');
+			INSERT INTO quantity_units (id, name) VALUES (9650, 'Bag');
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price, hide_on_stock_overview)
+				VALUES (9651, 'Lentils', 9650, 9650, 9650, 9650, 9650, 0), (9652, 'Hidden beans', 9650, 9650, 9650, 9650, 9650, 1);
+			INSERT INTO mqtt_product_entities (product_id) VALUES (9651), (9653);
+			INSERT INTO shopping_lists (id, name) VALUES (9650, 'Market');
+			INSERT INTO shopping_list (product_id, shopping_list_id, amount, qu_id, note)
+				VALUES (9651, 9650, 2.25, 9650, 'private note');
+			INSERT INTO tasks (id, name, due_date) VALUES (9650, 'Buy lentils', '2030-03-10')");
+		$this->Pdo->prepare("INSERT INTO stock (product_id, location_id, amount, stock_id, best_before_date, price)
+			VALUES (9651, 9650, 3.5, 'soon', ?, 17.75), (9652, 9650, 4, 'later', ?, 23.75)")->execute([$soon, $later]);
+
+		if ($dedicated)
+		{
+			$this->Pdo->exec("INSERT INTO users (id, username, password) VALUES (1, 'owner-fixture', 'fixture'), (9650, 'writer-fixture', 'fixture')
+				ON CONFLICT (id) DO NOTHING;
+				INSERT INTO user_settings (user_id, key, value) VALUES (1, 'stock_due_soon_days', '0'), (9650, 'stock_due_soon_days', '30')
+				ON CONFLICT (user_id, key) DO UPDATE SET value = EXCLUDED.value");
+			DatabaseService::GetInstance()->SetCurrentUserId(9650);
+		}
+
+		$read = function (\Victual\Services\Mqtt\StateSnapshotAssembler $assembler)
+		{
+			$entities = $assembler->Assemble('2026-01-01T12:34:56Z') + $assembler->AssemblePerProductEntities();
+			return [array_map([$assembler, 'EncodePayload'], $entities), $assembler->GetOrphanedFlagProductIds()];
+		};
+		if ($dedicated)
+		{
+			$session = $this->Session();
+			$result = $session->WithPublicationLock(fn () => $session->Transaction(
+				fn () => $read(new \Victual\Services\Mqtt\StateSnapshotAssembler($session))));
+		}
+		else
+		{
+			$result = $read(new \Victual\Services\Mqtt\StateSnapshotAssembler());
+		}
+
+		$this->assertSame([[
+			'stock' => '{"state":1,"attributes":{"products":[{"product_id":9651,"product_name":"Lentils","amount":3.5,"unit":"Bag","best_before_date":"' . $soon . '"}]}}',
+			'shopping_list' => '{"state":1,"attributes":{"items":[{"shopping_list_id":9650,"product_id":9651,"product_name":"Lentils","amount":2.25,"unit":"Bag"}]}}',
+			'next_chore' => '{"state":null,"attributes":{"chores":[]}}',
+			'next_battery' => '{"state":null,"attributes":{"batteries":[]}}',
+			'next_task' => '{"state":"2030-03-11T06:59:59.000000Z","attributes":{"tasks":[{"task_id":9650,"task_name":"Buy lentils","due_date":"2030-03-11T06:59:59.000000Z"}]}}',
+			'products_due_soon' => '{"state":1,"attributes":{"due_soon_days":5}}',
+			'products_expired' => '{"state":0,"attributes":{}}',
+			'last_published' => '{"state":"2026-01-01T12:34:56.000000Z","attributes":{}}',
+			'product_9651' => '{"state":3.5,"attributes":{"product_id":9651,"product_name":"Lentils","unit":"Bag","best_before_date":"' . $soon . '"}}'
+		], [9653]], $result);
+	}
 }

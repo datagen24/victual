@@ -202,8 +202,18 @@ spec:
             - secretRef:
                 name: {{ .Values.secrets.names.influxdb }}
                 optional: {{ not (include "victual.wantsInfluxdbSecret" .) }}
-          {{- if .Values.settings.OAUTH_ISSUER }}
+          {{- if or .Values.mqtt.enabled .Values.settings.OAUTH_ISSUER }}
           env:
+            {{- if .Values.mqtt.enabled }}
+            - name: VICTUAL_MQTT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secrets.names.mqttPublisher | quote }}
+                  key: VICTUAL_MQTT_DB_PASSWORD
+                  # Requests can still run while this Secret is missing.
+                  optional: true
+            {{- end }}
+            {{- if .Values.settings.OAUTH_ISSUER }}
             # The realm client's secret, from the Secret the Keycloak setup Job reads. One key of
             # it by name, because the others are not this container's to hold. Optional: without
             # it, users cannot link their own account and everything else works.
@@ -221,6 +231,7 @@ spec:
                   optional: true
             - name: VICTUAL_OAUTH_ASSERTION_FILE
               value: /var/run/secrets/victual-oauth/token
+            {{- end }}
           {{- end }}
           volumeMounts:
             - name: tmp-app
