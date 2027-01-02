@@ -73,5 +73,78 @@ docker() {
         self.assertNotEqual(self.readiness_probe(old_socket_probe), 0)
 
 
+class ReleaseDigestTest(unittest.TestCase):
+    """Exercise the publication steps without a registry or credentials."""
+
+    image = 'sha256:' + 'a' * 64
+    chart = 'sha256:' + 'b' * 64
+    keycloak = 'sha256:' + 'c' * 64
+
+    def run_step(self, step_id, **overrides):
+        workflow = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        script = next(step['run'] for step in workflow['jobs']['publish']['steps']
+                      if step.get('id') == step_id)
+        # Helm writes the OCI pull digest to stderr and the chart metadata to stdout.
+        mock = r'''
+docker() {
+  if [ "$3" = inspect ]; then printf '%s\n' "$MANIFEST"; fi
+}
+helm() {
+  case "$1" in
+    registry) cat >/dev/null ;;
+    package) mkdir -p chart
+      if [ "${2##*/}" = victual ]; then touch "chart/victual-$VERSION.tgz"
+      else touch "chart/keycloak-$KEYCLOAK_TAG.tgz"; fi ;;
+    push) echo "Pushed: $2" >&2
+      if [[ $2 == chart/victual-* ]]; then echo "$PUSH" >&2
+      else echo "$KEYCLOAK" >&2; fi ;;
+    show) if [ "$PUBLISHED" = no ]; then echo 'not found' >&2; return 1; fi
+      echo 'Pulled: registry/charts/keycloak' >&2
+      echo "$KEYCLOAK" >&2
+      echo 'name: keycloak' ;;
+    *) return 1 ;;
+  esac
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            output.touch()
+            env = dict(PATH=os.environ['PATH'], GITHUB_OUTPUT=str(output), GITHUB_ACTOR='test',
+                       GHCR_TOKEN='placeholder', REGISTRY='registry', VERSION='0.6.0',
+                       KEYCLOAK_TAG='26.8.1-r1', KEYCLOAK_PUBLISHED='yes',
+                       MANIFEST='{"digest":"' + self.image + '"}', PUBLISHED='yes',
+                       PUSH='Digest: ' + self.chart, KEYCLOAK='Digest: ' + self.keycloak)
+            env.update(overrides)
+            result = subprocess.run(['bash', '-c', mock + script], cwd=directory,
+                                    env=env, capture_output=True, text=True, timeout=10)
+            return result, output.read_text()
+
+    def test_image_manifest_requires_one_digest(self):
+        result, output = self.run_step('manifest')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f'registry/victual-app:0.6.0@{self.image}\n', output)
+        for manifest in ('{}', '{"digest":"sha256:bad"}', '{"digest":"' + self.image + '"}\n{}'):
+            with self.subTest(manifest=manifest):
+                result, output = self.run_step('manifest', MANIFEST=manifest)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(output, '')
+
+    def test_charts_include_their_own_digests_on_first_publication_and_reuse(self):
+        for published in ('yes', 'no'):
+            with self.subTest(published=published):
+                result, output = self.run_step('chart', PUBLISHED=published)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output, f'chart=oci://registry/charts/victual:0.6.0@{self.chart}\n'
+                                 f'keycloak-chart=oci://registry/charts/keycloak:26.8.1-r1@{self.keycloak}\n')
+
+    def test_chart_push_and_lookup_reject_missing_malformed_and_duplicate_digests(self):
+        for source in ('PUSH', 'KEYCLOAK'):
+            for value in ('', 'Digest: sha256:bad', f'Digest: {self.chart}\nDigest: {self.chart}'):
+                with self.subTest(source=source, value=value):
+                    result, output = self.run_step('chart', **{source: value})
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn('keycloak-chart=', output)
+
+
 if __name__ == '__main__':
     unittest.main()
