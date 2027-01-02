@@ -57,7 +57,10 @@
   # Moved 2026-12-29 for the parse5 7.3.0 -> 8.1.1 resolution (GHSA-wp8c-jm64-5g84), with
   # `prefetch-yarn-deps --builder` and `nix hash path`, which reproduce the previous value on
   # the previous lockfile.
-  yarnOfflineCache = "sha256-GWSHMm6v3yxjVZHqUZyIrMivLvWWYGUYPF5SGEx9MH4=";
+  #
+  # Updated for ws 8.23.4 in PR 1389. The flake check on 60c5d8a5 reported
+  # this hash for the offline mirror built from the updated yarn.lock.
+  yarnOfflineCache = "sha256-haSaIpJ5WHbOqrCuKfpzlzgaDAN2o1dkKc3qXKAPOno=";
 
   # Hash of the npm dependency tree for mcp/, built from mcp/package-lock.json.
   #
