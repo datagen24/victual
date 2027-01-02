@@ -5,6 +5,9 @@
   implements it. The maintainer answered open questions 1 to 6 on 2026-12-27 and the spike's
   findings on 2026-12-28; the decisions below carry the answers, and "Answered questions"
   records each one.
+- **Superseded in part:** [ADR-0071](0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md)
+  adds a tenth role, the state publisher's login, to decision 7, and adds
+  `mqtt_product_entities` to decision 6's catalog area.
 - **Decider:** datagen24 (maintainer). Acceptance is its own pull request; see the
   lifecycle rule in [the index](README.md).
 - **Recorded:** 2026-12-01, against `master` at `25ff4489`. Design and a spike only: it changes

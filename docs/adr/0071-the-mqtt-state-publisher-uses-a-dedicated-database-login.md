@@ -1,10 +1,10 @@
 # ADR-0071: The MQTT state publisher uses a dedicated database login
 
-- **Status:** Proposed
+- **Status:** **Accepted 2027-01-01**
 - **Decider:** datagen24
 - **Recorded:** 2026-12-30 against `master` at `1cbef403`; revised 2027-01-01 against `b5f08cfe`
 - **Referenced by:** [issue 1163](https://github.com/datagen24/victual/issues/1163), [plan 18](../plans/18-mqtt-state-publication.md)
-- **Relationship:** Would supersede in part, for state publication only: [ADR-0010](0010-workload-standard.md) property 3,
+- **Relationship:** Supersedes in part, for state publication only: [ADR-0010](0010-workload-standard.md) property 3,
   [ADR-0038](0038-kubernetes-deployments-ship-as-a-helm-chart.md) decisions 7 and 9, [ADR-0060](0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md) decision 6 and
   [ADR-0063](0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md) decisions 6 and 7. Consequences states each change.
 

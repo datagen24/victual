@@ -1,6 +1,9 @@
 # ADR-0038: Kubernetes deployments ship as a Helm chart, and `deploy/k3s/` becomes its rendered output
 
 - **Status:** Accepted 2026-10-11
+- **Superseded in part:** [ADR-0071](0071-the-mqtt-state-publisher-uses-a-dedicated-database-login.md)
+  replaces the app Secret of decision 9's state Job with a publisher Secret, and adds that
+  Secret to decision 7's two database-role Secrets.
 - **Decider:** datagen24
 - **Recorded:** 2026-10-07. Answers to open questions 1, 2 and 3 recorded the same day,
   and decisions 2, 8, 9 and 10 reconciled with them. Prerequisites 1 to 3 met 2026-10-08,
