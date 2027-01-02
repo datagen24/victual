@@ -45,7 +45,7 @@ beforeEach(async () => {
     },
   };
   sidecar = buildServer(config);
-  await sidecar.listen();
+  await sidecar.listen("127.0.0.1");
   base = `http://127.0.0.1:${sidecar.httpServer.address().port}`;
 });
 
@@ -110,7 +110,7 @@ test("the protected-resource metadata is served at the RFC 9728 path and at the 
 
 test("without an issuer the metadata is a 404 and a token is forwarded as any key is", async () => {
   const classic = buildServer({ ...config, oauth: undefined });
-  await classic.listen();
+  await classic.listen("127.0.0.1");
   try {
     const url = `http://127.0.0.1:${classic.httpServer.address().port}`;
     assert.equal((await fetch(`${url}/.well-known/oauth-protected-resource/mcp`)).status, 404);
@@ -587,7 +587,7 @@ test("each tool asks only for the scopes of its required operations", () => {
 async function enableAllTools() {
   await sidecar.close();
   sidecar = buildServer({ ...config, MCP_ENABLED_TOOLS: Object.keys(required) });
-  await sidecar.listen();
+  await sidecar.listen("127.0.0.1");
   base = "http://127.0.0.1:" + sidecar.httpServer.address().port;
 }
 

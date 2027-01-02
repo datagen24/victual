@@ -50,7 +50,7 @@ function startup(fail) {
     timeout: 10000,
     input: `
       import { Server } from "node:http";
-      Server.prototype.listen = function (port, ready) {
+      Server.prototype.listen = function ({ port }, ready) {
         if (process.env.FAIL === "true") this.emit("error", new Error("address in use: " + port));
         else ready();
         return this;
