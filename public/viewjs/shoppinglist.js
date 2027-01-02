@@ -568,12 +568,6 @@ $(document).on("click", "#print-shopping-list-button", function (e)
 				$('.modal-backdrop').remove();
 				$(".print-timestamp").text(moment().format("l LT"));
 
-				$("#description-for-print").html($("#description").val());
-				if (!$("#description").text())
-				{
-					$("#description-for-print").parent().addClass("d-print-none");
-				}
-
 				if (!$("#print-show-header").prop("checked"))
 				{
 					$("#print-header").addClass("d-none");
@@ -615,7 +609,9 @@ $("#description").on("summernote.change", function ()
 {
 	$("#save-description-button").removeClass("disabled");
 
-	if ($("#description").summernote("isEmpty"))
+	var empty = $("#description").summernote("isEmpty");
+	$("#shopping-list-notes").toggleClass("d-print-none", empty);
+	if (empty)
 	{
 		$("#clear-description-button").addClass("disabled");
 	}
