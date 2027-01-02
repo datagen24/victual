@@ -667,6 +667,45 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			SQL);
 	}
 
+	public function testPublisherCleanupGrantsCommitWithTheCatalogOwnerBinding(): void
+	{
+		$roles = $this->Database->Roles;
+		$old = $roles->Quoted('catalog_owner');
+		$new = $this->Database->Name . '_catalog';
+		$replacement = RoleNames::Quote($new);
+		$admin = $this->Database->AsAdmin();
+		$admin->exec("CREATE ROLE $replacement NOLOGIN NOINHERIT; GRANT $replacement TO " . $roles->Quoted('migrate'));
+		try
+		{
+			$this->Pdo->exec("DELETE FROM migrations WHERE migration = 339;
+				REVOKE SELECT (id, active), UPDATE (row_created_timestamp) ON public.products FROM $old;
+				REVOKE SELECT (product_id), UPDATE (row_created_timestamp), DELETE ON public.mqtt_product_entities FROM $old");
+			$this->InterruptPublisherReleaseAtFinish();
+			[$exit, $output] = $this->Database->Run([VICTUAL_ROOT_PATH . '/bin/victual-migrate', '--batched', '--rebind-roles'],
+				'migrate', ['VICTUAL_DB_ROLE_CATALOG_OWNER' => $new]);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('hold_release_marker_fkey', $output);
+			$this->Pdo->exec('DROP TABLE hold_release');
+			$this->assertSame(1, $this->Scalar('SELECT count(*) FROM migrations WHERE migration = 339'));
+			$this->assertSame($new, $this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'catalog_owner'"));
+
+			// A retry with the original configuration must explicitly transfer the grants back.
+			[$exit, $output] = $this->Database->Migrate();
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('--rebind-roles', $output);
+			[$exit, $output] = $this->Database->Migrate('--rebind-roles');
+			$this->assertSame(0, $exit, $output);
+			$this->assertSame([], $this->PrivilegesOf($new));
+			$this->Pdo->exec('INSERT INTO mqtt_product_entities (product_id) VALUES (9352)');
+			$this->Database->AsRole('mqtt_publisher')->exec('SELECT public.mqtt_cleanup_orphaned_flag(9352)');
+			$this->assertSame([], $this->Column('SELECT product_id FROM mqtt_product_entities'));
+		}
+		finally
+		{
+			$admin->exec("DROP OWNED BY $replacement; DROP ROLE $replacement");
+		}
+	}
+
 	private function AssertPublisherLedgerGrants(string $role, bool $present): void
 	{
 		$grants = array_filter($this->PrivilegesOf($role), static fn ($grant) => str_contains($grant, ' mqtt_published_entities'));
@@ -856,6 +895,11 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 			$this->assertSame($name, $this->Scalar($binding));
 			$this->AssertPublisherLedgerGrants($name, true);
 			$this->AssertPublisherLedgerGrants($this->Database->Roles->Get('mqtt_publisher'), false);
+			$canClean = $this->Pdo->prepare("SELECT has_function_privilege(?, 'public.mqtt_cleanup_orphaned_flag(integer)', 'EXECUTE')");
+			$canClean->execute([$name]);
+			$this->assertTrue($canClean->fetchColumn());
+			$canClean->execute([$this->Database->Roles->Get('mqtt_publisher')]);
+			$this->assertFalse($canClean->fetchColumn());
 			$canRead = $this->Pdo->prepare("SELECT has_column_privilege(?, 'public.stock', 'price', 'SELECT')");
 			$canRead->execute([$name]);
 			$this->assertFalse($canRead->fetchColumn());

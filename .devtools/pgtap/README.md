@@ -480,6 +480,7 @@ that is new or changed since 0322 names the issue instead.
 | `trg_default_start_date_when_empty_ins`, `trg_default_start_date_when_empty_upd` | function | baseline, redefined 0301 | `027-timestamptz-conversion.sql` |
 | `stock_current` (opened aggregate, mixed conversion factors) | view | 0289 | `018-audit-view-corrections.sql` |
 | `mqtt_state_orphaned_flags` | view | #1163 | `071-mqtt-orphaned-flags.sql`, `scaling/020-mqtt-orphaned-flags.sql` |
+| `mqtt_cleanup_orphaned_flag` | function | #1163 | `087-mqtt-flag-cleanup.sql` |
 | `mqtt_state_products` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_shopping_list` | view | #1163 | `069-mqtt-publisher-facts.sql`, `scaling/018-mqtt-publisher-facts.sql` |
 | `mqtt_state_earliest` | view | #1163 | `066-mqtt-state-earliest.sql`, `scaling/014-mqtt-state-earliest.sql` |

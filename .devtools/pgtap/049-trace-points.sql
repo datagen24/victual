@@ -39,7 +39,7 @@ SELECT throws_ok('SELECT pg_temp.traced()', 'P0001', 'evaluated', 'trace point: 
 -- Which functions have one ----------------------------------------------------------------------------
 
 CREATE TEMP VIEW traced AS
-SELECT p.oid, p.prosrc FROM pg_proc p WHERE p.prosrc ~ 'victual_trace\(' AND p.pronamespace = 'public'::regnamespace;
+SELECT p.oid, p.prosecdef, p.prosrc FROM pg_proc p WHERE p.prosrc ~ 'victual_trace\(' AND p.pronamespace = 'public'::regnamespace;
 
 SELECT is_empty($$
 	SELECT DISTINCT p.proname FROM pg_trigger t JOIN pg_proc p ON p.oid = t.tgfoid
@@ -48,7 +48,9 @@ SELECT is_empty($$
 $$, 'trace points: every trigger a stock booking or its undo can fire has one');
 SELECT is_empty($$
 	SELECT oid::regproc FROM traced
-	WHERE regexp_count(prosrc, 'victual_trace\(') <> regexp_count(prosrc, 'IF victual_tracing\(\) THEN\s+PERFORM victual_trace\(')
+	WHERE regexp_count(prosrc, 'victual_trace\(') <> regexp_count(prosrc, CASE WHEN prosecdef
+		THEN 'IF public\.victual_tracing\(\) THEN\s+PERFORM public\.victual_trace\('
+		ELSE 'IF victual_tracing\(\) THEN\s+PERFORM victual_trace\(' END)
 $$, 'trace points: none is called without asking first');
 
 -- A booking writes the same rows either way --------------------------------------------------------------

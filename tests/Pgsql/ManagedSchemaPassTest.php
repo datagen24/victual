@@ -2,6 +2,7 @@
 
 namespace Victual\Tests\Pgsql;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\Database\Schema\ImageKey;
 use Victual\Services\Database\Schema\ManagedObjectException;
 use Victual\Services\Database\Schema\ManagedSchema;
@@ -10,6 +11,7 @@ use Victual\Services\Database\Schema\ReleaseOptions;
 use Victual\Services\Database\Schema\SchemaReleaseException;
 use Victual\Services\Database\Schema\SchemaState;
 use Victual\Tests\Support\ManagedSchemaTestCase;
+use Victual\Tests\Support\Subprocess;
 
 /**
  * What the pass over db/pgsql/schema/ does to a database (ADR-0060 decisions 2, 3, 6 and 9).
@@ -104,6 +106,178 @@ class ManagedSchemaPassTest extends ManagedSchemaTestCase
 		$assertReads($publisher);
 		$this->assertFalse($publisher->query("SELECT has_table_privilege('public.mqtt_state_products', 'UPDATE')")->fetchColumn());
 		$this->assertSame([], $this->Pass());
+	}
+
+	private function SeedOrphanCandidate(bool $withProduct): void
+	{
+		$this->Pdo->exec("INSERT INTO locations (id, name) VALUES (9350, 'Shelf');
+			INSERT INTO quantity_units (id, name) VALUES (9350, 'Bag');
+			INSERT INTO mqtt_product_entities (product_id) VALUES (9351)");
+		if ($withProduct)
+		{
+			$this->InsertCandidateProduct($this->Pdo, 0);
+		}
+	}
+
+	private function InsertCandidateProduct(\PDO $connection, int $active): void
+	{
+		$connection->prepare("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price, active)
+			VALUES (9351, 'Peas', 9350, 9350, 9350, 9350, 9350, ?)")->execute([$active]);
+	}
+
+	public function testPublisherCleanupRechecksTheSnapshotAfterRepair(): void
+	{
+		$this->SeedOrphanCandidate(true);
+		$this->Pdo->exec('INSERT INTO mqtt_product_entities (product_id) VALUES (9352)');
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$stale = $publisher->query('SELECT product_id FROM public.mqtt_state_orphaned_flags')->fetchAll(\PDO::FETCH_COLUMN);
+		$this->assertEqualsCanonicalizing([9351, 9352], $stale);
+		$this->assertSame(1, $this->Database->AsRole('app')->exec('UPDATE products SET active = 1 WHERE id = 9351'));
+
+		$this->Pdo->exec('DROP FUNCTION public.mqtt_cleanup_orphaned_flag(integer)');
+		$this->Pass();
+		$this->assertSame([], $this->Pass());
+		$this->assertFalse($this->Database->AsRole('app')->query(
+			"SELECT has_function_privilege('public.mqtt_cleanup_orphaned_flag(integer)', 'EXECUTE')"
+		)->fetchColumn());
+		$this->assertSame(0, $this->Scalar("SELECT count(*) FROM pg_proc p, aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+			WHERE p.oid = 'public.mqtt_cleanup_orphaned_flag(integer)'::regprocedure AND a.grantee = 0"));
+		$before = $this->Scalar('SELECT changed_time FROM system_db_changed_time WHERE id = 1');
+		$this->assertNotFalse($before);
+		$publisher->exec("SET victual.trace = 'on'");
+		$cleanup = $publisher->prepare('SELECT public.mqtt_cleanup_orphaned_flag(?)');
+		foreach ($stale as $productId)
+		{
+			$cleanup->execute([$productId]);
+		}
+		$this->assertSame([9351], $this->Column('SELECT product_id FROM mqtt_product_entities'));
+		$this->assertSame($before, $this->Scalar('SELECT changed_time FROM system_db_changed_time WHERE id = 1'));
+	}
+
+	public function testPublisherCleanupDefersMissingProductsWithAStaleSnapshot(): void
+	{
+		$this->SeedOrphanCandidate(false);
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$publisher->exec('BEGIN ISOLATION LEVEL REPEATABLE READ');
+		$this->assertSame(9351, $publisher->query('SELECT product_id FROM public.mqtt_state_orphaned_flags')->fetchColumn());
+		$this->InsertCandidateProduct($this->Pdo, 1);
+		$publisher->exec('SELECT public.mqtt_cleanup_orphaned_flag(9351); COMMIT');
+		$this->assertSame([9351], $this->Column('SELECT product_id FROM mqtt_product_entities'));
+	}
+
+	public function testPublisherCleanupTraceRunsUnderTheCatalogOwner(): void
+	{
+		$child = $this->Database->StartSql('mqtt_publisher', "SET client_min_messages = log;
+			SET victual.request_id = 'cleanup-test';
+			SET victual.trace = 'off';
+			SELECT public.mqtt_cleanup_orphaned_flag(9351);
+			SET victual.trace = 'on';
+			SELECT public.mqtt_cleanup_orphaned_flag(9352)");
+		$result = Subprocess::Completed($child->finish(10));
+		$this->assertSame(0, $result['exit'], $result['stderr']);
+		preg_match_all('/victual_trace (\{.*\})$/m', $result['stderr'], $matches);
+		$lines = array_map(fn (string $line) => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $matches[1]);
+		$this->assertSame(['enter', 'exit'], array_column($lines, 'event'));
+		foreach ($lines as $line)
+		{
+			$this->assertSame('cleanup-test', $line['request_id']);
+			$this->assertSame('mqtt_cleanup_orphaned_flag', $line['object']);
+			$this->assertSame(['id' => 9352], $line['detail']);
+		}
+	}
+
+	public static function cleanupRaces(): array
+	{
+		return [
+			'reactivation holds the product' => ['reactivate', [9351]],
+			'cleanup holds the product while waiting for the flag' => ['cleanup', []],
+			'active product appears during flag wait' => ['insert', [9351]],
+			'reactivation locks a newly inserted product' => ['late', [9351]],
+			'new opt-in replaces the locked flag' => ['replace', [9351]]
+		];
+	}
+
+	/** @param int[] $remaining */
+	#[DataProvider('cleanupRaces')]
+	public function testPublisherCleanupLocksProductBeforeFlag(string $race, array $remaining): void
+	{
+		$this->SeedOrphanCandidate($race !== 'insert' && $race !== 'late');
+		$this->assertTrue($this->Scalar("SELECT to_regprocedure('public.mqtt_cleanup_orphaned_flag(integer)') IS NOT NULL"));
+		$app = $this->Database->AsRole('app');
+		$app->beginTransaction();
+		$app->exec($race === 'reactivate' ? 'UPDATE products SET active = 1 WHERE id = 9351'
+			: 'SELECT product_id FROM mqtt_product_entities WHERE product_id = 9351 FOR UPDATE');
+		$child = $this->Database->StartSql('mqtt_publisher', 'SELECT public.mqtt_cleanup_orphaned_flag(9351)');
+		try
+		{
+			$pid = (int)$child->readLine(10);
+			$this->assertGreaterThan(0, $pid);
+			$waiting = $app->prepare('SELECT pg_backend_pid() = ANY(pg_blocking_pids(?))');
+			$deadline = microtime(true) + 10;
+			do
+			{
+				$waiting->execute([$pid]);
+				if ($waiting->fetchColumn())
+				{
+					break;
+				}
+				if (microtime(true) >= $deadline)
+				{
+					$this->fail('The publisher never waited for the locked row');
+				}
+				usleep(10000);
+			} while (true);
+
+			if ($race === 'cleanup')
+			{
+				// A normal reactivation takes NO KEY UPDATE, compatible with KEY SHARE.
+				try
+				{
+					$this->Pdo->exec('SELECT id FROM products WHERE id = 9351 FOR NO KEY UPDATE NOWAIT');
+					$this->fail('Cleanup must block reactivation before trying to lock the flag');
+				}
+				catch (\PDOException $error)
+				{
+					$this->assertSame('55P03', $error->getCode());
+				}
+			}
+			elseif ($race === 'insert')
+			{
+				$this->InsertCandidateProduct($app, 1);
+			}
+			elseif ($race === 'late')
+			{
+				// No product existed when cleanup started waiting on the flag.
+				$this->InsertCandidateProduct($this->Pdo, 0);
+				$this->Pdo->beginTransaction();
+				$this->Pdo->exec('UPDATE products SET active = 1 WHERE id = 9351');
+			}
+			elseif ($race === 'replace')
+			{
+				$app->exec('DELETE FROM mqtt_product_entities WHERE product_id = 9351;
+					INSERT INTO mqtt_product_entities (product_id) VALUES (9351)');
+			}
+			$app->commit();
+			$result = Subprocess::Completed($child->finish(10));
+			$this->assertSame(0, $result['exit'], $result['stderr']);
+			if ($race === 'late')
+			{
+				$this->Pdo->commit();
+			}
+			$this->assertSame($remaining, $this->Column('SELECT product_id FROM mqtt_product_entities'));
+		}
+		finally
+		{
+			if ($app->inTransaction())
+			{
+				$app->rollBack();
+			}
+			if ($this->Pdo->inTransaction())
+			{
+				$this->Pdo->rollBack();
+			}
+			$child->abort();
+		}
 	}
 
 	private const DEFINER = <<<'SQL'

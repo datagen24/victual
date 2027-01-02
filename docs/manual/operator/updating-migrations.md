@@ -200,6 +200,29 @@ renaming a role, or creating it under another name, run it once with `--rebind-r
 A replacement owner or application role gets the privileges its predecessor held. An old
 owner role loses them, and an old application login keeps them until you drop it.
 
+After migration 0339, if you replace the catalog owner with a different role,
+pause MQTT publication and wait for any publication in progress to finish.
+The provisioning check refuses access to a cleanup function that still belongs
+to the previous role. A rename of the same role needs no extra steps.
+
+1. Connect to the installation database as the migrating role. Use the current
+   owner and publisher names in place of the defaults below.
+
+   ```sql
+   BEGIN;
+   SET LOCAL ROLE victual_catalog_owner;
+   REVOKE EXECUTE ON FUNCTION public.mqtt_cleanup_orphaned_flag(integer)
+     FROM victual_mqtt_publisher;
+   COMMIT;
+   ```
+
+2. Run this release's `deploy/postgres/roles.sql` with the replacement
+   `role_catalog_owner`. Set `DB_ROLE_CATALOG_OWNER` to the same name.
+3. Run `bin/victual-migrate --rebind-roles`. It transfers the table grants and
+   restores the publisher's access to the function.
+4. Run `roles.sql` again with the new name to check the privileges before you
+   resume publication.
+
 Before replacing the MQTT publisher login, let any publication in progress finish.
 The replacement gets only the declared publisher grants. The runner revokes the ledger
 grants from the previous login. Review any privileges you granted separately.

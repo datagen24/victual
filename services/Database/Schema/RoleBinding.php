@@ -283,7 +283,7 @@ class RoleBinding
 	 * A replaced owner loses its grants. The previous application login keeps its grants.
 	 * The publisher moves only the ledger rights specified by ADR-0071.
 	 */
-	public static function MovePrivileges(\PDO $pdo, RoleNames $roles): void
+	public static function MovePrivileges(\PDO $pdo, RoleNames $roles, ?string $onlyPurpose = null): void
 	{
 		$find = $pdo->prepare(<<<'SQL'
 			WITH schemas AS (
@@ -302,6 +302,10 @@ class RoleBinding
 
 		foreach ($pdo->query('SELECT purpose, role_name FROM victual_auth.role_binding')->fetchAll(\PDO::FETCH_KEY_PAIR) as $purpose => $before)
 		{
+			if ($onlyPurpose !== null && $purpose !== $onlyPurpose)
+			{
+				continue;
+			}
 			if ($purpose === 'mqtt_publisher')
 			{
 				self::BindPublisherLedger($pdo, $roles);
