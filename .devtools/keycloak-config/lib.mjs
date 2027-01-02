@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { adminClient } from "../../deploy/keycloak/lib/admin.mjs";
+import { consentForm } from "./consent.mjs";
 
 export const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = resolve(HERE, "../..");
@@ -157,21 +158,29 @@ async function walk(jar, url, init = {}, stop = REDIRECT) {
   throw new Error("too many redirects");
 }
 
+/** Submit a consent form once and keep the scope list as it appeared before the POST. */
+async function answerConsent(page, jar, redirectUri, accept) {
+  const form = consentForm(page.html ?? "", KC, accept);
+  if (!form) return { page, consent: null };
+  const consent = consentItems(page.html);
+  const next = await walk(jar, form.action, { method: "POST", body: form.body }, redirectUri);
+  return { page: next, consent };
+}
+
 /**
  * Plays the person who opens an authorization address: signs in when asked, and accepts what is
  * asked for. Returns { redirect, consent }, where consent lists what the screen named.
  */
 export async function answerPages(address, redirectUri, steps, jar = new Jar()) {
   const post = (action, form) => walk(jar, new URL(unhtml(action), KC).toString(), { method: "POST", body: new URLSearchParams(form), headers: { "Content-Type": "application/x-www-form-urlencoded" } }, redirectUri);
-  let page = await walk(jar, address, {}, redirectUri), consent = null;
+  let page = await walk(jar, address, {}, redirectUri);
   for (const step of steps) {
     const form = /<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"/.exec(page.html ?? "");
     if (form) page = await post(form[1], step);
   }
-  const grant = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/.exec(page.html ?? "");
-  if (grant) { consent = consentItems(page.html); page = await post(grant[1], { accept: "Yes" }); }
-  if (!page.redirect) throw new Error(`stopped at ${page.status}: ${pageText(page.html ?? "").slice(0, 300)}`);
-  return { redirect: page.redirect, consent };
+  const { page: next, consent } = await answerConsent(page, jar, redirectUri, true);
+  if (!next.redirect) throw new Error(`stopped at ${next.status}: ${pageText(next.html ?? "").slice(0, 300)}`);
+  return { redirect: next.redirect, consent };
 }
 
 /**
@@ -197,9 +206,9 @@ export async function browserLogin({ realm = REALM, clientId, steps = [], params
     page = await post(m[1], s);
   }
   // A client with Consent required shows a grant screen; answer it as a person would.
-  const consent = /<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/.exec(page.html ?? "");
-  let shown = null;
-  if (!page.redirect && consent) { shown = consentItems(page.html); page = await post(consent[1], accept ? { accept: "Yes" } : { cancel: "No" }); }
+  const answered = await answerConsent(page, jar, redirectUri, accept);
+  const shown = answered.consent;
+  page = answered.page;
   if (page.redirect) {
     const u = new URL(page.redirect);
     if (u.searchParams.get("code")) return { code: u.searchParams.get("code"), verifier, redirect: page.redirect, jar, consent: shown };

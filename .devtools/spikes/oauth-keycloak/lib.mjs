@@ -1,6 +1,7 @@
 // Shared helpers for setup.mjs and probe.mjs: Keycloak admin REST, scripted browser login
 // (authorization code + PKCE driven with fetch and a cookie jar), token calls and the
 // resource-server check. node:crypto only, no npm dependencies.
+import { consentForm } from "../../keycloak-config/consent.mjs";
 import { createHash, createPublicKey, randomBytes, verify } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -144,11 +145,10 @@ export async function finishCode(a, r) {
     if (!loc) {
       const text = await r.text();
       // A consent screen (client with Consent required): accept it and keep following.
-      const form = text.match(/<form[^>]*action="([^"]+)"[^>]*>(?:(?!<\/form>)[\s\S])*name="accept"/);
-      const code = text.match(/name="code"[^>]*value="([^"]*)"/) ?? text.match(/value="([^"]*)"[^>]*name="code"/);
-      if (form && code && !a.consentScreen) {
+      const grant = consentForm(text, KC);
+      if (grant && !a.consentScreen) {
         a.consentScreen = true;
-        r = await a.f(new URL(unescapeHtml(form[1]), KC).toString(), { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code: unescapeHtml(code[1]), accept: "Yes" }) });
+        r = await a.f(grant.action, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: grant.body });
         continue;
       }
       return { status: r.status, error: "no_redirect", step: text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 200) };

@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { loadRecipe, OWNER, OWNER_ATTR, pickSlot, reconcileAdapter, registrableScopes, SLOT_ATTR, slotNames } from "../../deploy/keycloak/adapter.mjs";
 import { ConfigError, FORMAT, loadConfig } from "../../deploy/keycloak/lib/config.mjs";
+import { consentForm } from "./consent.mjs";
 
 import { clientRep } from "../../deploy/keycloak/reconcile.mjs";
 
@@ -36,6 +37,58 @@ test("the upgrade fixture, licence inventory and live harness use the realm's Ke
 test("the live realm harness disables OpenTelemetry like the optimized image", () => {
   const harness = readFileSync(resolve(ROOT, ".devtools/keycloak-config/run.sh"), "utf8");
   assert.match(harness, /^\s*export KC_FEATURES_DISABLED=opentelemetry$/m);
+});
+
+const grantPage = (fields, action = "/consent?a=1&amp;b=2") => `
+  <form action="/other"><input type="hidden" name="code" value="unrelated"></form>
+  <div id="kc-oauth"><ul><li>Read stock</li><li>Read recipes</li></ul></div>
+  <form method="POST" action="${action}">
+    ${fields}
+    <button name="accept">Yes</button><button name="cancel">No</button>
+  </form>`;
+
+test("the legacy consent form submits its own code and the selected button only", () => {
+  const base = "https://issuer.example";
+  assert.equal(consentForm('<form action="/login"><input name="username"></form>', base), null);
+  const html = grantPage('<input value="test&#x3D;&amp;" name="code" type="hidden">');
+  const { action, body } = consentForm(html, base, false);
+  assert.equal(action, base + "/consent?a=1&b=2");
+  assert.deepEqual([...body], [["code", "test=&"], ["cancel", "No"]]);
+});
+
+test("consent refuses a missing, visible, empty or ambiguous code and a foreign form target", () => {
+  const base = "https://issuer.example";
+  const field = '<input type="hidden" name="session_code" value="sample">';
+  for (const invalid of ["", field.replace("hidden", "text"), field.replace("sample", ""), field + field,
+    field + field.replace("session_code", "code")]) {
+    assert.throws(() => consentForm(grantPage(invalid), base), /^Error: Invalid Keycloak consent field$/);
+  }
+  for (const target of ["//other.example", "https://["]) {
+    assert.throws(() => consentForm(grantPage(field, target), base), /^Error: Invalid Keycloak consent form$/);
+  }
+});
+
+test("both scripted browsers preserve the displayed scopes and submit the 26.8.4 session field", async (t) => {
+  // Import the harness without reading a live instance's .work/secrets.env.
+  const saved = process.env.ADMIN_PASS;
+  process.env.ADMIN_PASS = "offline";
+  t.after(() => { if (saved === undefined) delete process.env.ADMIN_PASS; else process.env.ADMIN_PASS = saved; });
+  const { answerPages, browserLogin, KC, REDIRECT } = await import("./lib.mjs");
+  const posts = [];
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    if (init.method !== "POST") return new Response(grantPage('<input type="hidden" name="session_code" value="example">'));
+    posts.push([...init.body]);
+    const result = init.body.has("cancel") ? "error=access_denied" : "code=ok";
+    return new Response(null, { status: 302, headers: { location: `${REDIRECT}?${result}` } });
+  });
+  const yes = await browserLogin({ clientId: "test" });
+  const no = await browserLogin({ clientId: "test", accept: false });
+  const followed = await answerPages(KC, REDIRECT, []);
+  for (const result of [yes, no, followed]) assert.deepEqual(result.consent, ["Read stock", "Read recipes"]);
+  assert.equal(yes.code, "ok");
+  assert.equal(no.error, "access_denied");
+  const accepted = [["session_code", "example"], ["accept", "Yes"]];
+  assert.deepEqual(posts, [accepted, [["session_code", "example"], ["cancel", "No"]], accepted]);
 });
 
 test("the committed configuration loads with every example.env variable set", () => {
