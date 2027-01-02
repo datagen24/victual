@@ -1610,24 +1610,30 @@ class StockService extends BaseService
 				$mapping = null;
 				$add = function () use ($productData, $pluginOutput, &$mapping)
 				{
-					$product = $this->DB->products()->createRow($productData);
+					$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
+					$mapping = DomainResult::ForBarcodeConversion($pdo);
+					$productConstraints = 'SET CONSTRAINTS public.products_default_qu_conversions_deferred, public.products_ins_deferred ';
+					$pdo->exec($productConstraints . 'DEFERRED');
+
 					$writeFactor = $pluginOutput['qu_id_stock'] != $pluginOutput['qu_id_purchase'];
-					if ($writeFactor)
-					{
-						// The default trigger may need the final factor before the barcode exists.
-						// Bind the same decimal representation as the subsequent factor write.
-						$pdo = DatabaseService::GetInstance()->GetDbConnectionRaw();
-						$offer = $pdo->prepare("SELECT set_config('victual.barcode_conversion', 'on', true),
-							set_config('victual.barcode_offer', json_build_object('name', ?::text,
-								'purchase', ?::text, 'stock', ?::text, 'factor', ?::text)::text, true)");
-						$offer->execute([$pluginOutput['name'], $pluginOutput['qu_id_purchase'], $pluginOutput['qu_id_stock'],
-							$this->DB->format($pluginOutput['__qu_factor_purchase_to_stock'])]);
-					}
+					$factor = $this->DB->format($pluginOutput['__qu_factor_purchase_to_stock']);
+					// Only the matching product defers its triggers. Keep the offer for the
+					// immediate path if a BEFORE INSERT trigger changes the marker.
+					$offer = $pdo->prepare("SELECT set_config('victual.barcode_product_name', ?, true),
+						set_config('victual.barcode_conversion', ?, true),
+						set_config('victual.barcode_offer', json_build_object('name', ?::text,
+							'purchase', ?::text, 'stock', ?::text, 'factor', ?::text)::text, true)");
+					$offer->execute([$pluginOutput['name'], $writeFactor ? 'on' : 'off', $pluginOutput['name'],
+						$pluginOutput['qu_id_purchase'], $pluginOutput['qu_id_stock'], $factor]);
+					$product = $this->DB->products()->createRow($productData);
 					$product->save();
-					if ($writeFactor)
-					{
-						$pdo->exec("SELECT set_config('victual.barcode_conversion', 'off', true), set_config('victual.barcode_offer', '', true)");
-					}
+					$pdo->exec("SELECT set_config('victual.barcode_product_name', '', true),
+						set_config('victual.barcode_conversion', 'off', true), set_config('victual.barcode_offer', '', true)");
+
+					$defaults = $pdo->prepare('SELECT ok, code, context, payload FROM public.apply_barcode_conversion_defaults(?, ?)');
+					$defaults->execute([$product->id, $factor]);
+					$mapping->RequireBooleanPayload($defaults->fetchAll(\PDO::FETCH_ASSOC), true);
+					$pdo->exec($productConstraints . 'IMMEDIATE');
 
 					$this->DB->product_barcodes()->createRow([
 						'product_id' => $product->id,
@@ -1636,7 +1642,6 @@ class StockService extends BaseService
 
 					if ($writeFactor)
 					{
-						$mapping = DomainResult::ForBarcodeConversion($pdo);
 						$this->WriteBarcodeConversion($pdo, $mapping, $product->id, $pluginOutput);
 					}
 					return $product;
@@ -1708,7 +1713,7 @@ class StockService extends BaseService
 
 	private function WriteBarcodeConversion(\PDO $pdo, DomainResult $mapping, int $productId, array $lookup): void
 	{
-		// The product trigger may already have applied the factor to keep
+		// The product defaults may already have applied the factor to keep
 		// its defaults in range. Never edit a shared global conversion.
 		$purchase = $lookup['qu_id_purchase'];
 		$stock = $lookup['qu_id_stock'];

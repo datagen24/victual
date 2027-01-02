@@ -2156,6 +2156,51 @@ PLUGIN);
 		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = $product")->fetchColumn());
 	}
 
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'named default refusal')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'unexpected trigger refusal')]
+	public function testOrdinaryProductStillUsesTheImmediateConversionBackstop(bool $unexpected): void
+	{
+		$units = self::lookupDefaultChain(false);
+		[$x, $purchase, $stock, , $y] = $units;
+		$before = self::touching($units);
+		$name = "CCR ordinary default $purchase";
+		if ($unexpected)
+		{
+			$migrator = self::MigratorPdo();
+			$migrator->exec("CREATE FUNCTION fail_ordinary_default() RETURNS trigger LANGUAGE plpgsql AS \$\$
+				BEGIN RAISE EXCEPTION 'Private conversion diagnostic' USING ERRCODE = 'VQ952'; END \$\$;
+				CREATE TRIGGER fail_ordinary_default BEFORE INSERT ON quantity_unit_conversions
+				FOR EACH ROW EXECUTE FUNCTION fail_ordinary_default()");
+		}
+		try
+		{
+			$response = self::send('POST', '/api/objects/products', [
+				'name' => $name, 'location_id' => self::$locationId,
+				'qu_id_purchase' => $purchase, 'qu_id_stock' => $stock,
+			]);
+		}
+		finally
+		{
+			if ($unexpected)
+			{
+				$migrator->exec('DROP TRIGGER fail_ordinary_default ON quantity_unit_conversions; DROP FUNCTION fail_ordinary_default()');
+			}
+		}
+
+		if ($unexpected)
+		{
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+		}
+		else
+		{
+			$product = (int)self::$db->query('SELECT last_value FROM products_id_seq')->fetchColumn();
+			self::assertRangeRefusal($response, 'the ordinary product default', self::namedConversionSubject($x, $y, $product));
+		}
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE name = '$name'")->fetchColumn());
+		self::assertSame($before, self::touching($units));
+	}
+
 	public function testOrdinaryProductWithAGlobalPairDoesNotWaitForAnEditor(): void
 	{
 		[$a, $b] = array_map(self::unit(...), ['purchase', 'stock']);
@@ -2176,6 +2221,34 @@ PLUGIN);
 		{
 			self::$db->rollBack();
 		}
+	}
+
+	public function testLookupWithAllUnitsEqualCachesTheConcurrentGlobalEdit(): void
+	{
+		[$stock, $other] = array_map(self::unit(...), ['stock', 'other']);
+		$id = self::conversion($stock, $other, 2);
+		self::$db->beginTransaction();
+		try
+		{
+			self::assertTrue(self::$db->query("SELECT ok FROM update_conversion_factor($id, 3)")->fetchColumn());
+			$response = self::addLookupProduct($stock, $stock, $stock, 1, static function ()
+			{
+				self::waitForBlockedConversionWrite();
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+
+		self::assertSame(200, $response['status'], json_encode($response['body']));
+		$product = (int)$response['body']['id'];
+		self::assertSame(3.0, self::$db->query("SELECT factor::float8 FROM cache__quantity_unit_conversions_resolved
+			WHERE product_id = $product AND from_qu_id = $stock AND to_qu_id = $other")->fetchColumn());
 	}
 
 	public function testLookupDoesNotKeepTheConsumeLockWhileWaitingForPurchase(): void
@@ -2205,6 +2278,194 @@ PLUGIN);
 		$product = (int)$response['body']['id'];
 		self::assertSame(3.0, self::$db->query("SELECT factor FROM quantity_unit_conversions
 			WHERE product_id = $product AND from_qu_id = $purchase AND to_qu_id = $stock")->fetchColumn());
+	}
+
+	/** The next IDs, including sequences that have never been used. */
+	private static function lookupNextIds(): array
+	{
+		return self::$db->query('SELECT
+			p.last_value + p.is_called::int AS product,
+			b.last_value + b.is_called::int AS barcode,
+			q.last_value + q.is_called::int AS conversion,
+			c.last_value + c.is_called::int AS cache
+			FROM products_id_seq p, product_barcodes_id_seq b,
+				quantity_unit_conversions_id_seq q, cache__quantity_unit_conversions_resolved_id_seq c')->fetch(PDO::FETCH_ASSOC);
+	}
+
+	public function testLookupClaimsTheNameBeforeLockingOrCheckingTheGraph(): void
+	{
+		[, $purchase, $stock] = self::lookupDefaultChain(false);
+		$name = "CCR lookup product 952952952$purchase";
+		self::$db->beginTransaction();
+		try
+		{
+			$insert = self::$db->prepare('INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock) VALUES (?, ?, ?, ?) RETURNING id');
+			$insert->execute([$name, self::$locationId, $stock, $stock]);
+			$winner = $insert->fetchColumn();
+			$next = self::lookupNextIds();
+			$response = self::addLookupProduct($purchase, $stock, $stock, 1, static function () use ($purchase)
+			{
+				self::waitForBlockedConversionWrite();
+				self::assertTrue(self::$db->query("SELECT pg_try_advisory_xact_lock(1181, $purchase)")->fetchColumn(),
+					'the same-name writer can still acquire the lookup graph');
+				self::$db->commit();
+			});
+		}
+		finally
+		{
+			if (self::$db->inTransaction())
+			{
+				self::$db->rollBack();
+			}
+		}
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		$next['product']++;
+		self::assertSame($next, self::lookupNextIds(), 'only the losing product insert allocated an ID');
+		self::assertSame([$winner], self::$db->query("SELECT id FROM products WHERE name = '$name'")->fetchAll(PDO::FETCH_COLUMN));
+
+		$response = self::addLookupProduct($purchase, $stock, $stock, 1);
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'Product "' . $name . '" already exists'], $response['body']);
+		self::assertSame($next, self::lookupNextIds(), 'an already committed name is refused before the insert');
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'unknown consume unit')]
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'unknown price unit')]
+	public function testLookupChecksTheSubmittedForeignKeyBeforeThePurchaseChain(bool $invalidConsume): void
+	{
+		[, $purchase, $stock] = self::lookupDefaultChain(false);
+		$missing = self::unit('deleted unit');
+		self::$db->exec("DELETE FROM quantity_units WHERE id = $missing");
+		$next = self::lookupNextIds();
+		$response = self::addLookupProduct($purchase, $stock, $invalidConsume ? $missing : $stock, 1,
+			price: $invalidConsume ? $stock : $missing);
+
+		self::assertSame(400, $response['status']);
+		self::assertSame(['error_message' => 'The database rejected this request - check that every value it carries suits the field it is for'], $response['body']);
+		self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = {$next['product']}")->fetchColumn());
+		$next['product']++;
+		self::assertSame($next, self::lookupNextIds());
+	}
+
+	public function testAnOccupiedCacheIdCannotMaskTheFirstPurchaseRefusal(): void
+	{
+		[$left, $purchase, $stock, $right] = array_map(self::unit(...), ['left', 'purchase', 'stock', 'right']);
+		self::productStockedIn($left);
+		self::conversion($left, $purchase, 2.0 ** 511);
+		self::conversion($stock, $right, 2.0 ** 600);
+		$next = self::lookupNextIds();
+		$occupied = $next['cache'];
+		self::$db->exec("INSERT INTO cache__quantity_unit_conversions_resolved (id) VALUES ($occupied)");
+		try
+		{
+			$response = self::addLookupProduct($purchase, $stock, $stock, 1);
+			self::assertRangeRefusal($response, 'the first purchase pair', 'a conversion it is chained with');
+			$next['product']++;
+			$next['conversion'] += 2;
+			self::assertSame($next, self::lookupNextIds(), 'the refused pair reserved both IDs before any cache or barcode allocation');
+		}
+		finally
+		{
+			self::$db->exec("DELETE FROM cache__quantity_unit_conversions_resolved WHERE id = $occupied");
+		}
+	}
+
+	public function testANestedProductCannotUseTheLookupsOfferedFactor(): void
+	{
+		$units = self::lookupDefaultChain(false);
+		[, $purchase, $stock] = $units;
+		$before = self::touching($units);
+		$next = self::lookupNextIds();
+		$migrator = self::MigratorPdo();
+		$migrator->exec("CREATE FUNCTION add_nested_lookup_product() RETURNS trigger LANGUAGE plpgsql AS \$\$
+			BEGIN
+				BEGIN
+					INSERT INTO products (name, location_id, qu_id_purchase, qu_id_stock)
+					VALUES ('Nested ' || NEW.name, NEW.location_id, NEW.qu_id_purchase, NEW.qu_id_stock);
+				EXCEPTION WHEN SQLSTATE 'VQ952' THEN
+					RAISE EXCEPTION 'Private nested product diagnostic' USING ERRCODE = 'VQ952';
+				END;
+				RAISE EXCEPTION 'The nested purchase default should have been refused immediately';
+			END \$\$;
+			CREATE TRIGGER add_nested_lookup_product AFTER INSERT ON products FOR EACH ROW
+			WHEN (NEW.name = 'CCR lookup product 952952952$purchase') EXECUTE FUNCTION add_nested_lookup_product()");
+		try
+		{
+			// 0.5 rescues the outer chain. The nested product must attempt its own 1:1 default.
+			$response = self::addLookupProduct($purchase, $stock, $stock, 0.5);
+			self::assertSame(400, $response['status']);
+			self::assertSame(['error_message' => 'This quantity unit conversion would make a conversion factor too large or too small to use'], $response['body']);
+			self::assertStringContainsString('barcode_lookup.conversion', $response['stderr']);
+			self::assertStringContainsString($response['headers']['X-Request-Id'][0], $response['stderr']);
+			self::assertStringNotContainsString('Private nested product diagnostic', $response['stderr']);
+			self::assertSame($next['barcode'], self::lookupNextIds()['barcode']);
+			self::assertSame([], self::$db->query("SELECT id FROM products WHERE id >= {$next['product']}")->fetchAll(PDO::FETCH_COLUMN));
+			self::assertSame($before, self::touching($units));
+		}
+		finally
+		{
+			$migrator->exec('DROP TRIGGER add_nested_lookup_product ON products; DROP FUNCTION add_nested_lookup_product()');
+		}
+	}
+
+	public function testLookupRequiresTheRegistryBeforeCreatingAProductEvenWhenPurchaseEqualsStock(): void
+	{
+		$unit = self::unit('stock');
+		$next = self::lookupNextIds();
+		$migrator = self::MigratorPdo();
+		$migrator->exec("INSERT INTO victual_auth.error_registry_versions VALUES (98731);
+			UPDATE victual_auth.error_registry SET version = 98731 WHERE version = 1 AND code = 'VQ953'");
+		try
+		{
+			$response = self::addLookupProduct($unit, $unit, $unit, 1);
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database error registry is incompatible with this host', $response['stderr']);
+			self::assertSame($next, self::lookupNextIds());
+		}
+		finally
+		{
+			$migrator->exec("UPDATE victual_auth.error_registry SET version = 1 WHERE version = 98731 AND code = 'VQ953';
+				DELETE FROM victual_auth.error_registry_versions WHERE version = 98731");
+		}
+	}
+
+	#[\PHPUnit\Framework\Attributes\TestWith([false], 'wrong default result')]
+	#[\PHPUnit\Framework\Attributes\TestWith([true], 'non-integer id from the pair writer')]
+	public function testLookupRollsBackAMalformedDefaultsResultBeforeAllocatingTheBarcode(bool $malformedId): void
+	{
+		[$stock, $consume] = array_map(self::unit(...), ['stock', 'consume']);
+		$before = self::touching([$stock, $consume]);
+		$next = self::lookupNextIds();
+		$migrator = self::MigratorPdo();
+		if ($malformedId)
+		{
+			$original = $migrator->query("SELECT pg_get_functiondef('public.create_quantity_unit_conversion'::regproc)")->fetchColumn();
+			$migrator->exec(str_replace('to_jsonb(created_id)', 'to_jsonb(created_id::numeric(11,1))', $original, $count));
+			self::assertSame(1, $count);
+		}
+		else
+		{
+			$original = $migrator->query("SELECT pg_get_functiondef(to_regprocedure('public.apply_barcode_conversion_defaults(integer,double precision)'))")->fetchColumn();
+			$migrator->exec("CREATE OR REPLACE FUNCTION public.apply_barcode_conversion_defaults(p_product integer, p_factor double precision)
+				RETURNS victual_auth.domain_result LANGUAGE sql AS \$\$
+					INSERT INTO quantity_unit_conversions (product_id, from_qu_id, to_qu_id, factor) VALUES (p_product, $consume, $stock, 1);
+					SELECT true, NULL::text, '{}'::jsonb, 'false'::jsonb
+				\$\$");
+		}
+		try
+		{
+			$response = self::addLookupProduct($stock, $stock, $consume, 3);
+			self::assertSame(500, $response['status']);
+			self::assertStringContainsString('The database returned an invalid domain operation result', $response['stderr']);
+			self::assertSame($next['barcode'], self::lookupNextIds()['barcode']);
+			self::assertFalse(self::$db->query("SELECT id FROM products WHERE id = {$next['product']}")->fetchColumn());
+			self::assertSame($before, self::touching([$stock, $consume]));
+		}
+		finally
+		{
+			$migrator->exec($original ?? 'DROP FUNCTION public.apply_barcode_conversion_defaults(integer,double precision)');
+		}
 	}
 
 	private static function addLookupProduct(int $purchase, int $stock, int $consume, float $factor, ?callable $whileRunning = null, ?int $price = null): array
