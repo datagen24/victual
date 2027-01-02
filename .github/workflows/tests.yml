@@ -799,6 +799,11 @@ jobs:
         working-directory: .devtools/frontend
         run: node userform-roles.js http://127.0.0.1:8085
 
+      - name: Check the served OpenAPI document in Swagger UI
+        if: matrix.group == 'permissions'
+        working-directory: .devtools/frontend
+        run: node openapi.js http://127.0.0.1:8085
+
       # Issue #774. Whether the stock entry edit form sends back a price the user left alone
       # is a browser-side question: the server keeps a legacy-zero marker only when the
       # price is omitted, and PHPUnit never runs public/viewjs.
