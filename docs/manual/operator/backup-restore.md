@@ -56,7 +56,7 @@ as a superuser, with the passwords in psql's environment as its header describes
 MIGRATE_PASSWORD=... APP_PASSWORD=... psql -v ON_ERROR_STOP=1 -h <DB_HOST> -p <DB_PORT> -U <superuser> -d <DB_NAME> -v db=<DB_NAME> -f deploy/postgres/roles.sql
 ```
 
-It creates each of the nine roles that the server does not have yet, makes `victual_migrate` the
+It creates each of the ten roles that the server does not have yet, makes `victual_migrate` the
 owner of the `public` schema, and gives `victual_app` its grants. If the deployment uses other
 role names, give the script the same ones ([Configuration](../configuration.md#database)). A
 dump names the roles, so they must be the ones the dump was made with.

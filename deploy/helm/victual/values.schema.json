@@ -138,6 +138,9 @@
             "app": {
               "$ref": "#/$defs/roleName"
             },
+            "mqtt_publisher": {
+              "$ref": "#/$defs/roleName"
+            },
             "auth_owner": {
               "$ref": "#/$defs/roleName"
             },

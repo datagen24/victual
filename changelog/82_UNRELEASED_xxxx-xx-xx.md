@@ -26,6 +26,8 @@
 
 > ⚠️ The old "tare weight handling" product setting no longer does anything: `enable_tare_weight_handling` and `tare_weight` stay on `/objects/products` at their current values, but it can no longer be newly enabled (`PUT`/`POST` answers `400`), and its purchase/consume/inventory arithmetic is gone - the amount you enter for such a product is now the net amount, not a gross scale reading with the container weight subtracted automatically. Weigh an opened container by recording a measurement on the stock entry when you open it, or when you re-measure it later
 
+> Before upgrading, run `deploy/postgres/roles.sql` again as a PostgreSQL superuser. The migration command now requires a tenth role, the `mqtt_publisher` login, even when MQTT is disabled. Keep the existing role names and passwords. With MQTT disabled, the new login needs no password. See [Upgrading from nine database roles](../docs/manual/operator/updating-migrations.md#before-upgrading-from-nine-database-roles).
+
 > ⚠️ Victual now refuses to serve unless it is logged in to PostgreSQL as its application role (`victual_app`, or the name set with `DB_ROLE_PREFIX` or `DB_ROLE_APP`), and never as a superuser or a role with `BYPASSRLS`. `bin/victual-migrate` and `bin/victual-db-import` need the migrating role (`victual_migrate`). The default of `DB_USER` is now `victual_app`. Run `deploy/postgres/roles.sql` and change the logins before upgrading. See the operator manual, "Updating and migrations"
 
 > ⚠️ The setting `MIGRATE_ON_ROOT_REQUEST` has been removed: the application role may not change the schema. Run `bin/victual-migrate` before starting the application

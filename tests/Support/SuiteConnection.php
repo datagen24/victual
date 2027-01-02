@@ -51,7 +51,7 @@ final class SuiteConnection
 
 		// The database's own privileges, which a copy does not have; see copy_database().
 		$admin->exec('REVOKE ALL ON DATABASE ' . $name . ' FROM PUBLIC');
-		$admin->exec('GRANT CONNECT ON DATABASE ' . $name . ' TO "' . getenv('PGUSER') . '", "' . getenv('SUITE_MIGRATE_USER') . '"');
+		$admin->exec('GRANT CONNECT ON DATABASE ' . $name . ' TO "' . getenv('PGUSER') . '", "' . getenv('SUITE_MIGRATE_USER') . '", "' . getenv('SUITE_PUBLISHER_USER') . '"');
 		$admin->exec('GRANT CREATE ON DATABASE ' . $name . ' TO "' . getenv('SUITE_MIGRATE_USER') . '"');
 
 		return $name;

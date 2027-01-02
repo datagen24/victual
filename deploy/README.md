@@ -52,7 +52,7 @@ and commented where they bit. See [plan 20](../docs/plans/20-container-infrastru
 | [`k3s/kustomization.yaml`](k3s/kustomization.yaml) | The workloads above as one kustomize base — Victual, the MCP sidecar and the label workloads — for an operator's overlay to patch |
 | [`kind/`](kind/) | A test harness, not a deployment: the chart with [`kind/values.yaml`](kind/values.yaml) (the working tree's `localhost/` images) plus a throwaway PostgreSQL, driven by `kind/up.sh`, which generates local-only passwords into a gitignored `kind/.secrets/` and creates the Secrets from them |
 | [`talos/`](talos/) | One operator's deployment, kept as a worked example: the maintainer's Talos Raspberry Pi cluster, the published chart and images with [`talos/values.yaml`](talos/values.yaml) — a Traefik Ingress, Secrets from 1Password Connect, no label workers — and PostgreSQL on an NFS claim from the small overlay in [`talos/postgres/`](talos/postgres/kustomization.yaml). `talos/seed-1password.sh` seeds the vault once; `talos/up.sh` installs it. Installed through the chart by `up.sh` on 2026-10-10, with `VICTUAL_IMAGE_TAG` for unreleased builds |
-| [`postgres/roles.sql`](postgres/roles.sql) | The nine database roles, and what each may do |
+| [`postgres/roles.sql`](postgres/roles.sql) | The ten database roles, and what each may do |
 | [`keycloak/`](keycloak/README.md) | Keycloak's realm as code, for OAuth mode, and the reconciler that applies it through the admin REST API ([plan 43](../docs/plans/43-keycloak-realm-configuration.md)). The chart runs it as an opt-in hook Job, `keycloakSetup` |
 | [`helm/keycloak/`](helm/keycloak/), [`postgres/keycloak.sql`](postgres/keycloak.sql) | Keycloak itself, for an operator who has none: a chart of its own beside Victual's, and its database and role ([ADR-0068](../docs/adr/0068-keycloak-is-a-supporting-service-beside-the-victual-chart.md)). [How to run it](keycloak/README.md#run-keycloak-in-the-cluster) |
 | [`k3s/label-workers.yaml`](k3s/label-workers.yaml) | The label renderer and the label worker as `CronJob`s, in the kustomize base above. Neither holds a database credential |
@@ -362,17 +362,19 @@ the image's store path) are set by the image and should be left alone.
 
 `victual-migrate` and `victual-app` do not share a database credential
 ([ADR-0010](../docs/adr/0010-workload-standard.md) property 3, plan 20 verification 8).
-[`postgres/roles.sql`](postgres/roles.sql) creates both, and seven more that nobody logs in as, once, run as a PostgreSQL superuser. It switches off statement logging for its session first, so the passwords it sets are not recorded by the server:
+[`postgres/roles.sql`](postgres/roles.sql) creates both logins, a login for MQTT state publication and seven owner roles. Run it as a PostgreSQL superuser. It switches off statement logging for its session first, so the passwords it sets are not recorded by the server:
 
 | Role | Held by | Can |
 |---|---|---|
 | `victual_migrate` | the `migrate` initContainer, in the Secret `victual-db-migrate` | Everything: it owns the schema, so it is the only role that can `CREATE`, `ALTER` and `DROP` |
 | `victual_app` | the `app` container, in the Secret `victual-db-app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on tables and `USAGE` on sequences, including on tables a later migration creates. Not `CREATE`, `ALTER`, `DROP`, `TRUNCATE` or `TRIGGER` |
+| `victual_mqtt_publisher` | Reserved for MQTT state publication | Connect to the database and use the `public` schema. Provisioning grants no table access. |
 | `victual_auth_owner`, `victual_access_owner`, `victual_stock_owner`, `victual_household_owner`, `victual_catalog_owner`, `victual_labels_owner`, `victual_events_owner` | nobody: they cannot log in | Own the functions of one area that run with their owner's privileges ([ADR-0063](../docs/adr/0063-a-transactions-principal-is-established-once-through-gated-database-entry-points.md)). `victual_migrate` acts as them to create those functions |
 | — | the `web` container | Nothing; it holds no database variable at all |
 
-Run the script before the first migration or after it: it is repeatable. **Run it again before
-upgrading to migration 322**, which needs the seven owner roles. Role names belong to the whole
+Run the script before the first migration. Run it again before
+[upgrading from nine roles](../docs/manual/operator/updating-migrations.md#before-upgrading-from-nine-database-roles)
+even when MQTT is disabled. Migration 322 also needs the seven owner roles. Role names belong to the whole
 PostgreSQL server. Where another application uses the prefix `victual_`, choose another with
 `-v role_prefix=`, and give the deployment the same one: `database.rolePrefix` in the Helm chart,
 or `VICTUAL_DB_ROLE_PREFIX`. Three consequences follow:

@@ -11,7 +11,7 @@
 
 BEGIN;
 
-SELECT plan(26);
+SELECT plan(30);
 
 CREATE FUNCTION pg_temp.bound(wanted TEXT) RETURNS NAME LANGUAGE sql AS
 $$ SELECT role_name::NAME FROM victual_auth.role_binding WHERE purpose = wanted $$;
@@ -28,7 +28,7 @@ SELECT purpose, role_name::NAME AS role_name FROM victual_auth.role_binding WHER
 
 -- The roles ---------------------------------------------------------------------------------------
 
-SELECT is((SELECT COUNT(*)::INTEGER FROM victual_auth.role_binding), 9, 'binding: nine purposes are bound');
+SELECT is((SELECT COUNT(*)::INTEGER FROM victual_auth.role_binding), 10, 'binding: ten purposes are bound');
 SELECT is((SELECT COUNT(*)::INTEGER FROM owner_roles), 7, 'binding: seven of them are owner roles');
 SELECT is(pg_temp.bound('app'), :'app_login'::NAME, 'binding: the application is bound to the login the suite was given');
 SELECT is((SELECT COUNT(*)::INTEGER FROM pg_tables WHERE schemaname = 'public' AND tableowner <> pg_temp.bound('migrate')), 0,
@@ -38,6 +38,26 @@ SELECT is((SELECT COUNT(*)::INTEGER FROM pg_roles r JOIN owner_roles o ON o.role
 SELECT is((SELECT COUNT(*)::INTEGER FROM owner_roles WHERE pg_has_role(pg_temp.bound('app'), role_name, 'MEMBER')), 0,
 	'application role: a member of no owner role');
 SELECT ok(NOT pg_has_role(pg_temp.bound('app'), pg_temp.bound('migrate'), 'MEMBER'), 'application role: not a member of the migrating role');
+
+-- ADR-0071: a separate login, without application or owner rights.
+SELECT ok(has_database_privilege(pg_temp.bound('mqtt_publisher'), current_database(), 'CONNECT')
+	AND has_schema_privilege(pg_temp.bound('mqtt_publisher'), 'public', 'USAGE')
+	AND NOT has_database_privilege(pg_temp.bound('mqtt_publisher'), current_database(), 'CREATE')
+	AND NOT has_schema_privilege(pg_temp.bound('mqtt_publisher'), 'public', 'CREATE')
+	AND NOT has_schema_privilege(pg_temp.bound('mqtt_publisher'), 'victual_auth', 'USAGE'),
+	'publisher: can connect and use public, without DDL or the principal schema');
+SELECT is_empty($$SELECT roleid FROM pg_auth_members WHERE member = (SELECT oid FROM pg_roles WHERE rolname = pg_temp.bound('mqtt_publisher'))$$,
+	'publisher: no memberships, including roles reachable through SET ROLE');
+SELECT is_empty($$
+	SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+	-- pgTAP adds diagnostic views with PUBLIC grants to the test database.
+	AND NOT EXISTS (SELECT 1 FROM pg_depend d JOIN pg_extension e ON e.oid = d.refobjid
+		WHERE d.classid = 'pg_class'::regclass AND d.objid = c.oid AND d.deptype = 'e' AND e.extname = 'pgtap')
+	AND (has_any_column_privilege(pg_temp.bound('mqtt_publisher'), oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+		OR has_table_privilege(pg_temp.bound('mqtt_publisher'), oid, 'DELETE, TRUNCATE, TRIGGER'))$$,
+	'publisher: no application data grants at provisioning');
+SELECT is_empty($$SELECT proname FROM own_functions WHERE has_function_privilege(pg_temp.bound('mqtt_publisher'), oid, 'EXECUTE')$$,
+	'publisher: no blanket execution of application functions');
 
 -- Functions ---------------------------------------------------------------------------------------
 

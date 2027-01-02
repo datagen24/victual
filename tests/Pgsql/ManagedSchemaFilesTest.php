@@ -285,7 +285,10 @@ SQL);
 
 	public function testRoleNamesFollowThePrefixAndSingleOverrides(): void
 	{
-		$roles = new RoleNames('home_', ['app' => 'web']);
+		$roles = new RoleNames('home_', ['app' => 'web', 'mqtt_publisher' => 'publish']);
+		$this->assertCount(10, $roles->All());
+		$this->assertSame('home_mqtt_publisher', (new RoleNames('home_'))->Get('mqtt_publisher'));
+		$this->assertSame('GRANT x TO "publish"', $roles->Substitute('GRANT x TO {{role:mqtt_publisher}}'));
 		$this->assertSame('home_stock_owner', $roles->Get('stock_owner'));
 		$this->assertSame('web', $roles->Get('app'));
 		$this->assertSame('GRANT x TO "web"', $roles->Substitute('GRANT x TO {{role:app}}'));
@@ -296,6 +299,7 @@ SQL);
 	{
 		return [
 			'two purposes' => ['victual_', ['app' => 'same', 'migrate' => 'same'], 'configured for more than one purpose: migrate, app'],
+			'publisher and app share a login' => ['home_', ['mqtt_publisher' => 'home_app'], 'configured for more than one purpose'],
 			'reserved' => ['pg_', [], 'is not reserved by PostgreSQL'],
 			'a quote' => ['victual_', ['app' => 'a"b'], 'cannot be the database role for "app"'],
 			'too long' => [str_repeat('x', 60), [], 'at most 63 characters']

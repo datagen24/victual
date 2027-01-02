@@ -3,7 +3,7 @@
 namespace Victual\Services\Database\Schema;
 
 /**
- * The nine database roles a deployment has, by purpose (ADR-0063 decision 7).
+ * Deployment roles by purpose (ADR-0063 decision 7 and ADR-0071).
  *
  * Role names belong to the whole PostgreSQL server, which Victual may share, so every name is
  * configurable: a prefix for all of them, and a name of its own for any one. A managed file names
@@ -15,7 +15,7 @@ class RoleNames
 	public const DEFAULT_PREFIX = 'victual_';
 
 	/** Logins the deployment connects as. */
-	public const LOGIN_PURPOSES = ['migrate', 'app'];
+	public const LOGIN_PURPOSES = ['migrate', 'app', 'mqtt_publisher'];
 
 	/** Roles nobody logs in as; each owns the SECURITY DEFINER functions of one area. */
 	public const OWNER_PURPOSES = ['auth_owner', 'access_owner', 'stock_owner', 'household_owner', 'catalog_owner', 'labels_owner', 'events_owner'];
@@ -40,7 +40,7 @@ class RoleNames
 			if ($uses > 1)
 			{
 				throw new SchemaReleaseException('The database role "' . $name . '" is configured for more than one purpose: '
-					. implode(', ', array_keys($this->Names, (string)$name, true)) . '. Each of the nine needs a role of its own - see DB_ROLE_PREFIX.');
+					. implode(', ', array_keys($this->Names, (string)$name, true)) . '. Each purpose needs a role of its own - see DB_ROLE_PREFIX.');
 			}
 		}
 	}

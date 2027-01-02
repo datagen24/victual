@@ -16,6 +16,32 @@ use Victual\Tests\Support\ManagedSchemaTestCase;
  */
 class ManagedSchemaPassTest extends ManagedSchemaTestCase
 {
+	public function testPublisherLoginCannotActAsTheApplication(): void
+	{
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $publisher->query('SELECT session_user')->fetchColumn());
+
+		foreach ([
+			'SELECT price FROM public.stock',
+			'SELECT * FROM public.outbox',
+			'SELECT victual_auth.establish_api_key(1)',
+			'DELETE FROM public.mqtt_product_entities WHERE false',
+			'CREATE TABLE public.publisher_probe (id integer)',
+			'SET ROLE ' . $this->Database->Roles->Quoted('app')
+		] as $sql)
+		{
+			try
+			{
+				$publisher->exec($sql);
+				$this->fail('publisher allowed to run ' . $sql);
+			}
+			catch (\PDOException $error)
+			{
+				$this->assertSame('42501', $error->getCode(), $sql);
+			}
+		}
+	}
+
 	private const DEFINER = <<<'SQL'
 		-- @owner: {{role:stock_owner}}
 		CREATE OR REPLACE FUNCTION probe_secret(wanted integer) RETURNS integer

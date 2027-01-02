@@ -551,6 +551,148 @@ class ReleaseRunnerTest extends ManagedSchemaTestCase
 		}
 	}
 
+	public static function PublisherUpgradeModes(): array
+	{
+		return ['single transaction' => [false], 'guarded batches' => [true]];
+	}
+
+	/** The first upgrade preserves the nine existing binding records, even when its last step fails. */
+	#[DataProvider('PublisherUpgradeModes')]
+	public function testOnlyThePublisherBindingIsAddedAtCommit(bool $batched): void
+	{
+		$this->Pdo->exec("DELETE FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'");
+		$old = "SELECT purpose || ':' || role_name || ':' || bound_at FROM victual_auth.role_binding WHERE purpose <> 'mqtt_publisher' ORDER BY purpose";
+		$publisher = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'";
+		$before = $this->Column($old);
+		$this->assertCount(9, $before);
+
+		try
+		{
+			$this->Release(new ReleaseOptions(Batched: $batched), null, function () use ($publisher)
+			{
+				$this->assertNotFalse($this->Scalar($publisher), 'the release sees the new binding before commit');
+				throw new \RuntimeException('interrupted before commit');
+			});
+			$this->fail('the release committed');
+		}
+		catch (\RuntimeException $ex)
+		{
+			$this->assertSame('interrupted before commit', $ex->getMessage());
+		}
+
+		$this->assertFalse($this->Scalar($publisher));
+		$this->assertSame($before, $this->Column($old));
+		$this->assertSame($batched ? 1 : 0, $this->Scalar('SELECT count(*) FROM schema_release'));
+
+		// Retry with ordinary options. An interrupted batched release resumes behind its marker.
+		$this->Release();
+		$this->assertSame(0, $this->Scalar('SELECT count(*) FROM schema_release'));
+		$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $this->Scalar($publisher));
+		$this->assertSame($before, $this->Column($old));
+	}
+
+	/** Only the complete, matching set from the preceding release qualifies for automatic extension. */
+	public static function OtherBindingDifferences(): array
+	{
+		return [
+			'missing owner' => ["DELETE FROM victual_auth.role_binding WHERE purpose = 'catalog_owner'"],
+			'different app login' => ["UPDATE victual_auth.role_binding SET role_name = 'previous_app' WHERE purpose = 'app'"],
+			'extra purpose' => ["INSERT INTO victual_auth.role_binding (purpose, role_name) VALUES ('other', 'other_login')"]
+		];
+	}
+
+	#[DataProvider('OtherBindingDifferences')]
+	public function testPublisherAdditionRefusesOtherBindingDifferences(string $difference): void
+	{
+		$this->Pdo->exec("DELETE FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'");
+		$this->Pdo->exec($difference);
+		$this->Migration($this->Last + 1, "-- @alters none\nSELECT 1;");
+
+		try
+		{
+			$this->Release();
+			$this->fail('bindings accepted');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString('--rebind-roles', $ex->getMessage());
+		}
+
+		$this->assertSame($this->Last, $this->Scalar('SELECT max(migration) FROM migrations'));
+		$this->assertFalse($this->Scalar("SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'"));
+	}
+
+	public function testAMissingPublisherStopsMigrationEvenWithMqttDisabled(): void
+	{
+		$missing = $this->Database->Name . '_missing';
+		[$exit, $output] = $this->Database->Run([VICTUAL_ROOT_PATH . '/bin/victual-migrate'], 'migrate', ['VICTUAL_DB_ROLE_MQTT_PUBLISHER' => $missing]);
+		$this->assertSame(1, $exit, $output);
+		$this->assertStringContainsString('"' . $missing . '" (mqtt_publisher) does not exist', $output);
+		$this->assertStringContainsString('deploy/postgres/roles.sql', $output);
+	}
+
+	public function testChangingThePublisherLoginRequiresRebindingWithoutCopyingTableGrants(): void
+	{
+		$old = $this->Database->Roles->Quoted('mqtt_publisher');
+		$name = $this->Database->Name . '_publisher';
+		$new = RoleNames::Quote($name);
+		$setting = ['VICTUAL_DB_ROLE_MQTT_PUBLISHER' => $name];
+		$command = [VICTUAL_ROOT_PATH . '/bin/victual-migrate'];
+		$binding = "SELECT role_name FROM victual_auth.role_binding WHERE purpose = 'mqtt_publisher'";
+		$admin = $this->Database->AsAdmin();
+		$admin->exec('CREATE ROLE ' . $new . ' LOGIN NOINHERIT');
+		try
+		{
+			$admin->exec('GRANT USAGE ON SCHEMA public TO ' . $new);
+			$admin->exec('GRANT CONNECT ON DATABASE ' . RoleNames::Quote($this->Database->Name) . ' TO ' . $new);
+			$this->Pdo->exec('GRANT SELECT (price) ON public.stock TO ' . $old);
+
+			[$exit, $output] = $this->Database->Run($command, 'migrate', $setting);
+			$this->assertSame(1, $exit, $output);
+			$this->assertStringContainsString('--rebind-roles', $output);
+			$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $this->Scalar($binding));
+
+			[$exit, $output] = $this->Database->Run([...$command, '--rebind-roles'], 'migrate', $setting);
+			$this->assertSame(0, $exit, $output);
+			$this->assertSame($name, $this->Scalar($binding));
+			$canRead = $this->Pdo->prepare("SELECT has_column_privilege(?, 'public.stock', 'price', 'SELECT')");
+			$canRead->execute([$name]);
+			$this->assertFalse($canRead->fetchColumn());
+		}
+		finally
+		{
+			$this->Pdo->exec('REVOKE SELECT (price) ON public.stock FROM ' . $old);
+			$admin->exec('DROP OWNED BY ' . $new . '; DROP ROLE ' . $new);
+		}
+	}
+
+	public function testReleaseChecksPublisherLoginAttributesAndMembership(): void
+	{
+		$roles = $this->Database->Roles;
+		$admin = $this->Database->AsAdmin();
+		$name = $this->Database->Name . '_publisher';
+		$quoted = RoleNames::Quote($name);
+		$admin->exec('CREATE ROLE ' . $quoted . ' NOLOGIN NOINHERIT CREATEDB REPLICATION');
+		try
+		{
+			$admin->exec('GRANT ' . $roles->Quoted('app') . ' TO ' . $quoted);
+			RoleBinding::AssertProvisioned($this->Pdo, new RoleNames('', ['mqtt_publisher' => $name] + $roles->All()));
+			$this->fail('the release accepted the publisher role');
+		}
+		catch (SchemaReleaseException $ex)
+		{
+			$this->assertStringContainsString($name, $ex->getMessage());
+			foreach (['NOLOGIN', 'CREATEDB', 'REPLICATION', 'membership'] as $problem)
+			{
+				$this->assertStringContainsString($problem, $ex->getMessage());
+			}
+		}
+		finally
+		{
+			$admin->exec('DROP ROLE ' . $quoted);
+		}
+	}
+
 	/** The runner names every role that is missing or holds too much, before it changes anything. */
 	public function testRolesAreCheckedBeforeAnything(): void
 	{

@@ -16,7 +16,7 @@
 # Before the first install, once (ADR-0038 decision 10: the chart holds no superuser
 # credential, so this step is yours):
 #
-#   1. Create the database and its nine roles on your PostgreSQL server, as a superuser:
+#   1. Create the database and its ten roles on your PostgreSQL server, as a superuser:
 #
 #        export MIGRATE_PASSWORD APP_PASSWORD     # set without typing them inline
 #        psql -v ON_ERROR_STOP=1 -v db=victual \
@@ -64,8 +64,8 @@ database:
   # libpq sslmode: disable, allow, prefer, require, verify-ca or verify-full. Empty uses
   # libpq's default (prefer).
   sslmode: ""
-  # The nine database roles, by the names deploy/postgres/roles.sql gave them: <rolePrefix>migrate,
-  # <rolePrefix>app, <rolePrefix>stock_owner and so on. Change the prefix when something else on
+  # The ten database roles, by the names deploy/postgres/roles.sql gave them: <rolePrefix>migrate,
+  # <rolePrefix>app, <rolePrefix>mqtt_publisher and so on. Change the prefix when something else on
   # the server already uses it, and give roles.sql the same one with `-v role_prefix=`. `roles`
   # names single roles that do not follow the prefix, e.g. `app: grocery_web`.
   rolePrefix: victual_
