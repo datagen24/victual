@@ -109,6 +109,53 @@ check_publisher_provisioning() (
 		'GRANT USAGE ON SEQUENCE probes.ids TO PUBLIC' 'REVOKE USAGE ON SEQUENCE probes.ids FROM PUBLIC'
 	check_privilege_refusal 'an executable function' \
 		'GRANT EXECUTE ON FUNCTION probes.counts() TO PUBLIC' 'REVOKE EXECUTE ON FUNCTION probes.counts() FROM PUBLIC'
+	# The plpgsql extension exists on both supported majors. Attach a harmless SQL
+	# function inside this disposable database to exercise extension-member ACLs.
+	q "$db" 'CREATE FUNCTION probes.extension_probe() RETURNS integer LANGUAGE SQL AS $$SELECT 1$$;
+		ALTER EXTENSION plpgsql ADD FUNCTION probes.extension_probe()' > /dev/null
+	run_roles -v role_mqtt_publisher="$publisher"
+	check_privilege_refusal 'a direct grant on an extension function' \
+		"GRANT EXECUTE ON FUNCTION probes.extension_probe() TO \"$publisher\"" \
+		"REVOKE EXECUTE ON FUNCTION probes.extension_probe() FROM \"$publisher\""
+	q "$db" 'ALTER EXTENSION plpgsql DROP FUNCTION probes.extension_probe(); DROP FUNCTION probes.extension_probe()' > /dev/null
+	# A familiar name alone must never let an extra object grant through.
+	q "$db" 'CREATE VIEW public.mqtt_state_products AS SELECT 1 AS product_id;
+		CREATE FUNCTION public.mqtt_state_due_counts(date,date) RETURNS integer LANGUAGE SQL AS $$SELECT 1$$;
+		REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) FROM PUBLIC' > /dev/null
+	check_privilege_refusal 'a publisher view owned by another role' \
+		"GRANT SELECT ON public.mqtt_state_products TO \"$publisher\"" "REVOKE SELECT ON public.mqtt_state_products FROM \"$publisher\""
+	check_privilege_refusal 'a publisher function owned by another role' \
+		"GRANT EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) TO \"$publisher\"" \
+		"REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) FROM \"$publisher\""
+	q "$db" "ALTER VIEW public.mqtt_state_products OWNER TO \"${prefix}migrate\";
+		ALTER FUNCTION public.mqtt_state_due_counts(date,date) OWNER TO \"${prefix}migrate\";
+		CREATE FUNCTION public.mqtt_state_due_counts(integer,date) RETURNS integer LANGUAGE SQL AS 'SELECT 1';
+		REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(integer,date) FROM PUBLIC;
+		ALTER FUNCTION public.mqtt_state_due_counts(integer,date) OWNER TO \"${prefix}migrate\"" > /dev/null
+	check_privilege_refusal 'a same-named view in another schema' \
+		"CREATE VIEW probes.mqtt_state_products AS SELECT 1 AS id; ALTER VIEW probes.mqtt_state_products OWNER TO \"${prefix}migrate\";
+			GRANT SELECT ON probes.mqtt_state_products TO \"$publisher\"" 'DROP VIEW probes.mqtt_state_products'
+	check_privilege_refusal 'a table with a projection name' \
+		"CREATE TABLE public.mqtt_state_earliest (id integer); ALTER TABLE public.mqtt_state_earliest OWNER TO \"${prefix}migrate\";
+			GRANT SELECT ON public.mqtt_state_earliest TO \"$publisher\"" 'DROP TABLE public.mqtt_state_earliest'
+	check_privilege_refusal 'a publisher function running as its owner' \
+		"ALTER FUNCTION public.mqtt_state_due_counts(date,date) SECURITY DEFINER;
+			GRANT EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) TO \"$publisher\"" \
+		"REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) FROM \"$publisher\";
+			ALTER FUNCTION public.mqtt_state_due_counts(date,date) SECURITY INVOKER"
+	check_privilege_refusal 'a projection read through PUBLIC' \
+		'GRANT SELECT ON public.mqtt_state_products TO PUBLIC' 'REVOKE SELECT ON public.mqtt_state_products FROM PUBLIC'
+	check_privilege_refusal 'a grantable projection read' \
+		"GRANT SELECT ON public.mqtt_state_products TO \"$publisher\" WITH GRANT OPTION" "REVOKE SELECT ON public.mqtt_state_products FROM \"$publisher\""
+	check_privilege_refusal 'execution through PUBLIC' \
+		'GRANT EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) TO PUBLIC' \
+		'REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) FROM PUBLIC'
+	check_privilege_refusal 'grantable execution' \
+		"GRANT EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) TO \"$publisher\" WITH GRANT OPTION" \
+		"REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(date,date) FROM \"$publisher\""
+	check_privilege_refusal 'an overloaded publisher function' \
+		"GRANT EXECUTE ON FUNCTION public.mqtt_state_due_counts(integer,date) TO \"$publisher\"" \
+		"REVOKE EXECUTE ON FUNCTION public.mqtt_state_due_counts(integer,date) FROM \"$publisher\""
 	check_privilege_refusal 'a default read on future tables' \
 		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" IN SCHEMA public GRANT SELECT ON TABLES TO \"$publisher\"" \
 		"ALTER DEFAULT PRIVILEGES FOR ROLE \"${prefix}migrate\" IN SCHEMA public REVOKE SELECT ON TABLES FROM \"$publisher\""
@@ -257,6 +304,14 @@ rm -rf "$OUT/alters-tree"
 # objects exist so the privilege check sees the same objects as an operator rerunning it.
 for db in "$FRESH" "$UPGRADED"; do
 	MQTT_PUBLISHER_PASSWORD=rehearsal-publisher-release provision "$db"
+	PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release q "$db" "
+		SELECT * FROM public.mqtt_state_products LIMIT 1;
+		SELECT * FROM public.mqtt_state_shopping_list LIMIT 1;
+		SELECT * FROM public.mqtt_state_earliest LIMIT 1;
+		SELECT * FROM public.mqtt_state_stock_dates LIMIT 1;
+		SELECT * FROM public.mqtt_state_orphaned_flags LIMIT 1;
+		SELECT * FROM public.mqtt_state_due_counts(CURRENT_DATE, CURRENT_DATE + 5);
+		SELECT public.victual_local_to_instant(TIMESTAMP '2027-01-01', 'UTC', false)" > /dev/null
 	if ! PGUSER=victual_mqtt_publisher PGPASSWORD=rehearsal-publisher-release q "$db" "
 		SELECT session_user = 'victual_mqtt_publisher'
 			AND has_schema_privilege('public', 'USAGE')

@@ -308,10 +308,10 @@ FROM (VALUES (:'role_migrate'), (:'role_auth_owner'), (:'role_access_owner'), (:
 ALTER DEFAULT PRIVILEGES FOR ROLE :"role_migrate"
   GRANT EXECUTE ON FUNCTIONS TO :"role_app";
 
--- Check the publisher before setting its password or committing the grants. This release
--- provisions the identity; later migrations grant access to the named publication objects.
--- Inspect effective access, including PUBLIC. A role with a membership or ownership fails
--- separately, so the remaining relation and column ACLs can be checked by grantee.
+-- The managed files grant SELECT on the five publication views and EXECUTE on their
+-- two helper functions. On a new database those objects do not exist yet. Refuse any
+-- extra access before setting the password or committing. Membership and ownership
+-- are checked separately, so check both the publisher and PUBLIC in the object ACLs.
 WITH publisher AS (
   SELECT * FROM pg_roles WHERE rolname = :'role_mqtt_publisher'
 ), reachable AS (
@@ -319,7 +319,8 @@ WITH publisher AS (
   WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND NOT starts_with(n.nspname, 'pg_')
     AND has_schema_privilege(r.oid, n.oid, 'USAGE')
 ), relations AS (
-  SELECT c.oid, c.relacl FROM pg_class c JOIN reachable s ON s.oid = c.relnamespace
+  SELECT c.oid, c.relacl, c.relkind, c.relnamespace, c.relowner, c.relname
+  FROM pg_class c JOIN reachable s ON s.oid = c.relnamespace
   WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f', 'S')
 ), problems(reason) AS (
   SELECT 'login attributes' FROM publisher
@@ -346,17 +347,29 @@ WITH publisher AS (
         :'role_catalog_owner', :'role_labels_owner', :'role_events_owner'))))
   UNION ALL
   SELECT 'a table, view or sequence privilege' FROM publisher r WHERE EXISTS (
-    SELECT 1 FROM relations c, aclexplode(c.relacl) a WHERE a.grantee IN (r.oid, 0))
+    SELECT 1 FROM relations c, aclexplode(c.relacl) a WHERE a.grantee IN (r.oid, 0)
+      AND NOT (a.grantee = r.oid AND a.privilege_type = 'SELECT' AND NOT a.is_grantable
+        AND c.relkind = 'v' AND c.relnamespace = 'public'::regnamespace AND c.relowner = to_regrole(quote_ident(:'role_migrate'))
+        AND c.relname IN ('mqtt_state_products', 'mqtt_state_shopping_list', 'mqtt_state_earliest',
+                          'mqtt_state_stock_dates', 'mqtt_state_orphaned_flags')))
   UNION ALL
   SELECT 'a column privilege' FROM publisher r WHERE EXISTS (
     SELECT 1 FROM pg_attribute t JOIN relations c ON c.oid = t.attrelid, aclexplode(t.attacl) a
     WHERE a.grantee IN (r.oid, 0))
   UNION ALL
   SELECT 'an executable routine' FROM publisher r WHERE EXISTS (
-    SELECT 1 FROM pg_proc p JOIN reachable s ON s.oid = p.pronamespace
-    WHERE has_function_privilege(r.oid, p.oid, 'EXECUTE')
-      AND (p.prosecdef OR NOT EXISTS (
-        SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')))
+    SELECT 1 FROM pg_proc p JOIN reachable s ON s.oid = p.pronamespace,
+         aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+    WHERE a.grantee IN (r.oid, 0)
+      -- Extensions can retain their default PUBLIC access to invoker functions.
+      -- A grant to the publisher itself still has to match one of its two functions.
+      AND (a.grantee <> 0 OR p.prosecdef OR NOT EXISTS (
+        SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e'))
+      AND NOT (a.grantee = r.oid AND a.privilege_type = 'EXECUTE' AND NOT a.is_grantable
+        AND p.prokind = 'f' AND NOT p.prosecdef AND p.proowner = to_regrole(quote_ident(:'role_migrate'))
+        AND EXISTS (SELECT FROM (VALUES (to_regprocedure('public.mqtt_state_due_counts(date,date)')),
+                                        (to_regprocedure('public.victual_local_to_instant(timestamp,text,boolean)'))) AS allowed(oid)
+                    WHERE allowed.oid = p.oid)))
 )
 SELECT count(*) > 0 AS publisher_refused, coalesce(string_agg(reason, ', '), '') AS publisher_problems FROM problems \gset
 \if :publisher_refused

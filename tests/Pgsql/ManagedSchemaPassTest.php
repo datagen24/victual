@@ -42,6 +42,70 @@ class ManagedSchemaPassTest extends ManagedSchemaTestCase
 		}
 	}
 
+	public function testPublisherReadsOnlyThePublishedFactsAfterInstallAndRepair(): void
+	{
+		$this->Pdo->exec("INSERT INTO locations (id, name) VALUES (9640, 'Publisher shelf');
+			INSERT INTO quantity_units (id, name) VALUES (9640, 'Bag');
+			INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, qu_id_consume, qu_id_price, due_type)
+				VALUES (9640, 'Lentils', 9640, 9640, 9640, 9640, 9640, 2);
+			INSERT INTO stock (product_id, location_id, stock_id, amount, best_before_date, price)
+				VALUES (9640, 9640, 'publisher read', 3, '2160-02-01', 47.25);
+			INSERT INTO mqtt_product_entities (product_id) VALUES (9640), (9641);
+			INSERT INTO shopping_lists (id, name) VALUES (9640, 'Market');
+			INSERT INTO shopping_list (product_id, shopping_list_id, amount, qu_id, note)
+				VALUES (9640, 9640, 5, 9640, 'private shopping note');
+			INSERT INTO tasks (id, name, due_date) VALUES (9640, 'Buy lentils', '2160-02-01')");
+
+		$publisher = $this->Database->AsRole('mqtt_publisher');
+		$this->assertSame($this->Database->Roles->Get('mqtt_publisher'), $publisher->query('SELECT session_user')->fetchColumn());
+		$assertReads = function (\PDO $reader)
+		{
+			$reader->exec("SET TIME ZONE 'UTC'");
+			// Read whole projections. An extra price or note would be observable to this login.
+			$checks = [
+				'mqtt_state_products WHERE product_id = 9640' => [
+					'product_id' => 9640, 'product_name' => 'Lentils', 'amount' => 3, 'qu_stock_name' => 'Bag',
+					'best_before_date' => '2160-02-01', 'opted_in' => true
+				],
+				'mqtt_state_shopping_list WHERE product_id = 9640' => [
+					'shopping_list_id' => 9640, 'product_id' => 9640, 'product_name' => 'Lentils', 'amount' => 5, 'qu_name' => 'Bag'
+				],
+				"mqtt_state_earliest WHERE topic = 'next_task' AND entity_id = 9640" => [
+					'topic' => 'next_task', 'entity_id' => 9640, 'entity_name' => 'Buy lentils', 'due_at' => '2160-02-01T23:59:59+00:00'
+				],
+				'mqtt_state_stock_dates WHERE product_id = 9640' => ['product_id' => 9640, 'best_before_date' => '2160-02-01', 'due_type' => 2],
+				'mqtt_state_orphaned_flags WHERE product_id = 9641' => ['product_id' => 9641]
+			];
+			foreach ($checks as $query => $expected)
+			{
+				$json = $reader->query('SELECT row_to_json(fact) FROM (SELECT * FROM public.' . $query . ') AS fact')->fetchColumn();
+				$this->assertIsString($json, $query);
+				$row = json_decode($json, true, flags: JSON_THROW_ON_ERROR);
+				if (str_starts_with($query, 'mqtt_state_shopping_list ') || str_starts_with($query, 'mqtt_state_earliest '))
+				{
+					$this->assertGreaterThan(0, $row['position']);
+					unset($row['position']);
+				}
+				$this->assertSame($expected, $row, $query);
+			}
+			$this->assertSame(1, $reader->query("SELECT due_soon FROM public.mqtt_state_due_counts('2160-02-01', '2160-02-01')")->fetchColumn());
+			$this->assertTrue($reader->query("SELECT public.victual_local_to_instant(timestamp '2160-02-01 23:59:59', 'UTC', false)
+				= timestamptz '2160-02-01 23:59:59+00'")->fetchColumn());
+		};
+		$assertReads($this->Database->AsRole('app'));
+		$assertReads($publisher);
+
+		$name = $this->Database->Roles->Quoted('mqtt_publisher');
+		$this->Pdo->exec('DROP VIEW public.mqtt_state_orphaned_flags;
+			DROP FUNCTION public.mqtt_state_due_counts(date,date);
+			REVOKE SELECT ON public.mqtt_state_shopping_list FROM ' . $name . ';
+			GRANT UPDATE ON public.mqtt_state_products TO ' . $name);
+		$this->Pass();
+		$assertReads($publisher);
+		$this->assertFalse($publisher->query("SELECT has_table_privilege('public.mqtt_state_products', 'UPDATE')")->fetchColumn());
+		$this->assertSame([], $this->Pass());
+	}
+
 	private const DEFINER = <<<'SQL'
 		-- @owner: {{role:stock_owner}}
 		CREATE OR REPLACE FUNCTION probe_secret(wanted integer) RETURNS integer

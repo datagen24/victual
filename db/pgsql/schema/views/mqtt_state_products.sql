@@ -20,3 +20,5 @@ LEFT JOIN public.mqtt_product_entities flag ON flag.product_id = p.id
 LEFT JOIN visible_stock s ON s.id = p.id
 LEFT JOIN public.quantity_units u ON u.id = p.qu_id_stock
 WHERE p.active = 1 AND (s.amount > 0 OR flag.product_id IS NOT NULL);
+
+GRANT SELECT ON mqtt_state_products TO {{role:mqtt_publisher}};
