@@ -4,12 +4,17 @@ Evidence for acceptance prerequisites 2 and 3 of
 [ADR-0060](../../../docs/adr/0060-views-functions-and-triggers-have-one-source-file-each-applied-after-the-numbered-migrations.md)
 and [issue 1157](https://github.com/datagen24/victual/issues/1157). The spike builds
 throwaway prototypes of the pass's mechanics and runs them against a real server and a
-database that `bin/victual-migrate` built from this tree. It changes no application code,
+database that `bin/victual-migrate` built from the original application. It changes no application code,
 adds no migration and creates no `db/pgsql/schema/` directory. Issue 1157's implementation
 owns the real runner, `schema_objects`, `schema_release` and the change to
 `SchemaVersionMiddleware`. ADR-0060 records the results under "Acceptance prerequisites".
 
 ## Run
+
+CI copies the current spike into a worktree at [the application revision used for the
+original comparison](https://github.com/datagen24/victual/commit/244ada84d43ec5764cb335fccd88512bef1c7674).
+Use that revision for local runs. Later changes to database ownership and the ledger
+generator invalidate the comparison. The upgrade still starts at `v0.2.0-MVP`.
 
 In CI, [spike-adr0060.yml](../../../.github/workflows/spike-adr0060.yml) runs both parts
 against `postgres:15` and `postgres:16` service containers, on demand and on pull requests

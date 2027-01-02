@@ -34,6 +34,17 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# The recorded merge 233ecb38 combined this application (first parent,
+# migration 0321) with the spike. Later role grants and ledger-generator
+# changes invalidate the negative controls and the 0292 comparison.
+env:
+  SPIKE_APPLICATION: 244ada84d43ec5764cb335fccd88512bef1c7674
+  SPIKE_SOURCE: ecc2944ae8544255ef4462890ea415bf02fd02cd # v0.2.0-MVP
+
+defaults:
+  run:
+    working-directory: baseline
+
 jobs:
   pass:
     name: prerequisite 2 (postgres ${{ matrix.postgres }})
@@ -58,19 +69,28 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - name: Replay the current spike on the original application
+        working-directory: .
+        run: |
+          git worktree add --detach baseline "$SPIKE_APPLICATION"
+          cp -R .devtools/spikes/adr0060-source-files baseline/.devtools/spikes/
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.4'
           extensions: pdo_pgsql, intl, mbstring
           coverage: none
 
       - name: Cache Composer packages
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: packages
-          key: composer-${{ hashFiles('composer.lock') }}
+          path: baseline/packages
+          key: adr0060-composer-${{ hashFiles('baseline/composer.lock') }}
 
       - name: Install dependencies
         run: composer install --no-interaction --no-progress --no-scripts
@@ -93,11 +113,10 @@ jobs:
           PGPORT: 55432
           SUPER_USER: postgres
           SUPER_PASSWORD: spike
-          SPIKE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: .devtools/spikes/adr0060-source-files/run.sh 2>&1 | tee "$RUNNER_TEMP/spike-pg${{ matrix.postgres }}.txt"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: spike-adr0060-pass-pg${{ matrix.postgres }}
@@ -126,11 +145,18 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - uses: shivammathur/setup-php@v2
+      - name: Replay the current spike on the original application
+        working-directory: .
+        run: |
+          git worktree add --detach baseline "$SPIKE_APPLICATION"
+          cp -R .devtools/spikes/adr0060-source-files baseline/.devtools/spikes/
+
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.4'
           extensions: pdo_pgsql, intl, mbstring
@@ -141,8 +167,7 @@ jobs:
 
       - name: The v0.2.0-MVP tree
         run: |
-          git fetch --tags --force origin
-          git worktree add "$RUNNER_TEMP/v020" v0.2.0-MVP
+          git worktree add --detach "$RUNNER_TEMP/v020" "$SPIKE_SOURCE"
           (cd "$RUNNER_TEMP/v020" && composer install --no-interaction --no-progress --no-scripts)
 
       # pg_dump must be at least the server's version; the runner's client is 16.
@@ -171,7 +196,7 @@ jobs:
         shell: bash
         run: .devtools/spikes/adr0060-source-files/run-rehearsal-pass.sh "$RUNNER_TEMP/rehearsal"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: spike-adr0060-rehearsal-pg${{ matrix.postgres }}

@@ -69,7 +69,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # and it does nothing at all unless a process asks it to, so leaving it enabled costs the
 # ordinary runs nothing measurable. Xdebug would also work and is roughly an order of
 # magnitude slower.
-RUN pecl install pcov \
+RUN pecl install pcov-1.0.12 \
 	&& docker-php-ext-enable pcov
 
 # fileinfo, ctype, zlib, mbstring, filter, iconv, tokenizer and json are already compiled

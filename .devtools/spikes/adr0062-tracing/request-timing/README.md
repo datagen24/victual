@@ -15,7 +15,12 @@ booking and an API read before and after its change. They do not amend the accep
 
 The [`requests` job](../../../../.github/workflows/spike-adr0062.yml) runs
 [`run.sh`](run.sh) against `postgres:15` and `postgres:16` with PHP 8.4. The script needs a
-checkout with composer dependencies installed and a role that may create a database.
+checkout with Composer dependencies installed and a role that may create a database.
+
+CI runs the current harness against [the original application revision](https://github.com/datagen24/victual/commit/48cd2970db8039e64cb91281d4a92ed71284471f)
+recorded in both results files. Use that revision to reproduce the comparison locally.
+The application on `master` already sends the prologue. Applying the patch to it would
+measure a second call. The separate tracing job continues to use the current checkout.
 
 1. It applies [`prologue.patch`](prologue.patch) to the checkout and reverts it on exit. The
    patch adds one line after `BEGIN` in `DatabaseService::InTransaction()`, a call to
