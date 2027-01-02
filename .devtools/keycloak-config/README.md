@@ -45,6 +45,14 @@ the start of each run. No credential is in the repository or in `results/`.
 
 ## The sidecar end to end
 
+The application job in [Live Keycloak](../../.github/workflows/keycloak-live.yml)
+sets `INSPECTOR_CLI` to the MCP Inspector executable. To include those checks
+locally, install `@modelcontextprotocol/inspector@2.22.0`, set the variable to
+the absolute path of `mcp-inspector` and build the [sidecar](../../mcp/README.md#working-on-it).
+The probe uses temporary keys to compare two users before and after a grant
+change. The Claude Code probe checks that a product and a recipe reach the
+model by name. The model stub cannot measure token costs.
+
 `sidecar.mjs` starts the MCP sidecar between this Keycloak and a Victual, signs a person in, and
 runs the cases of [plan 47](../../docs/plans/47-oauth-implementation.md)'s gates A, C and D that need
 all three. The clients register at Victual, and one of them is the real Claude Code, with a stub in
@@ -129,6 +137,12 @@ On a machine without IPv6, `images.sh` takes the IPv6 listener out of the web im
 configuration and says so.
 
 ## Two replicas on kind
+
+Before the failover tests, the cluster job runs [the MCP soak](mcp-soak.mjs)
+on its disposable kind cluster. Each request opens a new connection through
+the Service. The probe compares the same administrator's full and restricted
+keys over both protocol revisions. It checks the distribution of denied calls
+in both pods' logs without printing the logs.
 
 `cluster.mjs` is ADR-0055's gate E: two Keycloak pods behind the chart's Service, with one or both
 killed at the worst moments, and a backup restored. It needs a kind cluster on Linux with

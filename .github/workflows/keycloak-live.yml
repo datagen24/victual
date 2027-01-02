@@ -73,6 +73,10 @@ jobs:
           npx playwright install --with-deps chromium
           npm install --global @anthropic-ai/claude-code@2.1.358
           claude --version
+          npm install --ignore-scripts --prefix "$RUNNER_TEMP/inspector" @modelcontextprotocol/inspector@2.22.0
+          echo "INSPECTOR_CLI=$RUNNER_TEMP/inspector/node_modules/.bin/mcp-inspector" >> "$GITHUB_ENV"
+          npm ci --ignore-scripts --prefix "$GITHUB_WORKSPACE/mcp"
+          npm run build --prefix "$GITHUB_WORKSPACE/mcp"
       - name: Test registration, scope changes, token exchange, sign-in and recovery
         if: matrix.target == 'application'
         working-directory: .devtools/keycloak-config

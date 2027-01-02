@@ -55,6 +55,11 @@ cleanup() {
 trap cleanup EXIT
 deploy/kind/up.sh all-in-one
 
+# Exercise both MCP replicas with the SDK pinned by the sidecar tests.
+npm ci --ignore-scripts --prefix mcp
+npm run build --prefix mcp
+timeout 4m node .devtools/keycloak-config/mcp-soak.mjs
+
 # A failed request can include the login page or response body. Keep the case names
 # and verdicts in Actions, with the raw diagnostics confined to this runner.
 result=0

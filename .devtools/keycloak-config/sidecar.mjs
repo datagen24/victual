@@ -415,6 +415,14 @@ try {
     return [unused.length >= 6 && left === 0 && live === "0", `${unused.length} were unused; ${left} left at Keycloak, ${live} in Victual`];
   });
 
+  if (process.env.INSPECTOR_CLI) {
+    await kase("MCP Inspector reads, key restrictions and immediate permission removal", async () => {
+      const { inspect } = await import("./mcp-inspector.mjs");
+      await inspect({ url: SIDECAR, psql, userId, apiKey, rpc, call });
+      return [true, "six reads and key checks"];
+    });
+  }
+
   const claude = await startClaude({ url: SIDECAR, directory: work, steps: [{ username, password }] });
   let claudeId;
   await kase("Claude Code registers through Victual, asks to read, and reads", async () => {
@@ -424,6 +432,20 @@ try {
     const result = ok ? await claude.call("stock_overview") : problem;
     return [ok && app !== "" && !/victual:(stock|shopping|catalog)/.test(request.scope) && consent.length > 0 && /product/i.test(result),
       `${claude.version}; "${app}"; scope "${request?.scope}"; consent ${JSON.stringify(consent)}; ${result.slice(0, 120)}`];
+  });
+
+  await kase("Claude Code receives the expiring product and cookable recipe by name", async () => {
+    // Use the rice bought in the stock case. The original date check has already run.
+    const rice = `Rice ${RUN} victual:stock`, dish = `Risotto ${RUN}`;
+    const product = psql(`SELECT id FROM products WHERE name = '${rice}'`);
+    psql(`UPDATE stock SET best_before_date = current_date + 2 WHERE product_id = ${product};
+      INSERT INTO recipes (name, base_servings, desired_servings, type) VALUES ('${dish}', 1, 1, 'normal');
+      INSERT INTO recipes_pos (recipe_id, product_id, amount, qu_id)
+        SELECT r.id, p.id, 1, p.qu_id_stock FROM recipes r CROSS JOIN products p
+        WHERE r.name = '${dish}' AND p.id = ${product}`);
+    const due = await claude.call("expiring_soon", { days: 7 });
+    const dinner = await claude.call("recipes_i_can_cook");
+    return [due.includes(rice) && dinner.includes(dish), "check the tool results sent to the model"];
   });
 
   await kase("Claude Code is refused a write, steps up, and writes", async () => {
