@@ -2,9 +2,12 @@
 
 namespace Victual\Tests\Pgsql;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Victual\Services\DatabaseService;
+use Victual\Services\Mqtt\PublicationLedger;
 use Victual\Services\Mqtt\StateSnapshotAssembler;
 use Victual\Tests\Support\PgsqlSchemaTestCase;
+use Victual\Tests\Support\SuiteConnection;
 
 class MqttStateFactsTest extends PgsqlSchemaTestCase
 {
@@ -62,6 +65,103 @@ class MqttStateFactsTest extends PgsqlSchemaTestCase
 		finally
 		{
 			$pdo->rollBack();
+		}
+	}
+
+	public function testReactivationBeforeCleanupPreservesOptIn(): void
+	{
+		$publisher = self::Pdo();
+		$writer = SuiteConnection::AsApplication();
+		self::assertNotEquals($publisher->query('SELECT pg_backend_pid()')->fetchColumn(),
+			$writer->query('SELECT pg_backend_pid()')->fetchColumn());
+		try
+		{
+			$writer->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, active)
+				VALUES (9351, 'Peas', 2, 2, 2, 0);
+				INSERT INTO mqtt_product_entities (product_id) VALUES (9351), (9352)");
+			$stale = (new StateSnapshotAssembler())->GetOrphanedFlagProductIds();
+			self::assertEqualsCanonicalizing([9351, 9352], $stale);
+			self::assertSame(1, $writer->exec('UPDATE products SET active = 1 WHERE id = 9351'));
+			self::assertSame(1, (int)$publisher->query('SELECT active FROM products WHERE id = 9351')->fetchColumn());
+
+			(new PublicationLedger())->DropFlags($stale);
+			self::assertSame([9351], array_map('intval', $publisher->query(
+				'SELECT product_id FROM mqtt_product_entities ORDER BY product_id')->fetchAll(\PDO::FETCH_COLUMN)));
+		}
+		finally
+		{
+			$writer->exec('DELETE FROM mqtt_product_entities WHERE product_id IN (9351, 9352);
+				DELETE FROM products WHERE id = 9351');
+		}
+	}
+
+	public static function FlagCleanupChanges(): array
+	{
+		return [
+			'reactivated product' => ['UPDATE products SET active = 1 WHERE id = 9354', 1, false],
+			'withdrawn opt-in' => ['DELETE FROM mqtt_product_entities WHERE product_id = 9354', 0, false],
+			'still inactive' => [null, 0, true],
+		];
+	}
+
+	#[DataProvider('FlagCleanupChanges')]
+	public function testFlagCleanupMarksOnlyItsOwnDeletion(?string $writerChange, int $remainingFlags, bool $changed): void
+	{
+		$database = DatabaseService::GetInstance();
+		$writer = SuiteConnection::AsApplication();
+		try
+		{
+			$writer->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock, active)
+				VALUES (9354, 'Beans', 2, 2, 2, 0);
+				INSERT INTO mqtt_product_entities (product_id) VALUES (9354)");
+			$candidates = (new StateSnapshotAssembler())->GetOrphanedFlagProductIds();
+			self::assertSame([9354], $candidates);
+			if ($writerChange !== null)
+			{
+				self::assertSame(1, $writer->exec($writerChange));
+			}
+
+			$database->SetDbChangedTime('2026-10-01T00:00:00Z');
+			(new PublicationLedger())->DropFlags($candidates);
+			self::assertSame($remainingFlags, (int)$writer->query(
+				'SELECT count(*) FROM mqtt_product_entities WHERE product_id = 9354')->fetchColumn());
+			self::assertSame([$changed, $changed],
+				[$database->HasDataChanged(), $database->GetDialect()->CapturePendingChangeState()]);
+		}
+		finally
+		{
+			$writer->exec('DELETE FROM mqtt_product_entities WHERE product_id = 9354;
+				DELETE FROM products WHERE id = 9354');
+		}
+	}
+
+	public function testFixedSnapshotPreservesFlagWhenAProductAppearedAfterTheSnapshot(): void
+	{
+		$publisher = self::Pdo();
+		$writer = SuiteConnection::AsApplication();
+		$writer->exec('INSERT INTO mqtt_product_entities (product_id) VALUES (9353)');
+		try
+		{
+			$publisher->beginTransaction();
+			$publisher->exec('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+			$stale = (new StateSnapshotAssembler())->GetOrphanedFlagProductIds();
+			self::assertSame([9353], $stale);
+			$writer->exec("INSERT INTO products (id, name, location_id, qu_id_purchase, qu_id_stock)
+				VALUES (9353, 'Restored peas', 2, 2, 2)");
+
+			(new PublicationLedger())->DropFlags($stale);
+			$publisher->commit();
+			self::assertSame(1, (int)$writer->query(
+				'SELECT count(*) FROM mqtt_product_entities WHERE product_id = 9353')->fetchColumn());
+		}
+		finally
+		{
+			if ($publisher->inTransaction())
+			{
+				$publisher->rollBack();
+			}
+			$writer->exec('DELETE FROM mqtt_product_entities WHERE product_id = 9353;
+				DELETE FROM products WHERE id = 9353');
 		}
 	}
 
